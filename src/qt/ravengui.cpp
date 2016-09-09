@@ -53,6 +53,7 @@
 #include <QWidgetAction>
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDragEnterEvent>
 #include <QListWidget>
@@ -775,6 +776,20 @@ void RavenGUI::createToolBars()
         labelPriceStatus->setTextFormat(Qt::PlainText);
         priceLayout->addWidget(labelPriceStatus, 0, Qt::AlignVCenter | Qt::AlignLeft);
         priceLayout->addStretch();
+
+#ifdef ENABLE_WALLET
+        m_wallet_selector_label = new QLabel(headerWidget);
+        m_wallet_selector_label->setText(tr("Wallet:") + " ");
+        m_wallet_selector_label->setStyleSheet(STRING_LABEL_COLOR);
+        priceLayout->addWidget(m_wallet_selector_label, 0, Qt::AlignVCenter | Qt::AlignRight);
+        m_wallet_selector_label->setVisible(false);
+        m_wallet_selector = new QComboBox(headerWidget);
+        priceLayout->addWidget(m_wallet_selector, 0, Qt::AlignVCenter | Qt::AlignRight);
+        m_wallet_selector->setVisible(false);
+        m_wallet_selector_label->setBuddy(m_wallet_selector);
+
+        connect(m_wallet_selector, SIGNAL(currentIndexChanged(const QString&)), this, SLOT(setCurrentWallet(const QString&)));
+#endif
         priceLayout->addWidget(labelVersionUpdate, 0 , Qt::AlignVCenter | Qt::AlignRight);
 
         // Create the layout for widget to the right of the tool bar
@@ -1010,6 +1025,11 @@ bool RavenGUI::addWallet(const QString& name, WalletModel *walletModel)
     if(!walletFrame)
         return false;
     setWalletActionsEnabled(true);
+    m_wallet_selector->addItem(name);
+    if (m_wallet_selector->count() == 2) {
+        m_wallet_selector->setVisible(true);
+        m_wallet_selector->setVisible(true);
+    }
     return walletFrame->addWallet(name, walletModel);
 }
 
