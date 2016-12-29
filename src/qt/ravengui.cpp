@@ -1028,7 +1028,7 @@ bool RavenGUI::addWallet(const QString& name, WalletModel *walletModel)
     setWalletActionsEnabled(true);
     m_wallet_selector->addItem(name);
     if (m_wallet_selector->count() == 2) {
-        m_wallet_selector->setVisible(true);
+        m_wallet_selector_label->setVisible(true);
         m_wallet_selector->setVisible(true);
     }
     return walletFrame->addWallet(name, walletModel);
