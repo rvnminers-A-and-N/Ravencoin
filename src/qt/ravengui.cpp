@@ -1544,13 +1544,15 @@ void RavenGUI::showEvent(QShowEvent *event)
 }
 
 #ifdef ENABLE_WALLET
-void RavenGUI::incomingTransaction(const QString& date, const CAmount& amount, const QString& amountText, const QString& type, const QString& address, const QString& label, const QString& assetName)
+void RavenGUI::incomingTransaction(const QString& date, const CAmount& amount, const QString& amountText, const QString& type, const QString& address, const QString& label, const QString& assetName, const QString& walletName)
 {
     // On new transaction, make an info balloon
     QString msg = tr("Date: %1\n").arg(date);
     Q_UNUSED(assetName);
     msg += tr("Amount: %1\n").arg(amountText);
-
+    if (WalletModel::isMultiwallet() && !walletName.isEmpty()) {
+        msg += tr("Wallet: %1\n").arg(walletName);
+    }
     msg += tr("Type: %1\n").arg(type);
 
     if (!label.isEmpty())
