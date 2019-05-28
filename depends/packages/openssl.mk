@@ -57,6 +57,7 @@ $(package)_toolset_$(host_os)=clang
 else
 $(package)_toolset_$(host_os)=gcc
 endif
+$(package)_config_opts_android=linux-generic64
 endef
 
 define $(package)_preprocess_cmds
