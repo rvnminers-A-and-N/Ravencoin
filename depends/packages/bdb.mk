@@ -10,6 +10,7 @@ $(package)_config_opts=--disable-shared --enable-cxx --disable-replication
 $(package)_config_opts_mingw32=--enable-mingw --with-mutex=win32/gcc
 $(package)_config_opts_linux=--with-pic --with-mutex=POSIX/pthreads
 $(package)_cflags+=-Wno-error=implicit-function-declaration -Wno-error=implicit-int
+$(package)_config_opts_android=--with-pic
 $(package)_config_opts_darwin=--with-mutex=POSIX/pthreads/library
 $(package)_cxxflags=-std=c++11
 endef
