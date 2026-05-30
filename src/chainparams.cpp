@@ -219,6 +219,7 @@ public:
         base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,128);
         base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x88, 0xB2, 0x1E};
         base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x88, 0xAD, 0xE4};
+        base58Prefixes[ASSET_AUTH_ADDRESS] = std::vector<unsigned char>(1,40); // P2AH addresses start with 'H'
 
         // Raven BIP44 cointype in mainnet is '175'
         nExtCoinType = 175;
@@ -468,6 +469,7 @@ public:
         base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,239);
         base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x35, 0x87, 0xCF};
         base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x35, 0x83, 0x94};
+        base58Prefixes[ASSET_AUTH_ADDRESS] = std::vector<unsigned char>(1,43); // P2AH addresses start with 'J'
 
         // Raven BIP44 cointype in testnet
         nExtCoinType = 1;
@@ -717,6 +719,7 @@ public:
         base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,239);
         base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x35, 0x87, 0xCF};
         base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x35, 0x83, 0x94};
+        base58Prefixes[ASSET_AUTH_ADDRESS] = std::vector<unsigned char>(1,43); // P2AH addresses start with 'J'
 
         // Raven BIP44 cointype in regtest
         nExtCoinType = 1;
