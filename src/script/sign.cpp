@@ -104,6 +104,16 @@ static bool SignStep(const BaseSignatureCreator& creator, const CScript& scriptP
             }
             return false;
         }
+        // Asset data can be appended to a P2AH (pay-to-asset-hash) base script as well as a
+        // P2PKH base script. P2AH-based asset scripts are satisfied by the preimage, not a key
+        if (scriptPubKey.IsAssetAuthScript()) {
+            std::vector<unsigned char> vchPreimage;
+            if (creator.KeyStore().GetAssetAuthPreimage(uint160(vSolutions[0]), vchPreimage)) {
+                ret.push_back(vchPreimage);
+                return true;
+            }
+            return false;
+        }
         // Any other 25 bytes in front of the asset data: not something this wallet can sign
         return false;
     }
