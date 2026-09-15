@@ -38,7 +38,6 @@ public:
 #ifdef ENABLE_WALLET
     void refreshWallet() {
         qDebug() << "AssetTablePriv::refreshWallet";
-        cachedBalances.clear();
         auto currentActiveAssetCache = GetCurrentAssetCache();
         if (currentActiveAssetCache) {
             {
@@ -49,6 +48,7 @@ public:
                     qWarning("AssetTablePriv::refreshWallet: Error retrieving asset balances");
                     return;
                 }
+                QList<AssetRecord> refreshedBalances;
                 std::set<std::string> setAssetsToSkip;
                 auto bal = balances.begin();
                 for (; bal != balances.end(); bal++) {
@@ -93,8 +93,9 @@ public:
                                 assetTime = txout.tx->GetTxTime();
                         }
                     }
-                    cachedBalances.append(AssetRecord(bal->first, bal->second, units, fIsAdministrator, EncodeAssetData(ipfsHash), assetTime));
+                    refreshedBalances.append(AssetRecord(bal->first, bal->second, units, fIsAdministrator, EncodeAssetData(ipfsHash), assetTime));
                 }
+                cachedBalances = refreshedBalances;
             }
         }
     }
