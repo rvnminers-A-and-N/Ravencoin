@@ -65,6 +65,10 @@ static const CAmount MIN_FINAL_CHANGE = MIN_CHANGE/2;
 static const bool DEFAULT_SPEND_ZEROCONF_CHANGE = true;
 //! Default for -walletrejectlongchains
 static const bool DEFAULT_WALLET_REJECT_LONG_CHAINS = false;
+//! Default for -avoidpartialspends: when a coin is spent, also spend the wallet's other coins on the same
+//! address, so that nothing is left behind a public key the spend has just revealed (quantum readiness,
+//! docs/proposals/quantum-readiness.md)
+static const bool DEFAULT_AVOID_PARTIAL_SPENDS = true;
 //! -txconfirmtarget default
 static const unsigned int DEFAULT_TX_CONFIRM_TARGET = 6;
 //! -walletrbf default
@@ -1059,6 +1063,14 @@ public:
     const std::map<CKeyID, int64_t>& GetAllReserveKeys() const { return m_pool_key_to_index; }
 
     std::set< std::set<CTxDestination> > GetAddressGroupings();
+
+    /**
+     * Destinations of this wallet whose public key (or script) is already on chain or in the mempool:
+     * the wallet has spent from them, or they are pay-to-pubkey outputs. Coins still held there can be
+     * spent by anyone who can derive the private key from the public key, for example with a large
+     * enough quantum computer.
+     */
+    std::set<CTxDestination> GetExposedDestinations() const;
     std::map<CTxDestination, CAmount> GetAddressBalances();
 
     std::set<CTxDestination> GetAccountAddresses(const std::string& strAccount) const;

@@ -733,6 +733,8 @@ UniValue signmessage(const JSONRPCRequest& request)
         throw std::runtime_error(
             "signmessage \"address\" \"message\"\n"
             "\nSign a message with the private key of an address"
+            "\nThe signature lets anyone recover the address's public key, which puts that key in public\n"
+            "the same way spending from the address does. Prefer signing with an address that holds nothing."
             + HelpRequiringPassphrase(pwallet) + "\n"
             "\nArguments:\n"
             "1. \"address\"         (string, required) The raven address to use for the private key.\n"
@@ -2802,6 +2804,8 @@ UniValue getwalletinfo(const JSONRPCRequest& request)
             "  \"paytxfee\": x.xxxx,              (numeric) the transaction fee configuration, set in " + CURRENCY_UNIT + "/kB\n"
             "  \"hdseedid\": \"<hash160>\"          (string, optional) the Hash160 of the HD seed (only present when HD is enabled)\n"
             "  \"hdmasterkeyid\": \"<hash160>\"     (string, optional) alias for hdseedid retained for backwards-compatibility. Will be removed in V0.18.\n"
+            "  \"exposed_balance\": x.xxx,        (numeric) " + CURRENCY_UNIT + " held on addresses whose public key is already on chain (see listexposedaddresses)\n"
+            "  \"exposed_utxos\": n,              (numeric) number of unspent outputs, RVN or asset, on such addresses\n"
             "}\n"
             "\nExamples:\n"
             + HelpExampleCli("getwalletinfo", "")
@@ -2834,7 +2838,120 @@ UniValue getwalletinfo(const JSONRPCRequest& request)
         obj.push_back(Pair("hdseedid", seed_id.GetHex()));
         obj.push_back(Pair("hdmasterkeyid", seed_id.GetHex()));
     }
+
+    // Coins behind a public key that is already on chain (quantum readiness)
+    const std::set<CTxDestination> setExposed = pwallet->GetExposedDestinations();
+    CAmount nExposedBalance = 0;
+    int nExposedUtxos = 0;
+    if (!setExposed.empty()) {
+        std::vector<COutput> vCoins;
+        std::map<std::string, std::vector<COutput> > mapAssetCoins;
+        pwallet->AvailableCoinsAll(vCoins, mapAssetCoins, true, true, false, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0, 9999999); // RVN and assets, unsafe included
+        for (const COutput& out : vCoins) {
+            CTxDestination dest;
+            if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest)) {
+                nExposedBalance += out.tx->tx->vout[out.i].nValue;
+                nExposedUtxos++;
+            }
+        }
+        for (const auto& item : mapAssetCoins) {
+            for (const COutput& out : item.second) {
+                CTxDestination dest;
+                if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest))
+                    nExposedUtxos++;
+            }
+        }
+    }
+    obj.push_back(Pair("exposed_balance", ValueFromAmount(nExposedBalance)));
+    obj.push_back(Pair("exposed_utxos", nExposedUtxos));
     return obj;
+}
+
+UniValue listexposedaddresses(const JSONRPCRequest& request)
+{
+    CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(pwallet, request.fHelp)) {
+        return NullUniValue;
+    }
+
+    if (request.fHelp || request.params.size() > 1)
+        throw std::runtime_error(
+            "listexposedaddresses ( include_empty )\n"
+            "\nLists this wallet's addresses whose public key (or script) is already on chain: the wallet has\n"
+            "spent from them, or they are pay-to-pubkey outputs. Anyone who can derive a private key from its\n"
+            "public key (for example with a large enough quantum computer) could spend what is still there.\n"
+            "Addresses that have never been spent from only show a hash of the key.\n"
+            "Move the coins and assets listed here to new addresses.\n"
+            "\nArguments:\n"
+            "1. include_empty    (bool, optional, default=false) Also list exposed addresses that hold nothing now\n"
+            "\nResult:\n"
+            "[\n"
+            "  {\n"
+            "    \"address\" : \"address\",   (string) the address\n"
+            "    \"amount\" : x.xxx,          (numeric) " + CURRENCY_UNIT + " still held there, including unconfirmed\n"
+            "    \"utxos\" : n,               (numeric) number of unspent outputs there, RVN and assets\n"
+            "    \"assets\" : {               (object) assets still held there\n"
+            "      \"name\" : x.xxx\n"
+            "    }\n"
+            "  },...\n"
+            "]\n"
+            "\nExamples:\n"
+            + HelpExampleCli("listexposedaddresses", "")
+            + HelpExampleRpc("listexposedaddresses", "true")
+        );
+
+    ObserveSafeMode();
+    LOCK2(cs_main, pwallet->cs_wallet);
+
+    bool fIncludeEmpty = !request.params[0].isNull() && request.params[0].get_bool();
+
+    struct Holdings {
+        CAmount nAmount = 0;
+        int nUtxos = 0;
+        std::map<std::string, CAmount> mapAssets;
+    };
+    std::map<CTxDestination, Holdings> mapHoldings;
+    const std::set<CTxDestination> setExposed = pwallet->GetExposedDestinations();
+    for (const CTxDestination& dest : setExposed)
+        mapHoldings[dest];
+
+    std::vector<COutput> vCoins;
+    std::map<std::string, std::vector<COutput> > mapAssetCoins;
+    pwallet->AvailableCoinsAll(vCoins, mapAssetCoins, true, true, false, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0, 9999999); // RVN and assets, unsafe included
+    for (const COutput& out : vCoins) {
+        CTxDestination dest;
+        if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest)) {
+            mapHoldings[dest].nAmount += out.tx->tx->vout[out.i].nValue;
+            mapHoldings[dest].nUtxos++;
+        }
+    }
+    for (const auto& item : mapAssetCoins) {
+        for (const COutput& out : item.second) {
+            CTxDestination dest;
+            CAssetOutputEntry data;
+            if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest) &&
+                GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data)) {
+                mapHoldings[dest].mapAssets[data.assetName] += data.nAmount;
+                mapHoldings[dest].nUtxos++;
+            }
+        }
+    }
+
+    UniValue result(UniValue::VARR);
+    for (const auto& item : mapHoldings) {
+        if (!fIncludeEmpty && item.second.nUtxos == 0)
+            continue;
+        UniValue entry(UniValue::VOBJ);
+        entry.push_back(Pair("address", EncodeDestination(item.first)));
+        entry.push_back(Pair("amount", ValueFromAmount(item.second.nAmount)));
+        entry.push_back(Pair("utxos", item.second.nUtxos));
+        UniValue assets(UniValue::VOBJ);
+        for (const auto& asset : item.second.mapAssets)
+            assets.push_back(Pair(asset.first, ValueFromAmount(asset.second)));
+        entry.push_back(Pair("assets", assets));
+        result.push_back(entry);
+    }
+    return result;
 }
 
 UniValue listwallets(const JSONRPCRequest& request)
@@ -2948,6 +3065,8 @@ UniValue listunspent(const JSONRPCRequest& request)
             "    \"redeemScript\" : n        (string) The redeemScript if scriptPubKey is P2SH\n"
             "    \"spendable\" : xxx,        (bool) Whether we have the private keys to spend this output\n"
             "    \"solvable\" : xxx,         (bool) Whether we know how to spend this output, ignoring the lack of keys\n"
+            "    \"pubkey_exposed\" : xxx    (bool) Whether the public key or script of this output's address is already on chain\n"
+            "                              (this wallet has spent from the address before). Move such coins to a new address.\n"
             "    \"safe\" : xxx              (bool) Whether this output is considered safe to spend. Unconfirmed transactions\n"
             "                              from outside keys and unconfirmed replacement transactions are considered unsafe\n"
             "                              and are not eligible for spending by fundrawtransaction and sendtoaddress.\n"
@@ -3026,6 +3145,7 @@ UniValue listunspent(const JSONRPCRequest& request)
     LOCK2(cs_main, pwallet->cs_wallet);
 
     pwallet->AvailableCoins(vecOutputs, !include_unsafe, nullptr, nMinimumAmount, nMaximumAmount, nMinimumSumAmount, nMaximumCount, nMinDepth, nMaxDepth);
+    const std::set<CTxDestination> setExposed = pwallet->GetExposedDestinations();
     for (const COutput& out : vecOutputs) {
         CTxDestination address;
         const CScript& scriptPubKey = out.tx->tx->vout[out.i].scriptPubKey;
@@ -3059,6 +3179,7 @@ UniValue listunspent(const JSONRPCRequest& request)
         entry.push_back(Pair("confirmations", out.nDepth));
         entry.push_back(Pair("spendable", out.fSpendable));
         entry.push_back(Pair("solvable", out.fSolvable));
+        entry.push_back(Pair("pubkey_exposed", fValidAddress && setExposed.count(address) > 0));
         entry.push_back(Pair("safe", out.fSafe));
         results.push_back(entry);
     }
@@ -3548,6 +3669,7 @@ static const CRPCCommand commands[] =
     { "wallet",             "gettransaction",           &gettransaction,           {"txid","include_watchonly"} },
     { "wallet",             "getunconfirmedbalance",    &getunconfirmedbalance,    {} },
     { "wallet",             "getwalletinfo",            &getwalletinfo,            {} },
+    { "wallet",             "listexposedaddresses",     &listexposedaddresses,     {"include_empty"} },
     { "wallet",             "importmulti",              &importmulti,              {"requests","options"} },
     { "wallet",             "importprivkey",            &importprivkey,            {"privkey","label","rescan"} },
     { "wallet",             "importwallet",             &importwallet,             {"filename"} },

@@ -2882,6 +2882,23 @@ bool CWallet::SelectCoins(const std::vector<COutput>& vAvailableCoins, const CAm
     // because SelectCoinsMinConf clears the setCoinsRet, we now add the possible inputs to the coinset
     setCoinsRet.insert(setPresetCoins.begin(), setPresetCoins.end());
 
+    // Spending a coin reveals the public key of its address. Spend the other coins on the same address
+    // in the same transaction, so that nothing stays behind an exposed key.
+    if (res && gArgs.GetBoolArg("-avoidpartialspends", DEFAULT_AVOID_PARTIAL_SPENDS)) {
+        std::set<CScript> setSelectedScripts;
+        for (const CInputCoin& coin : setCoinsRet)
+            setSelectedScripts.insert(coin.txout.scriptPubKey);
+        for (const COutput& out : vCoins) {
+            if (!out.fSpendable || !out.fSafe)
+                continue;
+            const CTxOut& txout = out.tx->tx->vout[out.i];
+            if (!setSelectedScripts.count(txout.scriptPubKey))
+                continue;
+            if (setCoinsRet.insert(CInputCoin(out.tx, out.i)).second)
+                nValueRet += txout.nValue;
+        }
+    }
+
     // add preset inputs to the total value selected
     nValueRet += nValueFromPresetInputs;
 
@@ -4290,6 +4307,42 @@ std::map<CTxDestination, CAmount> CWallet::GetAddressBalances()
     return balances;
 }
 
+std::set<CTxDestination> CWallet::GetExposedDestinations() const
+{
+    AssertLockHeld(cs_wallet);
+    std::set<CTxDestination> setExposed;
+
+    for (const auto& item : mapWallet) {
+        const CWalletTx& wtx = item.second;
+
+        // Pay-to-pubkey outputs of ours carry the public key in the output itself
+        for (const CTxOut& txout : wtx.tx->vout) {
+            txnouttype type;
+            std::vector<std::vector<unsigned char>> vSolutions;
+            if (Solver(txout.scriptPubKey, type, vSolutions) && type == TX_PUBKEY && IsMine(txout) != ISMINE_NO)
+                setExposed.insert(CPubKey(vSolutions[0]).GetID());
+        }
+
+        // Every input that spends one of our outputs revealed that output's key or script. Conflicted
+        // and abandoned transactions count too: they may have been seen by others.
+        if (wtx.IsCoinBase())
+            continue;
+        for (const CTxIn& txin : wtx.tx->vin) {
+            auto prev = mapWallet.find(txin.prevout.hash);
+            if (prev == mapWallet.end() || txin.prevout.n >= prev->second.tx->vout.size())
+                continue;
+            const CTxOut& prevout = prev->second.tx->vout[txin.prevout.n];
+            if (IsMine(prevout) == ISMINE_NO)
+                continue;
+            CTxDestination dest;
+            if (ExtractDestination(prevout.scriptPubKey, dest))
+                setExposed.insert(dest);
+        }
+    }
+
+    return setExposed;
+}
+
 std::set< std::set<CTxDestination> > CWallet::GetAddressGroupings()
 {
     AssertLockHeld(cs_wallet); // mapWallet
@@ -4465,7 +4518,9 @@ void CWallet::GetScriptForMining(std::shared_ptr<CReserveScript> &script)
     }
 
     script = rKey;
-    script->reserveScript = CScript() << ToByteVector(pubkey) << OP_CHECKSIG;
+    // Pay to the key hash, not to the bare public key: a pay-to-pubkey output puts the public key on
+    // chain before the coins are ever spent
+    script->reserveScript = GetScriptForDestination(pubkey.GetID());
 }
 
 void CWallet::LockCoin(const COutPoint& output)
