@@ -274,7 +274,7 @@ bool IsAssetNameValid(const std::string& name, AssetType& assetType, std::string
     }
     else if (name.size() > 1 && name[0] == '&')
     {
-        // PROTOTYPE: mineable asset, "&" + a valid root name (issue #1120)
+        // Mineable asset (assets_v2): "&" + a valid root name (issue #1120)
         bool ret = name.size() <= MAX_NAME_LENGTH && IsRootNameValid(name.substr(1));
         if (ret)
             assetType = AssetType::MINEABLE;

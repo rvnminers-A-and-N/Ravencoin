@@ -381,18 +381,12 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
             return state.DoS(100, false, REJECT_INVALID, "bad-cb-length");
 
         if (AreCoinbaseCheckAssetsDeployed()) {
-            // PROTOTYPE: once mineable assets are active, transfers of "&" assets may appear in a coinbase;
-            // ConnectBlock checks them against the registered schedules (CheckCoinbaseMineableOutputs)
-            const bool fMineable = AreMineableAssetsDeployed();
             for (auto vout : tx.vout) {
-                if (fMineable && vout.scriptPubKey.IsTransferAsset()) {
-                    CAssetTransfer transfer;
-                    std::string strAddress;
-                    AssetType type;
-                    if (TransferAssetFromScript(vout.scriptPubKey, transfer, strAddress) &&
-                        IsAssetNameValid(transfer.strName, type) && type == AssetType::MINEABLE)
-                        continue;
-                }
+                // Transfers of mineable ("&") assets are left to ConnectBlock, which knows the block's
+                // assets_v2 state: it refuses them before activation and checks them against the
+                // registered schedules after (CheckCoinbaseMineableOutputs). No tip state here.
+                if (IsMineableTransferScript(vout.scriptPubKey))
+                    continue;
                 if (vout.scriptPubKey.IsAssetScript() || vout.scriptPubKey.IsNullAsset()) {
                     return state.DoS(0, error("%s: coinbase contains asset transaction", __func__),
                                      REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");

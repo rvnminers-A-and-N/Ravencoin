@@ -1735,8 +1735,8 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     assert(chainActive.Tip() != nullptr);
                 }
 
-                // PROTOTYPE: mineable asset schedules (needs the chain tip to drop stale entries)
-                if (!mineableRegistry.Load()) {
+                // Mineable asset registry (assets_v2); brought to the chain tip, so it needs the tip loaded
+                if (!MineableLoad()) {
                     strLoadError = _("Failed to load mineable asset schedules");
                     break;
                 }

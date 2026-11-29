@@ -40,7 +40,7 @@ const struct VBDeploymentInfo VersionBitsDeploymentInfo[Consensus::MAX_VERSION_B
         /*.gbt_force =*/ true,
      },
     {
-        /*.name =*/ "mineable_assets",
+        /*.name =*/ "assets_v2",
         /*.gbt_force =*/ true,
     }
 };

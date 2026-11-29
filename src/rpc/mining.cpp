@@ -5,6 +5,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "base58.h"
+#include "assets/mineable.h"
 #include "amount.h"
 #include "chain.h"
 #include "chainparams.h"
@@ -383,7 +384,22 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
             "  \"weightlimit\" : n,                (numeric) limit of block weight\n"
             "  \"curtime\" : ttt,                  (numeric) current timestamp in seconds since epoch (Jan 1 1970 GMT)\n"
             "  \"bits\" : \"xxxxxxxx\",              (string) compressed target of next block\n"
-            "  \"height\" : n                      (numeric) The height of the next block\n"
+            "  \"height\" : n,                     (numeric) The height of the next block\n"
+            "  \"mineable\" : {                    (object, once assets_v2 is active) mineable asset issuances due in the next block.\n"
+            "                                      Claims are optional, but a claim must be complete; a skipped issuance is lost\n"
+            "     \"claim_limit\" : n,              (numeric) most assets one coinbase may claim\n"
+            "     \"claims\" : [                    (array) every issuance due, by asset name\n"
+            "       {\n"
+            "         \"asset\" : \"&NAME\",\n"
+            "         \"miner_amount\" : n,         (numeric) base units for the miner's output\n"
+            "         \"miner_script_suffix\" : \"xx\", (string) append to the miner's P2PKH script to make that output (value 0)\n"
+            "         \"fund_amount\" : n,          (numeric) base units for the fund output (0: no fund output)\n"
+            "         \"fund_address\" : \"addr\",   (string) where the owner token is\n"
+            "         \"fund_script\" : \"xx\"       (string) the complete fund output script (value 0), empty if no fund output\n"
+            "       }\n"
+            "       ,...\n"
+            "     ]\n"
+            "  }\n"
             "}\n"
 
             "\nExamples:\n"
@@ -709,6 +725,33 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     result.push_back(Pair("curtime", pblock->GetBlockTime()));
     result.push_back(Pair("bits", strprintf("%08x", pblock->nBits)));
     result.push_back(Pair("height", (int64_t)(pindexPrev->nHeight+1)));
+
+    // Mineable assets (assets_v2): what a pool needs to claim the due issuances in its own coinbase
+    if (IsAssetsV2ActiveAfter(pindexPrev)) {
+        UniValue mineable(UniValue::VOBJ);
+        UniValue claims(UniValue::VARR);
+        for (const CMineableClaim& claim : mineableRegistry.DueClaims(pindexPrev->nHeight + 1)) {
+            UniValue entry(UniValue::VOBJ);
+            entry.push_back(Pair("asset", claim.strName));
+            entry.push_back(Pair("miner_amount", claim.nMinerAmount));
+            CScript suffix = MineableTransferSuffix(claim.strName, claim.nMinerAmount);
+            entry.push_back(Pair("miner_script_suffix", HexStr(suffix.begin(), suffix.end())));
+            entry.push_back(Pair("fund_amount", claim.nFundAmount));
+            CTxDestination dest;
+            entry.push_back(Pair("fund_address", ExtractDestination(claim.fundScript, dest) ? EncodeDestination(dest) : ""));
+            CScript fund;
+            if (claim.nFundAmount > 0) {
+                fund = claim.fundScript;
+                CScript fundSuffix = MineableTransferSuffix(claim.strName, claim.nFundAmount);
+                fund.insert(fund.end(), fundSuffix.begin(), fundSuffix.end());
+            }
+            entry.push_back(Pair("fund_script", HexStr(fund.begin(), fund.end())));
+            claims.push_back(entry);
+        }
+        mineable.push_back(Pair("claim_limit", (int64_t)MINEABLE_MAX_CLAIMS_PER_BLOCK));
+        mineable.push_back(Pair("claims", claims));
+        result.push_back(Pair("mineable", mineable));
+    }
 
     if (!pblocktemplate->vchCoinbaseCommitment.empty() && fSupportsSegwit) {
         result.push_back(Pair("default_witness_commitment", HexStr(pblocktemplate->vchCoinbaseCommitment.begin(), pblocktemplate->vchCoinbaseCommitment.end())));

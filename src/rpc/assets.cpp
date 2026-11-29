@@ -855,6 +855,11 @@ UniValue getassetdata(const JSONRPCRequest& request)
         if (!currentActiveAssetCache->GetAssetMetaDataIfExists(asset_name, asset))
             return NullUniValue;
 
+        // A mineable asset's supply is what its schedule has minted (tracked by the mineable registry)
+        CMineableSchedule mineable;
+        if (mineableRegistry.Get(asset.strName, mineable))
+            asset.nAmount = mineable.nMinted;
+
         result.push_back(Pair("name", asset.strName));
         result.push_back(Pair("amount", UnitValueFromAmount(asset.nAmount, asset.strName)));
         result.push_back(Pair("units", asset.units));
@@ -3033,15 +3038,16 @@ UniValue purgesnapshot(const JSONRPCRequest& request)
     return NullUniValue;
 }
 
-/** PROTOTYPE: mineable assets (docs/proposals/mineable-assets.md) */
+/** Mineable assets (assets_v2, docs/proposals/mineable-assets.md) */
 UniValue mineableregistrationscript(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() < 4 || request.params.size() > 6)
         throw std::runtime_error(
             "mineableregistrationscript \"asset_name\" total per_block interval ( units fund_amount )\n"
-            "\nPROTOTYPE. Returns the OP_RETURN script of a mineable asset registration and what it costs.\n"
-            "A registration transaction must also spend the root's owner token (and send it on: where it goes\n"
-            "becomes the fund address) and burn the cost to the issue burn address.\n"
+            "\nReturns the OP_RETURN script of a mineable asset registration, what it costs and how many issuance\n"
+            "blocks it has (issue #1120's issuemineabletestrun). A registration transaction must also spend the\n"
+            "root's owner token and send it on, and burn the cost to the issue burn address. The fund share of\n"
+            "each issuance goes to wherever the owner token is when the issuance block is mined.\n"
             "\nArguments:\n"
             "1. \"asset_name\"   (string, required) \"&\" + an existing root asset name\n"
             "2. total          (numeric, required) total that will ever be mined\n"
@@ -3085,16 +3091,36 @@ UniValue mineableregistrationscript(const JSONRPCRequest& request)
     return result;
 }
 
-UniValue getmineableasset(const JSONRPCRequest& request)
+UniValue getmineableinfo(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 1)
         throw std::runtime_error(
-            "getmineableasset \"asset_name\"\n"
-            "\nPROTOTYPE. Returns the registered schedule of a mineable asset.\n"
+            "getmineableinfo \"asset_name\"\n"
+            "\nReturns the schedule and the supply of a mineable asset.\n"
+            "\nArguments:\n"
+            "1. \"asset_name\"   (string, required) the mineable asset (\"&\" + root name)\n"
             "\nResult:\n"
-            "{ name, total, per_block, interval, units, fund_amount, fund_address, start_height, last_height,\n"
-            "  issuance_blocks, registration_cost, max_mined_so_far, next_issuance_height }\n"
-            + HelpExampleCli("getmineableasset", "\"&MYCOIN\""));
+            "{\n"
+            "  \"name\": \"&NAME\",\n"
+            "  \"total\": x,                 (numeric) most that will ever exist\n"
+            "  \"per_block\": x,             (numeric) created by each claimed issuance block\n"
+            "  \"interval\": n,              (numeric) an issuance block every n blocks\n"
+            "  \"units\": n,\n"
+            "  \"fund_amount\": x,           (numeric) part of per_block paid to the owner token's address\n"
+            "  \"fund_address\": \"addr\",    (string) where the owner token is now (receives the next fund share)\n"
+            "  \"owner_outpoint\": \"txid:n\", (string) the output holding the owner token\n"
+            "  \"start_height\": n,          (numeric) the registration block\n"
+            "  \"last_height\": n,           (numeric) the last issuance block\n"
+            "  \"issuance_blocks\": n,\n"
+            "  \"registration_cost\": x,     (numeric) RVN burned at registration\n"
+            "  \"minted\": x,                (numeric) supply: units created by claimed issuance blocks\n"
+            "  \"claimed_blocks\": n,        (numeric) issuance blocks claimed so far\n"
+            "  \"scheduled_so_far\": x,      (numeric) units due up to the tip, claimed or not\n"
+            "  \"skipped\": x,               (numeric) due but not claimed: never issued\n"
+            "  \"remaining\": x,             (numeric) units still to come after the tip\n"
+            "  \"next_issuance_height\": n   (numeric) -1 if none\n"
+            "}\n"
+            + HelpExampleCli("getmineableinfo", "\"&MYCOIN\""));
 
     LOCK(cs_main);
     CMineableSchedule schedule;
@@ -3108,7 +3134,7 @@ UniValue listmineableassets(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 0)
         throw std::runtime_error(
             "listmineableassets\n"
-            "\nPROTOTYPE. Lists every registered mineable asset schedule (see getmineableasset).\n");
+            "\nLists every registered mineable asset (see getmineableinfo).\n");
 
     LOCK(cs_main);
     UniValue result(UniValue::VARR);
@@ -3162,7 +3188,7 @@ static const CRPCCommand commands[] =
     { "assets",   "getsnapshot",                &getsnapshot,                {"asset_name", "block_height"}},
     { "assets",   "purgesnapshot",              &purgesnapshot,              {"asset_name", "block_height"}},
     { "assets",   "mineableregistrationscript", &mineableregistrationscript, {"asset_name", "total", "per_block", "interval", "units", "fund_amount"}},
-    { "assets",   "getmineableasset",           &getmineableasset,           {"asset_name"}},
+    { "assets",   "getmineableinfo",            &getmineableinfo,            {"asset_name"}},
     { "assets",   "listmineableassets",         &listmineableassets,         {}},
 };
 
