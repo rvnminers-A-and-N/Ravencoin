@@ -155,7 +155,9 @@ meaning.
    be push-only, the output script (evaluated up to `OP_RVN_ASSET`, i.e.
    `OP_HASH160 <h> OP_EQUAL`) must succeed, and then the redeem script
    (the last push) is deserialized and run against the remaining stack.
-   P2SH-wrapped witness programs work the same way as for plain P2SH.
+   A P2SH-wrapped witness program goes through the same nested-witness
+   step as for plain P2SH (it is inside the same branch of
+   `VerifyScript`); no test covers that case yet.
 5. **Sigops.** Redeem-script sigops of P2SH-form inputs are counted in
    `GetP2SHSigOpCount` and `CScript::GetSigOpCount(scriptSig)` like
    those of plain P2SH inputs.
@@ -167,7 +169,7 @@ Native P2WSH outputs are not given an asset form. There is no SegWit
 address encoding on Ravencoin and the asset database keys holders by
 address, so a native P2WSH holder would have no identity in the asset
 database or for restricted-asset rules. P2SH-wrapped witness scripts give
-the same script capabilities.
+the same script capabilities (untested for assets, see rule 4).
 
 ### Policy, wallet and index changes (no consensus effect)
 
@@ -282,8 +284,10 @@ On the implementation branch:
 - `make check` and the existing asset functional tests.
 
 Not done yet: a reorg back across the activation height in a functional
-test, a sync test against a v4.8.0 binary, and a main net scan for
-existing legacy-form outputs whose prefix is not P2PKH.
+test, a sync test against a v4.8.0 binary (the functional test uses a
+node whose deployment never starts as a stand-in), a P2SH-P2WSH asset
+spend, and a main net scan for existing legacy-form outputs whose prefix
+is not P2PKH.
 
 ## Reference implementation
 
