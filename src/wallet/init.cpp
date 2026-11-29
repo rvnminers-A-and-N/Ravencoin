@@ -42,7 +42,7 @@ std::string GetWalletHelpString(bool showDebug)
     strUsage += HelpMessageOpt("-walletnotify=<cmd>", _("Execute command when a wallet transaction changes (%s in cmd is replaced by TxID)"));
     strUsage += HelpMessageOpt("-zapwallettxes=<mode>", _("Delete all wallet transactions and only recover those parts of the blockchain through -rescan on startup") +
                                " " + _("(1 = keep tx meta data e.g. account owner and payment request information, 2 = drop tx meta data)"));
-    strUsage += HelpMessageOpt("-avoidpartialspends", strprintf(_("When spending a coin, also spend the wallet's other coins on the same address, so none are left behind a public key the transaction reveals (default: %u)"), DEFAULT_AVOID_PARTIAL_SPENDS));
+    strUsage += HelpMessageOpt("-avoidpartialspends", strprintf(_("When spending a coin, also spend the wallet's other coins on the same address, so none are left behind a public key the transaction reveals; addresses with more than %u coins are left alone (default: %u)"), AVOID_PARTIAL_SPENDS_MAX_GROUP, DEFAULT_AVOID_PARTIAL_SPENDS));
     strUsage += HelpMessageOpt("-miningaddress=<address>", _("When getblocktemplate is called. It will create the coinbase transaction using this address(default: empty string)"));
 
     if (showDebug)

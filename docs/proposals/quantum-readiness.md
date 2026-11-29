@@ -59,7 +59,9 @@ value and for ownership tokens.
 1. **No partial spends by default (`-avoidpartialspends`, default on).**
    When the wallet spends a coin, it also spends every other coin it
    holds on the same address, so nothing is left behind the public key
-   the spend reveals. Coin control with a fixed input set is left alone.
+   the spend reveals. Coin control with a fixed input set is left alone,
+   and so is an address with more than 10 spendable coins (a mining or
+   pool payout address), where a sweep would make the transaction large.
    Cost: slightly larger transactions when an address holds several
    coins. It applies to RVN coin selection; asset coins on the same
    address are selected by the asset code and are not swept along (they
@@ -88,7 +90,13 @@ the same address; a warning in the GUI; detecting keys exposed by
 `signmessage` (the wallet would have to remember signing); a policy for
 wallets that share xpubs.
 
-Tests: test/functional/wallet_quantum_readiness.py.
+Tests: test/functional/wallet_quantum_readiness.py. Three upstream tests
+needed adjusting: rpc_blockchain.py (UTXO set "bogosize" shrinks because
+coinbases are P2PKH), wallet_basic.py (a hand-built transaction spending
+a now-larger P2PKH coinbase input needs a little more fee) and
+rpc_fundrawtransaction.py (runs its first node with
+`-avoidpartialspends=0`, because sweeping whole addresses changes which
+coins that node has left for the watch-only checks).
 
 ## A post-quantum signature soft fork: options
 

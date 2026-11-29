@@ -210,7 +210,7 @@ class WalletTest(RavenTestFramework):
         #4. check if recipient (node0) can list the zero value tx
         usp = self.nodes[1].listunspent()
         inputs = [{"txid":usp[0]['txid'], "vout":usp[0]['vout']}]
-        outputs = {self.nodes[1].getnewaddress(): 4999.998, self.nodes[0].getnewaddress(): 1111.11}
+        outputs = {self.nodes[1].getnewaddress(): 4999.997, self.nodes[0].getnewaddress(): 1111.11}  # P2PKH coinbase input: larger than P2PK, needs a bit more fee
 
         raw_tx = self.nodes[1].createrawtransaction(inputs, outputs)
         raw_tx = raw_tx.replace("c04fbbde19", "0000000000") #replace 1111.11 with 0.0 (int32)

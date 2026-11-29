@@ -18,6 +18,9 @@ def get_unspent(listunspent, amount):
 class RawTransactionsTest(RavenTestFramework):
     def set_test_params(self):
         self.num_nodes = 4
+        # node0 owns the coin that node3 watches; sweeping whole addresses (-avoidpartialspends) makes
+        # node0 run short of other coins and spend it before the watch-only checks
+        self.extra_args = [["-avoidpartialspends=0"], [], [], []]
         self.setup_clean_chain = True
 
     def setup_network(self, split=False):

@@ -2884,10 +2884,20 @@ bool CWallet::SelectCoins(const std::vector<COutput>& vAvailableCoins, const CAm
 
     // Spending a coin reveals the public key of its address. Spend the other coins on the same address
     // in the same transaction, so that nothing stays behind an exposed key.
+    // An address with more coins than AVOID_PARTIAL_SPENDS_MAX_GROUP (a mining or pool payout address,
+    // say) is left alone: sweeping it would make the transaction large and expensive.
     if (res && gArgs.GetBoolArg("-avoidpartialspends", DEFAULT_AVOID_PARTIAL_SPENDS)) {
+        std::map<CScript, size_t> mapScriptCoins;
+        for (const COutput& out : vCoins) {
+            if (out.fSpendable && out.fSafe)
+                mapScriptCoins[out.tx->tx->vout[out.i].scriptPubKey]++;
+        }
         std::set<CScript> setSelectedScripts;
-        for (const CInputCoin& coin : setCoinsRet)
-            setSelectedScripts.insert(coin.txout.scriptPubKey);
+        for (const CInputCoin& coin : setCoinsRet) {
+            auto it = mapScriptCoins.find(coin.txout.scriptPubKey);
+            if (it != mapScriptCoins.end() && it->second <= AVOID_PARTIAL_SPENDS_MAX_GROUP)
+                setSelectedScripts.insert(coin.txout.scriptPubKey);
+        }
         for (const COutput& out : vCoins) {
             if (!out.fSpendable || !out.fSafe)
                 continue;

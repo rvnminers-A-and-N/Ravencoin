@@ -69,6 +69,8 @@ static const bool DEFAULT_WALLET_REJECT_LONG_CHAINS = false;
 //! address, so that nothing is left behind a public key the spend has just revealed (quantum readiness,
 //! docs/proposals/quantum-readiness.md)
 static const bool DEFAULT_AVOID_PARTIAL_SPENDS = true;
+//! -avoidpartialspends only sweeps addresses with at most this many spendable coins
+static const size_t AVOID_PARTIAL_SPENDS_MAX_GROUP = 10;
 //! -txconfirmtarget default
 static const unsigned int DEFAULT_TX_CONFIRM_TARGET = 6;
 //! -walletrbf default
