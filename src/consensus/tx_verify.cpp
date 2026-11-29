@@ -139,7 +139,8 @@ unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& in
         const Coin& coin = inputs.AccessCoin(tx.vin[i].prevout);
         assert(!coin.IsSpent());
         const CTxOut &prevout = coin.out;
-        if (prevout.scriptPubKey.IsPayToScriptHash())
+        // Asset outputs on P2SH run their redeem script too, so its sigops count the same way
+        if (prevout.scriptPubKey.IsPayToScriptHash() || prevout.scriptPubKey.IsP2SHAssetScript())
             nSigOps += prevout.scriptPubKey.GetSigOpCount(tx.vin[i].scriptSig);
     }
     return nSigOps;
@@ -675,9 +676,27 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         i++;
         bool fIsAsset = false;
         int nType = 0;
+        int nScriptType = 0;
         bool fIsOwner = false;
-        if (txout.scriptPubKey.IsAssetScript(nType, fIsOwner))
+        if (txout.scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner))
             fIsAsset = true;
+
+        if (fIsAsset && nScriptType == TX_SCRIPTHASH) {
+            if (!AreP2SHAssetsAllowed())
+                return state.DoS(0, false, REJECT_INVALID, "bad-txns-p2sh-assets-not-active", false, "", tx.GetHash());
+
+            // Restricted assets stay off P2SH: freezing and qualifier tags are written against a key hash
+            // (null asset data: OP_RVN_ASSET <20 byte key hash> ...), so a P2SH holder could neither be
+            // tagged nor frozen by the issuer.
+            uint160 hashBytesUnused;
+            int nScriptTypeUnused = 0;
+            std::string strAssetName;
+            CAmount nAssetAmountUnused = 0;
+            if (!ParseAssetScript(txout.scriptPubKey, hashBytesUnused, nScriptTypeUnused, strAssetName, nAssetAmountUnused))
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-p2sh-asset-bad-script", false, "", tx.GetHash());
+            if (IsAssetNameAnRestricted(strAssetName))
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-p2sh-restricted-asset", false, "", tx.GetHash());
+        }
 
         if (assetCache) {
             if (fIsAsset && !AreAssetsDeployed())
@@ -868,8 +887,9 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         } else {
             for (auto out : tx.vout) {
                 int nType;
+                int nScriptType;
                 bool _isOwner;
-                if (out.scriptPubKey.IsAssetScript(nType, _isOwner)) {
+                if (out.scriptPubKey.IsAssetScript(nType, nScriptType, _isOwner)) {
                     if (nType != TX_TRANSFER_ASSET) {
                         return state.DoS(100, false, REJECT_INVALID, "bad-txns-bad-asset-transaction", false, "", tx.GetHash());
                     }
