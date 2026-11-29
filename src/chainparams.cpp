@@ -167,6 +167,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 1812844799; // UTC: Sat June 12 2027 23:59:59
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 1411; // Approx 70% of 2016
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 2016;
+        // PROTOTYPE: mineable assets (docs/proposals/mineable-assets.md). Never on main net (Jan 1 2100).
+        // Bit 12 is used by the P2AH proposal (PR #1283), bit 13 by p2sh_assets (rip-assets-p2sh).
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].bit = 14;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nStartTime = 4102444800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nOverrideRuleChangeActivationThreshold = 1714;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nOverrideMinerConfirmationWindow = 2016;
 
 
         // The best chain should have at least this much work
@@ -339,6 +346,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 1812844799; // UTC: Sat June 12 2027 23:59:59
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 1411; // Approx 70% of 2016
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 2016;
+        // PROTOTYPE: mineable assets (docs/proposals/mineable-assets.md). Never on testnet (Jan 1 2100).
+        // Bit 12 is used by the P2AH proposal (PR #1283), bit 13 by p2sh_assets (rip-assets-p2sh).
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].bit = 14;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nStartTime = 4102444800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nOverrideRuleChangeActivationThreshold = 1310;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
@@ -565,6 +579,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 400;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 500;
+        // PROTOTYPE: mineable assets (docs/proposals/mineable-assets.md). Regtest only.
+        // Bit 12 is used by the P2AH proposal (PR #1283), bit 13 by p2sh_assets (rip-assets-p2sh).
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].bit = 14;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MINEABLE_ASSETS].nOverrideMinerConfirmationWindow = 144;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");

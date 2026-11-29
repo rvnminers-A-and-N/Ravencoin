@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <assets/assets.h>
+#include <assets/mineable.h>
 #include <script/standard.h>
 #include <util.h>
 #include <validation.h>
@@ -380,7 +381,18 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
             return state.DoS(100, false, REJECT_INVALID, "bad-cb-length");
 
         if (AreCoinbaseCheckAssetsDeployed()) {
+            // PROTOTYPE: once mineable assets are active, transfers of "&" assets may appear in a coinbase;
+            // ConnectBlock checks them against the registered schedules (CheckCoinbaseMineableOutputs)
+            const bool fMineable = AreMineableAssetsDeployed();
             for (auto vout : tx.vout) {
+                if (fMineable && vout.scriptPubKey.IsTransferAsset()) {
+                    CAssetTransfer transfer;
+                    std::string strAddress;
+                    AssetType type;
+                    if (TransferAssetFromScript(vout.scriptPubKey, transfer, strAddress) &&
+                        IsAssetNameValid(transfer.strName, type) && type == AssetType::MINEABLE)
+                        continue;
+                }
                 if (vout.scriptPubKey.IsAssetScript() || vout.scriptPubKey.IsNullAsset()) {
                     return state.DoS(0, error("%s: coinbase contains asset transaction", __func__),
                                      REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");

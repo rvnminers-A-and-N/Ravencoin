@@ -5,6 +5,7 @@
 //#include <amount.h>
 //#include <base58.h>
 #include "assets/assets.h"
+#include "assets/mineable.h"
 #include "assets/assetdb.h"
 #include <map>
 #include "tinyformat.h"
@@ -3032,6 +3033,90 @@ UniValue purgesnapshot(const JSONRPCRequest& request)
     return NullUniValue;
 }
 
+/** PROTOTYPE: mineable assets (docs/proposals/mineable-assets.md) */
+UniValue mineableregistrationscript(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() < 4 || request.params.size() > 6)
+        throw std::runtime_error(
+            "mineableregistrationscript \"asset_name\" total per_block interval ( units fund_amount )\n"
+            "\nPROTOTYPE. Returns the OP_RETURN script of a mineable asset registration and what it costs.\n"
+            "A registration transaction must also spend the root's owner token (and send it on: where it goes\n"
+            "becomes the fund address) and burn the cost to the issue burn address.\n"
+            "\nArguments:\n"
+            "1. \"asset_name\"   (string, required) \"&\" + an existing root asset name\n"
+            "2. total          (numeric, required) total that will ever be mined\n"
+            "3. per_block      (numeric, required) amount created in each issuance block; total must be a multiple\n"
+            "4. interval       (numeric, required) an issuance block every interval blocks, 1-10080\n"
+            "5. units          (numeric, optional, default=0) decimals, 0-8\n"
+            "6. fund_amount    (numeric, optional, default=0) part of per_block that goes to the fund address\n"
+            "\nResult:\n"
+            "{\n"
+            "  \"script\": \"hex\",          (string) the OP_RETURN script\n"
+            "  \"data\": \"hex\",            (string) the pushed payload, for createrawtransaction's \"data\" key\n"
+            "  \"cost\": x.xxx,            (numeric) RVN to burn\n"
+            "  \"burn_address\": \"addr\",   (string)\n"
+            "  \"issuance_blocks\": n      (numeric)\n"
+            "}\n"
+            + HelpExampleCli("mineableregistrationscript", "\"&MYCOIN\" 21000000 100 10 0 10"));
+
+    CMineableAsset asset;
+    asset.strName = request.params[0].get_str();
+    asset.nUnits = request.params.size() > 4 ? request.params[4].get_int() : 0;
+    asset.nTotal = AmountFromValue(request.params[1]);
+    asset.nPerBlock = AmountFromValue(request.params[2]);
+    asset.nInterval = request.params[3].get_int();
+    asset.nFundAmount = request.params.size() > 5 ? AmountFromValue(request.params[5]) : 0;
+    std::string strError;
+    if (!asset.IsValid(strError))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
+
+    CScript script = asset.RegistrationScript();
+    CScript::const_iterator pc = script.begin() + 1;
+    opcodetype opcode;
+    std::vector<unsigned char> data;
+    script.GetOp(pc, opcode, data);
+
+    UniValue result(UniValue::VOBJ);
+    result.push_back(Pair("script", HexStr(script.begin(), script.end())));
+    result.push_back(Pair("data", HexStr(data.begin(), data.end())));
+    result.push_back(Pair("cost", ValueFromAmount(asset.RegistrationCost())));
+    result.push_back(Pair("burn_address", GetParams().IssueAssetBurnAddress()));
+    result.push_back(Pair("issuance_blocks", asset.IssuanceBlocks()));
+    return result;
+}
+
+UniValue getmineableasset(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() != 1)
+        throw std::runtime_error(
+            "getmineableasset \"asset_name\"\n"
+            "\nPROTOTYPE. Returns the registered schedule of a mineable asset.\n"
+            "\nResult:\n"
+            "{ name, total, per_block, interval, units, fund_amount, fund_address, start_height, last_height,\n"
+            "  issuance_blocks, registration_cost, max_mined_so_far, next_issuance_height }\n"
+            + HelpExampleCli("getmineableasset", "\"&MYCOIN\""));
+
+    LOCK(cs_main);
+    CMineableSchedule schedule;
+    if (!mineableRegistry.Get(request.params[0].get_str(), schedule))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "No mineable asset with that name");
+    return MineableScheduleToJSON(schedule, chainActive.Height());
+}
+
+UniValue listmineableassets(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() != 0)
+        throw std::runtime_error(
+            "listmineableassets\n"
+            "\nPROTOTYPE. Lists every registered mineable asset schedule (see getmineableasset).\n");
+
+    LOCK(cs_main);
+    UniValue result(UniValue::VARR);
+    for (const auto& item : mineableRegistry.mapSchedules)
+        result.push_back(MineableScheduleToJSON(item.second, chainActive.Height()));
+    return result;
+}
+
 static const CRPCCommand commands[] =
 { //  category    name                          actor (function)             argNames
   //  ----------- ------------------------      -----------------------      ----------
@@ -3076,6 +3161,9 @@ static const CRPCCommand commands[] =
 
     { "assets",   "getsnapshot",                &getsnapshot,                {"asset_name", "block_height"}},
     { "assets",   "purgesnapshot",              &purgesnapshot,              {"asset_name", "block_height"}},
+    { "assets",   "mineableregistrationscript", &mineableregistrationscript, {"asset_name", "total", "per_block", "interval", "units", "fund_amount"}},
+    { "assets",   "getmineableasset",           &getmineableasset,           {"asset_name"}},
+    { "assets",   "listmineableassets",         &listmineableassets,         {}},
 };
 
 void RegisterAssetRPCCommands(CRPCTable &t)

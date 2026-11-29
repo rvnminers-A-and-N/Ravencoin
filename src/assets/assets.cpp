@@ -272,6 +272,17 @@ bool IsAssetNameValid(const std::string& name, AssetType& assetType, std::string
 
         return ret;
     }
+    else if (name.size() > 1 && name[0] == '&')
+    {
+        // PROTOTYPE: mineable asset, "&" + a valid root name (issue #1120)
+        bool ret = name.size() <= MAX_NAME_LENGTH && IsRootNameValid(name.substr(1));
+        if (ret)
+            assetType = AssetType::MINEABLE;
+        else
+            error = "Invalid mineable asset name";
+
+        return ret;
+    }
     else
     {
         auto type = IsAssetNameASubasset(name) ? AssetType::SUB : AssetType::ROOT;
@@ -5332,6 +5343,11 @@ bool CheckNewAsset(const CNewAsset& asset, std::string& strError)
 
     if (IsAssetNameAnOwner(std::string(asset.strName))) {
         strError = _("Invalid parameters: asset_name can't have a '!' at the end of it. See help for more details.");
+        return false;
+    }
+
+    if (assetType == AssetType::MINEABLE) {
+        strError = _("Invalid parameter: mineable assets are created by a mineable registration, not by issue");
         return false;
     }
 

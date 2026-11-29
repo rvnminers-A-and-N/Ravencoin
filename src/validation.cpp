@@ -54,6 +54,7 @@
 #include <wallet/wallet.h>
 
 #include "assets/assets.h"
+#include "assets/mineable.h"
 #include "assets/assetdb.h"
 #include "base58.h"
 
@@ -668,6 +669,26 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             if (!Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissueAssets))
                 return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                              FormatStateMessage(state));
+        }
+
+        // PROTOTYPE: mineable asset registrations (docs/proposals/mineable-assets.md)
+        CMineableAsset mineableReg;
+        if (MineableRegistrationFromTx(tx, mineableReg)) {
+            if (!AreMineableAssetsDeployed())
+                return state.DoS(0, false, REJECT_NONSTANDARD, "mineable-assets-not-active");
+            CMineableSchedule schedule;
+            std::string strMineableError;
+            if (!CheckMineableRegistration(tx, view, GetCurrentAssetCache(), uint256(), schedule, strMineableError))
+                return state.DoS(100, false, REJECT_INVALID, strMineableError);
+            // One registration per name in the mempool
+            {
+                LOCK(pool.cs);
+                for (const auto& entry : pool.mapTx) {
+                    CMineableAsset other;
+                    if (MineableRegistrationFromTx(entry.GetTx(), other) && other.strName == mineableReg.strName)
+                        return state.DoS(0, false, REJECT_DUPLICATE, "mineable-registration-already-in-mempool");
+                }
+            }
         }
         /** RVN END */
 
@@ -1941,6 +1962,25 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         }
 
         /** RVN START */
+        // PROTOTYPE: undo a mineable asset registration (the schedule itself is removed in DisconnectTip)
+        {
+            CMineableAsset mineableReg;
+            if (assetsCache && !is_coinbase && MineableRegistrationFromTx(tx, mineableReg) && IsMineableActiveAfter(pindex->pprev)) {
+                CNewAsset asset(mineableReg.strName, 0, mineableReg.nUnits, 0, 0, "");
+                CMineableSchedule schedule;
+                std::string strFundAddress;
+                if (mineableRegistry.Get(mineableReg.strName, schedule)) {
+                    CTxDestination dest;
+                    if (ExtractDestination(schedule.fundScript, dest))
+                        strFundAddress = EncodeDestination(dest);
+                }
+                if (assetsCache->ContainsAsset(asset) && !assetsCache->RemoveNewAsset(asset, strFundAddress)) {
+                    error("%s : Failed to remove mineable asset %s", __func__, asset.strName);
+                    return DISCONNECT_FAILED;
+                }
+            }
+        }
+
         if (AreAssetsDeployed()) {
             if (assetsCache) {
                 if (tx.IsNewAsset()) {
@@ -2514,6 +2554,15 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
     std::set<CMessage> setMessages;
     std::vector<std::pair<std::string, CNullAssetTxData>> myNullAssetData;
+
+    // PROTOTYPE: mineable assets (docs/proposals/mineable-assets.md)
+    const bool fMineableActive = IsMineableActiveAfter(pindex->pprev);
+    if (fMineableActive) {
+        std::string strMineableError;
+        if (!CheckCoinbaseMineableOutputs(*block.vtx[0], pindex->nHeight, true, strMineableError))
+            return state.DoS(100, error("%s: %s", __func__, strMineableError), REJECT_INVALID, strMineableError);
+    }
+
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         const CTransaction &tx = *(block.vtx[i]);
@@ -2549,6 +2598,24 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     state.SetFailedTransaction(tx.GetHash());
                     return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                                  FormatStateMessage(state));
+                }
+
+                // PROTOTYPE: mineable asset registration
+                CMineableAsset mineableReg;
+                if (fMineableActive && MineableRegistrationFromTx(tx, mineableReg)) {
+                    CMineableSchedule schedule;
+                    std::string strMineableError;
+                    if (!CheckMineableRegistration(tx, view, assetsCache, block.GetHash(), schedule, strMineableError)) {
+                        state.SetFailedTransaction(tx.GetHash());
+                        return state.DoS(100, error("%s: %s", __func__, strMineableError), REJECT_INVALID, strMineableError);
+                    }
+                    if (assetsCache) {
+                        CNewAsset asset(schedule.asset.strName, 0, schedule.asset.nUnits, 0, 0, "");
+                        CTxDestination fundDest;
+                        ExtractDestination(schedule.fundScript, fundDest);
+                        if (!assetsCache->AddNewAsset(asset, EncodeDestination(fundDest), pindex->nHeight, block.GetHash()))
+                            return state.DoS(100, error("%s: failed to add mineable asset %s", __func__, asset.strName), REJECT_INVALID, "bad-mineable-add");
+                    }
                 }
             }
 
@@ -3151,6 +3218,15 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
 
         bool assetsFlushed = assetCache.Flush();
         assert(assetsFlushed);
+
+        // PROTOTYPE: forget mineable schedules registered by this block
+        if (IsMineableActiveAfter(pindexDelete->pprev)) {
+            for (const auto& ptx : block.vtx) {
+                CMineableAsset mineableReg;
+                if (!ptx->IsCoinBase() && MineableRegistrationFromTx(*ptx, mineableReg))
+                    mineableRegistry.Remove(mineableReg.strName);
+            }
+        }
     }
     LogPrint(BCLog::BENCH, "- Disconnect block: %.2fms\n", (GetTimeMicros() - nStart) * MILLI);
     // Write the chain state to disk, if necessary.
@@ -3335,6 +3411,30 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
         nTimeAssetsFlush = GetTimeMicros();
         bool assetFlushed = assetCache.Flush();
         assert(assetFlushed);
+
+        // PROTOTYPE: remember mineable schedules registered by this block (validated in ConnectBlock)
+        if (IsMineableActiveAfter(pindexNew->pprev)) {
+            for (const auto& ptx : blockConnecting.vtx) {
+                CMineableAsset mineableReg;
+                if (ptx->IsCoinBase() || !MineableRegistrationFromTx(*ptx, mineableReg))
+                    continue;
+                // The inputs are spent now; rebuild the schedule from the transaction itself
+                CMineableSchedule schedule;
+                schedule.asset = mineableReg;
+                const std::string strOwner = mineableReg.strName.substr(1) + OWNER_TAG;
+                for (const CTxOut& out : ptx->vout) {
+                    CAssetTransfer transfer;
+                    std::string strAddress;
+                    if (TransferAssetFromScript(out.scriptPubKey, transfer, strAddress) && transfer.strName == strOwner) {
+                        schedule.fundScript = GetScriptForDestination(DecodeDestination(strAddress));
+                        break;
+                    }
+                }
+                schedule.nStartHeight = pindexNew->nHeight;
+                schedule.registrationBlock = pindexNew->GetBlockHash();
+                mineableRegistry.Add(schedule);
+            }
+        }
         int64_t nTimeAssetFlushFinished = GetTimeMicros(); nTimeAssetFlush += nTimeAssetFlushFinished - nTimeAssetsFlush;
         LogPrint(BCLog::BENCH, "  - Flush Assets: %.2fms [%.2fs (%.2fms/blk)]\n", (nTimeAssetFlushFinished - nTimeAssetsFlush) * MILLI, nTimeAssetFlush * MICRO, nTimeAssetFlush * MILLI / nBlocksTotal);
         /** RVN END */

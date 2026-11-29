@@ -46,6 +46,7 @@
 #include "utilmoneystr.h"
 #include "validationinterface.h"
 #include "assets/assets.h"
+#include "assets/mineable.h"
 #include "assets/assetdb.h"
 #include "assets/snapshotrequestdb.h"
 #ifdef ENABLE_WALLET
@@ -1732,6 +1733,12 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                         break;
                     }
                     assert(chainActive.Tip() != nullptr);
+                }
+
+                // PROTOTYPE: mineable asset schedules (needs the chain tip to drop stale entries)
+                if (!mineableRegistry.Load()) {
+                    strLoadError = _("Failed to load mineable asset schedules");
+                    break;
                 }
 
                 if (!fReset) {
