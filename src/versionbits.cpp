@@ -42,6 +42,10 @@ const struct VBDeploymentInfo VersionBitsDeploymentInfo[Consensus::MAX_VERSION_B
     {
         /*.name =*/ "p2sh_assets",
         /*.gbt_force =*/ true,
+    },
+    {
+        /*.name =*/ "assets_v2",
+        /*.gbt_force =*/ true,
     }
 };
 

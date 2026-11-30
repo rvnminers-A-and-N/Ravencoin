@@ -5954,6 +5954,12 @@ bool AreP2SHAssetsAllowed()
     return VersionBitsTipState(GetParams().GetConsensus(), Consensus::DEPLOYMENT_P2SH_ASSETS) == THRESHOLD_ACTIVE;
 }
 
+bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev)
+{
+    LOCK(cs_main);
+    return VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache) == THRESHOLD_ACTIVE;
+}
+
 CAssetsCache* GetCurrentAssetCache()
 {
     return passets;
