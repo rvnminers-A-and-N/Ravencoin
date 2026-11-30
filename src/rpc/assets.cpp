@@ -2331,16 +2331,16 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
         throw std::runtime_error(
                 "issuequalifierasset \"asset_name\" qty \"( to_address )\" \"( change_address )\" ( has_ipfs ) \"( ipfs_hash )\"\n"
                 + RestrictedActivationWarning() +
-                "\nIssue an qualifier or sub qualifier asset\n"
+                "\nIssue a qualifier or sub qualifier asset\n"
                 "If the '#' character isn't added, it will be added automatically\n"
-                "Amount is a number between 1 and 10\n"
+                "qty must be a whole number from 1 to 10, inclusive\n"
                 "Asset name must not conflict with any existing asset.\n"
                 "Unit is always set to Zero (0) for qualifier assets\n"
                 "Reissuable is always set to false for qualifier assets\n"
 
                 "\nArguments:\n"
                 "1. \"asset_name\"            (string, required) a unique name\n"
-                "2. \"qty\"                   (numeric, optional, default=1) the number of units to be issued\n"
+                "2. \"qty\"                   (numeric, optional, default=1) the number of units to be issued, from 1 to 10\n"
                 "3. \"to_address\"            (string), optional, default=\"\"), address asset will be sent to, if it is empty, address will be generated for you\n"
                 "4. \"change_address\"        (string), optional, default=\"\"), address the the rvn change will be sent to, if it is empty, change address will be generated for you\n"
                 "5. \"has_ipfs\"              (boolean, optional, default=false), whether ipfs hash is going to be added to the asset\n"
@@ -2350,12 +2350,12 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
                 "\"txid\"                     (string) The transaction id\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000")
-                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 1000 \"myaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000 \"myaddress\" \"changeaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 1000 \"myaddress\" \"changeaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000 \"myaddress\" \"changeaddress\" true QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E")
-                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME/SUB_QUALIFIER\" 1000 \"myaddress\" \"changeaddress\"")
+                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 5")
+                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 5 \"myaddress\"")
+                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 5 \"myaddress\" \"changeaddress\"")
+                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 5 \"myaddress\" \"changeaddress\"")
+                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 5 \"myaddress\" \"changeaddress\" true \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
+                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME/#SUB_QUALIFIER\" 5 \"myaddress\" \"changeaddress\"")
                 + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\"")
         );
 
@@ -2392,7 +2392,7 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
         nAmount = AmountFromValue(request.params[1]);
 
     if (nAmount < QUALIFIER_ASSET_MIN_AMOUNT || nAmount > QUALIFIER_ASSET_MAX_AMOUNT) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameters for issuing a qualifier asset. Amount must be between 1 and 10"));
+        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameters for issuing a qualifier asset. qty must be from 1 to 10, inclusive"));
     }
 
     std::string address = "";

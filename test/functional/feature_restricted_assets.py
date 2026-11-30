@@ -197,7 +197,9 @@ class RestrictedAssetsTest(RavenTestFramework):
         has_ipfs = True
         ipfs_hash = "QmacSRmrkVmvJfbCpmU6pK72furJ8E8fbKHindrLxmYMQo"
 
-        assert_raises_rpc_error(None, "Amount must be between 1 and 10", n0.issuequalifierasset, asset_name, 0)
+        assert_raises_rpc_error(None, "qty must be from 1 to 10, inclusive", n0.issuequalifierasset, asset_name, 0)
+        assert_raises_rpc_error(None, "qty must be from 1 to 10, inclusive", n0.issuequalifierasset, asset_name, 11)
+        assert "1000" not in n0.help("issuequalifierasset")
         assert_raises_rpc_error(None, "Invalid Raven address", n0.issuequalifierasset, asset_name, qty, "garbageaddress")
         assert_raises_rpc_error(None, "Invalid Raven address", n0.issuequalifierasset, asset_name, qty, to_address, "gargabechangeaddress")
         assert_raises_rpc_error(None, "ipfs_hash must be 46 characters", n0.issuequalifierasset, asset_name, qty, to_address, change_address, True)
