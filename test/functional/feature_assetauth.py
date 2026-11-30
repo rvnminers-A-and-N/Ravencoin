@@ -42,7 +42,7 @@ class AssetAuthTest(RavenTestFramework):
         n0.generate(431)
         self.sync_all()
         assert_equal("active", n0.getblockchaininfo()['bip9_softforks']['assets']['status'])
-        assert_equal("active", n0.getblockchaininfo()['bip9_softforks']['assetauth']['status'])
+        assert_equal("active", n0.getblockchaininfo()['bip9_softforks']['assets_v2']['status'])
 
     def test_create_address(self):
         self.log.info("Testing createassetauthaddress...")

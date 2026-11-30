@@ -279,7 +279,7 @@ class AssetAuthStressTest(RavenTestFramework):
         n0 = self.nodes[0]
         info = n0.getblockchaininfo()
         assets_status = info['bip9_softforks']['assets']['status']
-        auth_status = info['bip9_softforks']['assetauth']['status']
+        auth_status = info['bip9_softforks']['assets_v2']['status']
         restricted_status = info['bip9_softforks']['messaging_restricted']['status']
         if (assets_status == "active" and auth_status == "active"
                 and restricted_status == "active"):
@@ -292,7 +292,7 @@ class AssetAuthStressTest(RavenTestFramework):
             self.sync_all()
         info = n0.getblockchaininfo()
         assert_equal("active", info['bip9_softforks']['assets']['status'])
-        assert_equal("active", info['bip9_softforks']['assetauth']['status'])
+        assert_equal("active", info['bip9_softforks']['assets_v2']['status'])
         assert_equal("active", info['bip9_softforks']['messaging_restricted']['status'])
 
     def stress_simple_spend(self):

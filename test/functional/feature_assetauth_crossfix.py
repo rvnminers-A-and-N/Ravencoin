@@ -18,7 +18,7 @@ class CrossFixTest(RavenTestFramework):
         self.sync_all()
         info = n0.getblockchaininfo()
         assert_equal("active", info['bip9_softforks']['assets']['status'])
-        assert_equal("active", info['bip9_softforks']['assetauth']['status'])
+        assert_equal("active", info['bip9_softforks']['assets_v2']['status'])
         n0.sendtoaddress(self.nodes[1].getnewaddress(), 6000)
         n0.generate(10)
         self.sync_all()
@@ -32,6 +32,8 @@ class CrossFixTest(RavenTestFramework):
         # Single-node scope: propagation noise is irrelevant to the
         # history-dependence assertion being made here.
         n0 = self.nodes[0]
+        n0.issue("DETW", 1)
+        n0.generate(1)
         p2ah = n0.addassetauthaddress(1, ["DETW!"])['address']
 
         n0.sendtoaddress(p2ah, 0.5)
@@ -43,7 +45,7 @@ class CrossFixTest(RavenTestFramework):
         # history-dependence experiment
         n0.setnetworkactive(False)
         n0.invalidateblock(n0.getblockhash(201))
-        st_inv = n0.getblockchaininfo()['bip9_softforks']['assetauth']['status']
+        st_inv = n0.getblockchaininfo()['bip9_softforks']['assets_v2']['status']
         acc_inv, err_inv = None, None
         try:
             tx = n0.sendtoaddress(p2ah, 0.25)
@@ -69,7 +71,7 @@ class CrossFixTest(RavenTestFramework):
         n0.reconsiderblock(blk_active_era)
         print("T-X1DBG post-reconsider n0:", n0.getbestblockhash()[:12], n0.getblockcount(),
               "n1:", self.nodes[1].getbestblockhash()[:12], self.nodes[1].getblockcount())
-        st_back = n0.getblockchaininfo()['bip9_softforks']['assetauth']['status']
+        st_back = n0.getblockchaininfo()['bip9_softforks']['assets_v2']['status']
         assert_equal("active", st_back)
         n0.generate(2)
         print("T-X1DBG post-generate n0:", n0.getbestblockhash()[:12], n0.getblockcount(),
@@ -145,7 +147,7 @@ class CrossFixTest(RavenTestFramework):
         x1 = n0.addassetauthaddress(1, ["KRA!"])['address']
         x2 = n0.addassetauthaddress(1, ["KRB!", "KRA!"])['address']
         tgt = n0.addassetauthaddress(2, ["LKA!", "LKB!"])['address']
-        n0.transfer("KRA!", 1, x1)   # single KRA! token deposited at x1
+        assert_raises_rpc_error(None, "lock it for ever", n0.transfer, "KRA!", 1, x1)
         n0.transfer("LKA!", 1, x2)   # LKB!? only one token each:
         n0.transfer("LKB!", 1, x2)
         n0.transfer("OVFB", 20, tgt)
@@ -271,7 +273,7 @@ class CrossFixTest(RavenTestFramework):
             assert "SIGHASH_ALL" in msg, "unexpected signer error: %s" % msg
 
         # ALL completes and is accepted by consensus end-to-end
-        res_all = n0.signrawtransaction(raw_unsigned, prevtxs, None, "ALL")
+        res_all = n0.signrawtransaction(raw_unsigned, prevtxs, None, "ALL", True)
         assert res_all['complete'], res_all.get('errors')
         sent = n0.sendrawtransaction(res_all['hex'])
         n0.generate(1)

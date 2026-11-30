@@ -22,7 +22,7 @@ class AssetAuthFixesTest(RavenTestFramework):
         self.sync_all()
         info = n0.getblockchaininfo()
         assert_equal("active", info['bip9_softforks']['assets']['status'])
-        assert_equal("active", info['bip9_softforks']['assetauth']['status'])
+        assert_equal("active", info['bip9_softforks']['assets_v2']['status'])
         for i in (1, 2):
             n0.sendtoaddress(self.nodes[i].getnewaddress(), 6000)
         n0.generate(10)
@@ -38,27 +38,17 @@ class AssetAuthFixesTest(RavenTestFramework):
 
         # self-cycle: P2AH address whose own preimage names CYCA!, holding CYCA!
         x = n0.addassetauthaddress(1, ["CYCA!"])['address']
-        n0.transfer("CYCA!", 1, x)
-        n0.generate(1)
-        self.sync_all()
-        try:
-            n0.spendassetauth(x, {n0.getnewaddress(): 1})
-            # If it unexpectedly succeeds that is fine too - it must NOT crash
-        except Exception:
-            pass
+        # the wallet refuses to lock the token into its own address
+        assert_raises_rpc_error(None, "lock it for ever", n0.transfer, "CYCA!", 1, x)
         n0.ping()  # raises if the node died
 
         # cross-cycle: X(pre CYCX!) holds CYCY!, Y(pre CYCY!) holds CYCX!
         xx = n0.addassetauthaddress(1, ["CYCX!"])['address']
         yy = n0.addassetauthaddress(1, ["CYCY!"])['address']
         n0.transfer("CYCY!", 1, xx)
-        n0.transfer("CYCX!", 1, yy)
         n0.generate(1)
         self.sync_all()
-        try:
-            n0.spendassetauth(xx, {n0.getnewaddress(): 1})
-        except Exception:
-            pass
+        assert_raises_rpc_error(None, "lock it for ever", n0.transfer, "CYCX!", 1, yy)
         n0.ping()
         print("T1 cycle safety: OK")
 
@@ -104,9 +94,6 @@ class AssetAuthFixesTest(RavenTestFramework):
         self.sync_all()
 
         p2ah = n0.addassetauthaddress(1, ["QTFW!"])['address']
-        n0.transfer("QTFW!", 1, p2ah)
-        n0.generate(1)
-        self.sync_all()
 
         # P2AH addresses use typed null-data; tagging must succeed after assetauth is active
         n0.addtagtoaddress("#QTFX", p2ah)
@@ -121,6 +108,8 @@ class AssetAuthFixesTest(RavenTestFramework):
         n0, n2 = self.nodes[0], self.nodes[2]
 
         # Direct P2AH RVN output
+        n0.issue("AIXW", 1)
+        n0.generate(1)
         p2ah = n0.addassetauthaddress(1, ["AIXW!"])['address']
         fund_txid = n0.sendtoaddress(p2ah, 1.23)
         n0.generate(1)

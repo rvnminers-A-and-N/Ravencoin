@@ -55,10 +55,12 @@ class P2SHAssetsTest(RavenTestFramework):
         self.num_nodes = 3
         self.p2sh_start = int(time.time()) + 3600
         vb = "-vbparams=p2sh_assets:%d:999999999999" % self.p2sh_start
+        # assets_v2 lifts the refusal of restricted assets on P2SH (see feature_p2ah.py)
+        v2 = "-vbparams=assets_v2:%d:%d" % (NEVER, NEVER + 1)
         self.extra_args = [
-            ["-assetindex", "-addressindex", "-acceptnonstdtxn=0", vb],
-            ["-assetindex", vb],
-            ["-assetindex", "-vbparams=p2sh_assets:%d:%d" % (NEVER, NEVER + 1)],
+            ["-assetindex", "-addressindex", "-acceptnonstdtxn=0", vb, v2],
+            ["-assetindex", vb, v2],
+            ["-assetindex", "-vbparams=p2sh_assets:%d:%d" % (NEVER, NEVER + 1), v2],
         ]
 
     def p2sh_status(self, node):

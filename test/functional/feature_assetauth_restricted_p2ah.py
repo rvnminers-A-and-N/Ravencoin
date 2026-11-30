@@ -21,7 +21,7 @@ class AssetAuthRestrictedP2AHTest(RavenTestFramework):
         info = n0.getblockchaininfo()
         assert_equal("active", info['bip9_softforks']['assets']['status'])
         assert_equal("active", info['bip9_softforks']['messaging_restricted']['status'])
-        assert_equal("active", info['bip9_softforks']['assetauth']['status'])
+        assert_equal("active", info['bip9_softforks']['assets_v2']['status'])
         n0.sendtoaddress(self.nodes[1].getnewaddress(), 6000)
         n0.generate(10)
         self.sync_all()
@@ -47,9 +47,6 @@ class AssetAuthRestrictedP2AHTest(RavenTestFramework):
         self.sync_all()
 
         p2ah = n0.addassetauthaddress(1, [base + "!"])['address']
-        n0.transfer(base + "!", 1, p2ah)
-        n0.generate(1)
-        self.sync_all()
 
         # Typed null-data: tag the P2AH custody address
         n0.addtagtoaddress(qual, p2ah)
@@ -88,9 +85,6 @@ class AssetAuthRestrictedP2AHTest(RavenTestFramework):
         self.sync_all()
 
         p2ah = n0.addassetauthaddress(1, [base + "!"])['address']
-        n0.transfer(base + "!", 1, p2ah)
-        n0.generate(1)
-        self.sync_all()
 
         assert_raises_rpc_error(-8, None, n0.transfer, restricted, 10, p2ah)
         print("R2 untagged P2AH rejected by verifier: OK")
