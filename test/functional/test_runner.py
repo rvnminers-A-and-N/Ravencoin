@@ -126,6 +126,7 @@ BASE_SCRIPTS= [
     'wallet_import_with_label.py',
     'wallet_mnemonic_rescan.py',
     'wallet_consolidate.py',
+    'wallet_sweep.py',
     'wallet_removewatchonly.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 5s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'wallet_listtransactions.py',
