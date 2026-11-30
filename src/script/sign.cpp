@@ -106,7 +106,7 @@ static bool SignStep(const BaseSignatureCreator& creator, const CScript& scriptP
         }
         // Asset data can be appended to a P2AH (pay-to-asset-hash) base script as well as a
         // P2PKH base script. P2AH-based asset scripts are satisfied by the preimage, not a key
-        if (scriptPubKey.IsAssetAuthScript()) {
+        if (whichScriptTypeRet == TX_ASSET_AUTH && sigversion == SIGVERSION_BASE) {
             std::vector<unsigned char> vchPreimage;
             if (creator.KeyStore().GetAssetAuthPreimage(uint160(vSolutions[0]), vchPreimage)) {
                 ret.push_back(vchPreimage);
@@ -121,7 +121,10 @@ static bool SignStep(const BaseSignatureCreator& creator, const CScript& scriptP
     case TX_ASSET_AUTH: {
         // Pay-to-asset-hash: the "signature" is the preimage that hashes to the
         // committed value. The actual authorization (owner asset movement) is
-        // enforced by consensus, not by this script
+        // enforced by consensus, not by this script. In a witness script it would be
+        // a plain hash lock over public data, so never satisfy it there
+        if (sigversion != SIGVERSION_BASE)
+            return false;
         std::vector<unsigned char> vchPreimage;
         if (creator.KeyStore().GetAssetAuthPreimage(uint160(vSolutions[0]), vchPreimage)) {
             ret.push_back(vchPreimage);
@@ -212,7 +215,8 @@ bool ProduceSignature(const BaseSignatureCreator& creator, const CScript& fromPu
         // the final scriptSig is the signatures from that
         // and then the serialized subscript:
         script = subscript = CScript(result[0].begin(), result[0].end());
-        solved = solved && SignStep(creator, script, result, whichType, whichScriptType, SIGVERSION_BASE) && whichType != TX_SCRIPTHASH;
+        solved = solved && SignStep(creator, script, result, whichType, whichScriptType, SIGVERSION_BASE) && whichType != TX_SCRIPTHASH &&
+                 !subscript.IsAssetAuthScript(); // P2AH inside P2SH is a plain hash lock, not P2AH
         P2SH = true;
     }
 
@@ -222,7 +226,8 @@ bool ProduceSignature(const BaseSignatureCreator& creator, const CScript& fromPu
         // the final scriptSig is the signatures from that
         // and then the serialized subscript:
         script = subscript = CScript(result[0].begin(), result[0].end());
-        solved = solved && SignStep(creator, script, result, whichType, whichScriptType, SIGVERSION_BASE) && whichType != TX_SCRIPTHASH;
+        solved = solved && SignStep(creator, script, result, whichType, whichScriptType, SIGVERSION_BASE) && whichType != TX_SCRIPTHASH &&
+                 !subscript.IsAssetAuthScript(); // P2AH inside P2SH is a plain hash lock, not P2AH
         P2SH = true;
     }
 

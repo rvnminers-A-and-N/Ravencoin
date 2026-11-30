@@ -80,12 +80,8 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, txnouttype& 
         return false;
     else if (!witnessEnabled && (whichType == TX_WITNESS_V0_KEYHASH || whichType == TX_WITNESS_V0_SCRIPTHASH))
         return false;
-    // Pay-to-asset-hash (P2AH) outputs are only standard once the deployment is active
-    else if (whichType == TX_ASSET_AUTH && !AreAssetAuthDeployed())
-        return false;
-    // Asset data appended to a P2AH base script is also only standard once active
-    else if ((whichType == TX_TRANSFER_ASSET || whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET) &&
-             scriptPubKey.IsAssetAuthScript())
+    // Pay-to-asset-hash (P2AH) outputs, with or without asset data, are only standard once active
+    else if (whichType == TX_ASSET_AUTH || scriptType == TX_ASSET_AUTH)
         return AreAssetAuthDeployed();
     else if ((whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET || whichType == TX_TRANSFER_ASSET) &&
              scriptType != TX_PUBKEYHASH && scriptType != TX_SCRIPTHASH)
@@ -216,14 +212,15 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                 return false;
             }
         }
-        else if (whichType == TX_ASSET_AUTH ||
-                 (prevScript.IsAssetAuthScript() &&
-                  (whichType == TX_TRANSFER_ASSET || whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET)))
+        else if (whichType == TX_ASSET_AUTH || scriptType == TX_ASSET_AUTH)
         {
-            // Pay-to-asset-hash (P2AH) inputs are only standard once the deployment is
-            // active, and the scriptSig must be a single push of the preimage
-            if (!AreAssetAuthDeployed())
-                return false;
+            // Before activation: as before P2AH (the bare base was nonstandard, asset data after it was not)
+            if (!AreAssetAuthDeployed()) {
+                if (whichType == TX_ASSET_AUTH)
+                    return false;
+                continue;
+            }
+            // The scriptSig must be a single push of the preimage
             if (tx.vin[i].scriptSig.size() > MAX_SCRIPT_ELEMENT_SIZE + 3)
                 return false;
             if (!tx.vin[i].scriptSig.IsPushOnly())

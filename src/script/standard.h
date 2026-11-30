@@ -128,6 +128,15 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, txnouttype& script
 bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet);
 
 /**
+ * The same, for code whose result depends on when the output was created (consensus, asset database,
+ * address index): with fAssetAuth false the script is read the way it was before assets_v2, where a P2AH
+ * base is a nonstandard hash lock (no destination), asset data after it is credited to bytes 3-22 as a key
+ * hash, and typed null asset data is not recognised. The two argument form reads the script by its shape and
+ * is for display, wallet and policy code.
+ */
+bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet, bool fAssetAuth);
+
+/**
  * Parse a standard scriptPubKey with one or more destination addresses. For
  * multisig scripts, this populates the addressRet vector with the pubkey IDs
  * and nRequiredRet with the n required to spend. For other destinations,

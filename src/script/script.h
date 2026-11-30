@@ -678,9 +678,9 @@ public:
     bool IsNullAssetTxDataScript() const;
     bool IsNullAssetVerifierTxDataScript() const;
     bool IsNullGlobalRestrictionAssetTxDataScript() const;
-    /** Pay-to-asset-hash (P2AH): exact 25 byte base script that commits to a hash of owner asset names */
+    /** Pay-to-asset-hash (P2AH): the exact 25 byte base script, which commits to a set of asset names */
     bool IsPayToAssetAuthHash() const;
-    /** Pay-to-asset-hash base script with or without asset transfer data appended after it */
+    /** The P2AH base script alone, or followed by a valid asset script (and nothing else) */
     bool IsAssetAuthScript() const;
     /** RVN END */
 

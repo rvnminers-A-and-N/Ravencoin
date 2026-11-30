@@ -97,7 +97,8 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, txnouttype& script
             vSolutionsRet.push_back(hashBytes);
             return true;
         }
-        // TX_PUBKEYHASH, or TX_NONSTANDARD: any other 25 bytes before the asset data. Consensus still
+        // TX_PUBKEYHASH, TX_ASSET_AUTH (a P2AH base), or TX_NONSTANDARD: any other 25 bytes before the
+        // asset data. Consensus still
         // credits bytes 3-22 of such a script as a key hash (ExtractDestination is used by the asset
         // database), so the solution is the same; IsStandard, IsMine and the address index look at
         // scriptTypeRet and refuse or skip the TX_NONSTANDARD case.
@@ -240,6 +241,11 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, txnouttype& script
 
 bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
 {
+    return ExtractDestination(scriptPubKey, addressRet, true);
+}
+
+bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet, bool fAssetAuth)
+{
     std::vector<valtype> vSolutions;
     txnouttype whichType;
     txnouttype scriptType;
@@ -267,12 +273,14 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
         return true;
     /** RVN START */
     } else if (whichType == TX_ASSET_AUTH) {
+        if (!fAssetAuth)
+            return false;
         addressRet = CAssetAuthID(uint160(vSolutions[0]));
         return true;
     } else if (whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET || whichType == TX_TRANSFER_ASSET) {
         if (scriptType == TX_SCRIPTHASH) {
             addressRet = CScriptID(uint160(vSolutions[0]));
-        } else if (scriptPubKey.IsAssetAuthScript()) {
+        } else if (scriptType == TX_ASSET_AUTH && fAssetAuth) {
             // Asset data appended to a P2AH base script: asset balances at P2AH addresses
             // are tracked under the P2AH address
             addressRet = CAssetAuthID(uint160(vSolutions[0]));

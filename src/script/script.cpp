@@ -228,6 +228,14 @@ bool CScript::IsPayToScriptHash() const
 }
 
 /** RVN START */
+/** Does the script start with the 25 byte P2AH base: OP_DUP OP_HASH160 <20 bytes> OP_EQUAL OP_NIP ? */
+static bool HasAssetAuthPrefix(const CScript& script)
+{
+    return script.size() >= 25 &&
+           script[0] == OP_DUP && script[1] == OP_HASH160 && script[2] == 0x14 &&
+           script[23] == OP_EQUAL && script[24] == OP_NIP;
+}
+
 bool CScript::IsAssetScript() const
 {
     int nType = 0;
@@ -258,9 +266,12 @@ bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& n
     //    nScriptType = TX_SCRIPTHASH. These outputs are only valid once DEPLOYMENT_P2SH_ASSETS is
     //    active; the activation check is done in Consensus::CheckTxAssets.
     // 2. Legacy form: OP_RVN_ASSET at byte 25. Consensus accepts any 25 bytes in front of it, exactly as
-    //    before. nScriptType = TX_PUBKEYHASH when those 25 bytes are a P2PKH script, otherwise
-    //    TX_NONSTANDARD (the asset is still recognised; only policy, wallet and indexes treat it
-    //    differently).
+    //    before. nScriptType = TX_PUBKEYHASH when those 25 bytes are a P2PKH script, TX_ASSET_AUTH
+    //    when they are a P2AH base (OP_DUP OP_HASH160 <20 bytes> OP_EQUAL OP_NIP, see
+    //    docs/proposals/p2ah.md), otherwise TX_NONSTANDARD (the asset is still recognised; only
+    //    policy, wallet and indexes treat it differently). TX_ASSET_AUTH is a statement about the
+    //    bytes only: whether the P2AH rules apply to an output depends on the height it was created
+    //    at (IsAssetAuthCoin); before assets_v2 such an output is what it always was.
     //
     // The P2SH form is tried first; if it does not parse, the legacy form is tried, so every script that
     // older versions recognise as an asset is still recognised with the same type and data offset.
@@ -279,7 +290,10 @@ bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& n
             if (index > 0) {
                 bool fP2PKHPrefix = (*this)[0] == OP_DUP && (*this)[1] == OP_HASH160 && (*this)[2] == 0x14 &&
                                     (*this)[23] == OP_EQUALVERIFY && (*this)[24] == OP_CHECKSIG;
-                nScriptType = fP2PKHPrefix ? TX_PUBKEYHASH : TX_NONSTANDARD;
+                if (fP2PKHPrefix)
+                    nScriptType = TX_PUBKEYHASH;
+                else if (HasAssetAuthPrefix(*this))
+                    nScriptType = TX_ASSET_AUTH;
             }
         }
 
@@ -394,28 +408,20 @@ bool CScript::IsNullAssetVerifierTxDataScript() const
 
 bool CScript::IsPayToAssetAuthHash() const
 {
-    // Extra-fast test for pay-to-asset-hash (P2AH) CScripts:
-    // The base script is exactly 25 bytes so that asset transfer data can be
-    // appended after it the same way it is appended to P2PKH scripts (the
-    // asset parsing code expects OP_RVN_ASSET at index 25).
-    return (this->size() == 25 &&
-            (*this)[0] == OP_DUP &&
-            (*this)[1] == OP_HASH160 &&
-            (*this)[2] == 0x14 &&
-            (*this)[23] == OP_EQUAL &&
-            (*this)[24] == OP_NIP);
+    // The base script is exactly 25 bytes, so asset data can follow it the way it follows a P2PKH script
+    return this->size() == 25 && HasAssetAuthPrefix(*this);
 }
 
 bool CScript::IsAssetAuthScript() const
 {
-    // A P2AH script with or without asset transfer data appended after the
-    // 25 byte base script
-    return (this->size() >= 25 &&
-            (*this)[0] == OP_DUP &&
-            (*this)[1] == OP_HASH160 &&
-            (*this)[2] == 0x14 &&
-            (*this)[23] == OP_EQUAL &&
-            (*this)[24] == OP_NIP);
+    if (IsPayToAssetAuthHash())
+        return true;
+
+    // Base followed by a recognised asset script. Anything else after the base is not P2AH.
+    int nType = 0;
+    int nScriptType = 0;
+    bool fIsOwner = false;
+    return IsAssetScript(nType, nScriptType, fIsOwner) && nScriptType == TX_ASSET_AUTH;
 }
 /** RVN END */
 
