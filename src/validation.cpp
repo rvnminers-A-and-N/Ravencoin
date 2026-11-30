@@ -1901,30 +1901,14 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                         std::string assetName;
                         CAmount assetAmount;
                         uint160 hashBytes;
-                        int nScriptType;
 
-                        if (ParseAssetScript(out.scriptPubKey, hashBytes, nScriptType, assetName, assetAmount)) {
+                        const int addressType = GetAssetAddressIndexType(out, fAssetAuth, hashBytes, assetName, assetAmount);
+                        if (addressType > 0) {
+                            // undo receiving activity
+                            addressIndex.push_back(std::make_pair(CAddressIndexKey(addressType, hashBytes, assetName, pindex->nHeight, i, hash, k, false), assetAmount));
 
-                            if (nScriptType == TX_PUBKEYHASH) {
-//                                std::cout << "ConnectBlock(): pushing assets onto addressIndex: " << "1" << ", " << hashBytes.GetHex() << ", " << assetName << ", " << pindex->nHeight
-//                                      << ", " << i << ", " << hash.GetHex() << ", " << k << ", " << "true" << ", " << assetAmount << std::endl;
-
-                                // undo receiving activity
-                                addressIndex.push_back(std::make_pair(
-                                        CAddressIndexKey(1, hashBytes, assetName, pindex->nHeight, i, hash, k,
-                                                         false), assetAmount));
-
-                                // undo unspent index
-                                addressUnspentIndex.push_back(
-                                        std::make_pair(CAddressUnspentKey(1, hashBytes, assetName, hash, k),
-                                                       CAddressUnspentValue()));
-                            } else if (nScriptType == TX_SCRIPTHASH) {
-                                // undo receiving activity
-                                addressIndex.push_back(std::make_pair(CAddressIndexKey(2, hashBytes, assetName, pindex->nHeight, i, hash, k, false), assetAmount));
-
-                                // undo unspent index
-                                addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(2, hashBytes, assetName, hash, k), CAddressUnspentValue()));
-                            }
+                            // undo unspent index
+                            addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(addressType, hashBytes, assetName, hash, k), CAddressUnspentValue()));
                         } else {
                             continue;
                         }
@@ -2240,31 +2224,14 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                             std::string assetName;
                             CAmount assetAmount;
                             uint160 hashBytes;
-                            int nScriptType;
 
-                            if (ParseAssetScript(prevout.scriptPubKey, hashBytes, nScriptType, assetName, assetAmount)) {
-                                if (nScriptType == TX_PUBKEYHASH) {
-//                                std::cout << "ConnectBlock(): pushing assets onto addressIndex: " << "1" << ", " << hashBytes.GetHex() << ", " << assetName << ", " << pindex->nHeight
-//                                          << ", " << i << ", " << hash.GetHex() << ", " << j << ", " << "true" << ", " << assetAmount * -1 << std::endl;
+                            const int addressType = GetAssetAddressIndexType(prevout, IsAssetAuthCoin(undo.nHeight, nAssetAuthHeight), hashBytes, assetName, assetAmount);
+                            if (addressType > 0) {
+                                // undo spending activity
+                                addressIndex.push_back(std::make_pair(CAddressIndexKey(addressType, hashBytes, assetName, pindex->nHeight, i, hash, j, true), assetAmount * -1));
 
-                                    // undo spending activity
-                                    addressIndex.push_back(std::make_pair(
-                                            CAddressIndexKey(1, hashBytes, assetName, pindex->nHeight, i, hash,
-                                                             j,
-                                                             true), assetAmount * -1));
-
-                                    // restore unspent index
-                                    addressUnspentIndex.push_back(std::make_pair(
-                                            CAddressUnspentKey(1, hashBytes, assetName, input.prevout.hash,
-                                                               input.prevout.n),
-                                            CAddressUnspentValue(assetAmount, prevout.scriptPubKey, undo.nHeight)));
-                                } else if (nScriptType == TX_SCRIPTHASH) {
-                                    // undo spending activity
-                                    addressIndex.push_back(std::make_pair(CAddressIndexKey(2, hashBytes, assetName, pindex->nHeight, i, hash, j, true), assetAmount * -1));
-
-                                    // restore unspent index
-                                    addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(2, hashBytes, assetName, input.prevout.hash, input.prevout.n), CAddressUnspentValue(assetAmount, prevout.scriptPubKey, undo.nHeight)));
-                                }
+                                // restore unspent index
+                                addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(addressType, hashBytes, assetName, input.prevout.hash, input.prevout.n), CAddressUnspentValue(assetAmount, prevout.scriptPubKey, undo.nHeight)));
                             } else {
                                 continue;
                             }
@@ -2629,7 +2596,6 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     bool isAsset = false;
                     std::string assetName;
                     CAmount assetAmount;
-                    int nScriptType = 0;
 
                     if (prevout.scriptPubKey.IsPayToScriptHash()) {
                         hashBytes = uint160(std::vector <unsigned char>(prevout.scriptPubKey.begin()+2, prevout.scriptPubKey.begin()+22));
@@ -2646,15 +2612,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                             hashBytes.SetNull();
                             addressType = 0;
 
-                            if (ParseAssetScript(prevout.scriptPubKey, hashBytes, nScriptType, assetName, assetAmount)) {
-                                if (nScriptType == TX_PUBKEYHASH) {
-                                    addressType = 1;
-                                } else if (nScriptType == TX_SCRIPTHASH) {
-                                    addressType = 2;
-                                }
-
-                                isAsset = true;
-                            }
+                            addressType = GetAssetAddressIndexType(prevout, IsAssetAuthCoin(view.AccessCoin(tx.vin[j].prevout).nHeight, nAssetAuthHeight), hashBytes, assetName, assetAmount);
+                            isAsset = addressType > 0 && assetName != RVN;
                         }
                         /** RVN END */
                     }
@@ -2747,18 +2706,9 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                         std::string assetName;
                         CAmount assetAmount;
                         uint160 hashBytes;
-                        int nScriptType;
-                        int addressType = 0;
 
-                        if (ParseAssetScript(out.scriptPubKey, hashBytes, nScriptType, assetName, assetAmount)) {
-                            if (nScriptType == TX_PUBKEYHASH) {
-                                addressType = 1;
-                            } else if (nScriptType == TX_SCRIPTHASH) {
-                                addressType = 2;
-                            }
-//                            std::cout << "ConnectBlock(): pushing assets onto addressIndex: " << "1" << ", " << hashBytes.GetHex() << ", " << assetName << ", " << pindex->nHeight
-//                                      << ", " << i << ", " << txhash.GetHex() << ", " << k << ", " << "true" << ", " << assetAmount << std::endl;
-
+                        const int addressType = GetAssetAddressIndexType(out, IsAssetAuthCoin(pindex->nHeight, nAssetAuthHeight), hashBytes, assetName, assetAmount);
+                        if (addressType > 0) {
                             // record receiving activity
                             addressIndex.push_back(std::make_pair(
                                     CAddressIndexKey(addressType, hashBytes, assetName, pindex->nHeight, i, txhash, k, false),

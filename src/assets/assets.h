@@ -588,6 +588,13 @@ bool SendAssetTransaction(CWallet* pwallet, CWalletTx& transaction, CReserveKey&
 bool VerifyWalletHasAsset(const std::string& asset_name, std::pair<int, std::string>& pairError);
 #endif
 
+/**
+ * The address index entry of an output that is not P2PKH, P2SH or P2PK: the address type (1 key hash, 2 script
+ * hash, 3 P2AH), or 0 for none. For an asset output nameRet and amountRet are the asset's, for a bare P2AH
+ * output they are RVN and the value. fAssetAuth: see ExtractDestination.
+ */
+int GetAssetAddressIndexType(const CTxOut& out, bool fAssetAuth, uint160& hashRet, std::string& nameRet, CAmount& amountRet);
+
 /** Helper method for extracting address bytes, asset name and amount from an asset script */
 bool ParseAssetScript(CScript scriptPubKey, uint160 &hashBytes, int& nScriptType, std::string &assetName, CAmount &assetAmount, bool fAssetAuth);
 

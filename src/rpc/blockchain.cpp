@@ -190,10 +190,9 @@ UniValue blockToDeltasJSON(const CBlock& block, const CBlockIndex* blockindex)
             } else if (out.scriptPubKey.IsPayToPublicKeyHash()) {
                 std::vector<unsigned char> hashBytes(out.scriptPubKey.begin()+3, out.scriptPubKey.begin()+23);
                 delta.push_back(Pair("address", CRavenAddress(CKeyID(uint160(hashBytes))).ToString()));
-            } else if (out.scriptPubKey.IsAssetAuthScript()) {
-                /** RVN START - F-05: render purely from script shape; historical and
-                 * pre-activation blocks must not lose their type-3 representation
-                 * because of the current tip's deployment state. */
+            } else if (out.scriptPubKey.IsPayToAssetAuthHash() &&
+                       IsAssetAuthCoin(blockindex->nHeight, GetAssetAuthHeight(blockindex->pprev))) {
+                /** RVN START - decided by this block, not by the current tip */
                 std::vector<unsigned char> hashBytes(out.scriptPubKey.begin()+3, out.scriptPubKey.begin()+23);
                 delta.push_back(Pair("address", CRavenAddress(CAssetAuthID(uint160(hashBytes))).ToString()));
                 /** RVN END */

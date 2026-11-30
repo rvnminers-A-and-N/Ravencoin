@@ -20,6 +20,7 @@
 #include <consensus/validation.h>
 #include <rpc/protocol.h>
 #include <net.h>
+#include "addressindex.h"
 #include "assets.h"
 #include "assetdb.h"
 #include "assettypes.h"
@@ -4954,6 +4955,27 @@ bool ParseAssetScript(CScript scriptPubKey, uint160 &hashBytes, int& nScriptType
         return true;
     }
     return false;
+}
+
+int GetAssetAddressIndexType(const CTxOut& out, bool fAssetAuth, uint160& hashRet, std::string& nameRet, CAmount& amountRet)
+{
+    int nScriptType = TX_NONSTANDARD;
+    if (ParseAssetScript(out.scriptPubKey, hashRet, nScriptType, nameRet, amountRet, fAssetAuth)) {
+        switch (nScriptType) {
+        case TX_PUBKEYHASH: return 1;
+        case TX_SCRIPTHASH: return 2;
+        case TX_ASSET_AUTH: return 3;
+        default: return 0;
+        }
+    }
+    if (fAssetAuth && out.scriptPubKey.IsPayToAssetAuthHash()) {
+        hashRet = uint160(std::vector<unsigned char>(out.scriptPubKey.begin() + 3, out.scriptPubKey.begin() + 23));
+        nameRet = RVN;
+        amountRet = out.nValue;
+        return 3;
+    }
+    hashRet.SetNull();
+    return 0;
 }
 
 CNullAssetTxData::CNullAssetTxData(const std::string &strAssetname, const int8_t &nFlag)

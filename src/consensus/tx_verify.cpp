@@ -707,7 +707,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             int nScriptTypeUnused = 0;
             std::string strAssetName;
             CAmount nAssetAmountUnused = 0;
-            if (!ParseAssetScript(txout.scriptPubKey, hashBytesUnused, nScriptTypeUnused, strAssetName, nAssetAmountUnused))
+            if (!ParseAssetScript(txout.scriptPubKey, hashBytesUnused, nScriptTypeUnused, strAssetName, nAssetAmountUnused, fAssetAuth))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-p2sh-asset-bad-script", false, "", tx.GetHash());
             if (IsAssetNameAnRestricted(strAssetName))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-p2sh-restricted-asset", false, "", tx.GetHash());
