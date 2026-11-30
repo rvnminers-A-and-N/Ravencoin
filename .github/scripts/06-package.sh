@@ -32,7 +32,12 @@ echo "----------------------------------------"
 echo "GITHUB_BASE_REF: ${GITHUB_BASE_REF}"
 echo "----------------------------------------"
 
-DISTNAME="raven-${VERSION}"
+# Releases and tags have plain names. Any other build says which commit it is.
+if [[ ${GITHUB_BASE_REF} =~ "release" || ${GITHUB_REF_TYPE} == "tag" ]]; then
+    DISTNAME="raven-${VERSION}"
+else
+    DISTNAME="raven-${VERSION}-$(git rev-parse --short HEAD)"
+fi
 
 echo "----------------------------------------"
 echo "DISTNAME: ${DISTNAME}"
