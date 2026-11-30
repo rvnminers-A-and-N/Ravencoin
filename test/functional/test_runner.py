@@ -116,6 +116,7 @@ BASE_SCRIPTS= [
     'feature_versionbits_warning.py',
     'rpc_getblockstats.py',
     'rpc_transfermany.py',
+    'feature_rewards_resume.py',
     'rpc_getindexinfo.py',
     'mempool_entry_fields.py',
     'rpc_spentindex.py',
