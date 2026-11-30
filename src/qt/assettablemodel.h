@@ -48,7 +48,7 @@ public:
             AssetIPFSHashRole = 104,
         /** IPFS Decoration Role */
             AssetIPFSHashDecorationRole = 105,
-        /** Time the asset was first received by the wallet */
+        /** Time of the oldest output of the asset that the wallet still holds */
             AssetDateRole = 106
     };
 
