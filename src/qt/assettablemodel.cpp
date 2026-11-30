@@ -41,7 +41,9 @@ public:
         auto currentActiveAssetCache = GetCurrentAssetCache();
         if (currentActiveAssetCache) {
             {
-                LOCK(cs_main);
+                if (vpwallets.empty())
+                    return;
+                LOCK2(cs_main, vpwallets[0]->cs_wallet);
                 std::map<std::string, CAmount> balances;
                 std::map<std::string, std::vector<COutput> > outputs;
                 if (!GetAllMyAssetBalances(outputs, balances)) {
@@ -64,8 +66,9 @@ public:
                         // Asset is not an administrator asset
                         CNewAsset assetData;
                         if (!currentActiveAssetCache->GetAssetMetaDataIfExists(bal->first, assetData)) {
-                            qWarning("AssetTablePriv::refreshWallet: Error retrieving asset data");
-                            return;
+                            // Not known yet, for example while its issue is unconfirmed. Show the others.
+                            qDebug() << "AssetTablePriv::refreshWallet: No asset data for" << QString::fromStdString(bal->first);
+                            continue;
                         }
                         units = assetData.units;
                         ipfsHash = assetData.strIPFSHash;
@@ -174,7 +177,7 @@ QVariant AssetTableModel::data(const QModelIndex &index, int role) const
         case AssetIPFSHashRole:
             return QString::fromStdString(rec->ipfshash);
         case AssetDateRole:
-            return rec->nTime;
+            return static_cast<qlonglong>(rec->nTime);
         case AssetIPFSHashDecorationRole:
         {
             if (index.column() == Quantity)
