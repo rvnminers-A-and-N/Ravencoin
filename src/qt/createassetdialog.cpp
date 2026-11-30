@@ -753,7 +753,7 @@ void CreateAssetDialog::onNameChanged(QString name)
     }
 
     // Set the assetName
-    updatePresentedAssetName(format.arg(type == IntFromAssetType(AssetType::ROOT) ? "" : ui->assetList->currentText(), identifier, name));
+    updatePresentedAssetName(format.arg(type == IntFromAssetType(AssetType::ROOT) || type == IntFromAssetType(AssetType::QUALIFIER) ? "" : ui->assetList->currentText(), identifier, name));
 
     checkedAvailablity = false;
     disableCreateButton();
@@ -1053,8 +1053,15 @@ void CreateAssetDialog::updatePresentedAssetName(QString name)
 
 QString CreateAssetDialog::GetSpecialCharacter()
 {
-    if (type == IntFromAssetType(AssetType::SUB) || type == IntFromAssetType(AssetType::SUB_QUALIFIER))
+    // The '#' of a qualifier is part of the name; it may have been typed already
+    QString qualifier = ui->nameText->text().startsWith('#') ? "" : "#";
+
+    if (type == IntFromAssetType(AssetType::SUB))
         return "/";
+    else if (type == IntFromAssetType(AssetType::QUALIFIER))
+        return qualifier;
+    else if (type == IntFromAssetType(AssetType::SUB_QUALIFIER))
+        return "/" + qualifier;
     else if (type == IntFromAssetType(AssetType::UNIQUE))
         return "#";
     else if (type == IntFromAssetType(AssetType::MSGCHANNEL))
@@ -1076,9 +1083,9 @@ QString CreateAssetDialog::GetAssetName()
     else if (type == IntFromAssetType(AssetType::RESTRICTED))
         return ui->nameText->text();
     else if (type == IntFromAssetType(AssetType::QUALIFIER))
-        return ui->nameText->text();
+        return GetSpecialCharacter() + ui->nameText->text();
     else if (type == IntFromAssetType(AssetType::SUB_QUALIFIER))
-        return ui->assetList->currentText() + "/" + ui->nameText->text();
+        return ui->assetList->currentText() + GetSpecialCharacter() + ui->nameText->text();
     return "";
 }
 
