@@ -810,14 +810,16 @@ static bool CheckAssetAuthForReorg(const CTransaction& tx, const CTxMemPool& poo
 
     CCoinsView viewDummy;
     CCoinsViewCache view(&viewDummy);
+    bool fSpendsAssetAuth = false;
     for (const CTxIn& txin : tx.vin) {
         const CTransactionRef parent = pool.get(txin.prevout.hash);
         Coin coin = parent ? Coin(parent->vout[txin.prevout.n], MEMPOOL_HEIGHT, false) : coins.AccessCoin(txin.prevout);
         if (coin.IsSpent())
             return true; // not for this check to judge
+        fSpendsAssetAuth = fSpendsAssetAuth || IsAssetAuthInput(coin, nAssetAuthHeight);
         view.AddCoin(txin.prevout, std::move(coin), true);
     }
-    if (!SpendsAssetAuth(tx, view, nAssetAuthHeight))
+    if (!fSpendsAssetAuth)
         return true;
 
     std::string strError;

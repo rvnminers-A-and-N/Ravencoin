@@ -704,7 +704,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             if (!AreP2SHAssetsAllowed())
                 return state.DoS(0, false, REJECT_INVALID, "bad-txns-p2sh-assets-not-active", false, "", tx.GetHash());
 
-            // Restricted assets stay off P2SH: freezing and qualifier tags are written against a key hash
+            // Restricted assets stay off P2SH until assets_v2 brings typed null asset data: freezing and qualifier tags are written against a key hash
             // (null asset data: OP_RVN_ASSET <20 byte key hash> ...), so a P2SH holder could neither be
             // tagged nor frozen by the issuer.
             uint160 hashBytesUnused;
@@ -713,7 +713,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             CAmount nAssetAmountUnused = 0;
             if (!ParseAssetScript(txout.scriptPubKey, hashBytesUnused, nScriptTypeUnused, strAssetName, nAssetAmountUnused, fAssetAuth))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-p2sh-asset-bad-script", false, "", tx.GetHash());
-            if (IsAssetNameAnRestricted(strAssetName))
+            if (IsAssetNameAnRestricted(strAssetName) && !fAssetAuth)
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-p2sh-restricted-asset", false, "", tx.GetHash());
         }
 
