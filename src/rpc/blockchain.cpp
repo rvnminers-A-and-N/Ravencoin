@@ -190,7 +190,7 @@ UniValue blockToDeltasJSON(const CBlock& block, const CBlockIndex* blockindex)
             } else if (out.scriptPubKey.IsPayToPublicKeyHash()) {
                 std::vector<unsigned char> hashBytes(out.scriptPubKey.begin()+3, out.scriptPubKey.begin()+23);
                 delta.push_back(Pair("address", CRavenAddress(CKeyID(uint160(hashBytes))).ToString()));
-            } else if (out.scriptPubKey.IsPayToAssetAuthHash() &&
+            } else if (out.scriptPubKey.IsAssetAuthScript() &&
                        IsAssetAuthCoin(blockindex->nHeight, GetAssetAuthHeight(blockindex->pprev))) {
                 /** RVN START - decided by this block, not by the current tip */
                 std::vector<unsigned char> hashBytes(out.scriptPubKey.begin()+3, out.scriptPubKey.begin()+23);
