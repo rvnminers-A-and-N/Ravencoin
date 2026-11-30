@@ -304,17 +304,20 @@ public:
     void ConstructGlobalRestrictionTransaction(CScript &script) const;
 };
 
-/** The maximum number of owner asset names that a P2AH preimage may commit to */
+/** The maximum number of asset names that a P2AH preimage may commit to */
 #define MAX_ASSET_AUTH_NAMES 15
 
 /**
  * Pay-to-asset-hash (P2AH) preimage.
  *
- * Commits to an m-of-n set of owner asset names ("ASSET!"). A P2AH output's
- * script contains Hash160 of the serialization of this object. To spend a
- * P2AH output, the spending transaction reveals this preimage in the input's
- * scriptSig and must transfer (move through inputs and outputs) at least
- * nRequired of the named owner assets.
+ * Commits to an m-of-n set of owner ("ASSET!") and unique ("ROOT#TAG") asset names. A P2AH
+ * output's script contains Hash160 of the serialization of this object. To spend a P2AH output,
+ * the spending transaction reveals this preimage in the input's scriptSig and must transfer
+ * (move through inputs and outputs) at least nRequired of the named assets.
+ *
+ * Serialized: nRequired (1 byte), then the names as a vector of strings (counts are CompactSize,
+ * always one byte at these limits). A first byte of 0x10 or more can't be valid (at most 15 names)
+ * and is reserved for later forms.
  */
 class CAssetAuthPreimage
 {

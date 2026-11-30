@@ -239,7 +239,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         // "nonstandard" for any other 25 bytes. Consensus accepts the last kind, but nothing proves
         // that bytes 3-22 belong to whoever can spend it, so no address is reported for it.
         out.pushKV("asset_script_type", GetTxnOutputType(scriptType));
-        if (scriptType != TX_PUBKEYHASH && scriptType != TX_SCRIPTHASH)
+        if (scriptType != TX_PUBKEYHASH && scriptType != TX_SCRIPTHASH && scriptType != TX_ASSET_AUTH)
             addresses.clear();
     }
 

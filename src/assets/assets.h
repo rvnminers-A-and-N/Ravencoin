@@ -273,7 +273,7 @@ public :
     bool RemoveTransfer(const CAssetTransfer& transfer, const std::string& address, const COutPoint& out);
     bool RemoveOwnerAsset(const std::string& assetsName, const std::string address);
     bool RemoveReissueAsset(const CReissueAsset& reissue, const std::string address, const COutPoint& out, const std::vector<std::pair<std::string, CBlockAssetUndo> >& vUndoIPFS);
-    bool UndoAssetCoin(const Coin& coin, const COutPoint& out);
+    bool UndoAssetCoin(const Coin& coin, const COutPoint& out, bool fAssetAuth = false);
     bool RemoveQualifierAddress(const std::string& assetName, const std::string& address, const QualifierType type);
     bool RemoveRestrictedAddress(const std::string& assetName, const std::string& address, const RestrictedType type);
     bool RemoveGlobalRestricted(const std::string& assetName, const RestrictedType type);
@@ -290,7 +290,7 @@ public :
     bool AddRestrictedVerifier(const std::string& assetName, const std::string& verifier);
 
     //! Cache only validation functions
-    bool TrySpendCoin(const COutPoint& out, const CTxOut& coin);
+    bool TrySpendCoin(const COutPoint& out, const CTxOut& coin, bool fAssetAuth = false);
 
     //! Help functions
     bool ContainsAsset(const CNewAsset& asset);
@@ -435,27 +435,36 @@ bool IsTypeCheckNameValid(const AssetType type, const std::string& name, std::st
 
 //! These types of asset tx, have specific metadata at certain indexes in the transaction.
 //! These functions pull data from the scripts at those indexes
-bool AssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress);
-bool OwnerFromTransaction(const CTransaction& tx, std::string& ownerName, std::string& strAddress);
-bool ReissueAssetFromTransaction(const CTransaction& tx, CReissueAsset& reissue, std::string& strAddress);
-bool UniqueAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress);
-bool MsgChannelAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress);
-bool QualifierAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress);
-bool RestrictedAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress);
+bool AssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
+bool OwnerFromTransaction(const CTransaction& tx, std::string& ownerName, std::string& strAddress, bool fAssetAuth = false);
+bool ReissueAssetFromTransaction(const CTransaction& tx, CReissueAsset& reissue, std::string& strAddress, bool fAssetAuth = false);
+bool UniqueAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
+bool MsgChannelAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
+bool QualifierAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
+bool RestrictedAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
 
 //! Get specific asset type metadata from the given scripts
-bool TransferAssetFromScript(const CScript& scriptPubKey, CAssetTransfer& assetTransfer, std::string& strAddress);
-bool AssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress);
-bool OwnerAssetFromScript(const CScript& scriptPubKey, std::string& assetName, std::string& strAddress);
-bool ReissueAssetFromScript(const CScript& scriptPubKey, CReissueAsset& reissue, std::string& strAddress);
-bool MsgChannelAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress);
-bool QualifierAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress);
-bool RestrictedAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress);
+//! fAssetAuth in the functions below: may the output be P2AH, i.e. was it created when assets_v2 was active
+//! (IsAssetAuthCoin)? When false, strAddress is what it was before assets_v2 (see ExtractDestination). It only
+//! affects the address, never the asset data.
+bool TransferAssetFromScript(const CScript& scriptPubKey, CAssetTransfer& assetTransfer, std::string& strAddress, bool fAssetAuth = false);
+bool AssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
+bool OwnerAssetFromScript(const CScript& scriptPubKey, std::string& assetName, std::string& strAddress, bool fAssetAuth = false);
+bool ReissueAssetFromScript(const CScript& scriptPubKey, CReissueAsset& reissue, std::string& strAddress, bool fAssetAuth = false);
+bool MsgChannelAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
+bool QualifierAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
+bool RestrictedAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
 bool AssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData, std::string& strAddress);
 bool AssetNullVerifierDataFromScript(const CScript& scriptPubKey, CNullAssetTxVerifierString& verifierData);
 bool GlobalAssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData);
 
 //! Pay-to-asset-hash (P2AH) helpers
+//! Can this asset be named in a P2AH preimage? Owner tokens (NAME!) and unique assets (ROOT#TAG) can
+bool IsAssetAuthName(const std::string& name);
+//! Is this coin a P2AH output (its form and its height)? nAssetAuthHeight: see GetAssetAuthHeight()
+bool IsAssetAuthInput(const Coin& coin, int nAssetAuthHeight);
+//! Does the transaction spend a P2AH output?
+bool SpendsAssetAuth(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetAuthHeight);
 //! Parse the preimage revealed in a P2AH input's scriptSig (must be a single push)
 bool AssetAuthPreimageFromScriptSig(const CScript& scriptSig, CAssetAuthPreimage& preimage);
 /** Bounded structural pre-scan of a serialized preimage payload (no allocations) */
@@ -479,7 +488,7 @@ struct CAssetAuthInputInfo {
 //! assets must move through the transaction (be present in inputs, from key-protected
 //! inputs or from already-authorized P2AH inputs). Used by both consensus validation
 //! (Consensus::CheckTxAssets) and the verifyassetauth RPC so they can never disagree
-bool CheckTxAssetAuthInputs(const CTransaction& tx, const CCoinsViewCache& inputs, std::string& strError, std::vector<CAssetAuthInputInfo>* vInfoRet = nullptr);
+bool CheckTxAssetAuthInputs(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetAuthHeight, std::string& strError, std::vector<CAssetAuthInputInfo>* vInfoRet = nullptr);
 
 //! Check to make sure the script contains the burn transaction
 bool CheckIssueBurnTx(const CTxOut& txOut, const AssetType& type, const int numberIssued);
@@ -541,7 +550,7 @@ void GetAllMyAssets(CWallet* pwallet, std::vector<std::string>& names, int nMinC
 bool GetAssetInfoFromCoin(const Coin& coin, std::string& strName, CAmount& nAmount);
 bool GetAssetInfoFromScript(const CScript& scriptPubKey, std::string& strName, CAmount& nAmount);
 
-bool GetAssetData(const CScript& script, CAssetOutputEntry& data);
+bool GetAssetData(const CScript& script, CAssetOutputEntry& data, bool fAssetAuth = false);
 
 bool GetBestAssetAddressAmount(CAssetsCache& cache, const std::string& assetName, const std::string& address);
 
@@ -576,7 +585,7 @@ bool VerifyWalletHasAsset(const std::string& asset_name, std::pair<int, std::str
 #endif
 
 /** Helper method for extracting address bytes, asset name and amount from an asset script */
-bool ParseAssetScript(CScript scriptPubKey, uint160 &hashBytes, int& nScriptType, std::string &assetName, CAmount &assetAmount);
+bool ParseAssetScript(CScript scriptPubKey, uint160 &hashBytes, int& nScriptType, std::string &assetName, CAmount &assetAmount, bool fAssetAuth);
 
 /** Helper method for extracting #TAGS from a verifier string */
 void ExtractVerifierStringQualifiers(const std::string& verifier, std::set<std::string>& qualifiers);
@@ -601,7 +610,7 @@ bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetC
 bool ContextualCheckVerifierString(CAssetsCache* cache, const std::string& verifier, const std::string& check_address, std::string& strError, ErrorReport* errorReport = nullptr);
 bool ContextualCheckNewAsset(CAssetsCache* assetCache, const CNewAsset& asset, std::string& strError, bool fCheckMempool = false);
 bool ContextualCheckTransferAsset(CAssetsCache* assetCache, const CAssetTransfer& transfer, const std::string& address, std::string& strError);
-bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError, const CTransaction& tx);
+bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError, const CTransaction& tx, bool fAssetAuth);
 bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError);
 bool ContextualCheckUniqueAssetTx(CAssetsCache* assetCache, std::string& strError, const CTransaction& tx);
 bool ContextualCheckUniqueAsset(CAssetsCache* assetCache, const CNewAsset& unique_asset, std::string& strError);

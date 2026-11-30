@@ -1654,7 +1654,7 @@ UniValue reissue(const JSONRPCRequest& request)
         throw JSONRPCError(error.first, error.second);
 
     std::string strError = "";
-    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *transaction.tx.get()))
+    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *transaction.tx.get(), AreAssetAuthDeployed()))
         throw JSONRPCError(RPC_INVALID_REQUEST, strError);
 
     // Send the Transaction to the network
@@ -2761,7 +2761,7 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
         throw JSONRPCError(error.first, error.second);
 
     std::string strError = "";
-    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *transaction.tx.get()))
+    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *transaction.tx.get(), AreAssetAuthDeployed()))
         throw JSONRPCError(RPC_INVALID_REQUEST, strError);
 
     // Send the Transaction to the network
