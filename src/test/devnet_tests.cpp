@@ -126,6 +126,12 @@ public:
     }
 };
 
+bool IsSecret(const std::string &str)
+{
+    CRavenSecret secret;
+    return secret.SetString(str);
+}
+
 arith_uint256 Limit()
 {
     arith_uint256 limit;
@@ -251,7 +257,7 @@ BOOST_FIXTURE_TEST_SUITE(devnet_tests, BasicTestingSetup)
         key.MakeNewKey(true);
         CExtKey extKey;
         const unsigned char seed[32] = {1};
-        extKey.SetMaster(seed, sizeof(seed));
+        extKey.SetSeed(seed, sizeof(seed));
 
         SelectParams(CBaseChainParams::DEVNET);
         const std::string keyAddress = EncodeDestination(key.GetPubKey().GetID());
@@ -266,18 +272,18 @@ BOOST_FIXTURE_TEST_SUITE(devnet_tests, BasicTestingSetup)
         BOOST_CHECK_EQUAL(extPublic.substr(0, 4), "rdub");
         BOOST_CHECK(IsValidDestinationString(keyAddress));
         BOOST_CHECK(IsValidDestinationString(scriptAddress));
-        BOOST_CHECK(CRavenSecret(secret).IsValid());
+        BOOST_CHECK(IsSecret(secret));
 
         for (const std::string &chain : OTHER_CHAINS) {
             SelectParams(chain);
             BOOST_CHECK(!IsValidDestinationString(keyAddress));
             BOOST_CHECK(!IsValidDestinationString(scriptAddress));
-            BOOST_CHECK(!CRavenSecret(secret).IsValid());
+            BOOST_CHECK(!IsSecret(secret));
             BOOST_CHECK(!IsValidDestinationString(EncodeDestination(key.GetPubKey().GetID()), *devnet));
             BOOST_CHECK(!IsValidDestinationString(EncodeDestination(CScriptID(CScript() << OP_TRUE)), *devnet));
             const std::string otherSecret = CRavenSecret(key).ToString();
             SelectParams(CBaseChainParams::DEVNET);
-            BOOST_CHECK(!CRavenSecret(otherSecret).IsValid());
+            BOOST_CHECK(!IsSecret(otherSecret));
         }
 
         const std::vector<std::string> burn = {
