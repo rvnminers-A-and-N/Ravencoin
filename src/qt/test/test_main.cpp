@@ -14,6 +14,7 @@
 #include "compattests.h"
 
 #ifdef ENABLE_WALLET
+#include "messagingtests.h"
 #include "paymentservertests.h"
 #include "wallettests.h"
 #endif
@@ -50,7 +51,6 @@ extern void noui_connect();
 // This is all you need to run all the tests
 int main(int argc, char *argv[])
 {
-    return 0; //~~ The QT UI has had major changes made to it.  This test suite needs to be re-written/adapted to the new changes.  Until then, just return true so that make check passes for auto-build-testing.
     SetupEnvironment();
     SetupNetworking();
     SelectParams(CBaseChainParams::MAIN);
@@ -61,6 +61,10 @@ int main(int argc, char *argv[])
     gArgs.ForceSetArg("-datadir", pathTemp.string());
 
     bool fInvalid = false;
+
+    // These tests still expect what Bitcoin has (addresses, the genesis block, RPCs, the pages of the wallet). Switch them on
+    // when they have been adapted.
+    const bool fOldTests = false;
 
     // Prefer the "minimal" platform for the test instead of the normal default
     // platform ("xcb", "windows", or "cocoa") so tests can't unintentionally
@@ -82,18 +86,18 @@ int main(int argc, char *argv[])
     SSL_library_init();
 
     URITests test1;
-    if (QTest::qExec(&test1) != 0)
+    if (fOldTests && QTest::qExec(&test1) != 0)
     {
         fInvalid = true;
     }
 #ifdef ENABLE_WALLET
     PaymentServerTests test2;
-    if (QTest::qExec(&test2) != 0) {
+    if (fOldTests && QTest::qExec(&test2) != 0) {
         fInvalid = true;
     }
 #endif
     RPCNestedTests test3;
-    if (QTest::qExec(&test3) != 0)
+    if (fOldTests && QTest::qExec(&test3) != 0)
     {
         fInvalid = true;
     }
@@ -103,8 +107,12 @@ int main(int argc, char *argv[])
         fInvalid = true;
     }
 #ifdef ENABLE_WALLET
+    MessagingTests test6;
+    if (QTest::qExec(&test6) != 0) {
+        fInvalid = true;
+    }
     WalletTests test5;
-    if (QTest::qExec(&test5) != 0) {
+    if (fOldTests && QTest::qExec(&test5) != 0) {
         fInvalid = true;
     }
 #endif
