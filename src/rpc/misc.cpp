@@ -28,24 +28,29 @@
 #include "warnings.h"
 
 #include <stdint.h>
-#include <limits>
 #ifdef HAVE_MALLOC_INFO
 #include <malloc.h>
 #endif
 
 #include <univalue.h>
 
-bool AddToReceivedAmount(uint64_t& received, CAmount delta)
+void AddToReceivedAmount(arith_uint256& received, CAmount delta)
 {
-    if (delta <= 0)
-        return true;
+    if (delta > 0)
+        received += arith_uint256((uint64_t)delta);
+}
 
-    const uint64_t amount = static_cast<uint64_t>(delta);
-    if (received > std::numeric_limits<uint64_t>::max() - amount)
-        return false;
-
-    received += amount;
-    return true;
+UniValue ReceivedAmountToUniv(const arith_uint256& received)
+{
+    const arith_uint256 ten(10);
+    arith_uint256 rest = received;
+    std::string digits;
+    do {
+        const arith_uint256 quotient = rest / ten;
+        digits.push_back('0' + (rest - quotient * ten).GetLow64());
+        rest = quotient;
+    } while (rest != 0);
+    return UniValue(UniValue::VNUM, std::string(digits.rbegin(), digits.rend()));
 }
 
 /**
@@ -1083,15 +1088,15 @@ UniValue getaddressbalance(const JSONRPCRequest& request)
             "\n"
             "\nResult:\n"
             "{\n"
-            "  \"balance\"  (string) The current balance in satoshis\n"
-            "  \"received\"  (string) The total number of satoshis received (including change)\n"
+            "  \"balance\"  (numeric) The current balance in satoshis\n"
+            "  \"received\"  (numeric) The total number of satoshis received (including change)\n"
             "}\n"
             "OR\n"
             "[\n"
             "  {\n"
             "    \"assetName\"  (string) The asset associated with the balance (RVN for Ravencoin)\n"
-            "    \"balance\"  (string) The current balance in satoshis\n"
-            "    \"received\"  (string) The total number of satoshis received (including change)\n"
+            "    \"balance\"  (numeric) The current balance in satoshis\n"
+            "    \"received\"  (numeric) The total number of satoshis received (including change)\n"
             "  },...\n"
             "\n]"
             "\nExamples:\n"
@@ -1125,28 +1130,26 @@ UniValue getaddressbalance(const JSONRPCRequest& request)
         }
 
         //assetName -> (received, balance)
-        std::map<std::string, std::pair<uint64_t, CAmount>> balances;
+        std::map<std::string, std::pair<arith_uint256, CAmount>> balances;
 
         for (std::vector<std::pair<CAddressIndexKey, CAmount> >::const_iterator it = addressIndex.begin();
              it != addressIndex.end(); it++) {
             std::string assetName = it->first.asset;
             if (balances.count(assetName) == 0) {
-                balances[assetName] = std::make_pair(uint64_t{0}, CAmount{0});
+                balances[assetName] = std::make_pair(arith_uint256(), CAmount{0});
             }
-            if (!AddToReceivedAmount(balances[assetName].first, it->second)) {
-                throw JSONRPCError(RPC_MISC_ERROR, "Address received amount exceeds uint64 range");
-            }
+            AddToReceivedAmount(balances[assetName].first, it->second);
             balances[assetName].second += it->second;
         }
 
         UniValue result(UniValue::VARR);
 
-        for (std::map<std::string, std::pair<CAmount, CAmount>>::const_iterator it = balances.begin();
+        for (std::map<std::string, std::pair<arith_uint256, CAmount>>::const_iterator it = balances.begin();
                 it != balances.end(); it++) {
             UniValue balance(UniValue::VOBJ);
             balance.push_back(Pair("assetName", it->first));
             balance.push_back(Pair("balance", it->second.second));
-            balance.push_back(Pair("received", it->second.first));
+            balance.push_back(Pair("received", ReceivedAmountToUniv(it->second.first)));
             result.push_back(balance);
         }
 
@@ -1162,19 +1165,17 @@ UniValue getaddressbalance(const JSONRPCRequest& request)
         }
 
         CAmount balance = 0;
-        uint64_t received = 0;
+        arith_uint256 received;
 
         for (std::vector<std::pair<CAddressIndexKey, CAmount> >::const_iterator it = addressIndex.begin();
              it != addressIndex.end(); it++) {
-            if (!AddToReceivedAmount(received, it->second)) {
-                throw JSONRPCError(RPC_MISC_ERROR, "Address received amount exceeds uint64 range");
-            }
+            AddToReceivedAmount(received, it->second);
             balance += it->second;
         }
 
         UniValue result(UniValue::VOBJ);
         result.push_back(Pair("balance", balance));
-        result.push_back(Pair("received", received));
+        result.push_back(Pair("received", ReceivedAmountToUniv(received)));
 
         return result;
     }

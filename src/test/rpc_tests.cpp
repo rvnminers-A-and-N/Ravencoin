@@ -49,16 +49,24 @@ BOOST_FIXTURE_TEST_SUITE(rpc_tests, TestingSetup)
 
     BOOST_AUTO_TEST_CASE(rpc_received_amount_overflow_test)
     {
-        uint64_t received = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+        const CAmount max = std::numeric_limits<int64_t>::max();
+        arith_uint256 received;
+        BOOST_CHECK_EQUAL(ReceivedAmountToUniv(received).write(), "0");
 
-        BOOST_CHECK(AddToReceivedAmount(received, 1));
-        BOOST_CHECK_EQUAL(received, static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 1);
-        BOOST_CHECK(AddToReceivedAmount(received, -1));
-        BOOST_CHECK_EQUAL(received, static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 1);
+        AddToReceivedAmount(received, max);
+        BOOST_CHECK_EQUAL(ReceivedAmountToUniv(received).write(), "9223372036854775807");
+        AddToReceivedAmount(received, 1);
+        BOOST_CHECK_EQUAL(ReceivedAmountToUniv(received).write(), "9223372036854775808");
 
-        received = std::numeric_limits<uint64_t>::max();
-        BOOST_CHECK(!AddToReceivedAmount(received, 1));
-        BOOST_CHECK_EQUAL(received, std::numeric_limits<uint64_t>::max());
+        // Spends do not reduce the total
+        AddToReceivedAmount(received, -1);
+        BOOST_CHECK_EQUAL(ReceivedAmountToUniv(received).write(), "9223372036854775808");
+
+        // Past 64 bits
+        AddToReceivedAmount(received, max);
+        AddToReceivedAmount(received, max);
+        BOOST_CHECK_EQUAL(ReceivedAmountToUniv(received).write(), "27670116110564327422");
+        BOOST_CHECK(ReceivedAmountToUniv(received).isNum());
     }
 
     BOOST_AUTO_TEST_CASE(rpc_rawparams_test)

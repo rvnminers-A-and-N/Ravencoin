@@ -6,10 +6,15 @@
 #define RAVEN_RPC_MISC_H
 
 #include "amount.h"
+#include "arith_uint256.h"
 
-#include <stdint.h>
+class UniValue;
 
-/** Add a positive address-index delta without signed overflow. */
-bool AddToReceivedAmount(uint64_t& received, CAmount delta);
+/** Add an address-index delta to a running total of received satoshis; negative deltas are ignored.
+ *  The total counts change again every time it comes back, so it can grow past 64 bits. */
+void AddToReceivedAmount(arith_uint256& received, CAmount delta);
+
+/** A total of received satoshis as an exact JSON number. */
+UniValue ReceivedAmountToUniv(const arith_uint256& received);
 
 #endif // RAVEN_RPC_MISC_H
