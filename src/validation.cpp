@@ -2528,9 +2528,12 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     const int nAssetAuthHeight = GetAssetAuthHeight(pindex->pprev);
     if (nAssetAuthHeight >= 0) {
         // CheckTxAssets is not run on the coinbase
-        for (const CTxOut& out : block.vtx[0]->vout)
+        for (const CTxOut& out : block.vtx[0]->vout) {
             if (out.scriptPubKey.IsTypedNullAssetForm())
                 return state.DoS(100, error("%s: coinbase contains typed null asset data", __func__), REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
+            if (HasAssetAuthEnvelope(out.scriptPubKey) && !IsStrictAssetAuthEnvelope(out.scriptPubKey))
+                return state.DoS(100, error("%s: coinbase contains a bad asset output on P2AH", __func__), REJECT_INVALID, "bad-asset-v2-envelope");
+        }
     }
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {

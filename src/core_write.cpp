@@ -260,6 +260,12 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                 assetInfo.pushKV("restricted_type", data.flag ? "freezing address" : "unfreezing address");
                 assetInfo.pushKV("address", address);
             }
+            if (scriptPubKey.IsTypedNullAssetForm()) {
+                // Only of effect when mined with assets_v2 active
+                assetInfo.pushKV("name", data.asset_name);
+                assetInfo.pushKV("flag", (int)data.flag);
+                assetInfo.pushKV("holder_type", scriptPubKey[2] == (unsigned char)NullAssetDataDestType::P2AH ? "assetauth" : "scripthash");
+            }
         } else if (GlobalAssetNullDataFromScript(scriptPubKey, data)) {
             assetInfo.pushKV("restricted_name", data.asset_name);
             assetInfo.pushKV("restricted_type", data.flag ? "freezing" : "unfreezing");

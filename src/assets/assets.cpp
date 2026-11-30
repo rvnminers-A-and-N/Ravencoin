@@ -888,6 +888,10 @@ bool AssetTypedNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData&
         return false;
     }
 
+    if ((assetData.flag != 0 && assetData.flag != 1) ||
+        (!IsAssetNameAQualifier(assetData.asset_name) && !IsAssetNameAnRestricted(assetData.asset_name)))
+        return false;
+
     // One encoding only: no trailing bytes, no other push opcodes
     CScript canonical = GetScriptForNullAssetDataDestination(destination);
     assetData.ConstructTransaction(canonical);
@@ -1851,34 +1855,74 @@ bool AssetAuthPreimageStrictFromRaw(const std::vector<unsigned char>& vchPreimag
     return true;
 }
 
-bool AssetAuthPreimageFromScriptSig(const CScript& scriptSig, CAssetAuthPreimage& preimage)
+bool AssetAuthPushFromScriptSig(const CScript& scriptSig, std::vector<unsigned char>& vchPreimage)
 {
-    // The scriptSig of a P2AH input must be a single push of the serialized preimage
+    // The scriptSig of a P2AH input must be a single push of the serialized preimage, nothing else
     opcodetype opcode;
-    std::vector<unsigned char> vchPreimage;
+    vchPreimage.clear();
     CScript::const_iterator pc = scriptSig.begin();
-    if (!scriptSig.GetOp(pc, opcode, vchPreimage))
-        return false;
-
-    if (opcode > OP_PUSHDATA4 || vchPreimage.empty())
-        return false;
-
-    if (pc != scriptSig.end()) // Must be exactly one push
+    if (!scriptSig.GetOp(pc, opcode, vchPreimage) || opcode > OP_PUSHDATA4 || pc != scriptSig.end())
         return false;
 
     // P2AH inputs are not signed, so anyone could re-encode the push and change the txid: only
     // the shortest encoding is accepted
-    if (CScript() << vchPreimage != scriptSig)
+    return (CScript() << vchPreimage) == scriptSig;
+}
+
+bool AssetAuthPreimageFromScriptSig(const CScript& scriptSig, CAssetAuthPreimage& preimage)
+{
+    std::vector<unsigned char> vchPreimage;
+    if (!AssetAuthPushFromScriptSig(scriptSig, vchPreimage))
         return false;
 
     // F-09: no logging inside this boolean speculative parser; callers decide
     // what (if anything) to report. F-07: identical strict framing/decoding
     // rules as every other ingress path.
     std::string strStrictError;
-    if (!AssetAuthPreimageStrictFromRaw(vchPreimage, preimage, strStrictError))
+    return AssetAuthPreimageStrictFromRaw(vchPreimage, preimage, strStrictError);
+}
+
+bool HasAssetAuthEnvelope(const CScript& scriptPubKey)
+{
+    return scriptPubKey.size() > 25 && scriptPubKey[25] == OP_RVN_ASSET &&
+           CScript(scriptPubKey.begin(), scriptPubKey.begin() + 25).IsPayToAssetAuthHash();
+}
+
+bool IsStrictAssetAuthEnvelope(const CScript& scriptPubKey)
+{
+    int nType = 0;
+    int nScriptType = 0;
+    bool fIsOwner = false;
+    if (!scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner) || nScriptType != TX_ASSET_AUTH)
         return false;
 
-    return true;
+    // Decode, write again, compare: minimal push, OP_DROP, nothing after it, no second encoding of the data
+    CScript script(scriptPubKey.begin(), scriptPubKey.begin() + 25);
+    std::string strAddress;
+    if (nType == TX_TRANSFER_ASSET) {
+        CAssetTransfer transfer;
+        if (!TransferAssetFromScript(scriptPubKey, transfer, strAddress))
+            return false;
+        transfer.ConstructTransaction(script);
+    } else if (nType == TX_NEW_ASSET && fIsOwner) {
+        std::string strOwner;
+        if (!OwnerAssetFromScript(scriptPubKey, strOwner, strAddress) || strOwner.empty() || strOwner.back() != OWNER_TAG[0])
+            return false;
+        CNewAsset(strOwner.substr(0, strOwner.size() - 1), 0).ConstructOwnerTransaction(script);
+    } else if (nType == TX_NEW_ASSET) {
+        CNewAsset asset;
+        if (!AssetFromScript(scriptPubKey, asset, strAddress))
+            return false;
+        asset.ConstructTransaction(script);
+    } else if (nType == TX_REISSUE_ASSET) {
+        CReissueAsset reissue;
+        if (!ReissueAssetFromScript(scriptPubKey, reissue, strAddress))
+            return false;
+        reissue.ConstructTransaction(script);
+    } else {
+        return false;
+    }
+    return script == scriptPubKey;
 }
 
 bool AssetAuthHashFromScript(const CScript& scriptPubKey, uint160& hashRet)
@@ -1940,7 +1984,7 @@ bool CheckTxAssetAuthInputs(const CTransaction& tx, const CCoinsViewCache& input
             std::string strName;
             CAmount nAmount;
             if (GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount)) {
-                if (IsAssetAuthName(strName))
+                if (nAmount == OWNER_ASSET_AMOUNT && IsAssetAuthName(strName)) // the same amount for uniques
                     strAssetHeld = strName;
             }
         }
@@ -1958,13 +2002,14 @@ bool CheckTxAssetAuthInputs(const CTransaction& tx, const CCoinsViewCache& input
             }
 
             // The scriptSig must reveal a preimage that is valid and hashes to the committed value
-            if (!AssetAuthPreimageFromScriptSig(tx.vin[i].scriptSig, pending.preimage)) {
-                strError = "bad-txns-assetauth-bad-preimage";
+            std::vector<unsigned char> vchPreimage;
+            if (!AssetAuthPushFromScriptSig(tx.vin[i].scriptSig, vchPreimage)) {
+                strError = "bad-txns-assetauth-bad-scriptsig";
                 return false;
             }
 
             std::string strPreimageError;
-            if (!pending.preimage.IsValid(strPreimageError)) {
+            if (!AssetAuthPreimageStrictFromRaw(vchPreimage, pending.preimage, strPreimageError)) {
                 strError = "bad-txns-assetauth-bad-preimage";
                 return false;
             }
@@ -4770,7 +4815,7 @@ bool CreateTransferAssetTransaction(CWallet* pwallet, const CCoinControl& coinCo
             }
             dataScript = GetScriptForNullAssetDataDestination(dataDest, AreAssetAuthDeployed());
             if (dataScript.empty()) {
-                error = std::make_pair(RPC_INVALID_PARAMETER, "Tags and restrictions for P2AH addresses are not active yet: " + pair.second);
+                error = std::make_pair(RPC_INVALID_REQUEST, "Tags and restrictions for script and P2AH addresses are not active yet: " + pair.second);
                 return false;
             }
             pair.first.ConstructTransaction(dataScript);

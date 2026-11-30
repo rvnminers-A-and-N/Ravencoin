@@ -696,6 +696,10 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         if (txout.scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner))
             fIsAsset = true;
 
+        // P2AH outputs carry assets in one encoding only
+        if (fAssetAuth && HasAssetAuthEnvelope(txout.scriptPubKey) && !IsStrictAssetAuthEnvelope(txout.scriptPubKey))
+            return state.DoS(100, false, REJECT_INVALID, "bad-asset-v2-envelope", false, "", tx.GetHash());
+
         if (fIsAsset && nScriptType == TX_SCRIPTHASH) {
             if (!AreP2SHAssetsAllowed())
                 return state.DoS(0, false, REJECT_INVALID, "bad-txns-p2sh-assets-not-active", false, "", tx.GetHash());
@@ -721,7 +725,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             // hash locks. Blocks that contain them stay valid, as they always were.
             // The same for typed null asset data, which would be without effect.
             if (fCheckMempool && !fAssetAuth && (txout.scriptPubKey.IsAssetAuthScript() || txout.scriptPubKey.IsTypedNullAssetForm()))
-                return state.DoS(0, false, REJECT_NONSTANDARD, "bad-txns-assetauth-not-active", false, "", tx.GetHash());
+                return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active", false, "", tx.GetHash());
 
             if (txout.scriptPubKey.IsNullAsset()) {
                 if (!AreRestrictedAssetsDeployed())
@@ -752,16 +756,10 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             CNullAssetTxData data;
             std::string address;
             if (!AssetTypedNullDataFromScript(txout.scriptPubKey, data, address))
-                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-asset-data-typed-serialization", false, "", tx.GetHash());
-
-            if (!VerifyNullAssetDataFlag(data.flag, strError))
-                return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-data-typed", false, "", tx.GetHash());
 
             if (!setTypedNullData.insert(std::make_pair(data.asset_name, address)).second)
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-data-only-one-change-per-asset-address", false, "", tx.GetHash());
-
-            if (!IsAssetNameAQualifier(data.asset_name) && !IsAssetNameAnRestricted(data.asset_name))
-                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-asset-data-on-non-restricted-or-qualifier-asset", false, "", tx.GetHash());
 
             if (IsAssetNameAQualifier(data.asset_name) && data.flag == (int)QualifierType::ADD_QUALIFIER)
                 nCountTypedAddTagOuts++;

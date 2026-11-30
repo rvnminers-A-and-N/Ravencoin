@@ -160,8 +160,8 @@ CScript GetScriptForRawPubKey(const CPubKey& pubkey);
 CScript GetScriptForMultisig(int nRequired, const std::vector<CPubKey>& keys);
 
 /** Generate a script that contains an address used for qualifier, and restricted assets data transactions */
-//! fTyped: is typed null asset data active (AreAssetAuthDeployed)? If so a script hash is written in the typed
-//! form; a P2AH address only has the typed form and gives an empty script without it.
+//! fTyped: is typed null asset data active (AreAssetAuthDeployed)? Script hashes and P2AH addresses only have the
+//! typed form and give an empty script without it.
 CScript GetScriptForNullAssetDataDestination(const CTxDestination &dest, bool fTyped = true);
 
 /**

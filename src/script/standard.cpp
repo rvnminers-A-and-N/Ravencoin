@@ -403,11 +403,10 @@ namespace
 
         bool operator()(const CScriptID &scriptID) const {
             script->clear();
-            // The untyped form can't tell a script hash from a key hash
-            if (fTyped)
-                Typed(NullAssetDataDestType::P2SH, scriptID);
-            else
-                *script << OP_RVN_ASSET << ToByteVector(scriptID);
+            // The untyped form can't tell a script hash from a key hash, so it is never written for one
+            if (!fTyped)
+                return false;
+            Typed(NullAssetDataDestType::P2SH, scriptID);
             return true;
         }
 

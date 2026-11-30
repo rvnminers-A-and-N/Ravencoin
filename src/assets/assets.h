@@ -469,6 +469,11 @@ bool IsAssetAuthName(const std::string& name);
 bool IsAssetAuthInput(const Coin& coin, int nAssetAuthHeight);
 //! Does the transaction spend a P2AH output?
 bool SpendsAssetAuth(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetAuthHeight);
+//! The data of a scriptSig that is exactly one minimal push
+bool AssetAuthPushFromScriptSig(const CScript& scriptSig, std::vector<unsigned char>& vchPreimage);
+//! Does the script have the asset opcode right after a P2AH base? And is what follows the one valid encoding?
+bool HasAssetAuthEnvelope(const CScript& scriptPubKey);
+bool IsStrictAssetAuthEnvelope(const CScript& scriptPubKey);
 //! Parse the preimage revealed in a P2AH input's scriptSig (must be a single push)
 bool AssetAuthPreimageFromScriptSig(const CScript& scriptSig, CAssetAuthPreimage& preimage);
 /** Bounded structural pre-scan of a serialized preimage payload (no allocations) */
