@@ -989,7 +989,6 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             mapReissuedTx.insert(std::make_pair(out.second, out.first));
         }
 
-        const int nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
         if (AreAssetsDeployed()) {
             for (auto out : tx.vout) {
                 if (out.scriptPubKey.IsAssetScript()) {

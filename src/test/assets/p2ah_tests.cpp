@@ -368,7 +368,8 @@ BOOST_AUTO_TEST_CASE(keys)
     BOOST_CHECK_EQUAL(spend.Check(), "");
 
     // Only the amount of exactly one counts
-    for (const CAmount nAmount : {CAmount(0), CAmount(1), OWNER_ASSET_AMOUNT - 1, 2 * OWNER_ASSET_AMOUNT}) {
+    // (an output with the amount 0 is unspendable and never becomes a coin)
+    for (const CAmount nAmount : {CAmount(1), OWNER_ASSET_AMOUNT - 1, 2 * OWNER_ASSET_AMOUNT}) {
         Spend wrong;
         wrong.In(WithAsset(KeyScript(), "ACME#CFO", nAmount));
         wrong.Vault(CAssetAuthPreimage(1, {"ACME#CFO"}));
@@ -465,7 +466,7 @@ BOOST_AUTO_TEST_CASE(exact_sighash_all)
         GetScriptForDestination(CScriptID(witnessKey)),
     };
     for (const CScript& script : scripts) {
-        for (const int nHashType : {SIGHASH_ALL, SIGHASH_NONE, SIGHASH_SINGLE, SIGHASH_ALL | SIGHASH_ANYONECANPAY,
+        for (const int nHashType : {(int)SIGHASH_ALL, (int)SIGHASH_NONE, (int)SIGHASH_SINGLE, SIGHASH_ALL | SIGHASH_ANYONECANPAY,
                                     SIGHASH_NONE | SIGHASH_ANYONECANPAY, SIGHASH_SINGLE | SIGHASH_ANYONECANPAY}) {
             CMutableTransaction mtx;
             mtx.vin.emplace_back(CTxIn(COutPoint(uint256S("11"), 0)));

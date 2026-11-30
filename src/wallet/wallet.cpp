@@ -3448,6 +3448,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
         return error("%s : Tried reissuing an asset and the reissue data was null or the destination was invalid", __func__);
     /** RVN END */
 
+    nFeeRet = 0; // callers look at it when this fails
     CAmount nValue = 0;
     std::map<std::string, CAmount> mapAssetValue;
     int nChangePosRequest = nChangePosInOut;
