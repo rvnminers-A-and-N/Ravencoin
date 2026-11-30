@@ -331,11 +331,12 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                 }
 
                 CScript script = tx.vout[i].scriptPubKey;
-                if (script.IsNullAsset()) {
-                    if (script.IsNullAssetTxDataScript()) {
+                const bool fTypedNullData = fAssetAuth && script.IsTypedNullAssetForm();
+                if (script.IsNullAsset() || fTypedNullData) {
+                    if (script.IsNullAssetTxDataScript() || fTypedNullData) {
                         CNullAssetTxData data;
                         std::string address;
-                        AssetNullDataFromScript(script, data, address);
+                        AnyAssetNullDataFromScript(script, data, address, fAssetAuth);
 
                         AssetType type;
                         IsAssetNameValid(data.asset_name, type);

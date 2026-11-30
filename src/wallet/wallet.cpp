@@ -3443,7 +3443,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
 
                     /** RVN START */
                     // Check to see if you need to make an asset data outpoint OP_RVN_ASSET data
-                    if (recipient.scriptPubKey.IsNullAssetTxDataScript()) {
+                    if (recipient.scriptPubKey.IsNullAssetTxDataScript() || recipient.scriptPubKey.IsTypedNullAssetForm()) {
                         assert(txout.nValue == 0);
                         txNew.vout.push_back(txout);
                         continue;

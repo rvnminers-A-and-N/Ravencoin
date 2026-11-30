@@ -1031,12 +1031,12 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                             }
                         }
                     }
-                } else if (out.scriptPubKey.IsNullAssetTxDataScript()) {
+                } else if (out.scriptPubKey.IsNullAssetTxDataScript() || (nAssetAuthHeight >= 0 && out.scriptPubKey.IsTypedNullAssetForm())) {
                     // We need to track all tags that are being adding to address, that live in the mempool
                     // This will allow us to keep the mempool clean, and only allow one tag per address at a time into the mempool
                     CNullAssetTxData addressNullData;
                     std::string address;
-                    if (AssetNullDataFromScript(out.scriptPubKey, addressNullData, address)) {
+                    if (AnyAssetNullDataFromScript(out.scriptPubKey, addressNullData, address, nAssetAuthHeight >= 0)) {
                         if (IsAssetNameAQualifier(addressNullData.asset_name)) {
                             if (addressNullData.flag == (int) QualifierType::ADD_QUALIFIER) {
                                 if (pool.mapAddressAddedTag.count(std::make_pair(address, addressNullData.asset_name))) {
@@ -1957,7 +1957,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
             } else {
                 if(AreRestrictedAssetsDeployed()) {
                     if (assetsCache) {
-                        if (tx.vout[o].scriptPubKey.IsNullAsset()) {
+                        if (tx.vout[o].scriptPubKey.IsNullAsset() || (fAssetAuth && tx.vout[o].scriptPubKey.IsTypedNullAssetForm())) {
                             if (tx.vout[o].scriptPubKey.IsNullAssetVerifierTxDataScript()) {
                                 indexOfRestrictedAssetVerifierString = o;
                             } else {
@@ -2138,10 +2138,10 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                     for (auto index: vNullAssetTxIndex) {
                         CScript script = tx.vout[index].scriptPubKey;
 
-                        if (script.IsNullAssetTxDataScript()) {
+                        if (script.IsNullAssetTxDataScript() || (fAssetAuth && script.IsTypedNullAssetForm())) {
                             CNullAssetTxData data;
                             std::string address;
-                            if (!AssetNullDataFromScript(script, data, address)) {
+                            if (!AnyAssetNullDataFromScript(script, data, address, fAssetAuth)) {
                                 error("%s : Failed to get null asset data from transaction. CTxOut : %s", __func__,
                                       tx.vout[index].ToString());
                                 return DISCONNECT_FAILED;
@@ -2559,6 +2559,12 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
     // P2AH (assets_v2): decided by the block's parent only
     const int nAssetAuthHeight = GetAssetAuthHeight(pindex->pprev);
+    if (nAssetAuthHeight >= 0) {
+        // CheckTxAssets is not run on the coinbase
+        for (const CTxOut& out : block.vtx[0]->vout)
+            if (out.scriptPubKey.IsTypedNullAssetForm())
+                return state.DoS(100, error("%s: coinbase contains typed null asset data", __func__), REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
+    }
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         const CTransaction &tx = *(block.vtx[i]);

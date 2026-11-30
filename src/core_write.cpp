@@ -248,7 +248,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         CNullAssetTxData data;
         CNullAssetTxVerifierString verifierData;
         std::string address;
-        if (AssetNullDataFromScript(scriptPubKey, data, address)) {
+        if (AnyAssetNullDataFromScript(scriptPubKey, data, address, true)) {
             AssetType type;
             IsAssetNameValid(data.asset_name, type);
             if (type == AssetType::QUALIFIER || type == AssetType::SUB_QUALIFIER) {

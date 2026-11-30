@@ -378,13 +378,17 @@ bool CScript::IsNullAsset() const
 
 bool CScript::IsNullAssetTxDataScript() const
 {
-    if (this->size() <= 23 || (*this)[0] != OP_RVN_ASSET || (*this)[1] == OP_RESERVED)
-        return false;
-    // Legacy P2PKH/P2SH: OP_RVN_ASSET push20(hash)
-    if ((*this)[1] == 0x14)
-        return true;
-    // Typed null-data: push21(type || hash)
-    return (*this)[1] == 0x15 && this->size() > 22;
+    return (this->size() > 23 &&
+            (*this)[0] == OP_RVN_ASSET &&
+            (*this)[1] == 0x14);
+}
+
+bool CScript::IsTypedNullAssetForm() const
+{
+    // OP_RVN_ASSET <push of type byte and program>: 20 byte programs and (reserved) 32 byte programs
+    return (this->size() > 2 &&
+            (*this)[0] == OP_RVN_ASSET &&
+            ((*this)[1] == 0x15 || (*this)[1] == 0x21));
 }
 
 bool CScript::IsNullGlobalRestrictionAssetTxDataScript() const

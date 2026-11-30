@@ -854,17 +854,12 @@ bool AssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& asse
     }
 
     CTxDestination destination;
-    if (!NullAssetDataDestinationFromScript(scriptPubKey, destination))
-        return false;
+    ExtractDestination(scriptPubKey, destination, false);
 
     strAddress = EncodeDestination(destination);
 
-    const size_t nOffset = NullAssetTxDataPayloadOffset(scriptPubKey);
-    if (nOffset == 0)
-        return false;
-
     std::vector<unsigned char> vchAssetData;
-    vchAssetData.insert(vchAssetData.end(), scriptPubKey.begin() + nOffset, scriptPubKey.end());
+    vchAssetData.insert(vchAssetData.end(), scriptPubKey.begin() + OFFSET_TWENTY_THREE, scriptPubKey.end());
     CDataStream ssData(vchAssetData, SER_NETWORK, PROTOCOL_VERSION);
 
     try {
@@ -875,6 +870,38 @@ bool AssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& asse
     }
 
     return true;
+}
+
+bool AssetTypedNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData, std::string& strAddress)
+{
+    CTxDestination destination;
+    if (!TypedNullAssetDataDestination(scriptPubKey, destination))
+        return false;
+
+    std::vector<unsigned char> vchAssetData(scriptPubKey.begin() + NULL_ASSET_DATA_PAYLOAD_OFFSET_TYPED, scriptPubKey.end());
+    CDataStream ssData(vchAssetData, SER_NETWORK, PROTOCOL_VERSION);
+
+    try {
+        ssData >> assetData;
+    } catch(std::exception& e) {
+        return false;
+    }
+
+    // One encoding only: no trailing bytes, no other push opcodes
+    CScript canonical = GetScriptForNullAssetDataDestination(destination);
+    assetData.ConstructTransaction(canonical);
+    if (canonical != scriptPubKey)
+        return false;
+
+    strAddress = EncodeDestination(destination);
+    return true;
+}
+
+bool AnyAssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData, std::string& strAddress, bool fAssetAuth)
+{
+    if (scriptPubKey.IsNullAssetTxDataScript())
+        return AssetNullDataFromScript(scriptPubKey, assetData, strAddress);
+    return fAssetAuth && AssetTypedNullDataFromScript(scriptPubKey, assetData, strAddress);
 }
 
 bool GlobalAssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData)
@@ -4740,7 +4767,11 @@ bool CreateTransferAssetTransaction(CWallet* pwallet, const CCoinControl& coinCo
                 error = std::make_pair(RPC_INVALID_ADDRESS_OR_KEY, "Invalid Raven address: " + pair.second);
                 return false;
             }
-            dataScript = GetScriptForNullAssetDataDestination(dataDest);
+            dataScript = GetScriptForNullAssetDataDestination(dataDest, AreAssetAuthDeployed());
+            if (dataScript.empty()) {
+                error = std::make_pair(RPC_INVALID_PARAMETER, "Tags and restrictions for P2AH addresses are not active yet: " + pair.second);
+                return false;
+            }
             pair.first.ConstructTransaction(dataScript);
 
             CRecipient recipient = {dataScript, 0, false};
@@ -5501,13 +5532,9 @@ bool ContextualCheckNullAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache
     // Get the data from the script
     CNullAssetTxData data;
     std::string address;
-    if (!AssetNullDataFromScript(txout.scriptPubKey, data, address)) {
+    // The caller only passes typed data when it is active
+    if (!AnyAssetNullDataFromScript(txout.scriptPubKey, data, address, true)) {
         strError = "bad-txns-null-asset-data-serialization";
-        return false;
-    }
-
-    if (NullAssetDataScriptUsesTypedDestination(txout.scriptPubKey) && !AreAssetAuthDeployed()) {
-        strError = "bad-txns-null-asset-data-p2ah-before-assetauth-active";
         return false;
     }
 

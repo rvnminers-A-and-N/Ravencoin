@@ -676,6 +676,12 @@ public:
     bool IsAsset() const;
     bool IsNullAsset() const; // Checks all three of the NULL Asset Tx types
     bool IsNullAssetTxDataScript() const;
+    /**
+     * Has the form of typed null asset data (OP_RVN_ASSET <0x15|0x21> <type> <program> ...). Not one of the
+     * IsNullAsset() types: before assets_v2 these bytes mean nothing. Code that accepts it decides from the
+     * block's parent, see AssetTypedNullDataFromScript().
+     */
+    bool IsTypedNullAssetForm() const;
     bool IsNullAssetVerifierTxDataScript() const;
     bool IsNullGlobalRestrictionAssetTxDataScript() const;
     /** Pay-to-asset-hash (P2AH): the exact 25 byte base script, which commits to a set of asset names */

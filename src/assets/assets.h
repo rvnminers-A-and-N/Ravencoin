@@ -456,6 +456,10 @@ bool QualifierAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std
 bool RestrictedAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress, bool fAssetAuth = false);
 bool AssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData, std::string& strAddress);
 bool AssetNullVerifierDataFromScript(const CScript& scriptPubKey, CNullAssetTxVerifierString& verifierData);
+//! Typed null asset data (P2SH and P2AH holders). Strict: exactly one encoding. Not active before assets_v2
+bool AssetTypedNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData, std::string& strAddress);
+//! Untyped, or with fAssetAuth also typed, null asset data
+bool AnyAssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData, std::string& strAddress, bool fAssetAuth);
 bool GlobalAssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData);
 
 //! Pay-to-asset-hash (P2AH) helpers

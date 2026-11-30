@@ -685,6 +685,8 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
     int64_t currentTime = GetTime();
     std::string strError = "";
     int i = 0;
+    std::set<std::pair<std::string, std::string> > setTypedNullData; // (asset name, address)
+    int nCountTypedAddTagOuts = 0;
     for (const auto& txout : tx.vout) {
         i++;
         bool fIsAsset = false;
@@ -717,7 +719,8 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
 
             // Keep outputs of the P2AH form out of the mempool before activation: they would be open
             // hash locks. Blocks that contain them stay valid, as they always were.
-            if (fCheckMempool && !fAssetAuth && txout.scriptPubKey.IsAssetAuthScript())
+            // The same for typed null asset data, which would be without effect.
+            if (fCheckMempool && !fAssetAuth && (txout.scriptPubKey.IsAssetAuthScript() || txout.scriptPubKey.IsTypedNullAssetForm()))
                 return state.DoS(0, false, REJECT_NONSTANDARD, "bad-txns-assetauth-not-active", false, "", tx.GetHash());
 
             if (txout.scriptPubKey.IsNullAsset()) {
@@ -738,6 +741,33 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                     return state.DoS(100, false, REJECT_INVALID, "bad-tx-null-asset-data-unknown-type", false, "", tx.GetHash());
                 }
             }
+        }
+
+        // Typed null asset data (tags and freezes of P2SH and P2AH holders). CheckTransaction has no context and
+        // must not read it, so the checks it makes on untyped data are made here.
+        if (fAssetAuth && txout.scriptPubKey.IsTypedNullAssetForm()) {
+            if (!AreRestrictedAssetsDeployed())
+                return state.DoS(100, false, REJECT_INVALID, "bad-tx-null-asset-data-before-restricted-assets-activated", false, "", tx.GetHash());
+
+            CNullAssetTxData data;
+            std::string address;
+            if (!AssetTypedNullDataFromScript(txout.scriptPubKey, data, address))
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-asset-data-typed-serialization", false, "", tx.GetHash());
+
+            if (!VerifyNullAssetDataFlag(data.flag, strError))
+                return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
+
+            if (!setTypedNullData.insert(std::make_pair(data.asset_name, address)).second)
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-data-only-one-change-per-asset-address", false, "", tx.GetHash());
+
+            if (!IsAssetNameAQualifier(data.asset_name) && !IsAssetNameAnRestricted(data.asset_name))
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-asset-data-on-non-restricted-or-qualifier-asset", false, "", tx.GetHash());
+
+            if (IsAssetNameAQualifier(data.asset_name) && data.flag == (int)QualifierType::ADD_QUALIFIER)
+                nCountTypedAddTagOuts++;
+
+            if (assetCache && !ContextualCheckNullAssetTxOut(txout, assetCache, strError, myNullAssetData))
+                return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
         }
 
         if (nType == TX_TRANSFER_ASSET) {
@@ -934,6 +964,29 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                 }
             }
         }
+    }
+
+    // Typed null asset data: the authority must move, and tags cost what they cost for untyped data
+    for (const auto& item : setTypedNullData) {
+        if (item.first.front() == RESTRICTED_CHAR) {
+            if (!totalOutputs.count(item.first.substr(1) + OWNER_TAG))
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-tx-contains-restricted-asset-null-tx-without-asset-transfer", false, "", tx.GetHash());
+        } else if (!totalOutputs.count(item.first)) {
+            return state.DoS(100, false, REJECT_INVALID, "bad-txns-tx-contains-qualifier-asset-null-tx-without-asset-transfer", false, "", tx.GetHash());
+        }
+    }
+    if (nCountTypedAddTagOuts) {
+        // The burn is one output of exactly the fee times the number of tags, and CheckTransaction counts untyped
+        // tags only: so a transaction adds tags in one form or the other
+        for (const auto& txout : tx.vout) {
+            CNullAssetTxData data;
+            std::string address;
+            if (txout.scriptPubKey.IsNullAssetTxDataScript() && AssetNullDataFromScript(txout.scriptPubKey, data, address) &&
+                IsAssetNameAQualifier(data.asset_name) && data.flag == (int)QualifierType::ADD_QUALIFIER)
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-asset-data-typed-and-untyped-tags", false, "", tx.GetHash());
+        }
+        if (!tx.CheckAddingTagBurnFee(nCountTypedAddTagOuts))
+            return state.DoS(100, false, REJECT_INVALID, "bad-txns-tx-doesn't-contain-required-burn-fee-for-adding-tags", false, "", tx.GetHash());
     }
 
     for (const auto& outValue : totalOutputs) {

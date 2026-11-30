@@ -1393,7 +1393,9 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     // tagging
                     for (int i = 0; i < (int)addresses.size(); i++) {
                         CTxDestination tag_dest = DecodeDestination(addresses[i].get_str());
-                        CScript tag_string_script = GetScriptForNullAssetDataDestination(tag_dest);
+                        CScript tag_string_script = GetScriptForNullAssetDataDestination(tag_dest, AreAssetAuthDeployed());
+                        if (tag_string_script.empty())
+                            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid address, or a P2AH address before activation: ") + addresses[i].get_str());
                         CNullAssetTxData tagString(strQualifier, tag_op);
                         tagString.ConstructTransaction(tag_string_script);
                         CTxOut out_tag(0, tag_string_script);
@@ -1431,7 +1433,9 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     // freezing
                     for (int i = 0; i < (int)addresses.size(); i++) {
                         CTxDestination freeze_dest = DecodeDestination(addresses[i].get_str());
-                        CScript freeze_string_script = GetScriptForNullAssetDataDestination(freeze_dest);
+                        CScript freeze_string_script = GetScriptForNullAssetDataDestination(freeze_dest, AreAssetAuthDeployed());
+                        if (freeze_string_script.empty())
+                            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid address, or a P2AH address before activation: ") + addresses[i].get_str());
                         CNullAssetTxData freezeString(strAssetName, freeze_op);
                         freezeString.ConstructTransaction(freeze_string_script);
                         CTxOut out_freeze(0, freeze_string_script);

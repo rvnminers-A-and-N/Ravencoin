@@ -160,26 +160,24 @@ CScript GetScriptForRawPubKey(const CPubKey& pubkey);
 CScript GetScriptForMultisig(int nRequired, const std::vector<CPubKey>& keys);
 
 /** Generate a script that contains an address used for qualifier, and restricted assets data transactions */
-CScript GetScriptForNullAssetDataDestination(const CTxDestination &dest);
+//! fTyped: is typed null asset data active (AreAssetAuthDeployed)? If so a script hash is written in the typed
+//! form; a P2AH address only has the typed form and gives an empty script without it.
+CScript GetScriptForNullAssetDataDestination(const CTxDestination &dest, bool fTyped = true);
 
-/** Destination-type byte in typed null-asset-data scripts (21-byte push after OP_RVN_ASSET). */
+/**
+ * Typed null asset data: OP_RVN_ASSET <push: type (1 byte) || program> <push: CNullAssetTxData>.
+ * Exactly one encoding exists per holder: key hashes keep the untyped form (type 1 is refused), and type 4 with a
+ * 32 byte program is reserved for witness v2 (post-quantum) holders.
+ */
 enum class NullAssetDataDestType : uint8_t {
-    P2PKH = 1,
     P2SH = 2,
     P2AH = 3,
 };
 
-static const size_t NULL_ASSET_DATA_PAYLOAD_OFFSET_LEGACY = 23;
 static const size_t NULL_ASSET_DATA_PAYLOAD_OFFSET_TYPED = 24;
 
-/** True when script uses the typed (push-21) null-asset-data address format. */
-bool NullAssetDataScriptUsesTypedDestination(const CScript& scriptPubKey);
-
-/** Byte offset of the serialized CNullAssetTxData push in a null-asset-data script. */
-size_t NullAssetTxDataPayloadOffset(const CScript& scriptPubKey);
-
-/** Decode the tagged address from a null-asset-data script (legacy or typed). */
-bool NullAssetDataDestinationFromScript(const CScript& scriptPubKey, CTxDestination& dest);
+/** Decode the holder from a typed null asset data script. False for any type that isn't in use. */
+bool TypedNullAssetDataDestination(const CScript& scriptPubKey, CTxDestination& dest);
 
 /**
  * Generate a pay-to-witness script for the given redeem script. If the redeem
