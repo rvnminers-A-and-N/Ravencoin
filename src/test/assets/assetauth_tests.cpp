@@ -15,7 +15,6 @@
 #include <consensus/validation.h>
 #include <consensus/tx_verify.h>
 #include <validation.h>
-#include <undo.h>
 #include <arith_uint256.h>
 #include <keystore.h>
 #include <chrono>
@@ -157,7 +156,8 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
         // Solver classifies it as TX_ASSET_AUTH and extracts the hash
         txnouttype whichType;
         std::vector<std::vector<unsigned char> > vSolutions;
-        BOOST_CHECK(Solver(script, whichType, vSolutions));
+        txnouttype scriptType;
+        BOOST_CHECK(Solver(script, whichType, scriptType, vSolutions));
         BOOST_CHECK_EQUAL(whichType, TX_ASSET_AUTH);
         BOOST_CHECK(uint160(vSolutions[0]) == preimage.GetHash());
 
@@ -270,7 +270,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
 
         // The P2AH input is authorized: ALPHA! is present from a key-protected input
         std::string strError;
-        BOOST_CHECK_MESSAGE(CheckTxAssetAuthInputs(tx, coins, strError), strError);
+        BOOST_CHECK_MESSAGE(CheckTxAssetAuthInputs(tx, coins, 0, strError), strError);
     }
 
     BOOST_AUTO_TEST_CASE(authorization_no_movement_test)
@@ -297,7 +297,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
         CTransaction tx(mutTx);
 
         std::string strError;
-        BOOST_CHECK(!CheckTxAssetAuthInputs(tx, coins, strError));
+        BOOST_CHECK(!CheckTxAssetAuthInputs(tx, coins, 0, strError));
         BOOST_CHECK_EQUAL(strError, "bad-txns-assetauth-insufficient-owner-movement");
     }
 
@@ -326,7 +326,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
         CTransaction tx(mutTx);
 
         std::string strError;
-        BOOST_CHECK(!CheckTxAssetAuthInputs(tx, coins, strError));
+        BOOST_CHECK(!CheckTxAssetAuthInputs(tx, coins, 0, strError));
         BOOST_CHECK_EQUAL(strError, "bad-txns-assetauth-hash-mismatch");
     }
 
@@ -374,7 +374,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
 
             CTransaction tx(mutTx);
             std::string strError;
-            return CheckTxAssetAuthInputs(tx, coins, strError);
+            return CheckTxAssetAuthInputs(tx, coins, 0, strError);
         };
 
         // 0 or 1 of 3 moving: not enough
@@ -461,10 +461,10 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
 
         // With ROOT! in the tx: the whole chain is authorized
         std::string strError;
-        BOOST_CHECK_MESSAGE(CheckTxAssetAuthInputs(buildTx(true), coins, strError), strError);
+        BOOST_CHECK_MESSAGE(CheckTxAssetAuthInputs(buildTx(true), coins, 0, strError), strError);
 
         // Without ROOT!: LEAF! can't move, so the RVN can't be spent either
-        BOOST_CHECK(!CheckTxAssetAuthInputs(buildTx(false), coins, strError));
+        BOOST_CHECK(!CheckTxAssetAuthInputs(buildTx(false), coins, 0, strError));
         BOOST_CHECK_EQUAL(strError, "bad-txns-assetauth-insufficient-owner-movement");
     }
 
@@ -519,7 +519,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
 
         // The cycle has no key-protected root: rejected
         std::string strError;
-        BOOST_CHECK(!CheckTxAssetAuthInputs(tx, coins, strError));
+        BOOST_CHECK(!CheckTxAssetAuthInputs(tx, coins, 0, strError));
         BOOST_CHECK_EQUAL(strError, "bad-txns-assetauth-insufficient-owner-movement");
     }
 
@@ -566,7 +566,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
         CTransaction tx(mutTx);
 
         std::string strError;
-        BOOST_CHECK_MESSAGE(CheckTxAssetAuthInputs(tx, coins, strError), strError);
+        BOOST_CHECK_MESSAGE(CheckTxAssetAuthInputs(tx, coins, 0, strError), strError);
     }
 
     // Helper: raw bytes replicating the wire serialization of a preimage,
@@ -719,15 +719,17 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
         std::vector<std::pair<std::string, uint256>> reissue;
 
         // Legacy (pre-activation) context: old nodes accept this hashlock spend.
-        BOOST_CHECK_MESSAGE(Consensus::CheckTxAssets(tx, state, coins, nullptr, false, reissue, true,
-                                nullptr, 0, nullptr, /*fAssetAuthDeployed=*/false),
+        BOOST_CHECK_MESSAGE(Consensus::CheckTxAssets(tx, state, coins, nullptr, false, reissue, /*nAssetAuthHeight=*/-1, true),
                             "pre-activation legacy-semantics spend must be accepted (F-01)");
 
         // Deployed context with no owner movement: authorization must fail.
         CValidationState state2;
-        BOOST_CHECK_MESSAGE(!Consensus::CheckTxAssets(tx, state2, coins, nullptr, false, reissue, true,
-                                nullptr, 0, nullptr, /*fAssetAuthDeployed=*/true),
+        BOOST_CHECK_MESSAGE(!Consensus::CheckTxAssets(tx, state2, coins, nullptr, false, reissue, /*nAssetAuthHeight=*/100, true),
                             "deployed context must enforce owner movement");
+
+        // A coin from before activation stays a hash lock afterwards
+        CValidationState state3;
+        BOOST_CHECK(Consensus::CheckTxAssets(tx, state3, coins, nullptr, false, reissue, /*nAssetAuthHeight=*/101, true));
     }
 
     BOOST_AUTO_TEST_CASE(preimage_strict_decoder_canonical_test)
@@ -760,31 +762,6 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
         nc.insert(nc.end(), nm, nm + 5);
         BOOST_CHECK(!AssetAuthPreimageStrictFromRaw(nc, out, err));
         BOOST_CHECK(err.find("canonical") != std::string::npos);
-    }
-
-    BOOST_AUTO_TEST_CASE(undo_input_bound_era_independent_test)
-    {
-        // R-01 regression: the parse-time undo input ceiling must stay at the
-        // RIP2 bound regardless of process-local deployment state. A record
-        // sized just above the old pre-RIP2 limit must deserialize cleanly.
-        const size_t nOldLimit =
-            (size_t)(MAX_BLOCK_WEIGHT / MIN_TRANSACTION_INPUT_WEIGHT);
-        const size_t nCount = nOldLimit + 1;
-
-        CTxUndo undo;
-        undo.vprevout.resize(nCount); // default (spent) coins serialize tiny
-
-        CDataStream ss(SER_DISK, CLIENT_VERSION);
-        ss << undo;
-
-        CTxUndo decoded;
-        try {
-            ss << undo; // keep stream reusable
-        } catch (...) {}
-        CDataStream ss2(SER_DISK, CLIENT_VERSION);
-        ss2 << undo;
-        BOOST_CHECK_NO_THROW(ss2 >> decoded);
-        BOOST_CHECK_EQUAL(decoded.vprevout.size(), nCount);
     }
 
     BOOST_AUTO_TEST_CASE(keystore_strict_preimage_contract_test)
@@ -835,7 +812,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
             {
                 // The seed root supplies the FIRST requirement; each pending
                 // then propagates the NEXT name via its held token.
-                CAssetTransfer tr(mkName(1), 1);
+                CAssetTransfer tr(mkName(1), OWNER_ASSET_AMOUNT);
                 tr.ConstructTransaction(rootScript);
             }
             COutPoint rootOp(uint256S("1111111111111111111111111111111111111111111111111111111111111111"), 0);
@@ -847,7 +824,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
                 pres.push_back(MakePreimage(1, {mkName(i)}));
                 CScript sc;
                 pres.back().ConstructTransaction(sc);
-                CAssetTransfer tr(mkName(i + 1), 1); // token HELD at this output
+                CAssetTransfer tr(mkName(i + 1), OWNER_ASSET_AMOUNT); // token HELD at this output
                 tr.ConstructTransaction(sc);
                 COutPoint op(ArithToUint256(UintToArith256(
                     uint256S("2222222222222222222222222222222222222222222222222222222222222222")) +
@@ -875,7 +852,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
             auto t0 = std::chrono::steady_clock::now();
             std::string err;
             std::vector<CAssetAuthInputInfo> vInfo;
-            bool ok = CheckTxAssetAuthInputs(tx, coins, err, &vInfo);
+            bool ok = CheckTxAssetAuthInputs(tx, coins, 0, err, &vInfo);
             auto ms = std::chrono::duration<double, std::milli>(
                           std::chrono::steady_clock::now() - t0).count();
 

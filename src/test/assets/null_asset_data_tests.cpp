@@ -87,12 +87,16 @@ BOOST_FIXTURE_TEST_SUITE(null_asset_data_tests, BasicTestingSetup)
         CNullAssetTxData nullData("#TAGTEST", (int)QualifierType::ADD_QUALIFIER);
         nullData.ConstructTransaction(nullDataScript);
 
-        BOOST_CHECK(NullAssetDataScriptUsesTypedDestination(nullDataScript));
-        BOOST_CHECK_EQUAL(NullAssetTxDataPayloadOffset(nullDataScript), NULL_ASSET_DATA_PAYLOAD_OFFSET_TYPED);
+        BOOST_CHECK(nullDataScript.IsTypedNullAssetForm());
+        BOOST_CHECK(!nullDataScript.IsNullAssetTxDataScript());
+        BOOST_CHECK(!nullDataScript.IsNullAsset());
+        BOOST_CHECK(GetScriptForNullAssetDataDestination(p2ahDest, false).empty());
 
         CNullAssetTxData fetchedData;
         std::string fetchedAddress;
-        BOOST_CHECK(AssetNullDataFromScript(nullDataScript, fetchedData, fetchedAddress));
+        BOOST_CHECK(!AssetNullDataFromScript(nullDataScript, fetchedData, fetchedAddress));
+        BOOST_CHECK(!AnyAssetNullDataFromScript(nullDataScript, fetchedData, fetchedAddress, false));
+        BOOST_CHECK(AnyAssetNullDataFromScript(nullDataScript, fetchedData, fetchedAddress, true));
         BOOST_CHECK_EQUAL(fetchedAddress, EncodeDestination(p2ahDest));
         BOOST_CHECK_EQUAL(fetchedData.asset_name, "#TAGTEST");
         BOOST_CHECK_EQUAL(fetchedData.flag, (int)QualifierType::ADD_QUALIFIER);
@@ -114,8 +118,8 @@ BOOST_FIXTURE_TEST_SUITE(null_asset_data_tests, BasicTestingSetup)
         CNullAssetTxData nullData("#LEGACY", (int)QualifierType::ADD_QUALIFIER);
         nullData.ConstructTransaction(nullDataScript);
 
-        BOOST_CHECK(!NullAssetDataScriptUsesTypedDestination(nullDataScript));
-        BOOST_CHECK_EQUAL(NullAssetTxDataPayloadOffset(nullDataScript), NULL_ASSET_DATA_PAYLOAD_OFFSET_LEGACY);
+        BOOST_CHECK(!nullDataScript.IsTypedNullAssetForm());
+        BOOST_CHECK(nullDataScript.IsNullAssetTxDataScript());
 
         std::string fetchedAddress;
         CNullAssetTxData fetchedData;

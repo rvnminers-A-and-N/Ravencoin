@@ -204,13 +204,13 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         int nScriptType = -1;
         std::string name;
         CAmount amount = 0;
-        BOOST_CHECK(ParseAssetScript(p2sh, hashBytes, nScriptType, name, amount));
+        BOOST_CHECK(ParseAssetScript(p2sh, hashBytes, nScriptType, name, amount, false));
         BOOST_CHECK_EQUAL(nScriptType, (int)TX_SCRIPTHASH);
         BOOST_CHECK(hashBytes == CScriptID(redeem));
         BOOST_CHECK_EQUAL(name, "P2SHTEST");
         BOOST_CHECK_EQUAL(amount, COIN);
         // Address index: the odd prefix is not credited to the key hash in bytes 3-22
-        BOOST_CHECK(!ParseAssetScript(odd, hashBytes, nScriptType, name, amount));
+        BOOST_CHECK(!ParseAssetScript(odd, hashBytes, nScriptType, name, amount, false));
     }
 
     BOOST_AUTO_TEST_CASE(asset_p2sh_interpreter_test)
@@ -303,13 +303,13 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         // Before activation the output is refused
         SetP2SHAssetsForTesting(0);
         CValidationState state;
-        BOOST_CHECK(!Consensus::CheckTxAssets(tx, state, coins, nullptr, false, vReissueAssets, true));
+        BOOST_CHECK(!Consensus::CheckTxAssets(tx, state, coins, nullptr, false, vReissueAssets, -1, true));
         BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-p2sh-assets-not-active");
 
         // After activation the same transaction passes
         SetP2SHAssetsForTesting(1);
         CValidationState state2;
-        BOOST_CHECK_MESSAGE(Consensus::CheckTxAssets(tx, state2, coins, nullptr, false, vReissueAssets, true), state2.GetRejectReason());
+        BOOST_CHECK_MESSAGE(Consensus::CheckTxAssets(tx, state2, coins, nullptr, false, vReissueAssets, -1, true), state2.GetRejectReason());
 
         // A restricted asset is refused on P2SH even after activation. (The input is not restricted:
         // restricted inputs need an asset cache for the freeze check; the output check comes first.)
@@ -321,8 +321,12 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         mutTx2.vin.emplace_back(CTxIn(outpoint2));
         mutTx2.vout.emplace_back(CTxOut(0, restrictedOut));
         CValidationState state3;
-        BOOST_CHECK(!Consensus::CheckTxAssets(CTransaction(mutTx2), state3, coins, nullptr, false, vReissueAssets, true));
+        BOOST_CHECK(!Consensus::CheckTxAssets(CTransaction(mutTx2), state3, coins, nullptr, false, vReissueAssets, -1, true));
         BOOST_CHECK_EQUAL(state3.GetRejectReason(), "bad-txns-p2sh-restricted-asset");
+        // assets_v2 lifts that: script hash holders can then be tagged and frozen (typed null asset data)
+        CValidationState state4;
+        BOOST_CHECK(!Consensus::CheckTxAssets(CTransaction(mutTx2), state4, coins, nullptr, false, vReissueAssets, 1, true));
+        BOOST_CHECK(state4.GetRejectReason() != "bad-txns-p2sh-restricted-asset");
 
         SetP2SHAssetsForTesting(-1);
     }
