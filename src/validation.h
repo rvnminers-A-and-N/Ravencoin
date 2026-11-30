@@ -601,6 +601,9 @@ bool AreCoinbaseCheckAssetsDeployed();
 
 bool IsTransferOverflowCheckDeployed();
 
+/** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
+bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
+
 // Only used by test framework
 void SetEnforcedValues(bool value);
 void SetEnforcedCoinbase(bool value);

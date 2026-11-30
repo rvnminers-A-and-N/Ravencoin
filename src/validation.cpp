@@ -5905,6 +5905,12 @@ bool IsTransferOverflowCheckDeployed()
     return fCheckTransferOverflowIsActive;
 }
 
+bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev)
+{
+    LOCK(cs_main);
+    return VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache) == THRESHOLD_ACTIVE;
+}
+
 CAssetsCache* GetCurrentAssetCache()
 {
     return passets;

@@ -167,6 +167,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 1812844799; // UTC: Sat June 12 2027 23:59:59
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 1411; // Approx 70% of 2016
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 2016;
+        // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2). Bit 14 on both Ravencoin
+        // and Evrmore. Not scheduled: the start time is set at release. Threshold 1815 of 2016 (90%).
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
 
 
         // The best chain should have at least this much work
@@ -339,6 +346,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 1812844799; // UTC: Sat June 12 2027 23:59:59
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 1411; // Approx 70% of 2016
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 2016;
+        // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2). Bit 14 on both Ravencoin
+        // and Evrmore. Not scheduled: the start time is set at release. Threshold 1815 of 2016 (90%).
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
@@ -565,6 +579,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 400;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 500;
+        // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2). Bit 14 on both Ravencoin
+        // and Evrmore. Always started on regtest.
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 144;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");
