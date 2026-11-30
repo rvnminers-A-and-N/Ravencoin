@@ -40,10 +40,11 @@ struct ChainTxData {
 
 /**
  * CChainParams defines various tweakable parameters of a given instance of the
- * Raven system. There are three: the main network on which people trade goods
+ * Raven system. There are four: the main network on which people trade goods
  * and services, the public test network which gets reset from time to time and
  * a regression test mode which is intended for private networks only. It has
- * minimal difficulty to ensure that blocks can be found instantly.
+ * minimal difficulty to ensure that blocks can be found instantly. The fourth,
+ * devnet, is a network for developers, mined with SHA256d (docs/devnet.md).
  */
 class CChainParams
 {
@@ -71,7 +72,7 @@ public:
     uint64_t PruneAfterHeight() const { return nPruneAfterHeight; }
     /** Make miner stop after a block is found. In RPC, don't return until nGenProcLimit blocks are generated */
     bool MineBlocksOnDemand() const { return fMineBlocksOnDemand; }
-    /** Return the BIP70 network string (main, test or regtest) */
+    /** Return the BIP70 network string (main, test or regtest), or devnet */
     std::string NetworkIDString() const { return strNetworkID; }
     const std::vector<CDNSSeedData>& DNSSeeds() const { return vSeeds; }
     const std::vector<unsigned char>& Base58Prefix(Base58Type type) const { return base58Prefixes[type]; }
@@ -142,6 +143,9 @@ public:
     int MinReorganizationAge() const { return nMinReorganizationAge; }
 
     int GetAssetActivationHeight() const { return nAssetActivationHeight; }
+
+    /** Default value for -maxtipage */
+    int64_t DefaultMaxTipAge() const { return nDefaultMaxTipAge; }
     /** RVN End **/
 
 protected:
@@ -201,6 +205,8 @@ protected:
     int nAssetActivationHeight;
 
     uint32_t nKAAAWWWPOWActivationTime;
+
+    int64_t nDefaultMaxTipAge = 24 * 60 * 60;
     /** RVN End **/
 };
 

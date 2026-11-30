@@ -18,12 +18,15 @@ static const uint32_t REGTEST_X16RV2ACTIVATIONTIME = 1569931200;
 
 uint32_t nKAWPOWActivationTime;
 
+Consensus::PowAlgo networkPowAlgo = Consensus::PowAlgo::RVN_STANDARD;
+
 BlockNetwork bNetwork = BlockNetwork();
 
 BlockNetwork::BlockNetwork()
 {
     fOnTestnet = false;
     fOnRegtest = false;
+    fOnDevnet = false;
 }
 
 void BlockNetwork::SetNetwork(const std::string& net)
@@ -32,11 +35,17 @@ void BlockNetwork::SetNetwork(const std::string& net)
         fOnTestnet = true;
     } else if (net == "regtest") {
         fOnRegtest = true;
+    } else if (net == "devnet") {
+        fOnDevnet = true;
     }
 }
 
 uint256 CBlockHeader::GetHash() const
 {
+    if (networkPowAlgo == Consensus::PowAlgo::SHA256D) {
+        return GetSHA256DHash();
+    }
+
     if (nTime < nKAWPOWActivationTime) {
         uint32_t nTimeToUse = MAINNET_X16RV2ACTIVATIONTIME;
         if (bNetwork.fOnTestnet) {
@@ -56,6 +65,10 @@ uint256 CBlockHeader::GetHash() const
 
 uint256 CBlockHeader::GetHashFull(uint256& mix_hash) const
 {
+    if (networkPowAlgo == Consensus::PowAlgo::SHA256D) {
+        return GetSHA256DHash();
+    }
+
     if (nTime < nKAWPOWActivationTime) {
         uint32_t nTimeToUse = MAINNET_X16RV2ACTIVATIONTIME;
         if (bNetwork.fOnTestnet) {
@@ -84,6 +97,11 @@ uint256 CBlockHeader::GetX16RHash() const
 uint256 CBlockHeader::GetX16RV2Hash() const
 {
     return HashX16RV2(BEGIN(nVersion), END(nNonce), hashPrevBlock);
+}
+
+uint256 CBlockHeader::GetSHA256DHash() const
+{
+    return Hash(BEGIN(nVersion), END(nNonce));
 }
 
 /**

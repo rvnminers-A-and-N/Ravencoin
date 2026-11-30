@@ -423,7 +423,7 @@ public:
         READWRITE(hashMerkleRoot);
         READWRITE(nTime);
         READWRITE(nBits);
-        if (nTime < nKAWPOWActivationTime) {
+        if (!IsKAWPOWBlockTime(nTime)) {
             READWRITE(nNonce);
         } else {
             //KAWPOW

@@ -81,6 +81,7 @@ BASE_SCRIPTS= [
     'rpc_fundrawtransaction.py',
     'wallet_create_tx.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 30s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+    'feature_devnet.py',
     'feature_rewards.py',
     'wallet_basic.py',
     'mempool_limit.py',
