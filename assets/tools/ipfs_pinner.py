@@ -9,8 +9,7 @@
 # Install bitcoinrpc with 
 #   pip3 install python-bitcoinrpc
 
-# Install ipfsapi with 
-#   pip3 install ipfsapi
+# The IPFS node is called over its HTTP API, which needs no package
 
 import sys
 import argparse
@@ -36,6 +35,8 @@ rpc_port = 8766
 #Set this information in your raven.conf file (in datadir, not testnet3)
 rpc_user = 'rpcuser'
 rpc_pass = 'rpcpass555'
+#The HTTP API of your IPFS node
+IPFS_API_URL = 'http://127.0.0.1:5001'
 
 def print_debug(str):
 	if args.debug:
@@ -173,7 +174,7 @@ def asset_handler(asset_script):
 				try:
 					if not os.path.isfile(full_path_with_asset):
 						if JSON_ONLY_CHECK:
-							a_str = ipfs_cat(ipfs_hash)
+							a_str = ipfs_cat(ipfs_hash).decode('utf-8', 'replace')
 							if not is_json_only(a_str):
 								return(None)
 
@@ -255,47 +256,57 @@ def file_to_asset(file):
 	asset = asset.replace(r'%3D', '=')
 	return(asset)	
 
+def ipfs_api(command, data=None, content_type=None, **params):
+    """Calls the HTTP API of the IPFS node. The API only answers POST requests."""
+    import urllib.parse
+    import urllib.request
+    url = IPFS_API_URL + '/api/v0/' + command + '?' + urllib.parse.urlencode(params)
+    request = urllib.request.Request(url, data=data if data is not None else b'', method='POST')
+    if content_type:
+        request.add_header('Content-Type', content_type)
+    with urllib.request.urlopen(request) as response:
+        return(response.read())
+
 def check_ipfs_file_size(hash):
     #print("Checking size in IPFS")
-    import ipfsapi
-    api = ipfsapi.connect('127.0.0.1', 5001)
-    res = api.object_stat(hash)
+    res = json.loads(ipfs_api('files/stat', arg='/ipfs/' + hash))
     #print(res)
     return(res['CumulativeSize'])
 
 def ipfs_add(file):
     print("Adding to IPFS")
-    import ipfsapi
-    api = ipfsapi.connect('127.0.0.1', 5001)
-    res = api.add(file)
+    import uuid
+    boundary = uuid.uuid4().hex
+    with open(file, 'rb') as f:
+        content = f.read()
+    head = '--%s\r\nContent-Disposition: form-data; name="file"; filename="file"\r\nContent-Type: application/octet-stream\r\n\r\n' % boundary
+    body = head.encode() + content + ('\r\n--%s--\r\n' % boundary).encode()
+    res = json.loads(ipfs_api('add', body, 'multipart/form-data; boundary=' + boundary, pin='true'))
     if args.debug:
-    	print(res)
+        print(res)
     return(res['Hash'])
 
-def ipfs_get(hash):    
-    import ipfsapi
-    api = ipfsapi.connect('127.0.0.1', 5001)
-    res = api.get(hash)
+def ipfs_cat(hash):
+    return(ipfs_api('cat', arg=hash))
+
+def ipfs_get(hash):
+    """Saves the content as a file with the name of the hash, as "ipfs get" does"""
+    content = ipfs_cat(hash)
+    with open(hash, 'wb') as f:
+        f.write(content)
     return()
 
 def ipfs_pin_add(hash):
-    import ipfsapi
-    api = ipfsapi.connect('127.0.0.1', 5001)
-    res = api.pin_add(hash)
-    return(res)
+    return(json.loads(ipfs_api('pin/add', arg=hash)))
 
 def ipfs_repo_stat():
-    import ipfsapi
-    api = ipfsapi.connect('127.0.0.1', 5001)
-    res = api.repo_stat()
+    res = json.loads(ipfs_api('repo/stat'))
     if args.debug:
-    	print(res)
+        print(res)
     return(res)
 
 def ipfs_pin_ls():
-    import ipfsapi
-    api = ipfsapi.connect('127.0.0.1', 5001)
-    res = api.pin_ls()
+    res = json.loads(ipfs_api('pin/ls'))
     print(res)
     return(res)
 
