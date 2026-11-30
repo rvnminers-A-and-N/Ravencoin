@@ -575,7 +575,7 @@ void CTxMemPool::addSpentIndex(const CTxMemPoolEntry &entry, const CCoinsViewCac
         } else if (prevout.scriptPubKey.IsPayToPublicKey()) {
             addressHash = Hash160(prevout.scriptPubKey.begin()+1, prevout.scriptPubKey.end()-1);
             addressType = 1;
-        } else if (IsAssetAuthInput(view.AccessCoin(input.prevout), nAssetAuthHeight)) {
+        } else if (prevout.scriptPubKey.IsAssetAuthScript() && IsAssetAuthCoin(view.AccessCoin(input.prevout).nHeight, nAssetAuthHeight)) {
             addressHash = uint160(std::vector<unsigned char> (prevout.scriptPubKey.begin()+3, prevout.scriptPubKey.begin()+23));
             addressType = 3;
         } else {

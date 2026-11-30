@@ -42,11 +42,17 @@ always started on regtest. Whether a rule applies to a block is decided from
 its **parent**, for the mempool from the tip. Nothing else is read: no
 latch, no name lookup.
 
-**An output is P2AH only if it was created in a block with `assets_v2`
-active.** An older output of the same bytes is a hash lock and stays one for
-ever. So no existing output changes its meaning, and asset holder records
-(credited to the key hash of the same 20 bytes before, to the P2AH holder
-after) are debited where they were credited. No reindex is needed.
+**Address and holder records go by the height of the output.** Created before
+activation, it is credited to the key hash of the same 20 bytes, for ever;
+created after, to the P2AH holder. Credits and debits use the same address, and
+no reindex is needed.
+
+**Which coins the spending rule covers is fixed per chain before release**
+(`Consensus::Params::fAssetAuthEarlyCoins`): all of them from activation on if
+the chain has no unspent output of the form, otherwise only those created after
+activation, so that old hash locks keep their meaning. Evrmore has none
+(scanned 2026-11-30: yes). Ravencoin is not scanned yet, so it is **off** here.
+Regtest can test both (`-assetauthearlycoins`).
 
 ### Output
 
@@ -136,7 +142,7 @@ they are dropped. Transactions that spend old hash locks are treated as today.
 |---|---|---|
 | own deployment, bit 12, soft fork in part | `assets_v2`, bit 14 | restricted assets on P2AH need the hard fork |
 | any script with the 25 byte prefix | the base, or base and one valid asset encoding | other scripts keep their meaning |
-| spending rules for every coin of the form | only for coins created after activation | history and holder records keep their meaning |
+| spending rules for every coin of the form | by a per chain switch; holder records by height | history keeps its meaning |
 | owner tokens | owner tokens and unique assets | delegation without giving the owner token away |
 | any push opcode | shortest push, empty witness | txid malleability |
 | typed data parsed always, types 1 to 3 | after activation, types 2 and 3 | history; one encoding per holder |
@@ -265,9 +271,8 @@ is active.
 
 ## Open questions
 
-1. P2AH for coins from before activation (the joint text's P-8): this branch
-   answers "never". "From activation on" would also need the holder records of
-   such assets to move.
+1. Scan Ravencoin's main net for outputs of the form and set
+   `fAssetAuthEarlyCoins`.
 2. A reserved hash type as explicit consent instead of the wallet's question
    (question 8 to Tylerlhess).
 3. Restricted assets on P2SH are lifted here with `assets_v2`, while assets on

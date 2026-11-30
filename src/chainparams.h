@@ -81,6 +81,7 @@ public:
     const CCheckpointData& Checkpoints() const { return checkpointData; }
     const ChainTxData& TxData() const { return chainTxData; }
     void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout);
+    void UpdateAssetAuthEarlyCoins(bool fEarlyCoins) { consensus.fAssetAuthEarlyCoins = fEarlyCoins; }
     void TurnOffSegwit();
     void TurnOffCSV();
     void TurnOffBIP34();
@@ -228,6 +229,9 @@ void SelectParams(const std::string& chain, bool fForceBlockNetwork = false);
  * Allows modifying the Version Bits regtest parameters.
  */
 void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout);
+
+/** For tests on regtest: Consensus::Params::fAssetAuthEarlyCoins */
+void UpdateAssetAuthEarlyCoins(bool fEarlyCoins);
 
 void TurnOffSegwit();
 

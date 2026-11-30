@@ -435,7 +435,8 @@ bool CWallet::IsAssetAuthOutput(const CWalletTx& wtx, unsigned int n) const
     const int nDepth = wtx.GetDepthInMainChain(pindex);
     if (nDepth < 0 || (nDepth == 0 && !wtx.InMempool()))
         return false;
-    return IsAssetAuthCoin(nDepth > 0 && pindex ? pindex->nHeight : MEMPOOL_HEIGHT, GetAssetAuthHeight(chainActive.Tip()));
+    const Coin coin(wtx.tx->vout[n], nDepth > 0 && pindex ? pindex->nHeight : MEMPOOL_HEIGHT, wtx.IsCoinBase());
+    return IsAssetAuthInput(coin, GetAssetAuthHeight(chainActive.Tip()));
 }
 
 /** Watch a P2AH address and remember its preimage. */

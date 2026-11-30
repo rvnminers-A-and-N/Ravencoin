@@ -1937,7 +1937,9 @@ bool AssetAuthHashFromScript(const CScript& scriptPubKey, uint160& hashRet)
 
 bool IsAssetAuthInput(const Coin& coin, int nAssetAuthHeight)
 {
-    return IsAssetAuthCoin(coin.nHeight, nAssetAuthHeight) && coin.out.scriptPubKey.IsAssetAuthScript();
+    if (nAssetAuthHeight < 0 || !coin.out.scriptPubKey.IsAssetAuthScript())
+        return false;
+    return GetParams().GetConsensus().fAssetAuthEarlyCoins || IsAssetAuthCoin(coin.nHeight, nAssetAuthHeight);
 }
 
 bool SpendsAssetAuth(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetAuthHeight)

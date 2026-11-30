@@ -67,6 +67,12 @@ struct Params {
      * Examples: 1916 for 95%, 1512 for testchains.
      */
     uint32_t nRuleChangeActivationThreshold;
+    /**
+     * Does the P2AH spending rule, once active, also cover coins of the form that were created before? Fixed per chain
+     * before release: yes if the chain has no unspent output of the form (docs/proposals/p2ah.md). Holder records of
+     * such coins keep their old address in either case.
+     */
+    bool fAssetAuthEarlyCoins = false;
     uint32_t nMinerConfirmationWindow;
     BIP9Deployment vDeployments[MAX_VERSION_BITS_DEPLOYMENTS];
     /** Proof of work parameters */

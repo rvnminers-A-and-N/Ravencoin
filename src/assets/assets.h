@@ -465,7 +465,8 @@ bool GlobalAssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData
 //! Pay-to-asset-hash (P2AH) helpers
 //! Can this asset be named in a P2AH preimage? Owner tokens (NAME!) and unique assets (ROOT#TAG) can
 bool IsAssetAuthName(const std::string& name);
-//! Is this coin a P2AH output (its form and its height)? nAssetAuthHeight: see GetAssetAuthHeight()
+//! Does the P2AH spending rule apply to this coin (its form, its height, the chain's rule for early coins)?
+//! nAssetAuthHeight: see GetAssetAuthHeight(). Whose the coin is (address, holder records) is IsAssetAuthCoin() alone.
 bool IsAssetAuthInput(const Coin& coin, int nAssetAuthHeight);
 //! Does the transaction spend a P2AH output?
 bool SpendsAssetAuth(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetAuthHeight);

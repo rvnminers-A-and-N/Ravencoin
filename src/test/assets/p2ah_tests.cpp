@@ -344,6 +344,24 @@ BOOST_AUTO_TEST_CASE(only_coins_created_with_the_rule_active)
         BOOST_CHECK_EQUAL(spend.Check(100), nHeight < 100 ? "" : "bad-txns-assetauth-bad-scriptsig");
     }
 
+    // A chain without unspent outputs of the form may apply the rule to all of them
+    SelectParams(CBaseChainParams::REGTEST);
+    UpdateAssetAuthEarlyCoins(true);
+    {
+        Spend early;
+        early.Vault(preimage, "", 99);
+        BOOST_CHECK_EQUAL(early.Check(-1), "");
+        BOOST_CHECK_EQUAL(early.Check(100), "bad-txns-assetauth-insufficient-owner-movement");
+        BOOST_CHECK(!IsAssetAuthCoin(99, 100));
+    }
+    UpdateAssetAuthEarlyCoins(false);
+    SelectParams(CBaseChainParams::MAIN);
+    for (const std::string& network : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::REGTEST}) {
+        SelectParams(network);
+        BOOST_CHECK(!GetParams().GetConsensus().fAssetAuthEarlyCoins);
+    }
+    SelectParams(CBaseChainParams::MAIN);
+
     // A token in an old hash lock is a root like any other: its script protects it
     Spend spend;
     spend.Vault(preimage, "BETA!", 99);

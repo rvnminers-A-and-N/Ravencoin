@@ -1196,13 +1196,8 @@ static std::string CommitAssetAuthTx(CWallet* pwallet, AssetAuthTx& tx, CReserve
     wtxNew.fFromMe = true;
     wtxNew.SetTx(MakeTransactionRef(CTransaction(tx.mtx)));
     CValidationState state;
-    if (!pwallet->CommitTransaction(wtxNew, reservekey, g_connman.get(), state))
-        throw JSONRPCError(RPC_WALLET_ERROR, strprintf("Transaction commit failed: %s", FormatStateMessage(state)));
-    if (pwallet->GetBroadcastTransactions() && !wtxNew.InMempool()) {
-        // Refused by this node's mempool: don't keep the inputs reserved
-        pwallet->AbandonTransaction(wtxNew.GetHash());
+    if (!pwallet->CommitTransaction(wtxNew, reservekey, g_connman.get(), state)) // abandons it
         throw JSONRPCError(RPC_WALLET_ERROR, strprintf("Transaction was rejected: %s", FormatStateMessage(state)));
-    }
     return wtxNew.GetHash().GetHex();
 }
 

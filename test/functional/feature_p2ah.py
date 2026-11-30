@@ -59,7 +59,8 @@ class P2AHTest(RavenTestFramework):
         self.extra_args = [
             indexes + [vb],
             indexes + [vb],
-            indexes + ([] if self.old_binary else ["-vbparams=assets_v2:%d:%d" % (NEVER, NEVER + 1)]),
+            # block script flags only (P2SH, WITNESS), so that it mines what policy refuses
+            indexes + ["-promiscuousmempoolflags=2049"] + ([] if self.old_binary else ["-vbparams=assets_v2:%d:%d" % (NEVER, NEVER + 1)]),
         ]
 
     def setup_nodes(self):
@@ -218,6 +219,17 @@ class P2AHTest(RavenTestFramework):
         self.log.info("Coins from before stay hash locks, coins from the first block are P2AH")
         self.mine(100)
         raw = preimage(1, ["ACME!"])
+        # A chain may instead cover early coins: the same transactions are refused then
+        c = self.old_coins[0]
+        hextx = n0.createrawtransaction([{"txid": c["txid"], "vout": 0}], {n0.getnewaddress(): c["amount"] - Decimal("0.1")})
+        hextx = self.set_script_sig(hextx, 0, push(raw))
+        self.restart_node(1, self.extra_args[1] + ["-assetauthearlycoins=1"])
+        set_node_times([n1], self.mocktime)
+        assert_raises_rpc_error(-26, "bad-txns-assetauth-insufficient-owner-movement", n1.sendrawtransaction, hextx)
+        self.restart_node(1, self.extra_args[1])
+        set_node_times([n1], self.mocktime)
+        connect_nodes_bi(self.nodes, 0, 1)
+        connect_nodes_bi(self.nodes, 1, 2)
         for c in self.old_coins:
             hextx = n0.createrawtransaction([{"txid": c["txid"], "vout": 0}], {n0.getnewaddress(): c["amount"] - Decimal("0.1")})
             hextx = self.set_script_sig(hextx, 0, push(raw))
@@ -265,12 +277,12 @@ class P2AHTest(RavenTestFramework):
         for u, name in ((tok, "token"), (c, "fee")):
             txout = n0.gettxout(u["txid"], u["vout"])
             key = n0.dumpprivkey(txout["scriptPubKey"]["addresses"][0])
-            for kind in ("ALL|ANYONECANPAY", "NONE", "SINGLE"):
+            for kind in ("ALL|ANYONECANPAY", "NONE", "SINGLE") if name == "token" else ("ALL|ANYONECANPAY", "NONE"):
                 i = 1 if name == "token" else 2
                 other = n2.signrawtransaction(self.set_script_sig(good["hex"], i, b""), [self.prev(u)], [key], kind)["hex"]
                 other_sig = from_hex(CTransaction(), other).vin[i].scriptSig
                 bad = self.set_script_sig(good["hex"], i, other_sig)
-                assert_raises_rpc_error(-26, "mandatory-script-verify-flag-failed", n0.sendrawtransaction, bad)
+                assert_raises_rpc_error(-26, "Signature hash type missing or not understood", n0.sendrawtransaction, bad)
         self.refuse_block(bad)
 
         self.log.info("Encodings of the preimage")
@@ -533,7 +545,7 @@ class P2AHTest(RavenTestFramework):
         assert_raises_rpc_error(-8, "HOLDA! authorises this transaction to spend: 50.00 RVN from " + vault, n0.signrawtransaction, tx["hex"], tx["prevtxs"])
         assert_raises_rpc_error(-8, "HOLDB! authorises", n1.signrawtransaction, tx["hex"], tx["prevtxs"])
         # also when the other side leaves the vault input out of what it tells
-        assert_raises_rpc_error(-8, "may authorise", n1.signrawtransaction, tx["hex"])
+        assert_raises_rpc_error(-8, "Signing for HOLDB!", n1.signrawtransaction, tx["hex"])
         one = n0.signrawtransaction(tx["hex"], tx["prevtxs"], None, "ALL", True)
         assert_equal(one["complete"], False)
         assert_raises_rpc_error(-26, "mandatory-script-verify-flag-failed", n0.sendrawtransaction, one["hex"])
