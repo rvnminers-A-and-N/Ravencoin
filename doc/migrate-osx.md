@@ -1,56 +1,47 @@
-macOS Migration Instructions and Notes
-====================================
+macOS: moving the data directory to an external disk
+====================================================
 
-Motivation
------------
-This guide is addressing the issue of increasing RavenCore-QT.app (to be exact - Application Support directory) size when installed on mac's internal storage. 
+The data directory grows with the block chain. This guide moves it to another disk and starts the wallet
+from there. See [build-osx.md](build-osx.md#running) for where the data directory is; by default it is
+`~/Library/Application Support/Raven`.
 
-The outcome of this guide is to help with safely transferring the Application Support directory and the app itself to an external storage.
+Before you start
+----------------
 
-Please use this guide if you have already installed Raven Wallet before using [this guide](https://github.com/RavenProject/Ravencoin/blob/master/doc/build-osx.md)
+1. Back up the wallet: the words of the seed, and `wallet.dat`.
+2. Use a disk formatted as APFS. Other formats have not been tested.
+3. The disk needs room for the whole data directory and its growth; see the size with
+   `du -sh ~/Library/Application\ Support/Raven`.
+4. Quit the wallet and wait until it has shut down.
 
-Pre-Requisites
------------
-1. Your RavenCore-QT.app is installed in internal storage
-2. You have found the Application Support directory path ([navigate to this link](https://github.com/RavenProject/Ravencoin/blob/master/doc/build-osx.md#running) to refresh your memory)
-3. You have backed-up all the data from wallet (12-phrase, etc.)
-4. Your external storage has APFS format (no tests have been conducted for other file formats like FAT, NTFS, EXT, etc.)
-5. The external storage should be at least 100+ GiB
+Copy the data directory
+-----------------------
 
-Guide
------------
-Connect your external storage to your mac. Confirm that the OS has detected the storage
+Replace `MyDisk` with the name of your disk:
 
-### Transfer RavenCore-QT.App and Application Support Directory
-1. Open Finder and navigate to the Application Folder
-2. Drag and Drop Raven App to your external storage
-3. Navigate to your Application Support directory
-4. Copy the Application Support directory to the external storage
-
-### AppleScript
-1. Open Spotlight search
-2. Find and open AppleScript Editor(or Script Editor)
-3. In the menu bar find "File"
-4. Click on "New"
-5. In the new file editor insert
 ```
-do shell script "open -a '/Volumes/<Your_External_Storage_Name>/Raven-Qt.app' --args -datadir=/Volumes/<Your_External_Storage_Name>/Application\ Support"
+cp -Rp ~/Library/Application\ Support/Raven /Volumes/MyDisk/Raven
 ```
-Note: this example above is assuming your have copied App and support directory to the root path of your external storage. Edit the path if your path is different
 
-6. Save the script (In menu bar File->Save)
-7. Export the script to app (Export->File Format: App)
-8. Pin your new app to the dock
-9. Click on the app you have just created using AppleScript to verify that your RavenWallet is working properly as before
+Start the wallet with it
+------------------------
 
-### Finish
-If you have successully achieved all steps above, you can remove the RavenCore-QT.app in your internal storage -> Applications folder and internal storage -> Application Support Directory
+```
+open -a Raven-Qt --args -datadir=/Volumes/MyDisk/Raven
+```
 
-<b>Please don't do it</b> if you have had issues along the way. Open an issue for the community's help
+Use the name the application has in your Applications folder. To start it with a click, open Script
+Editor, choose File > New, enter the following line, and save it with the file format Application:
 
-Notes
------
+```
+do shell script "open -a Raven-Qt --args -datadir=/Volumes/MyDisk/Raven"
+```
 
-* Tested on OS X 10.15.7 on 64-bit Intel processors only.
+Check that the wallet shows your balance and that it continues to synchronise. The wallet does not start
+without the disk; connect it first.
 
-* Tested on 1 TiB NVMe external storage formated to APFS
+Free the space
+--------------
+
+Only when all of this works, and the backup is in a safe place, delete the old
+`~/Library/Application Support/Raven`.
