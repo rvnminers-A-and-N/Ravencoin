@@ -9,7 +9,9 @@
 #include "askpassphrasedialog.h"
 #include "ravengui.h"
 #include "clientmodel.h"
+#include "coremessagingbackend.h"
 #include "guiutil.h"
+#include "messagingpage.h"
 #include "optionsmodel.h"
 #include "overviewpage.h"
 #include "platformstyle.h"
@@ -67,6 +69,9 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     createAssetsPage = new CreateAssetDialog(platformStyle);
     manageAssetsPage = new ReissueAssetDialog(platformStyle);
     restrictedAssetsPage = new RestrictedAssetsDialog(platformStyle);
+    messagingBackend = new CoreMessagingBackend(this);
+    messagingPage = new MessagingPage(platformStyle);
+    messagingPage->setBackend(messagingBackend);
 
     usedSendingAddressesPage = new AddressBookPage(platformStyle, AddressBookPage::ForEditing, AddressBookPage::SendingTab, this);
     usedReceivingAddressesPage = new AddressBookPage(platformStyle, AddressBookPage::ForEditing, AddressBookPage::ReceivingTab, this);
@@ -81,6 +86,7 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     addWidget(createAssetsPage);
     addWidget(manageAssetsPage);
     addWidget(restrictedAssetsPage);
+    addWidget(messagingPage);
     /** RVN END */
 
     // Clicking on a transaction on the overview pre-selects the transaction on the transaction history page
@@ -103,6 +109,8 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     connect(createAssetsPage, SIGNAL(message(QString,QString,unsigned int)), this, SIGNAL(message(QString,QString,unsigned int)));
     connect(manageAssetsPage, SIGNAL(message(QString,QString,unsigned int)), this, SIGNAL(message(QString,QString,unsigned int)));
     connect(restrictedAssetsPage, SIGNAL(message(QString,QString,unsigned int)), this, SIGNAL(message(QString,QString,unsigned int)));
+    connect(messagingPage, SIGNAL(message(QString,QString,unsigned int)), this, SIGNAL(message(QString,QString,unsigned int)));
+    connect(messagingPage, SIGNAL(unreadCountChanged(int)), this, SIGNAL(unreadMessagesChanged(int)));
     connect(overviewPage, SIGNAL(assetSendClicked(QModelIndex)), assetsPage, SLOT(focusAsset(QModelIndex)));
     connect(overviewPage, SIGNAL(assetIssueSubClicked(QModelIndex)), createAssetsPage, SLOT(focusSubAsset(QModelIndex)));
     connect(overviewPage, SIGNAL(assetIssueUniqueClicked(QModelIndex)), createAssetsPage, SLOT(focusUniqueAsset(QModelIndex)));
@@ -147,6 +155,10 @@ void WalletView::setRavenGUI(RavenGUI *gui)
 
         // Pass through checkAssets calls to the GUI
         connect(this, SIGNAL(checkAssets()), gui, SLOT(checkAssets()));
+
+        // Show the number of unread messages
+        connect(this, SIGNAL(unreadMessagesChanged(int)), gui, SLOT(setUnreadMessages(int)));
+        gui->setUnreadMessages(messagingPage->unreadCount());
     }
 }
 
@@ -156,6 +168,7 @@ void WalletView::setClientModel(ClientModel *_clientModel)
 
     overviewPage->setClientModel(_clientModel);
     sendCoinsPage->setClientModel(_clientModel);
+    messagingBackend->setClientModel(_clientModel);
 }
 
 void WalletView::setWalletModel(WalletModel *_walletModel)
@@ -175,6 +188,7 @@ void WalletView::setWalletModel(WalletModel *_walletModel)
     createAssetsPage->setModel(_walletModel);
     manageAssetsPage->setModel(_walletModel);
     restrictedAssetsPage->setModel(_walletModel);
+    messagingBackend->setWalletModel(_walletModel);
 
     if (_walletModel)
     {
@@ -450,5 +464,10 @@ void WalletView::gotoManageAssetsPage()
 void WalletView::gotoRestrictedAssetsPage()
 {
     setCurrentWidget(restrictedAssetsPage);
+}
+
+void WalletView::gotoMessagingPage()
+{
+    setCurrentWidget(messagingPage);
 }
 /** RVN END */

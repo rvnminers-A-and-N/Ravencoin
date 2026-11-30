@@ -103,6 +103,9 @@ public Q_SLOTS:
     void gotoCreateAssetsPage();
     void gotoManageAssetsPage();
     void gotoRestrictedAssetsPage();
+
+    /** Switch to the messages and channels page */
+    void gotoMessagingPage();
     /** RVN END */
 };
 
