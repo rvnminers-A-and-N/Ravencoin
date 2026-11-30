@@ -113,6 +113,12 @@ public:
     bool AddAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage) override;
     bool HaveAssetAuthPreimage(const uint160& hash) const override;
     bool GetAssetAuthPreimage(const uint160& hash, std::vector<unsigned char>& vchPreimageOut) const override;
+    //! All known P2AH preimages by their hash
+    AssetAuthPreimageMap GetAssetAuthPreimages() const
+    {
+        LOCK(cs_KeyStore);
+        return mapAssetAuthPreimages;
+    }
 
     bool AddWatchOnly(const CScript &dest) override;
     bool RemoveWatchOnly(const CScript &dest) override;

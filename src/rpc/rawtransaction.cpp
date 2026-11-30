@@ -25,6 +25,7 @@
 #include "script/standard.h"
 #include "txmempool.h"
 #include "uint256.h"
+#include "utilmoneystr.h"
 #include "utilstrencodings.h"
 #ifdef ENABLE_WALLET
 #include "wallet/rpcwallet.h"
@@ -1806,9 +1807,9 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
 #endif
 
-    if (request.fHelp || request.params.size() < 1 || request.params.size() > 4)
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 5)
         throw std::runtime_error(
-            "signrawtransaction \"hexstring\" ( [{\"txid\":\"id\",\"vout\":n,\"scriptPubKey\":\"hex\",\"redeemScript\":\"hex\"},...] [\"privatekey1\",...] sighashtype )\n"
+            "signrawtransaction \"hexstring\" ( [{\"txid\":\"id\",\"vout\":n,\"scriptPubKey\":\"hex\",\"redeemScript\":\"hex\"},...] [\"privatekey1\",...] sighashtype allow_assetauth )\n"
             "\nSign inputs for raw transaction (serialized, hex-encoded).\n"
             "The second optional argument (may be null) is an array of previous transaction outputs that\n"
             "this transaction depends on but may not yet be in the block chain.\n"
@@ -1844,6 +1845,10 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             "       \"ALL|ANYONECANPAY\"\n"
             "       \"NONE|ANYONECANPAY\"\n"
             "       \"SINGLE|ANYONECANPAY\"\n"
+            "5. allow_assetauth   (boolean, optional, default=false) Sign for an owner or unique token although that authorises\n"
+            "                     spending P2AH (pay-to-asset-hash) inputs of the transaction. Without it such a transaction is\n"
+            "                     refused and the error lists what would be spent. Transactions that spend P2AH inputs are only\n"
+            "                     signed with sighashtype ALL\n"
 
             "\nResult:\n"
             "{\n"
@@ -1872,7 +1877,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
 #else
     LOCK(cs_main);
 #endif
-    RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VARR, UniValue::VARR, UniValue::VSTR}, true);
+    RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VARR, UniValue::VARR, UniValue::VSTR, UniValue::VBOOL}, true);
 
     CMutableTransaction mtx;
     if (!DecodeHexTx(mtx, request.params[0].get_str(), true))
@@ -1896,6 +1901,12 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
 
     bool fGivenKeys = false;
     CBasicKeyStore tempKeystore;
+    // Inputs that this node knows itself; others are only what the caller says they are
+    std::set<COutPoint> setKnownInputs;
+    for (const CTxIn& txin : mtx.vin) {
+        if (!view.AccessCoin(txin.prevout).IsSpent())
+            setKnownInputs.insert(txin.prevout);
+    }
     if (!request.params[2].isNull()) {
         fGivenKeys = true;
         UniValue keys = request.params[2].get_array();
@@ -2036,7 +2047,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
      *  boundary and during the completion verification instead of returning a
      *  "complete" transaction that consensus will reject. */
     bool fHasP2AHPrevout = false;
-    for (unsigned int i = 0; i < mtx.vin.size(); i++) {
+    for (unsigned int i = 0; i < mtx.vin.size() && AreAssetAuthDeployed(); i++) {
         if (view.AccessCoin(mtx.vin[i].prevout).out.scriptPubKey.IsAssetAuthScript()) {
             fHasP2AHPrevout = true;
             break;
@@ -2049,6 +2060,9 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
 
     // Script verification errors
     UniValue vErrors(UniValue::VARR);
+
+    const bool fAllowAssetAuth = !request.params[4].isNull() && request.params[4].get_bool();
+    const CMutableTransaction mtxUnsigned(mtx);
 
     // Use CTransaction for the constant parts of the
     // transaction to avoid rehashing.
@@ -2087,6 +2101,52 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             }
         }
     }
+    /** RVN START - P2AH: signing for a token that a spent vault names is the authority to spend that vault, so it
+     *  needs the caller's consent. Compared after signing, so every way of signing is covered. */
+    if (AreAssetAuthDeployed() && !fAllowAssetAuth) {
+        std::set<std::string> setNamed; // tokens that the spent vaults name
+        bool fUnknown = false;          // a vault whose preimage isn't known here, or an input this node doesn't know
+        std::string strVaults;
+        for (const CTxIn& txin : mtx.vin) {
+            const Coin& coin = view.AccessCoin(txin.prevout);
+            if (!setKnownInputs.count(txin.prevout))
+                fUnknown = true;
+            if (coin.IsSpent() || !coin.out.scriptPubKey.IsAssetAuthScript())
+                continue;
+            CAssetAuthPreimage preimage;
+            if (AssetAuthPreimageFromScriptSig(txin.scriptSig, preimage))
+                setNamed.insert(preimage.vOwnerAssetNames.begin(), preimage.vOwnerAssetNames.end());
+            else
+                fUnknown = true;
+            std::string strName;
+            CAmount nAmount = 0;
+            CTxDestination dest;
+            ExtractDestination(coin.out.scriptPubKey, dest);
+            const bool fAsset = coin.out.scriptPubKey.IsAssetScript() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount);
+            strVaults += strprintf("%s%s %s from %s", strVaults.empty() ? "" : ", ", FormatMoney(fAsset ? nAmount : coin.out.nValue),
+                                   fAsset ? strName : "RVN", EncodeDestination(dest));
+        }
+        for (unsigned int i = 0; i < mtx.vin.size() && (fUnknown || !setNamed.empty()); i++) {
+            const Coin& coin = view.AccessCoin(mtx.vin[i].prevout);
+            std::string strName;
+            CAmount nAmount = 0;
+            if (coin.IsSpent() || coin.out.scriptPubKey.IsAssetAuthScript() || !coin.out.scriptPubKey.IsAssetScript() ||
+                !GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
+                continue;
+            if (mtx.vin[i].scriptSig == mtxUnsigned.vin[i].scriptSig &&
+                mtx.vin[i].scriptWitness.stack == mtxUnsigned.vin[i].scriptWitness.stack)
+                continue; // nothing signed for it here
+            if (setNamed.count(strName))
+                throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(
+                    "Signing for %s authorises this transaction to spend: %s. Set allow_assetauth to sign it", strName, strVaults));
+            if (fUnknown)
+                throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(
+                    "Signing for %s may authorise spending P2AH inputs that can't be checked here (unknown inputs or preimages)%s%s. "
+                    "Set allow_assetauth to sign it", strName, strVaults.empty() ? "" : ": ", strVaults));
+        }
+    }
+    /** RVN END */
+
     bool fComplete = vErrors.empty();
 
     UniValue result(UniValue::VOBJ);
@@ -2263,7 +2323,7 @@ static const CRPCCommand commands[] =
     { "rawtransactions",    "decodescript",           &decodescript,           {"hexstring"} },
     { "rawtransactions",    "sendrawtransaction",     &sendrawtransaction,     {"hexstring","allowhighfees"} },
     { "rawtransactions",    "combinerawtransaction",  &combinerawtransaction,  {"txs"} },
-    { "rawtransactions",    "signrawtransaction",     &signrawtransaction,     {"hexstring","prevtxs","privkeys","sighashtype"} }, /* uses wallet if enabled */
+    { "rawtransactions",    "signrawtransaction",     &signrawtransaction,     {"hexstring","prevtxs","privkeys","sighashtype","allow_assetauth"} }, /* uses wallet if enabled */
     { "rawtransactions",    "testmempoolaccept",      &testmempoolaccept,      {"rawtxs","allowhighfees"} },
     { "blockchain",         "gettxoutproof",          &gettxoutproof,          {"txids", "blockhash"} },
     { "blockchain",         "verifytxoutproof",       &verifytxoutproof,       {"proof"} },

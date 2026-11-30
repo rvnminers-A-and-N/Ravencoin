@@ -942,6 +942,12 @@ public:
 
     //! Adds a P2AH preimage to the store, and saves it to disk
     bool AddAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage) override;
+    bool IsAssetAuthOutput(const CWalletTx& wtx, unsigned int n) const;
+    bool WatchAssetAuth(const CAssetAuthPreimage& preimage, int64_t nCreateTime);
+    void WatchAssetAuthOfTokens(const CTransaction& tx, int64_t nTime);
+    void WatchAssetAuthOfHeldTokens();
+    bool fAssetAuthWatched = false;
+    bool CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& strError, bool fAllowUnissued = false, bool fAllowSelfLock = false) const;
     //! Adds a P2AH preimage to the store, without saving it to disk (used by LoadWallet)
     bool LoadAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage);
 

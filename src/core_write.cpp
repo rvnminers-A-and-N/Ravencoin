@@ -283,7 +283,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         UniValue authInfo(UniValue::VOBJ);
         uint160 hash;
         if (AssetAuthHashFromScript(scriptPubKey, hash)) {
-            authInfo.pushKV("hash", hash.GetHex());
+            authInfo.pushKV("hash", HexStr(hash.begin(), hash.end()));
             authInfo.pushKV("address", EncodeDestination(CAssetAuthID(hash)));
         }
         out.pushKV("assetauth", authInfo);
@@ -339,7 +339,8 @@ void TxToUniv(const CTransaction& tx, const uint256& hashBlock, UniValue& entry,
                     for (const std::string& name : preimage.vOwnerAssetNames)
                         assets.push_back(name);
                     p.pushKV("owner_assets", assets);
-                    p.pushKV("hash", preimage.GetHash().GetHex());
+                    const uint160 preimageHash = preimage.GetHash();
+                    p.pushKV("hash", HexStr(preimageHash.begin(), preimageHash.end()));
                     in.pushKV("assetAuthPreimage", p);
                 }
             }

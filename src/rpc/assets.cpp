@@ -46,7 +46,7 @@ void CheckRestrictedAssetTransferInputs(const CWalletTx& transaction, const std:
 
                 if (coin.IsAsset()) {
                     CAssetOutputEntry data;
-                    if (!GetAssetData(coin.out.scriptPubKey, data))
+                    if (!GetAssetData(coin.out.scriptPubKey, data, IsAssetAuthCoin(coin.nHeight, GetAssetAuthHeight(chainActive.Tip()))))
                         throw JSONRPCError(RPC_DATABASE_ERROR, std::string(
                                 _("Unable to get coin to verify restricted asset transfer from address")));
 
