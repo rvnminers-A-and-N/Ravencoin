@@ -578,19 +578,6 @@ class P2AHTest(RavenTestFramework):
                                       {n0.getnewaddress(): {"transfer": {"HOLDA!": 1}}, n0.getnewaddress(): c["amount"] - Decimal("0.1")})
         assert n0.signrawtransaction(raw)["complete"]
 
-        self.log.info("A root behind a 2-of-2 P2SH")
-        self.issue("MSROOT")
-        k0, k1 = n0.getnewaddress(), n0.getnewaddress()
-        ms = n0.addmultisigaddress(2, [k0, k1])
-        n0.transfer("MSROOT!", 1, ms)
-        msvault = n0.getassetauthaddress("MSROOT")["address"]
-        n0.addassetauthaddress(1, ["MSROOT!"])
-        n0.sendtoaddress(msvault, 5)
-        self.mine()
-        spend = n0.spendassetauth(msvault, {dest: 1})
-        assert_equal(spend["owner_asset_destinations"], [ms])
-        self.mine()
-
     def test_restricted(self):
         n0, n1, n2 = self.nodes
         self.log.info("Tags and freezes of P2AH and P2SH holders")
@@ -630,10 +617,11 @@ class P2AHTest(RavenTestFramework):
         self.live = self.nodes[0:2]
         self.fork_height = n0.getblockcount()
         n0.transfer("$SEC", 100, vault)
-        n0.transfer("$SEC", 50, p2sh)
         self.mine()
         assert n2.submitblock(n0.getblock(n0.getbestblockhash(), False)) is not None
         assert_equal(n2.getblockcount(), self.fork_height)
+        n0.transfer("$SEC", 50, p2sh)
+        self.mine()
         assert_equal(n0.listassetbalancesbyaddress(vault)["$SEC"], 100)
         assert_equal(n0.listassetbalancesbyaddress(p2sh)["$SEC"], 50)
 
@@ -699,6 +687,20 @@ class P2AHTest(RavenTestFramework):
 
     def test_operations(self):
         n0, n1, n2 = self.nodes
+        # (here, because a real 4.8.0 node stops at assets on P2SH as well)
+        self.log.info("A root behind a 2-of-2 P2SH")
+        self.issue("MSROOT")
+        k0, k1 = n0.getnewaddress(), n0.getnewaddress()
+        ms = n0.addmultisigaddress(2, [k0, k1])
+        n0.transfer("MSROOT!", 1, ms)
+        msvault = n0.getassetauthaddress("MSROOT")["address"]
+        n0.addassetauthaddress(1, ["MSROOT!"])
+        n0.sendtoaddress(msvault, 5)
+        self.mine()
+        spend = n0.spendassetauth(msvault, {n1.getnewaddress(): 1})
+        assert_equal(spend["owner_asset_destinations"], [ms])
+        self.mine()
+
         self.log.info("Using a token that is held in a vault")
         self.issue("OPSKEY", "OPS")
         n0.issuequalifierasset("#OPS", 10)
