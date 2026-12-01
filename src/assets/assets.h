@@ -550,6 +550,9 @@ bool SendAssetTransaction(CWallet* pwallet, CWalletTx& transaction, CReserveKey&
 std::string GetAssetTransactionErrorMessage(const CValidationState& state);
 
 /** Verifies that this wallet owns the give asset */
+//! Whether a wallet can send an asset
+bool VerifyWalletHasAsset(CWallet* pwallet, const std::string& asset_name, std::pair<int, std::string>& pairError);
+//! The same for the first wallet
 bool VerifyWalletHasAsset(const std::string& asset_name, std::pair<int, std::string>& pairError);
 #endif
 
