@@ -102,6 +102,15 @@ void DeserializeHDKeypath(const PSBTBytes& key, const PSBTBytes& value, std::map
     hd_keypaths[PubKeyFromPSBTKey(key, "BIP32 keypath")] = DeserializeKeyOrigin(value);
 }
 
+/** Hash in a P2AH output, with or without an asset */
+static bool GetAssetAuthHash(const CScript& script, uint160& hash)
+{
+    if (!script.IsAssetAuthScript())
+        return false;
+    hash = uint160(PSBTBytes(script.begin() + 3, script.begin() + 23));
+    return true;
+}
+
 static void ReadUnknown(const PSBTBytes& key, const PSBTBytes& value, PSBTUnknownMap& unknown)
 {
     unknown.emplace(key, value);
@@ -240,6 +249,24 @@ PartiallySignedTransaction::PartiallySignedTransaction(const CMutableTransaction
 {
     inputs.resize(txIn.vin.size());
     outputs.resize(txIn.vout.size());
+}
+
+void PartiallySignedTransaction::CheckOutput(unsigned int index, const PSBTOutput& output) const
+{
+    auto it = output.unknown.find(PSBTAssetsKey(PSBT_ASSETS_OUT_P2AH_PREIMAGE));
+    uint160 hash;
+    if (it != output.unknown.end() && (!GetAssetAuthHash(tx->vout[index].scriptPubKey, hash) || Hash160(it->second) != hash))
+        throw std::ios_base::failure("P2AH preimage is not the one of the output");
+}
+
+bool PartiallySignedTransaction::SpendsAssetAuth() const
+{
+    for (unsigned int i = 0; i < inputs.size(); ++i) {
+        CTxOut utxo;
+        if (GetInputUTXO(utxo, i) && utxo.scriptPubKey.IsAssetAuthScript())
+            return true;
+    }
+    return false;
 }
 
 /** Takes over a value that isn't there yet. False if both have one and they differ */
@@ -460,6 +487,7 @@ PSBTKeyStore::PSBTKeyStore(const CKeyStore* baseIn, const PSBTInput& input) : ba
         mapPubKeys[keypath.first.GetID()] = keypath.first;
     for (const auto& sig : input.partial_sigs)
         mapPubKeys[sig.first] = sig.second.first;
+    mapPreimages = input.hash160_preimages;
 }
 
 PSBTKeyStore::PSBTKeyStore(const CKeyStore* baseIn, const PSBTOutput& output) : base(baseIn)
@@ -510,10 +538,25 @@ bool PSBTKeyStore::GetCScript(const CScriptID& hash, CScript& redeemScriptOut) c
     return base && base->GetCScript(hash, redeemScriptOut);
 }
 
+bool PSBTKeyStore::HaveAssetAuthPreimage(const uint160& hash) const
+{
+    return mapPreimages.count(hash) || (base && base->HaveAssetAuthPreimage(hash));
+}
+
+bool PSBTKeyStore::GetAssetAuthPreimage(const uint160& hash, std::vector<unsigned char>& vchPreimageOut) const
+{
+    auto it = mapPreimages.find(hash);
+    if (it != mapPreimages.end()) {
+        vchPreimageOut = it->second;
+        return true;
+    }
+    return base && base->GetAssetAuthPreimage(hash, vchPreimageOut);
+}
+
 /** P2SH, and on chains with assets on P2SH those too: the script hash is in bytes 2 to 21 of both */
 static bool IsScriptHashScript(const CScript& script)
 {
-    return script.IsPayToScriptHash();
+    return script.IsPayToScriptHash() || script.IsP2SHAssetScript();
 }
 
 PSBTSpendInfo GetPSBTSpendInfo(const CScript& scriptPubKey, const CKeyStore& keystore)
@@ -649,6 +692,12 @@ bool SignPSBTInput(const CKeyStore* keystore, PartiallySignedTransaction& psbt, 
     }
     overlay.AddPubKeysOfScript(info.script);
 
+    uint160 hash;
+    if (GetAssetAuthHash(utxo.scriptPubKey, hash) && !overlay.HaveAssetAuthPreimage(hash)) {
+        status.missing_preimage = hash;
+        return false;
+    }
+
     // A witness signature commits to the amount, but nothing commits to asset data, and a legacy signature commits to
     // neither. What is only claimed isn't enough for those.
     if (!input.non_witness_utxo && (!info.witness || utxo.scriptPubKey.IsAssetScript() || utxo.nValue == 0)) {
@@ -685,7 +734,8 @@ bool VerifyFinalPSBTInput(const PartiallySignedTransaction& psbt, unsigned int i
     if (!input.IsFinal() || !psbt.GetInputUTXO(utxo, index))
         return false;
     const CTransaction tx(*psbt.tx);
-    return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, STANDARD_SCRIPT_VERIFY_FLAGS,
+    const unsigned int flags = STANDARD_SCRIPT_VERIFY_FLAGS | (psbt.SpendsAssetAuth() ? SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL : 0);
+    return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, flags,
                         TransactionSignatureChecker(&tx, index, utxo.nValue));
 }
 
@@ -714,12 +764,20 @@ void UpdatePSBTInput(const CKeyStore& keystore, PartiallySignedTransaction& psbt
     if (input.IsFinal() || !psbt.GetInputUTXO(utxo, index))
         return;
     UpdateScripts(PSBTKeyStore(&keystore, input), utxo.scriptPubKey, input.redeem_script, input.witness_script, pubkeys);
+    uint160 hash;
+    PSBTBytes preimage;
+    if (GetAssetAuthHash(utxo.scriptPubKey, hash) && keystore.GetAssetAuthPreimage(hash, preimage))
+        input.hash160_preimages[hash] = preimage;
 }
 
 void UpdatePSBTOutput(const CKeyStore& keystore, PartiallySignedTransaction& psbt, unsigned int index, std::map<CKeyID, CPubKey>& pubkeys)
 {
     PSBTOutput& output = psbt.outputs.at(index);
     UpdateScripts(PSBTKeyStore(&keystore, output), psbt.tx->vout.at(index).scriptPubKey, output.redeem_script, output.witness_script, pubkeys);
+    uint160 hash;
+    PSBTBytes preimage;
+    if (GetAssetAuthHash(psbt.tx->vout[index].scriptPubKey, hash) && keystore.GetAssetAuthPreimage(hash, preimage))
+        output.unknown[PSBTAssetsKey(PSBT_ASSETS_OUT_P2AH_PREIMAGE)] = preimage;
 }
 
 bool CheckPSBTInputSignatures(const PartiallySignedTransaction& psbt, unsigned int index, std::string& error)
@@ -752,8 +810,13 @@ bool CheckPSBTInputSignatures(const PartiallySignedTransaction& psbt, unsigned i
         scriptCode = GetScriptForDestination(CKeyID(uint160(program)));
     const CTransaction tx(*psbt.tx);
     const TransactionSignatureChecker checker(&tx, index, utxo.nValue);
+    const bool fSpendsAssetAuth = psbt.SpendsAssetAuth();
     for (const auto& sig : input.partial_sigs) {
         const int type = sig.second.second.back();
+        if (fSpendsAssetAuth && type != SIGHASH_ALL) {
+            error = strprintf("Input %u: a signature is of type %s, but P2AH (pay-to-asset-hash) inputs require SIGHASH_ALL signatures", index, SighashToString(type));
+            return false;
+        }
         if (!CheckSignatureEncoding(sig.second.second, STANDARD_SCRIPT_VERIFY_FLAGS, nullptr) ||
             (input.sighash_type && (uint32_t)type != input.sighash_type) ||
             ((type & 0x1f) == SIGHASH_SINGLE && index >= tx.vout.size()) ||

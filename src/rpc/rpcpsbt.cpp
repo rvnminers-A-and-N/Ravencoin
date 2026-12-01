@@ -146,6 +146,128 @@ static std::string AssetTypeName(const std::string& name)
     }
 }
 
+/** Height that tells whether a coin is P2AH */
+static int InputHeight(const COutPoint& prevout)
+{
+    AssertLockHeld(cs_main);
+    const Coin& coin = pcoinsTip->AccessCoin(prevout);
+    return coin.IsSpent() ? chainActive.Height() + 1 : coin.nHeight;
+}
+
+static std::string AmountToString(const CTxOut& out)
+{
+    std::string name;
+    CAmount amount = 0;
+    if (out.scriptPubKey.IsAssetScript() && GetAssetInfoFromScript(out.scriptPubKey, name, amount))
+        return FormatMoney(amount) + " " + name;
+    return FormatMoney(out.nValue) + " " + CURRENCY_UNIT;
+}
+
+/** The vaults (P2AH outputs) that the inputs spend, and whether the tokens for them are there */
+static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& warnings)
+{
+    // As a transaction in which all known preimages are revealed
+    CMutableTransaction mtx(*psbt.tx);
+    CCoinsView viewDummy;
+    CCoinsViewCache view(&viewDummy);
+    for (unsigned int i = 0; i < psbt.inputs.size(); ++i) {
+        CTxOut utxo;
+        if (!psbt.GetInputUTXO(utxo, i))
+            continue;
+        Coin coin;
+        coin.out = utxo;
+        coin.nHeight = InputHeight(psbt.tx->vin[i].prevout);
+        view.AddCoin(psbt.tx->vin[i].prevout, std::move(coin), true);
+        mtx.vin[i].scriptSig = psbt.inputs[i].final_script_sig;
+        uint160 hash;
+        if (AssetAuthHashFromScript(utxo.scriptPubKey, hash) && psbt.inputs[i].hash160_preimages.count(hash))
+            mtx.vin[i].scriptSig = CScript() << psbt.inputs[i].hash160_preimages.at(hash);
+    }
+    UniValue vaults(UniValue::VARR);
+    const CTransaction tx(mtx);
+    const int nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
+    std::vector<CAssetAuthInputInfo> info;
+    std::string strError;
+    const bool fAuthorised = CheckTxAssetAuthInputs(tx, view, nAssetAuthHeight, strError, &info);
+    for (unsigned int i = 0; i < tx.vin.size(); ++i) {
+        const Coin& coin = view.AccessCoin(tx.vin[i].prevout);
+        if (coin.IsSpent() || !coin.out.scriptPubKey.IsAssetAuthScript())
+            continue;
+        UniValue vault(UniValue::VOBJ);
+        vault.pushKV("input", (int)i);
+        uint160 hash;
+        AssetAuthHashFromScript(coin.out.scriptPubKey, hash);
+        vault.pushKV("address", EncodeDestination(CAssetAuthID(hash)));
+        vault.pushKV("spends", AmountToString(coin.out));
+        CAssetAuthPreimage preimage;
+        if (AssetAuthPreimageFromScriptSig(tx.vin[i].scriptSig, preimage)) {
+            UniValue names(UniValue::VARR);
+            for (const std::string& name : preimage.vOwnerAssetNames)
+                names.push_back(name);
+            vault.pushKV("required", (int)preimage.nRequired);
+            vault.pushKV("names", names);
+        } else {
+            warnings.push_back(strprintf("Input %u spends a vault whose names are not known here", i));
+        }
+        bool fInput = fAuthorised;
+        UniValue tokens(UniValue::VARR);
+        for (const CAssetAuthInputInfo& item : info) {
+            if (item.nIndex != i)
+                continue;
+            fInput = item.fAuthorized;
+            for (const std::string& name : item.vAuthorizingAssets)
+                tokens.push_back(name);
+        }
+        vault.pushKV("tokens", tokens);
+        vault.pushKV("authorised", UniValue(fInput && nAssetAuthHeight >= 0));
+        vaults.push_back(vault);
+        warnings.push_back(strprintf("Input %u spends a vault without a signature of its own: %s", i, AmountToString(coin.out)));
+    }
+    return vaults;
+}
+
+void CheckPSBTAssetAuthConsent(const PartiallySignedTransaction& psbt, const std::set<unsigned int>& setSigned)
+{
+    std::set<std::string> setNamed; // tokens that the spent vaults name
+    bool fUnknown = false;          // a vault without its preimage, or an input without its transaction
+    std::string strVaults;
+    for (unsigned int i = 0; i < psbt.inputs.size(); ++i) {
+        const PSBTInput& input = psbt.inputs[i];
+        CTxOut utxo;
+        // Only a whole transaction shows what an input spends
+        if (!input.non_witness_utxo || !psbt.GetInputUTXO(utxo, i)) {
+            fUnknown = true;
+            continue;
+        }
+        uint160 hash;
+        if (!AssetAuthHashFromScript(utxo.scriptPubKey, hash))
+            continue;
+        CAssetAuthPreimage preimage;
+        std::string strError;
+        auto it = input.hash160_preimages.find(hash);
+        if ((it != input.hash160_preimages.end() && AssetAuthPreimageStrictFromRaw(it->second, preimage, strError)) ||
+            (AssetAuthPreimageFromScriptSig(input.final_script_sig, preimage) && preimage.GetHash() == hash))
+            setNamed.insert(preimage.vOwnerAssetNames.begin(), preimage.vOwnerAssetNames.end());
+        else
+            fUnknown = true;
+        strVaults += strprintf("%s%s from %s", strVaults.empty() ? "" : ", ", AmountToString(utxo), EncodeDestination(CAssetAuthID(hash)));
+    }
+    for (unsigned int i : setSigned) {
+        CTxOut utxo;
+        std::string strName;
+        CAmount nAmount = 0;
+        if (!psbt.GetInputUTXO(utxo, i) || !utxo.scriptPubKey.IsAssetScript() || !GetAssetInfoFromScript(utxo.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
+            continue;
+        if (setNamed.count(strName))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(
+                "Signing for %s authorises this transaction to spend: %s. Set allow_assetauth to sign it", strName, strVaults));
+        if (fUnknown)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(
+                "Signing for %s may authorise spending P2AH inputs that can't be checked here (unknown inputs or preimages)%s%s. "
+                "Set allow_assetauth to sign it", strName, strVaults.empty() ? "" : ": ", strVaults));
+    }
+}
+
 /** What an output does */
 struct OutputOperation
 {
@@ -179,7 +301,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
         CAssetTransfer transfer;
         CNewAsset asset;
         CReissueAsset reissue;
-        if (nType == TX_TRANSFER_ASSET && TransferAssetFromScript(script, transfer, address)) {
+        if (nType == TX_TRANSFER_ASSET && TransferAssetFromScript(script, transfer, address, true)) {
             op.type = "transfer";
             op.asset = transfer.strName;
             op.amount = transfer.nAmount;
@@ -188,10 +310,10 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
                 if (transfer.nExpireTime)
                     op.details.pushKV("expire_time", transfer.nExpireTime);
             }
-        } else if (nType == TX_NEW_ASSET && fIsOwner && OwnerAssetFromScript(script, op.asset, address)) {
+        } else if (nType == TX_NEW_ASSET && fIsOwner && OwnerAssetFromScript(script, op.asset, address, true)) {
             op.type = "issue owner token";
             op.amount = OWNER_ASSET_AMOUNT;
-        } else if (nType == TX_NEW_ASSET && !fIsOwner && AssetFromScript(script, asset, address)) {
+        } else if (nType == TX_NEW_ASSET && !fIsOwner && AssetFromScript(script, asset, address, true)) {
             op.type = "issue";
             op.asset = asset.strName;
             op.amount = asset.nAmount;
@@ -199,7 +321,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
             op.details.pushKV("reissuable", UniValue(asset.nReissuable != 0));
             if (asset.nHasIPFS)
                 op.details.pushKV("ipfs_hash", EncodeAssetData(asset.strIPFSHash));
-        } else if (nType == TX_REISSUE_ASSET && ReissueAssetFromScript(script, reissue, address)) {
+        } else if (nType == TX_REISSUE_ASSET && ReissueAssetFromScript(script, reissue, address, true)) {
             op.type = "reissue";
             op.asset = reissue.strName;
             op.amount = reissue.nAmount;
@@ -211,11 +333,11 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
         }
         return op;
     }
-    if (script.IsNullAsset()) {
+    if (script.IsNullAsset() || (AreAssetAuthDeployed() && script.IsTypedNullAssetForm())) {
         op.type = "unreadable asset data";
         CNullAssetTxData data;
         CNullAssetTxVerifierString verifier;
-        if (AssetNullDataFromScript(script, data, address)) {
+        if (AnyAssetNullDataFromScript(script, data, address, true)) {
             const bool fQualifier = IsAssetNameAQualifier(data.asset_name);
             op.type = fQualifier ? (data.flag ? "tag address" : "untag address") : (data.flag ? "freeze address" : "unfreeze address");
             op.asset = data.asset_name;
@@ -516,11 +638,14 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     for (const std::string& name : setRestricted)
         restricted.push_back(name);
 
+    const UniValue vaults = VaultsToUniv(psbt, warnings);
+
     UniValue summary(UniValue::VOBJ);
     summary.pushKV("coins", coins);
     summary.pushKV("assets", assets);
     summary.pushKV("owner_tokens", owners);
     summary.pushKV("restricted_assets", restricted);
+    summary.pushKV("vaults", vaults);
     summary.pushKV("outputs", operations);
     summary.pushKV("change", change);
 #ifdef ENABLE_WALLET
@@ -606,13 +731,24 @@ static UniValue converttopsbt(const JSONRPCRequest& request)
 
     // Remove all scriptSigs and scriptWitnesses from inputs
     const bool fPermitSigData = !request.params[1].isNull() && request.params[1].get_bool();
+    // A preimage of a vault is kept, it is no signature
+    std::map<unsigned int, PSBTBytes> mapPreimages;
     for (CTxIn& input : tx.vin) {
+        CAssetAuthPreimage preimage;
+        PSBTBytes vchPreimage;
+        if (AssetAuthPreimageFromScriptSig(input.scriptSig, preimage) && AssetAuthPushFromScriptSig(input.scriptSig, vchPreimage) && input.scriptWitness.IsNull()) {
+            mapPreimages[&input - &tx.vin[0]] = vchPreimage;
+            input.scriptSig.clear();
+        }
         if ((!input.scriptSig.empty() || !input.scriptWitness.IsNull()) && !fPermitSigData)
             throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Inputs must not have scriptSigs and scriptWitnesses");
         input.scriptSig.clear();
         input.scriptWitness.SetNull();
     }
-    return EncodeBase64PSBT(CreatePSBT(tx));
+    PartiallySignedTransaction psbt = CreatePSBT(tx);
+    for (const auto& item : mapPreimages)
+        psbt.inputs[item.first].hash160_preimages[Hash160(item.second)] = item.second;
+    return EncodeBase64PSBT(psbt);
 }
 
 static UniValue decodepsbt(const JSONRPCRequest& request)
@@ -671,6 +807,7 @@ static UniValue decodepsbt(const JSONRPCRequest& request)
             "    \"assets\" : [ { \"name\", \"type\", \"in\", \"out\", \"issued\", \"from\" : [addresses], \"to\" : [ { \"vout\", \"address\", \"amount\", \"change\" } ] } ],\n"
             "    \"owner_tokens\" : [ ... ],      (array) Like assets\n"
             "    \"restricted_assets\" : [ ... ], (array) Names of restricted assets that are moved or changed\n"
+            "    \"vaults\" : [ { \"input\", \"address\", \"spends\", \"required\", \"names\", \"tokens\", \"authorised\" } ],  (array) P2AH (pay-to-asset-hash) inputs\n"
             "    \"outputs\" : [ { \"vout\", \"type\", \"asset\", \"asset_amount\", \"amount\", \"address\", \"burn\", \"change\", ... } ],\n"
             "    \"change\" : [ n, ... ],         (array) Outputs that look like change; outputs[].change says why\n"
             "    \"wallet\" : { \"inputs\", \"outputs\", \"coins\", \"assets\" },  (json object) What the wallet gains or loses, if there is one\n"
@@ -913,6 +1050,7 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
             "                                        derivation path is missing\n"
             "        \"signatures\" : [ \"keyid\" ],   (array, optional) Public key ID of a public key whose signature is missing\n"
             "        \"redeemscript\" : \"hash\",      (string, optional) Hash160 of the redeemScript that is missing\n"
+            "        \"preimage\" : \"hash\",          (string, optional) Hash160 of the P2AH (pay-to-asset-hash) preimage that is missing\n"
             "        \"witnessscript\" : \"hash\",     (string, optional) Hash160 of the witnessScript that is missing\n"
             "        \"non_witness_utxo\" : true     (boolean, optional) The transaction with the output to spend\n"
             "      },\n"
@@ -965,7 +1103,7 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
             fRange &= AddAmount(nIn, utxo.nValue);
             Coin coin;
             coin.out = utxo;
-            coin.nHeight = 1;
+            coin.nHeight = InputHeight(psbt.tx->vin[i].prevout);
             view.AddCoin(psbt.tx->vin[i].prevout, std::move(coin), true);
             if (utxo.scriptPubKey.IsUnspendable() && error.empty())
                 error = strprintf("PSBT is not valid. Input %u spends unspendable output", i);
@@ -994,6 +1132,8 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
                 missing.pushKV("redeemscript", HexStr(status.missing_redeem_script));
             if (!status.missing_witness_script.IsNull())
                 missing.pushKV("witnessscript", HexStr(status.missing_witness_script));
+            if (!status.missing_preimage.IsNull())
+                missing.pushKV("preimage", HexStr(status.missing_preimage));
             if (status.need_non_witness_utxo)
                 missing.pushKV("non_witness_utxo", UniValue(true));
             const bool fUpdate = !status.has_utxo || !missing.empty();
@@ -1026,10 +1166,17 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
         }
         result.pushKV("fee", ValueFromAmount(nFee));
 
-        const CTransaction tx(*psbt.tx);
+        // Preimages of vaults belong to the asset rules
+        CMutableTransaction mtxRules(*psbt.tx);
+        for (unsigned int i = 0; i < psbt.inputs.size(); ++i) {
+            CTxOut utxo;
+            if (psbt.GetInputUTXO(utxo, i) && utxo.scriptPubKey.IsAssetAuthScript())
+                mtxRules.vin[i].scriptSig = mtx.vin[i].scriptSig;
+        }
+        const CTransaction tx(mtxRules);
         CValidationState state;
         std::vector<std::pair<std::string, uint256>> vReissue;
-        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue);
+        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetAuthHeight(chainActive.Tip()));
         std::string reason = state.GetRejectReason();
         if (fValid && nFee < 0) {
             fValid = false;
