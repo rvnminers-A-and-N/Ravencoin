@@ -18,7 +18,9 @@
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <policy/policy.h>
+#include <keystore.h>
 #include <script/interpreter.h>
+#include <script/sign.h>
 #include <script/standard.h>
 #include <streams.h>
 #include <txmempool.h>
@@ -584,6 +586,56 @@ BOOST_AUTO_TEST_CASE(old_coins_on_p2sh)
     CAmount nAmount;
     BOOST_CHECK_EQUAL(GetAssetAddressIndexType(CTxOut(0, script), false, hash, strName, nAmount), 0);
     BOOST_CHECK(!GetAssetInfoFromScript(script, strName, nAmount, false));
+}
+
+//! X-1, X-2: witness programs in P2SH
+BOOST_AUTO_TEST_CASE(wrapped_witness)
+{
+    SelectParams(CBaseChainParams::MAIN);
+    CBasicKeyStore keystore;
+    std::vector<CPubKey> pubkeys;
+    for (int i = 0; i < 2; i++) {
+        CKey key;
+        key.MakeNewKey(true);
+        keystore.AddKey(key);
+        pubkeys.push_back(key.GetPubKey());
+    }
+    const CScript multisig = GetScriptForMultisig(2, pubkeys);
+    keystore.AddCScript(multisig);
+    for (const CScript& inner : {GetScriptForDestination(pubkeys[0].GetID()), multisig}) {
+        const CScript program = GetScriptForWitness(inner);
+        BOOST_REQUIRE(program.size() == (inner == multisig ? 34U : 22U));
+        keystore.AddCScript(program);
+        const CScript script = Transfer(GetScriptForDestination(CScriptID(program)), "ACME", COIN);
+        CMutableTransaction mtx;
+        mtx.vin.emplace_back(COutPoint(uint256S("01"), 0));
+        mtx.vout.emplace_back(0, Transfer(BaseK(), "ACME", COIN));
+        SignatureData sig;
+        BOOST_CHECK(ProduceSignature(MutableTransactionSignatureCreator(&keystore, &mtx, 0, 0, SIGHASH_ALL), script, sig));
+        UpdateTransaction(mtx, 0, sig);
+        const MutableTransactionSignatureChecker checker(&mtx, 0, 0);
+        ScriptError err;
+        const unsigned int flags = STANDARD_SCRIPT_VERIFY_FLAGS;
+        BOOST_CHECK_MESSAGE(VerifyScript(sig.scriptSig, script, &sig.scriptWitness, flags, checker, &err), ScriptErrorString(err));
+        // No witness, another witness, something before the program
+        const CScriptWitness none;
+        BOOST_CHECK(!VerifyScript(sig.scriptSig, script, &none, flags, checker, &err));
+        CScriptWitness bad = sig.scriptWitness;
+        bad.stack[bad.stack.size() - 2].back() ^= 2;
+        BOOST_CHECK(!VerifyScript(sig.scriptSig, script, &bad, flags, checker, &err));
+        BOOST_CHECK(!VerifyScript((CScript() << OP_1) + sig.scriptSig, script, &sig.scriptWitness, flags, checker, &err));
+        BOOST_CHECK_EQUAL(err, SCRIPT_ERR_WITNESS_MALLEATED_P2SH);
+        // Sigops, and none for a coin from before
+        const size_t nSigOps = inner == multisig ? 2 : 1;
+        BOOST_CHECK_EQUAL(CountWitnessSigOps(sig.scriptSig, script, &sig.scriptWitness, flags), nSigOps);
+        BOOST_CHECK_EQUAL(CountWitnessSigOps(sig.scriptSig, script, &sig.scriptWitness, flags | SCRIPT_ASSET_P2SH_OLD_COIN), 0U);
+        CCoinsView dummy;
+        CCoinsViewCache coins(&dummy);
+        coins.AddCoin(mtx.vin[0].prevout, Coin(CTxOut(0, script), 100, false), false);
+        BOOST_CHECK(IsWitnessStandard(CTransaction(mtx), coins));
+        BOOST_CHECK(AreInputsStandard(CTransaction(mtx), coins));
+        BOOST_CHECK_EQUAL(GetTransactionSigOpCost(CTransaction(mtx), coins, flags, 100) - GetTransactionSigOpCost(CTransaction(mtx), coins, flags, 101), (int64_t)nSigOps);
+    }
 }
 
 namespace {

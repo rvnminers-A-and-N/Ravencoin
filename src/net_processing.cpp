@@ -855,6 +855,13 @@ void PeerLogicValidation::NewPoWValidBlock(const CBlockIndex *pindex, const std:
     });
 }
 
+/** Does the tip have assets_v2? Then peers without it are on another chain (A-8) */
+static bool IsTipAssetsV2()
+{
+    LOCK(cs_main);
+    return chainActive.Tip() != nullptr && GetAssetsV2Height(chainActive.Tip()->pprev) >= 0;
+}
+
 void PeerLogicValidation::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload) {
     const int nNewHeight = pindexNew->nHeight;
     connman->SetBestHeight(nNewHeight);
@@ -1636,12 +1643,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             return false;
         }
 
-        bool fAssetsV2Tip;
-        {
-            LOCK(cs_main);
-            fAssetsV2Tip = chainActive.Tip() != nullptr && GetAssetsV2Height(chainActive.Tip()->pprev) >= 0;
-        }
-        if (fAssetsV2Tip && nVersion < ASSETS_V2_VERSION) {
+        if (nVersion < ASSETS_V2_VERSION && IsTipAssetsV2()) {
             LogPrintf("peer=%d using obsolete version %i; disconnecting because peer isn't signalling protocol version for assets_v2\n", pfrom->GetId(), nVersion);
             connman->PushMessage(pfrom, CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::REJECT, strCommand, REJECT_OBSOLETE,
                                                                               strprintf("Version must be %d or greater", ASSETS_V2_VERSION)));
@@ -1779,6 +1781,12 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
 
     if (strCommand == NetMsgType::VERACK)
     {
+        // The tip may have moved since its version message
+        if (pfrom->nVersion < ASSETS_V2_VERSION && IsTipAssetsV2()) {
+            pfrom->fDisconnect = true;
+            return false;
+        }
+
         pfrom->SetRecvVersion(std::min(pfrom->nVersion.load(), PROTOCOL_VERSION));
 
         if (!pfrom->fInbound) {
