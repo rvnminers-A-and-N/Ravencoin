@@ -97,7 +97,6 @@ int main(int argc, char *argv[])
     if (RunQuantumTests(argc, argv) != 0)
         return 1;
 #endif
-    return 0; //~~ The QT UI has had major changes made to it.  This test suite needs to be re-written/adapted to the new changes.  Until then, just return true so that make check passes for auto-build-testing.
     SetupEnvironment();
     SetupNetworking();
     SelectParams(CBaseChainParams::MAIN);
