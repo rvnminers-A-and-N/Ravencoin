@@ -286,9 +286,9 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                                 IsAssetNameValid(assetTransfer.strName, aType);
 
                                 if (aType == AssetType::ROOT || aType == AssetType::SUB) {
-                                    if (!IsChannelSubscribed(GetParentName(assetTransfer.strName) + OWNER_TAG)) {
+                                    if (!IsChannelSubscribed(assetTransfer.strName + OWNER_TAG)) {
                                         if (!IsAddressSeen(address)) {
-                                            AddChannel(GetParentName(assetTransfer.strName) + OWNER_TAG);
+                                            AddChannel(assetTransfer.strName + OWNER_TAG);
                                             AddAddressSeen(address);
                                         }
                                     }

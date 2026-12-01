@@ -276,11 +276,36 @@ class MessagingTest(RavenTestFramework):
         assert_equal(before, n0.viewallmessagechannels())
         assert_equal([], n0.scanmessagechannels())
 
+    def test_sub_asset(self):
+        self.log.info("Testing that a received sub-asset subscribes to its own channel, also in a scan...")
+        n0, n1, n2 = self.nodes
+        # node 2 is sent the sub-asset while it doesn't see messages, and has to scan
+        self.restart_node(2, ['-assetindex', '-disablemessaging'])
+        self.reconnect_node_1()
+        connect_nodes_bi(self.nodes, 0, 2)
+        for name in n1.viewallmessagechannels():
+            n1.unsubscribefromchannel(name)
+        n0.issue("PARENT", 100)
+        n0.generate(1)
+        n0.issue("PARENT/SUB", 100)
+        n0.generate(1)
+        n0.transfer("PARENT/SUB", 10, n1.getnewaddress())
+        n0.transfer("PARENT/SUB", 10, n2.getnewaddress())
+        n0.generate(1)
+        self.sync_all()
+        assert_equal(["PARENT/SUB!"], n1.viewallmessagechannels())
+        self.restart_node(2, ['-assetindex'])
+        connect_nodes_bi(self.nodes, 0, 2)
+        for name in n2.viewallmessagechannels():
+            n2.unsubscribefromchannel(name)
+        assert_equal(["PARENT/SUB!"], n2.scanmessagechannels())
+
     def run_test(self):
         self.activate_messaging()
         self.test_messaging()
         self.test_status()
         self.test_scan()
+        self.test_sub_asset()
 
 
 if __name__ == '__main__':
