@@ -21,9 +21,13 @@
 #include "utilstrencodings.h"
 #include "validation.h"
 
+#include <list>
+
 #include <boost/thread.hpp>
 
 namespace voting {
+
+const std::string VOTE_CANCELLED = "Cancelled";
 
 namespace {
 
@@ -146,6 +150,18 @@ bool MatchesAsset(const std::string& strVoteAsset, const std::string& strName)
     if (!strVoteAsset.empty() && strVoteAsset.back() == '#')
         return strName.size() > strVoteAsset.size() && strName.compare(0, strVoteAsset.size(), strVoteAsset) == 0;
     return strVoteAsset == strName;
+}
+
+std::string GetOwnerToken(const std::string& strAsset)
+{
+    if (strAsset.empty() || strAsset[0] == '#')
+        return std::string(); // qualifiers have no owner token
+    std::string strOwner = strAsset;
+    if (strOwner.back() == '#')
+        strOwner.pop_back();
+    if (strOwner[0] == '$')
+        strOwner = strOwner.substr(1);
+    return strOwner + OWNER_TAG;
 }
 
 bool Proposal::IsValid(std::string& strError) const
@@ -608,14 +624,9 @@ std::vector<CTxOut> GetPrevouts(const CTxUndo& undo)
 /** Whether a transaction moved the owner token of the asset, with signatures over all of it */
 bool IsOfficial(const std::string& strAsset, const CTransaction& tx, const std::vector<CTxOut>& prevouts)
 {
-    std::string strOwner = strAsset;
-    if (strOwner.back() == '#')
-        strOwner.pop_back();
-    if (strOwner[0] == '#')
-        return false; // qualifiers have no owner token
-    if (strOwner[0] == '$')
-        strOwner = strOwner.substr(1);
-    strOwner += OWNER_TAG;
+    const std::string strOwner = GetOwnerToken(strAsset);
+    if (strOwner.empty())
+        return false;
     for (size_t i = 0; i < tx.vin.size() && i < prevouts.size(); i++) {
         Holder holder;
         std::string strName;
@@ -638,6 +649,32 @@ bool GetProposalFromTx(const CTransaction& tx, Proposal& proposal)
     return false;
 }
 
+/** Reports progress when it changes */
+class Progress
+{
+public:
+    explicit Progress(const VoteProgress& progressIn, std::string& strErrorIn) : progress(progressIn), strError(strErrorIn), nLast(-1) {}
+
+    /** False, and an error, if the work has to stop */
+    bool Report(int nPercent)
+    {
+        boost::this_thread::interruption_point();
+        if (!progress)
+            return true;
+        const bool fGoOn = progress(std::max(nLast, nPercent));
+        nLast = std::max(nLast, nPercent);
+        if (!fGoOn)
+            strError = VOTE_CANCELLED;
+        return fGoOn;
+    }
+    bool Report(size_t nDone, size_t nAll, int nFrom, int nTo) { return Report(nFrom + (nAll ? (int)((uint64_t)(nTo - nFrom) * nDone / nAll) : 0)); }
+
+private:
+    const VoteProgress& progress;
+    std::string& strError;
+    int nLast;
+};
+
 void FindProposalsInBlock(const CBlockIndex* pindex, const CBlock& block, const CBlockUndo& undo, std::vector<ProposalRecord>& records)
 {
     for (size_t i = 1; i < block.vtx.size(); i++) {
@@ -654,8 +691,9 @@ void FindProposalsInBlock(const CBlockIndex* pindex, const CBlock& block, const 
 
 } // namespace
 
-bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Snapshot& snapshot, std::string& strError)
+bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Snapshot& snapshot, std::string& strError, const VoteProgress& progress)
 {
+    Progress report(progress, strError);
     snapshot = Snapshot();
     snapshot.nHeight = pindex->nHeight;
     snapshot.hashBlock = pindex->GetBlockHash();
@@ -699,8 +737,16 @@ bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Sna
 
     Holder holder;
     CAmount nAmount;
-    for (; pcursor->Valid(); pcursor->Next()) {
+    const int nUndoFrom = undoBlocks.empty() ? 100 : 60;
+    for (unsigned int n = 0; pcursor->Valid(); pcursor->Next(), n++) {
         boost::this_thread::interruption_point();
+        COutPoint out;
+        if (n % 8192 == 0 && pcursor->GetKey(out)) {
+            // The coins are sorted by the bytes of the txid
+            const unsigned int nPlace = 0x100 * *out.hash.begin() + *(out.hash.begin() + 1);
+            if (!report.Report(nPlace, 0x10000, 0, nUndoFrom))
+                return false;
+        }
         Coin coin;
         if (!pcursor->GetValue(coin)) {
             strError = "Unable to read the chain state";
@@ -710,8 +756,10 @@ bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Sna
             snapshot.holders[holder] += nAmount;
     }
 
-    for (const CBlockIndex* p : undoBlocks) {
-        boost::this_thread::interruption_point();
+    for (size_t n = 0; n < undoBlocks.size(); n++) {
+        if (!report.Report(n, undoBlocks.size(), nUndoFrom, 100))
+            return false;
+        const CBlockIndex* p = undoBlocks[n];
         CBlock block;
         CBlockUndo undo;
         if (!ReadBlockAndUndo(p, block, undo, strError))
@@ -744,6 +792,43 @@ bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Sna
     }
     snapshot.Finish();
     return true;
+}
+
+std::shared_ptr<const Snapshot> GetSnapshot(const std::string& strAsset, const CBlockIndex* pindex, std::string& strError, const VoteProgress& progress, bool fAgain)
+{
+    // Snapshots are a pure function of the asset name and a block hash
+    static CCriticalSection cs_snapshots;
+    static std::list<std::pair<std::pair<std::string, uint256>, std::shared_ptr<const Snapshot> > > listSnapshots;
+    static const size_t MAX_CACHED_SNAPSHOTS = 4;
+
+    // One computation at a time, it reads the whole chain state
+    while (true) {
+        {
+            TRY_LOCK(cs_snapshots, lockSnapshots);
+            if (lockSnapshots) {
+                const auto key = std::make_pair(strAsset, pindex->GetBlockHash());
+                for (auto it = listSnapshots.begin(); it != listSnapshots.end(); ++it) {
+                    if (it->first != key)
+                        continue;
+                    if (!fAgain)
+                        return it->second;
+                    listSnapshots.erase(it);
+                    break;
+                }
+                auto snapshot = std::make_shared<Snapshot>();
+                if (!ComputeSnapshot(strAsset, pindex, *snapshot, strError, progress))
+                    return nullptr;
+                listSnapshots.emplace_front(key, snapshot);
+                if (listSnapshots.size() > MAX_CACHED_SNAPSHOTS)
+                    listSnapshots.pop_back();
+                return snapshot;
+            }
+        }
+        Progress report(progress, strError);
+        if (!report.Report(0))
+            return nullptr;
+        MilliSleep(50);
+    }
 }
 
 int ProposalRecord::GetFirstHeight() const
@@ -813,14 +898,17 @@ bool LoadProposal(const uint256& txid, int nHeight, ProposalRecord& record, std:
     return false;
 }
 
-bool FindProposals(const std::string& strAsset, int nFrom, int nTo, std::vector<ProposalRecord>& records, std::string& strError)
+bool FindProposals(const std::string& strAsset, int nFrom, int nTo, std::vector<ProposalRecord>& records, std::string& strError, const VoteProgress& progress)
 {
+    Progress report(progress, strError);
     std::vector<const CBlockIndex*> blocks;
     if (!GetActiveBlocks(nFrom, nTo, blocks, strError))
         return false;
     std::vector<ProposalRecord> found;
-    for (const CBlockIndex* pindex : blocks) {
-        boost::this_thread::interruption_point();
+    for (size_t n = 0; n < blocks.size(); n++) {
+        if (!report.Report(n, blocks.size(), 0, 100))
+            return false;
+        const CBlockIndex* pindex = blocks[n];
         CBlock block;
         CBlockUndo undo;
         if (!ReadBlockAndUndo(pindex, block, undo, strError))
@@ -834,14 +922,17 @@ bool FindProposals(const std::string& strAsset, int nFrom, int nTo, std::vector<
     return true;
 }
 
-bool CollectChainBallots(const ProposalRecord& record, const uint256& hashSnapshot, int nTip, std::vector<CountedVote>& votes, std::string& strError)
+bool CollectChainBallots(const ProposalRecord& record, const uint256& hashSnapshot, int nFrom, int nTip, std::vector<CountedVote>& votes, std::string& strError, const VoteProgress& progress)
 {
+    Progress report(progress, strError);
     std::vector<const CBlockIndex*> blocks;
-    if (!GetActiveBlocks(record.GetFirstHeight(), std::min(nTip, (int)record.proposal.nEndHeight), blocks, strError))
+    if (!GetActiveBlocks(std::max(nFrom, record.GetFirstHeight()), std::min(nTip, (int)record.proposal.nEndHeight), blocks, strError))
         return false;
 
-    for (const CBlockIndex* pindex : blocks) {
-        boost::this_thread::interruption_point();
+    for (size_t n = 0; n < blocks.size(); n++) {
+        if (!report.Report(n, blocks.size(), 0, 100))
+            return false;
+        const CBlockIndex* pindex = blocks[n];
         CBlock block;
         if (!ReadBlockFromDisk(block, pindex, GetParams().GetConsensus())) {
             strError = strprintf("Block %d is not available", pindex->nHeight);
@@ -1031,6 +1122,77 @@ std::vector<unsigned char> GetTallyHash(const std::string& strText)
     std::vector<unsigned char> hash(CSHA256::OUTPUT_SIZE);
     CSHA256().Write((const unsigned char*)strText.data(), strText.size()).Finalize(hash.data());
     return hash;
+}
+
+bool CountVote(const ProposalRecord& record, const std::vector<SignedBallot>& ballots, Count& count, std::string& strError, const VoteProgress& progress, BallotCache* cache, bool fAgain)
+{
+    const Proposal& proposal = record.proposal;
+    if (!record.IsInWindow(strError))
+        return false;
+
+    const CBlockIndex* pindexSnapshot;
+    const CBlockIndex* pindexLast;
+    {
+        LOCK(cs_main);
+        count.nTip = chainActive.Height();
+        count.hashTip = chainActive.Tip()->GetBlockHash();
+        pindexSnapshot = chainActive[(int)proposal.nSnapshotHeight];
+        pindexLast = chainActive[std::min(count.nTip, (int)proposal.nEndHeight)];
+    }
+    if (!pindexSnapshot) {
+        strError = "The snapshot block does not exist yet";
+        return false;
+    }
+    const uint256 hashSnapshot = pindexSnapshot->GetBlockHash();
+
+    // The snapshot is most of the work, unless it is there
+    VoteProgress snapshotProgress, ballotProgress;
+    if (progress) {
+        snapshotProgress = [&progress](int nPercent) { return progress(nPercent / 2); };
+        ballotProgress = [&progress](int nPercent) { return progress(50 + nPercent / 2); };
+    }
+    count.record = record;
+    count.snapshot = GetSnapshot(proposal.strAsset, pindexSnapshot, strError, snapshotProgress, fAgain);
+    if (!count.snapshot)
+        return false;
+
+    std::vector<CountedVote> votes;
+    if (proposal.fSignedBallots) {
+        votes = CollectSignedBallots(record, hashSnapshot, ballots);
+    } else {
+        int nFrom = record.GetFirstHeight();
+        if (cache && !fAgain && cache->proposal == record.txid && cache->hashProposalBlock == record.hashBlock && cache->hashSnapshot == hashSnapshot) {
+            LOCK(cs_main);
+            auto it = mapBlockIndex.find(cache->hashBlock);
+            if (it != mapBlockIndex.end() && pindexLast->GetAncestor(it->second->nHeight) == it->second) {
+                votes = cache->votes;
+                nFrom = it->second->nHeight + 1;
+            }
+        }
+        if (!CollectChainBallots(record, hashSnapshot, nFrom, count.nTip, votes, strError, ballotProgress))
+            return false;
+    }
+    {
+        LOCK(cs_main);
+        auto it = mapBlockIndex.find(count.hashTip);
+        auto itProposal = mapBlockIndex.find(record.hashBlock);
+        if (count.snapshot->hashBlock != hashSnapshot || it == mapBlockIndex.end() || !chainActive.Contains(it->second) ||
+            itProposal == mapBlockIndex.end() || !chainActive.Contains(itProposal->second)) {
+            strError = "The chain was reorganised during the count, try again";
+            return false;
+        }
+    }
+    if (cache && !proposal.fSignedBallots) {
+        cache->proposal = record.txid;
+        cache->hashProposalBlock = record.hashBlock;
+        cache->hashSnapshot = hashSnapshot;
+        cache->hashBlock = pindexLast->GetBlockHash();
+        cache->votes = votes;
+    }
+    count.tally = CountVotes(proposal, *count.snapshot, votes);
+    count.strText = GetTallyText(GetParams().GenesisBlock().GetHash().GetHex(), record, *count.snapshot, count.tally);
+    count.fFinal = count.nTip >= (int64_t)proposal.nEndHeight + VOTE_MATURITY;
+    return true;
 }
 
 } // namespace voting

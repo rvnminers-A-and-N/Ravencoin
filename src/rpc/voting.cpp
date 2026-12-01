@@ -2,7 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-#include "assets/voting.h"
+#include "rpc/voting.h"
 
 #include "assets/assets.h"
 #include "base58.h"
@@ -20,25 +20,18 @@
 #include "utilstrencodings.h"
 #include "validation.h"
 #ifdef ENABLE_WALLET
-#include "wallet/coincontrol.h"
 #include "wallet/rpcwallet.h"
+#include "wallet/voting.h"
 #include "wallet/wallet.h"
 #endif
 
 #include <univalue.h>
 
-#include <list>
-
 using namespace voting;
 
 namespace {
 
-/** Snapshots are a pure function of the asset name and a block hash */
-CCriticalSection cs_snapshots;
-std::list<std::pair<std::pair<std::string, uint256>, std::shared_ptr<const Snapshot> > > listSnapshots;
-const size_t MAX_CACHED_SNAPSHOTS = 4;
-
-std::shared_ptr<const Snapshot> GetSnapshot(const std::string& strAsset, int nHeight)
+std::shared_ptr<const Snapshot> GetSnapshotAt(const std::string& strAsset, int nHeight)
 {
     const CBlockIndex* pindex;
     {
@@ -47,21 +40,10 @@ std::shared_ptr<const Snapshot> GetSnapshot(const std::string& strAsset, int nHe
     }
     if (!pindex)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "The snapshot block does not exist yet");
-
-    // One computation at a time, it reads the whole chain state
-    LOCK(cs_snapshots);
-    auto key = std::make_pair(strAsset, pindex->GetBlockHash());
-    for (const auto& item : listSnapshots) {
-        if (item.first == key)
-            return item.second;
-    }
-    auto snapshot = std::make_shared<Snapshot>();
     std::string strError;
-    if (!ComputeSnapshot(strAsset, pindex, *snapshot, strError))
+    auto snapshot = GetSnapshot(strAsset, pindex, strError);
+    if (!snapshot)
         throw JSONRPCError(RPC_MISC_ERROR, strError);
-    listSnapshots.emplace_front(key, snapshot);
-    if (listSnapshots.size() > MAX_CACHED_SNAPSHOTS)
-        listSnapshots.pop_back();
     return snapshot;
 }
 
@@ -202,78 +184,17 @@ SignedBallot ParseSignedBallot(const UniValue& value)
     return ballot;
 }
 
-std::vector<SignedBallot> ParseSignedBallots(const UniValue& value)
-{
-    std::vector<SignedBallot> ballots;
-    if (value.isNull())
-        return ballots;
-    const UniValue& list = value.get_array();
-    for (unsigned int i = 0; i < list.size(); i++)
-        ballots.push_back(ParseSignedBallot(list[i]));
-    return ballots;
-}
-
-#ifdef ENABLE_WALLET
-UniValue SignedBallotToJSON(const SignedBallot& ballot)
-{
-    UniValue obj(UniValue::VOBJ);
-    obj.push_back(Pair("address", ballot.strAddress));
-    obj.push_back(Pair("choice", (int)ballot.nChoice));
-    obj.push_back(Pair("sequence", (int64_t)ballot.nSequence));
-    UniValue signatures(UniValue::VARR);
-    for (const std::string& signature : ballot.vSignatures)
-        signatures.push_back(signature);
-    obj.push_back(Pair("signatures", signatures));
-    if (!ballot.vchRedeemScript.empty())
-        obj.push_back(Pair("redeem_script", HexStr(ballot.vchRedeemScript)));
-    return obj;
-}
-#endif
-
-/** Everything tallyvote and auditvote need */
-struct Count
-{
-    ProposalRecord record;
-    std::shared_ptr<const Snapshot> snapshot;
-    Tally tally;
-    std::string strText;
-    bool fFinal;
-    int nTip;
-};
-
+/** What tallyvote and auditvote show */
 Count DoCount(const UniValue& txid, const UniValue& ballots, const UniValue& height)
 {
+    const ProposalRecord record = GetProposal(txid, height);
+    GetSnapshotHash(record, false);
+    if (!record.proposal.fSignedBallots && !ballots.isNull() && ballots.get_array().size() > 0)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "The ballots of this proposal are transactions, not signed messages");
     Count count;
-    count.record = GetProposal(txid, height);
-    uint256 hashSnapshot;
-    uint256 hashTip;
-    {
-        LOCK(cs_main);
-        count.nTip = chainActive.Height();
-        hashTip = chainActive.Tip()->GetBlockHash();
-        hashSnapshot = GetSnapshotHash(count.record, false);
-    }
-    count.snapshot = GetSnapshot(count.record.proposal.strAsset, count.record.proposal.nSnapshotHeight);
-
-    std::vector<CountedVote> votes;
-    if (count.record.proposal.fSignedBallots) {
-        votes = CollectSignedBallots(count.record, hashSnapshot, ParseSignedBallots(ballots));
-    } else {
-        if (!ballots.isNull() && ballots.get_array().size() > 0)
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "The ballots of this proposal are transactions, not signed messages");
-        std::string strError;
-        if (!CollectChainBallots(count.record, hashSnapshot, count.nTip, votes, strError))
-            throw JSONRPCError(RPC_MISC_ERROR, strError);
-    }
-    {
-        LOCK(cs_main);
-        auto it = mapBlockIndex.find(hashTip);
-        if (count.snapshot->hashBlock != hashSnapshot || it == mapBlockIndex.end() || !chainActive.Contains(it->second))
-            throw JSONRPCError(RPC_MISC_ERROR, "The chain was reorganised during the count, try again");
-    }
-    count.tally = CountVotes(count.record.proposal, *count.snapshot, votes);
-    count.strText = GetTallyText(GetParams().GenesisBlock().GetHash().GetHex(), count.record, *count.snapshot, count.tally);
-    count.fFinal = count.nTip >= (int64_t)count.record.proposal.nEndHeight + VOTE_MATURITY;
+    std::string strError;
+    if (!CountVote(record, record.proposal.fSignedBallots ? ParseSignedBallots(ballots) : std::vector<SignedBallot>(), count, strError))
+        throw JSONRPCError(RPC_MISC_ERROR, strError);
     return count;
 }
 
@@ -326,6 +247,32 @@ const std::string HELP_HEIGHT =
 
 } // namespace
 
+std::vector<SignedBallot> ParseSignedBallots(const UniValue& value)
+{
+    std::vector<SignedBallot> ballots;
+    if (value.isNull())
+        return ballots;
+    const UniValue& list = value.get_array();
+    for (unsigned int i = 0; i < list.size(); i++)
+        ballots.push_back(ParseSignedBallot(list[i]));
+    return ballots;
+}
+
+UniValue SignedBallotToJSON(const SignedBallot& ballot)
+{
+    UniValue obj(UniValue::VOBJ);
+    obj.push_back(Pair("address", ballot.strAddress));
+    obj.push_back(Pair("choice", (int)ballot.nChoice));
+    obj.push_back(Pair("sequence", (int64_t)ballot.nSequence));
+    UniValue signatures(UniValue::VARR);
+    for (const std::string& signature : ballot.vSignatures)
+        signatures.push_back(signature);
+    obj.push_back(Pair("signatures", signatures));
+    if (!ballot.vchRedeemScript.empty())
+        obj.push_back(Pair("redeem_script", HexStr(ballot.vchRedeemScript)));
+    return obj;
+}
+
 UniValue getvotesnapshot(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
@@ -358,7 +305,7 @@ UniValue getvotesnapshot(const JSONRPCRequest& request)
     const std::string strAsset = request.params[0].get_str();
     if (!IsVotableAsset(strAsset))
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid asset name, or a kind of asset that can't vote");
-    auto snapshot = GetSnapshot(strAsset, request.params[1].get_int());
+    auto snapshot = GetSnapshotAt(strAsset, request.params[1].get_int());
 
     UniValue result(UniValue::VOBJ);
     result.push_back(Pair("asset_name", strAsset));
@@ -715,42 +662,10 @@ UniValue auditvote(const JSONRPCRequest& request)
 
 namespace {
 
-std::string SendVoteTransaction(CWallet* pwallet, CWalletTx& wtx, CReserveKey& reservekey)
+void ThrowVoteError(const VoteError& error)
 {
-    CValidationState state;
-    if (!pwallet->CommitTransaction(wtx, reservekey, g_connman.get(), state))
-        throw JSONRPCError(RPC_WALLET_ERROR, strprintf("The transaction was rejected: %s", state.GetRejectReason()));
-    return wtx.GetHash().GetHex();
+    throw JSONRPCError(error.first, error.second);
 }
-
-/** Keeps coins out of coin selection for as long as it lives */
-class CoinLocker
-{
-public:
-    explicit CoinLocker(CWallet* pwalletIn) : pwallet(pwalletIn) {}
-    ~CoinLocker()
-    {
-        for (const COutPoint& outpoint : locked)
-            pwallet->UnlockCoin(outpoint);
-    }
-    void Lock(const COutPoint& outpoint)
-    {
-        if (pwallet->IsLockedCoin(outpoint.hash, outpoint.n))
-            return;
-        pwallet->LockCoin(outpoint);
-        locked.push_back(outpoint);
-    }
-
-private:
-    CWallet* pwallet;
-    std::vector<COutPoint> locked;
-};
-
-const uint16_t DEFAULT_QUORUM = 1000;
-const uint16_t DEFAULT_THRESHOLD = 5000;
-const int DEFAULT_LENGTH = 43200;
-const size_t MAX_BALLOT_INPUTS = 100;
-const CAmount BALLOT_FUNDING = COIN / 100;
 
 } // namespace
 
@@ -842,21 +757,9 @@ UniValue createvoteproposal(const JSONRPCRequest& request)
     proposal.nSnapshotHeight = nSnapshot;
     proposal.nEndHeight = nEnd;
 
-    std::string strError;
-    if (!proposal.IsValid(strError))
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid proposal: " + strError);
-    // As if it got into the next block
-    ProposalRecord record;
-    record.proposal = proposal;
-    record.nHeight = chainActive.Height() + 1;
-    if (!record.IsInWindow(strError))
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid proposal: " + strError);
-    if (proposal.strAsset.back() != '#') {
-        CNewAsset asset;
-        auto cache = GetCurrentAssetCache();
-        if (!cache || !cache->GetAssetMetaDataIfExists(proposal.strAsset, asset))
-            throw JSONRPCError(RPC_INVALID_PARAMETER, "The asset does not exist");
-    }
+    VoteError error;
+    if (!CheckNewProposal(proposal, error))
+        ThrowVoteError(error);
 
     std::vector<unsigned char> payload = EncodeProposal(proposal);
     CScript script = GetVoteScript(payload);
@@ -865,42 +768,10 @@ UniValue createvoteproposal(const JSONRPCRequest& request)
         EnsureWalletIsUnlocked(pwallet);
         if (pwallet->GetBroadcastTransactions() && !g_connman)
             throw JSONRPCError(RPC_CLIENT_P2P_DISABLED, "Error: Peer-to-peer functionality missing or disabled");
-        std::vector<CRecipient> vecSend = {{script, 0, false}};
-        CCoinControl control;
-        control.fAllowOtherInputs = true;
-        CReserveKey reservekey(pwallet);
-        CWalletTx wtx;
-        CAmount nFee = 0;
-        int nChangePos = -1;
-        bool fCreated;
-        if (fOfficial) {
-            if (proposal.strAsset[0] == '#')
-                throw JSONRPCError(RPC_INVALID_PARAMETER, "Qualifiers have no owner token");
-            std::string strOwner = proposal.strAsset;
-            if (strOwner.back() == '#')
-                strOwner.pop_back();
-            if (strOwner[0] == '$')
-                strOwner = strOwner.substr(1);
-            strOwner += OWNER_TAG;
-            std::map<std::string, std::vector<COutput> > mapAssetCoins;
-            pwallet->AvailableAssets(mapAssetCoins);
-            if (!mapAssetCoins.count(strOwner) || mapAssetCoins[strOwner].empty())
-                throw JSONRPCError(RPC_WALLET_ERROR, "The wallet does not hold " + strOwner);
-            // The token stays where it is
-            const COutput& out = mapAssetCoins[strOwner].front();
-            CTxDestination dest;
-            if (!ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest))
-                throw JSONRPCError(RPC_WALLET_ERROR, "The owner token is not at an address");
-            CScript scriptOwner = GetScriptForDestination(dest);
-            CAssetTransfer(strOwner, OWNER_ASSET_AMOUNT).ConstructTransaction(scriptOwner);
-            vecSend.push_back({scriptOwner, 0, false});
-            fCreated = pwallet->CreateTransactionWithTransferAsset(vecSend, wtx, reservekey, nFee, nChangePos, strError, control);
-        } else {
-            fCreated = pwallet->CreateTransaction(vecSend, wtx, reservekey, nFee, nChangePos, strError, control);
-        }
-        if (!fCreated)
-            throw JSONRPCError(RPC_WALLET_ERROR, strError);
-        result.push_back(Pair("proposal", SendVoteTransaction(pwallet, wtx, reservekey)));
+        VoteTransaction tx(pwallet);
+        if (!CreateProposal(pwallet, proposal, fOfficial, tx, error) || !SendVoteTransaction(pwallet, tx, error))
+            ThrowVoteError(error);
+        result.push_back(Pair("proposal", tx.wtx.GetHash().GetHex()));
     }
     result.push_back(Pair("data", HexStr(payload)));
     result.push_back(Pair("script", HexStr(script)));
@@ -942,7 +813,7 @@ UniValue castvote(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "The ballots of this proposal are signed messages, use signvoteballot");
     uint256 hashSnapshot = GetSnapshotHash(record, true);
     uint16_t nChoice = ParseChoice(record.proposal, request.params[1]);
-    auto snapshot = GetSnapshot(record.proposal.strAsset, record.proposal.nSnapshotHeight);
+    auto snapshot = GetSnapshotAt(record.proposal.strAsset, record.proposal.nSnapshotHeight);
     if (snapshot->hashBlock != hashSnapshot)
         throw JSONRPCError(RPC_MISC_ERROR, "The chain was reorganised, try again");
 
@@ -953,10 +824,6 @@ UniValue castvote(const JSONRPCRequest& request)
             Holder holder;
             if (!Holder::FromAddress(addresses[i].get_str(), holder))
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address: " + addresses[i].get_str());
-            if (snapshot->HasFrozen(holder))
-                throw JSONRPCError(RPC_INVALID_PARAMETER, "Frozen at the snapshot: " + addresses[i].get_str());
-            if (!snapshot->GetWeight(holder))
-                throw JSONRPCError(RPC_INVALID_PARAMETER, "No votes at the snapshot: " + addresses[i].get_str());
             wanted.insert(holder);
         }
     }
@@ -966,115 +833,30 @@ UniValue castvote(const JSONRPCRequest& request)
     if (pwallet->GetBroadcastTransactions() && !g_connman)
         throw JSONRPCError(RPC_CLIENT_P2P_DISABLED, "Error: Peer-to-peer functionality missing or disabled");
 
-    // This wallet's holders, and whether they vote now
-    std::map<Holder, CAmount> voters;
-    std::set<Holder> others;
-    for (const auto& item : snapshot->holders) {
-        if (!snapshot->IsEligible(item.first))
-            continue;
-        CTxDestination dest = item.first.type == Holder::KEY ? CTxDestination(CKeyID(item.first.hash)) : CTxDestination(CScriptID(item.first.hash));
-        bool fMine = IsMine(*pwallet, dest) == ISMINE_SPENDABLE;
-        if (wanted.count(item.first) && !fMine)
-            throw JSONRPCError(RPC_WALLET_ERROR, "This wallet can't sign for " + item.first.ToString());
-        if (!fMine)
-            continue;
-        if (wanted.empty() || wanted.count(item.first))
-            voters[item.first] = item.second;
-        else
-            others.insert(item.first);
-    }
-    if (voters.empty())
-        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "No address of this wallet held the asset at the snapshot, or what it held was frozen");
-
-    // A coin for every voter. Coins of holders that don't vote now stay out of
-    // the transactions, or they would vote too.
-    CoinLocker locker(pwallet);
-    std::map<Holder, COutPoint> coins;
-    std::vector<COutput> available;
-    pwallet->AvailableCoins(available, true);
-    for (const COutput& out : available) {
-        if (!out.fSpendable)
-            continue;
-        Holder holder = GetScriptHolder(out.tx->tx->vout[out.i].scriptPubKey);
-        COutPoint outpoint(out.tx->GetHash(), out.i);
-        if (others.count(holder))
-            locker.Lock(outpoint);
-        else if (voters.count(holder) && !coins.count(holder))
-            coins[holder] = outpoint;
-    }
-    // Selected coins are used although they are locked; the lock keeps each of
-    // them out of the other transactions
-    for (const auto& item : coins)
-        locker.Lock(item.second);
+    BallotPlan plan(pwallet);
+    VoteError error;
+    size_t nSent = 0;
+    if (!PrepareBallots(plan, record, *snapshot, nChoice, wanted, error) || !SendBallots(plan, nSent, error))
+        ThrowVoteError(error);
 
     UniValue result(UniValue::VOBJ);
-    std::string strError;
-    std::vector<CRecipient> funding;
-    for (const auto& item : voters) {
-        if (!coins.count(item.first)) {
-            CTxDestination dest = item.first.type == Holder::KEY ? CTxDestination(CKeyID(item.first.hash)) : CTxDestination(CScriptID(item.first.hash));
-            funding.push_back({GetScriptForDestination(dest), BALLOT_FUNDING, false});
-        }
-    }
-    if (!funding.empty()) {
-        CCoinControl control;
-        control.fAllowOtherInputs = true;
-        CReserveKey reservekey(pwallet);
-        CWalletTx wtx;
-        CAmount nFee = 0;
-        int nChangePos = -1;
-        if (!pwallet->CreateTransaction(funding, wtx, reservekey, nFee, nChangePos, strError, control))
-            throw JSONRPCError(RPC_WALLET_ERROR, "Some addresses have nothing to spend, and paying them failed: " + strError);
-        result.push_back(Pair("funding_txid", SendVoteTransaction(pwallet, wtx, reservekey)));
-        for (size_t i = 0; i < wtx.tx->vout.size(); i++) {
-            Holder holder = GetScriptHolder(wtx.tx->vout[i].scriptPubKey);
-            if (voters.count(holder) && !coins.count(holder)) {
-                coins[holder] = COutPoint(wtx.GetHash(), i);
-                locker.Lock(coins[holder]);
-            }
-        }
-    }
-
-    Ballot ballot;
-    ballot.proposal = record.txid;
-    ballot.vchSnapshot = SnapshotTag(hashSnapshot);
-    ballot.nChoice = nChoice;
-    const CScript script = GetVoteScript(EncodeBallot(ballot));
-
+    if (plan.funding)
+        result.push_back(Pair("funding_txid", plan.funding->wtx.GetHash().GetHex()));
     UniValue txids(UniValue::VARR), votes(UniValue::VARR);
-    CAmount nWeight = 0;
-    for (auto it = voters.begin(); it != voters.end();) {
-        std::vector<Holder> batch;
-        CCoinControl control;
-        control.fAllowOtherInputs = true;
-        for (; it != voters.end() && batch.size() < MAX_BALLOT_INPUTS; ++it) {
-            control.Select(coins.at(it->first));
-            batch.push_back(it->first);
-        }
-        // The change goes to a voter, so that no new address is tied to the vote
-        const Holder& first = batch.front();
-        control.destChange = first.type == Holder::KEY ? CTxDestination(CKeyID(first.hash)) : CTxDestination(CScriptID(first.hash));
-        std::vector<CRecipient> vecSend = {{script, 0, false}};
-        CReserveKey reservekey(pwallet);
-        CWalletTx wtx;
-        CAmount nFee = 0;
-        int nChangePos = -1;
-        if (!pwallet->CreateTransaction(vecSend, wtx, reservekey, nFee, nChangePos, strError, control))
-            throw JSONRPCError(RPC_WALLET_ERROR, strprintf("%s (%u ballots were sent)", strError, txids.size()));
-        const std::string txid = SendVoteTransaction(pwallet, wtx, reservekey);
+    for (const auto& tx : plan.ballots) {
+        const std::string txid = tx->wtx.GetHash().GetHex();
         txids.push_back(txid);
-        for (const Holder& holder : batch) {
+        for (const Holder& holder : tx->holders) {
             UniValue vote(UniValue::VOBJ);
             vote.push_back(Pair("address", holder.ToString()));
-            vote.push_back(Pair("weight", ValueFromAmount(voters[holder])));
+            vote.push_back(Pair("weight", ValueFromAmount(plan.voters[holder])));
             vote.push_back(Pair("txid", txid));
             votes.push_back(vote);
-            nWeight += voters[holder];
         }
     }
     result.push_back(Pair("txids", txids));
     result.push_back(Pair("votes", votes));
-    result.push_back(Pair("weight", ValueFromAmount(nWeight)));
+    result.push_back(Pair("weight", ValueFromAmount(plan.nWeight)));
     return result;
 }
 
@@ -1109,44 +891,16 @@ UniValue signvoteballot(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "The ballots of this proposal are transactions, use castvote");
     uint256 hashSnapshot = GetSnapshotHash(record, true);
 
-    SignedBallot ballot;
-    ballot.strAddress = request.params[2].get_str();
-    ballot.nChoice = ParseChoice(record.proposal, request.params[1]);
+    const uint16_t nChoice = ParseChoice(record.proposal, request.params[1]);
     int64_t nSequence = request.params[3].isNull() ? 0 : request.params[3].get_int64();
     if (nSequence < 0 || nSequence > 0xffffffffLL)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Sequence out of range");
-    ballot.nSequence = nSequence;
-    Holder holder;
-    if (!Holder::FromAddress(ballot.strAddress, holder))
-        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
 
-    LOCK2(cs_main, pwallet->cs_wallet);
     EnsureWalletIsUnlocked(pwallet);
-
-    std::vector<CKeyID> signers;
-    if (holder.type == Holder::KEY) {
-        signers.push_back(CKeyID(holder.hash));
-    } else {
-        CScript redeemScript;
-        if (!pwallet->GetCScript(CScriptID(holder.hash), redeemScript))
-            throw JSONRPCError(RPC_WALLET_ERROR, "The wallet does not know the redeem script of this address, see addmultisigaddress");
-        txnouttype type;
-        std::vector<std::vector<unsigned char> > vSolutions;
-        if (!Solver(redeemScript, type, vSolutions) || type != TX_MULTISIG)
-            throw JSONRPCError(RPC_WALLET_ERROR, "The redeem script is not a standard multisig script");
-        for (size_t i = 1; i + 1 < vSolutions.size(); i++)
-            signers.push_back(CPubKey(vSolutions[i]).GetID());
-        ballot.vchRedeemScript.assign(redeemScript.begin(), redeemScript.end());
-    }
-    const uint256 hash = GetMessageHash(GetBallotMessage(record.txid, hashSnapshot, ballot.strAddress, ballot.nChoice, ballot.nSequence));
-    for (const CKeyID& keyid : signers) {
-        CKey key;
-        std::vector<unsigned char> vchSig;
-        if (pwallet->GetKey(keyid, key) && key.SignCompact(hash, vchSig))
-            ballot.vSignatures.push_back(EncodeBase64(vchSig.data(), vchSig.size()));
-    }
-    if (ballot.vSignatures.empty())
-        throw JSONRPCError(RPC_WALLET_ERROR, "The wallet has no key of this address");
+    SignedBallot ballot;
+    VoteError error;
+    if (!SignBallot(pwallet, record, hashSnapshot, request.params[2].get_str(), nChoice, nSequence, ballot, error))
+        ThrowVoteError(error);
     return SignedBallotToJSON(ballot);
 }
 

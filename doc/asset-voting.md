@@ -221,6 +221,22 @@ all outputs of the proposal transaction are spent.
 50% and 43200 blocks of voting. These are the wallet's suggestions; the format
 has no defaults.
 
+`castvote` makes all transactions before it sends the first, unless an address
+has to be paid a coin. If a holder has a ballot that is not in a block yet, the
+new one spends from it, so that it comes later whatever a miner does; if that is
+not possible, it refuses.
+
+### 8.1 The Voting page of the wallet window
+
+The same functions, without an index. Proposals are found by reading blocks when
+the user asks for it; later blocks are read as they come, and what was found is
+kept in the settings. Nothing is fetched: the document is checked against a file
+the user has, or opened at the IPFS gateway after a warning. A gateway finds it
+only as CIDv1 `raw` of the same SHA256, that is, one raw block of up to 256 KiB.
+
+The sequence number of a signed ballot made there is the time. A count is kept
+up to date with the new blocks; "Audit" reads everything again.
+
 ## 9. Limits
 
 - Holdings, addresses and (on the chain) votes are public. Votes can be bought,

@@ -11,7 +11,9 @@
 #include "script/standard.h"
 #include "uint256.h"
 
+#include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -47,6 +49,10 @@ static const int MAX_VOTE_SPAN = 525600;
 static const uint16_t BASIS_POINTS = 10000;
 /** Abstain, for a single choice ballot. An approval ballot abstains with 0. */
 static const uint16_t CHOICE_ABSTAIN = 0xffff;
+
+/** Is told the percentage that is done; returns false to stop. The work then fails with VOTE_CANCELLED. */
+typedef std::function<bool(int)> VoteProgress;
+extern const std::string VOTE_CANCELLED;
 
 /** The key or script hash that holds an asset output */
 struct Holder
@@ -97,6 +103,8 @@ struct Ballot
 
 /** Payload and script encoding */
 bool IsVotableAsset(const std::string& strAsset);
+/** The owner token whose holder makes official proposals, empty if there is none */
+std::string GetOwnerToken(const std::string& strAsset);
 bool MatchesAsset(const std::string& strVoteAsset, const std::string& strName);
 std::vector<unsigned char> EncodeProposal(const Proposal& proposal);
 std::vector<unsigned char> EncodeBallot(const Ballot& ballot);
@@ -193,7 +201,13 @@ struct Snapshot
  * for any height whose later blocks have not been pruned. Freezes of a
  * restricted asset are taken back in the same way.
  */
-bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Snapshot& snapshot, std::string& strError);
+bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Snapshot& snapshot, std::string& strError, const VoteProgress& progress = VoteProgress());
+
+/**
+ * The same, but the last few are kept, as they never change. One is computed at
+ * a time. fAgain: compute it even if it is there. Null if it failed.
+ */
+std::shared_ptr<const Snapshot> GetSnapshot(const std::string& strAsset, const CBlockIndex* pindex, std::string& strError, const VoteProgress& progress = VoteProgress(), bool fAgain = false);
 
 struct ProposalRecord
 {
@@ -212,7 +226,7 @@ struct ProposalRecord
 /** Finds a proposal in the active chain. nHeight < 0 if it isn't known. */
 bool LoadProposal(const uint256& txid, int nHeight, ProposalRecord& record, std::string& strError);
 /** All proposals in a range of blocks, for one asset or (empty name) all */
-bool FindProposals(const std::string& strAsset, int nFrom, int nTo, std::vector<ProposalRecord>& records, std::string& strError);
+bool FindProposals(const std::string& strAsset, int nFrom, int nTo, std::vector<ProposalRecord>& records, std::string& strError, const VoteProgress& progress = VoteProgress());
 
 /** How one holder's ballot was treated */
 struct CountedVote
@@ -242,8 +256,8 @@ struct Tally
     Tally() : nAbstain(0), nCast(0), nVotes(0), fQuorum(false), nWinner(-1), fPassed(false) {}
 };
 
-/** Ballots taken from the chain, in chain order; holder is OTHER for one that was refused as a whole */
-bool CollectChainBallots(const ProposalRecord& record, const uint256& hashSnapshot, int nTip, std::vector<CountedVote>& votes, std::string& strError);
+/** Ballots taken from the chain, in chain order; holder is OTHER for one that was refused as a whole. Those of blocks before nFrom are left out. */
+bool CollectChainBallots(const ProposalRecord& record, const uint256& hashSnapshot, int nFrom, int nTip, std::vector<CountedVote>& votes, std::string& strError, const VoteProgress& progress = VoteProgress());
 /** Checks signed ballots and applies the sequence rule */
 std::vector<CountedVote> CollectSignedBallots(const ProposalRecord& record, const uint256& hashSnapshot, const std::vector<SignedBallot>& ballots);
 
@@ -252,6 +266,33 @@ Tally CountVotes(const Proposal& proposal, const Snapshot& snapshot, const std::
 /** The text whose SHA256 identifies a result */
 std::string GetTallyText(const std::string& strGenesis, const ProposalRecord& record, const Snapshot& snapshot, const Tally& tally);
 std::vector<unsigned char> GetTallyHash(const std::string& strText);
+
+/** A count of the active chain */
+struct Count
+{
+    ProposalRecord record;
+    std::shared_ptr<const Snapshot> snapshot;
+    Tally tally;
+    std::string strText;
+    bool fFinal;
+    int nTip;
+    uint256 hashTip;
+
+    Count() : fFinal(false), nTip(0) {}
+};
+
+/** The ballots of the blocks that were read for an earlier count of the same proposal */
+struct BallotCache
+{
+    uint256 proposal;
+    uint256 hashProposalBlock;
+    uint256 hashSnapshot;
+    uint256 hashBlock;  //!< the last block that was read
+    std::vector<CountedVote> votes;
+};
+
+/** Counts a vote. With a cache, only the blocks after those in it are read. fAgain: take nothing from an earlier count. */
+bool CountVote(const ProposalRecord& record, const std::vector<SignedBallot>& ballots, Count& count, std::string& strError, const VoteProgress& progress = VoteProgress(), BallotCache* cache = nullptr, bool fAgain = false);
 
 } // namespace voting
 
