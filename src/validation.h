@@ -600,13 +600,9 @@ bool AreEnforcedValuesDeployed();
 bool AreCoinbaseCheckAssetsDeployed();
 
 bool IsTransferOverflowCheckDeployed();
-bool AreP2SHAssetsAllowed();
 
 /** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
-
-// Only used by the unit tests: -1 follows the chain, 0 or 1 forces AreP2SHAssetsAllowed()
-void SetP2SHAssetsForTesting(int value);
 
 /** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);

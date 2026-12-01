@@ -56,15 +56,32 @@ bool DecodeIssueV2(const std::vector<unsigned char>& data, CNewAsset& asset, std
 std::vector<unsigned char> EncodeUpdateV2(const CReissueAsset& update);
 bool DecodeUpdateV2(const std::vector<unsigned char>& data, CReissueAsset& update, std::string& strReject);
 
-//! The data of an output in the envelope of CScript::IsAssetV2Script(). False if it isn't, or the letter is another
+//! The data of an output with letter Q or R in its envelope. False if it isn't, or the letter is another
 bool IssueV2FromScript(const CScript& script, CNewAsset& asset, std::string& strReject);
 bool UpdateV2FromScript(const CScript& script, CReissueAsset& update, std::string& strReject);
 
-/** Output with letter Q or R: the envelope (S-1) and the data (F-1, F-2, F-4). Other outputs pass. */
+/**
+ * Is the script the one encoding (S-1) of an asset on its base: the strict envelope, and data that decodes and encodes
+ * to the same bytes? strReject is the reason if it isn't. Only for scripts on a P2SH or P2AH base, or with letter Q or R.
+ */
+bool IsStrictAssetScript(const CScript& script, std::string& strReject);
+
+/**
+ * What an output of a transaction must be once assets_v2 is active: the envelope on P2SH and P2AH bases and with letters
+ * Q and R (S-1, F-1, F-2, F-4), asset opcode and marker at byte 25 only after P2PKH or P2AH (S-5), no value on updates
+ * (S-7), typed null asset data in its two forms (N-1), a verifier that is one push (V-1). Other outputs pass.
+ */
 bool CheckAssetV2Output(const CTxOut& out, std::string& strReject);
 
-//! Is it an update output with amount 0? Such an output is never a coin (F-6)
-bool IsUnspendableAssetUpdate(const CScript& script);
+//! Does the output need assets_v2 to be what it says (L-1)? Such outputs are not relayed before activation: letters Q
+//! and R, assets on P2SH, any P2AH output, typed null asset data. (Registrations of mineable assets are checked apart.)
+bool OutputNeedsAssetsV2(const CTxOut& out);
+//! The same for a transaction, registrations included
+bool TransactionNeedsAssetsV2(const CTransaction& tx);
+
+//! Is it an output with amount 0 of a form that only assets_v2 has? Such an output is never a coin (F-6). For the other
+//! forms CScript::IsUnspendable() says the same.
+bool IsUnspendableAssetV2(const CScript& script);
 
 //! The asset's owner token: NAME! for NAME and $NAME, ROOT! for ROOT#TAG
 std::string AssetUpdateOwnerToken(const std::string& name);

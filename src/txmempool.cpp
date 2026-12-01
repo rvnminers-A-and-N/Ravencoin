@@ -811,9 +811,8 @@ void CTxMemPool::removeRecursive(const CTransaction &origTx, MemPoolRemovalReaso
 static bool CheckAssetAuthForReorg(const CTransaction& tx, const CTxMemPool& pool, const CCoinsViewCache& coins, int nAssetsV2Height)
 {
     if (nAssetsV2Height < 0) {
-        for (const CTxOut& out : tx.vout)
-            if (out.scriptPubKey.IsAssetAuthScript() || out.scriptPubKey.IsTypedNullAssetForm())
-                return false;
+        if (TransactionNeedsAssetsV2(tx))
+            return false;
         return true; // spending an old hash lock is as it was; spends of P2AH mempool outputs go with their parents
     }
 
@@ -850,10 +849,10 @@ static bool CheckAssetAuthForReorg(const CTransaction& tx, const CTxMemPool& poo
  */
 static bool CheckAssetsV2ForReorg(const CTransaction& tx, int nAssetsV2Height)
 {
-    if (!tx.HasAssetV2Letter())
-        return true;
     if (nAssetsV2Height < 0)
-        return false;
+        return !tx.HasAssetV2Form();
+    if (!tx.HasAssetV2Form())
+        return true;
 
     CReissueAsset update;
     std::string strAddress, strReject;

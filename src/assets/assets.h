@@ -467,7 +467,8 @@ bool MsgChannelAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, st
 bool QualifierAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress, bool fAssetsV2 = false);
 bool RestrictedAssetFromScript(const CScript& scriptPubKey, CNewAsset& asset, std::string& strAddress, bool fAssetsV2 = false);
 bool AssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData, std::string& strAddress);
-bool AssetNullVerifierDataFromScript(const CScript& scriptPubKey, CNullAssetTxVerifierString& verifierData);
+//! With fAssetsV2 the verifier is the data of the first push, and nothing may follow it (V-1)
+bool AssetNullVerifierDataFromScript(const CScript& scriptPubKey, CNullAssetTxVerifierString& verifierData, bool fAssetsV2 = false);
 //! Typed null asset data (P2SH and P2AH holders). Strict: exactly one encoding. Not active before assets_v2
 bool AssetTypedNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData& assetData, std::string& strAddress);
 //! Untyped, or with fAssetsV2 also typed, null asset data
@@ -523,9 +524,9 @@ bool CheckReissueBurnTx(const CTxOut& txOut, CAmount nBurnAmount);
 
 //! issue asset scripts to make sure script meets the standards
 bool CheckIssueDataTx(const CTxOut& txOut, bool fAssetsV2 = false); // OP_RAVEN_ASSET RVNQ (That is a Q as in Que not an O)
-bool CheckOwnerDataTx(const CTxOut& txOut);// OP_RAVEN_ASSET RVNO
+bool CheckOwnerDataTx(const CTxOut& txOut, bool fAssetsV2 = false);// OP_RAVEN_ASSET RVNO
 bool CheckReissueDataTx(const CTxOut& txOut, bool fAssetsV2 = false);// OP_RAVEN_ASSET RVNR
-bool CheckTransferOwnerTx(const CTxOut& txOut);// OP_RAVEN_ASSET RVNT
+bool CheckTransferOwnerTx(const CTxOut& txOut, bool fAssetsV2 = false);// OP_RAVEN_ASSET RVNT
 
 //! Check the Encoded hash and make sure it is either an IPFS hash or a OIP hash
 bool CheckEncoded(const std::string& hash, std::string& strError);
@@ -542,24 +543,24 @@ bool IsScriptNewUniqueAsset(const CScript& scriptPubKey, bool fAssetsV2 = false)
 bool IsScriptNewUniqueAsset(const CScript &scriptPubKey, int &nStartingIndex, bool fAssetsV2 = false);
 
 //! Check script and see if it matches the owner issuance template
-bool IsScriptOwnerAsset(const CScript& scriptPubKey);
-bool IsScriptOwnerAsset(const CScript& scriptPubKey, int& nStartingIndex);
+bool IsScriptOwnerAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
+bool IsScriptOwnerAsset(const CScript& scriptPubKey, int& nStartingIndex, bool fAssetsV2 = false);
 
 //! Check script and see if it matches the reissue template
 bool IsScriptReissueAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
 bool IsScriptReissueAsset(const CScript& scriptPubKey, int& nStartingIndex, bool fAssetsV2 = false);
 
 //! Check script and see if it matches the transfer asset template
-bool IsScriptTransferAsset(const CScript& scriptPubKey);
-bool IsScriptTransferAsset(const CScript& scriptPubKey, int& nStartingIndex);
+bool IsScriptTransferAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
+bool IsScriptTransferAsset(const CScript& scriptPubKey, int& nStartingIndex, bool fAssetsV2 = false);
 
 //! Check script and see if it matches the message channel issuance template
-bool IsScriptNewMsgChannelAsset(const CScript& scriptPubKey);
-bool IsScriptNewMsgChannelAsset(const CScript& scriptPubKey, int& nStartingIndex);
+bool IsScriptNewMsgChannelAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
+bool IsScriptNewMsgChannelAsset(const CScript& scriptPubKey, int& nStartingIndex, bool fAssetsV2 = false);
 
 //! Check script and see if it matches the qualifier issuance template
-bool IsScriptNewQualifierAsset(const CScript& scriptPubKey);
-bool IsScriptNewQualifierAsset(const CScript &scriptPubKey, int &nStartingIndex);
+bool IsScriptNewQualifierAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
+bool IsScriptNewQualifierAsset(const CScript &scriptPubKey, int &nStartingIndex, bool fAssetsV2 = false);
 
 //! Check script and see if it matches the restricted issueance template
 bool IsScriptNewRestrictedAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
@@ -570,8 +571,8 @@ bool IsNewOwnerTxValid(const CTransaction& tx, const std::string& assetName, con
 void GetAllAdministrativeAssets(CWallet *pwallet, std::vector<std::string> &names, int nMinConf = 1);
 void GetAllMyAssets(CWallet* pwallet, std::vector<std::string>& names, int nMinConf = 1, bool fIncludeAdministrator = false, bool fOnlyAdministrator = false);
 
-bool GetAssetInfoFromCoin(const Coin& coin, std::string& strName, CAmount& nAmount);
-bool GetAssetInfoFromScript(const CScript& scriptPubKey, std::string& strName, CAmount& nAmount);
+//! Validation says what the coin is (IsAssetsV2Coin); the default is for wallet and display
+bool GetAssetInfoFromScript(const CScript& scriptPubKey, std::string& strName, CAmount& nAmount, bool fAssetsV2 = true);
 
 bool GetAssetData(const CScript& script, CAssetOutputEntry& data, bool fAssetsV2 = false);
 
@@ -629,14 +630,14 @@ bool VerifyRestrictedAddressChange(CAssetsCache& cache, const CNullAssetTxData& 
 bool VerifyGlobalRestrictedChange(CAssetsCache& cache, const CNullAssetTxData& data, std::string& strError);
 
 //// Non Contextual Check functions
-bool CheckVerifierAssetTxOut(const CTxOut& txout, std::string& strError);
+bool CheckVerifierAssetTxOut(const CTxOut& txout, std::string& strError, bool fAssetsV2 = false);
 bool CheckNewAsset(const CNewAsset& asset, std::string& strError);
 bool CheckReissueAsset(const CReissueAsset& asset, std::string& strError);
 
 //// Contextual Check functions
 bool ContextualCheckNullAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, std::string& strError, std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData = nullptr);
 bool ContextualCheckGlobalAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, std::string& strError);
-bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, std::string& strError);
+bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, std::string& strError, bool fAssetsV2 = false);
 bool ContextualCheckVerifierString(CAssetsCache* cache, const std::string& verifier, const std::string& check_address, std::string& strError, ErrorReport* errorReport = nullptr);
 bool ContextualCheckNewAsset(CAssetsCache* assetCache, const CNewAsset& asset, std::string& strError, bool fCheckMempool = false);
 bool ContextualCheckTransferAsset(CAssetsCache* assetCache, const CAssetTransfer& transfer, const std::string& address, std::string& strError);

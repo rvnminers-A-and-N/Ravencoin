@@ -1628,7 +1628,7 @@ UniValue decodescript(const JSONRPCRequest& request)
         CAssetTransfer transfer;
         std::string address;
 
-        if (!TransferAssetFromScript(script, transfer, address))
+        if (!TransferAssetFromScript(script, transfer, address, true))
             throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Failed to deserialize the transfer asset script");
 
         r.push_back(Pair("asset_name", transfer.strName));
@@ -1670,7 +1670,7 @@ UniValue decodescript(const JSONRPCRequest& request)
 
         if (AssetFromScript(script, asset, address, true) && asset.nIssueVersion == 2) {
             // every field is in "asset"
-        } else if (AssetFromScript(script, asset, address)) {
+        } else if (AssetFromScript(script, asset, address, true)) {
             r.push_back(Pair("asset_name", asset.strName));
             r.push_back(Pair("amount", ValueFromAmount(asset.nAmount)));
             r.push_back(Pair("units", asset.units));
@@ -1684,7 +1684,7 @@ UniValue decodescript(const JSONRPCRequest& request)
             if (hasIPFS)
                 r.push_back(Pair("ipfs_hash", EncodeAssetData(asset.strIPFSHash)));
         }
-        else if (OwnerAssetFromScript(script, ownerAsset, address))
+        else if (OwnerAssetFromScript(script, ownerAsset, address, true))
         {
             r.push_back(Pair("asset_name", ownerAsset));
             r.push_back(Pair("amount", ValueFromAmount(OWNER_ASSET_AMOUNT)));
@@ -2127,7 +2127,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             CAmount nAmount = 0;
             CTxDestination dest;
             ExtractDestination(coin.out.scriptPubKey, dest);
-            const bool fAsset = coin.out.scriptPubKey.IsAssetScript() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount);
+            const bool fAsset = coin.out.scriptPubKey.IsAnyAssetScript() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount);
             strVaults += strprintf("%s%s %s from %s", strVaults.empty() ? "" : ", ", FormatMoney(fAsset ? nAmount : coin.out.nValue),
                                    fAsset ? strName : "RVN", EncodeDestination(dest));
         }
@@ -2135,7 +2135,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             const Coin& coin = view.AccessCoin(mtx.vin[i].prevout);
             std::string strName;
             CAmount nAmount = 0;
-            if (coin.IsSpent() || coin.out.scriptPubKey.IsAssetAuthScript() || !coin.out.scriptPubKey.IsAssetScript() ||
+            if (coin.IsSpent() || coin.out.scriptPubKey.IsAssetAuthScript() || !coin.out.scriptPubKey.IsAnyAssetScript() ||
                 !GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
                 continue;
             if (mtx.vin[i].scriptSig == mtxUnsigned.vin[i].scriptSig &&

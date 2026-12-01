@@ -330,27 +330,27 @@ public:
     // inputs must be known to compute value in.
 
     /** RVN START */
-    // fAssetsV2: is the transaction in a block in which assets_v2 is active? Only then do the letters Q and R mean
-    // anything; without it every function reads the transaction as before assets_v2.
+    // fAssetsV2: is the transaction in a block in which assets_v2 is active? Only then do the letters Q and R and asset
+    // data on P2SH mean anything; without it every function reads the transaction as before assets_v2.
     bool IsNewAsset(bool fAssetsV2 = false) const;
     bool VerifyNewAsset(std::string& strError, bool fAssetsV2 = false) const;
     bool IsNewUniqueAsset(bool fAssetsV2 = false) const;
     bool VerifyNewUniqueAsset(std::string& strError, bool fAssetsV2 = false) const;
     bool IsReissueAsset(bool fAssetsV2 = false) const;
     bool VerifyReissueAsset(std::string& strError, bool fAssetsV2 = false) const;
-    //! Is there an output with letter Q or R, well formed or not?
-    bool HasAssetV2Letter() const;
-    bool IsNewMsgChannelAsset() const;
-    bool VerifyNewMsgChannelAsset(std::string& strError) const;
-    bool IsNewQualifierAsset() const;
-    bool VerifyNewQualfierAsset(std::string &strError) const;
+    //! Is there an output that is read differently with assets_v2 than before (CScript::HasAssetV2Form)?
+    bool HasAssetV2Form() const;
+    bool IsNewMsgChannelAsset(bool fAssetsV2 = false) const;
+    bool VerifyNewMsgChannelAsset(std::string& strError, bool fAssetsV2 = false) const;
+    bool IsNewQualifierAsset(bool fAssetsV2 = false) const;
+    bool VerifyNewQualfierAsset(std::string &strError, bool fAssetsV2 = false) const;
     bool IsNewRestrictedAsset(bool fAssetsV2 = false) const;
     bool VerifyNewRestrictedAsset(std::string& strError, bool fAssetsV2 = false) const;
 
     bool CheckAddingTagBurnFee(const int& count) const;
 
-    bool GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier, std::string& strError) const;
-    bool GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier, std::string& strError, bool& fNotFound) const;
+    bool GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier, std::string& strError, bool fAssetsV2 = false) const;
+    bool GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier, std::string& strError, bool& fNotFound, bool fAssetsV2) const;
 
     /** RVN END */
 

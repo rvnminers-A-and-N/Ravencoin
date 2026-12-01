@@ -534,9 +534,9 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
     if (!CheckTransaction(tx, state, fCheckDuplicates, fCheckMempool))
         return false; // state filled in by CheckTransaction
 
-    // assets_v2: the letters Q and R
+    // assets_v2: the rules for the next block. Outputs that need them aren't relayed before (L-1)
     const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
-    if (tx.HasAssetV2Letter() && nAssetsV2Height < 0)
+    if (nAssetsV2Height < 0 && TransactionNeedsAssetsV2(tx))
         return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active");
     if (!ContextualCheckAssetForm(tx, state, nAssetsV2Height >= 0, fCheckMempool, false))
         return false; // state filled in by ContextualCheckAssetForm
@@ -660,9 +660,6 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
 
         } // end LOCK(pool.cs)
 
-        // P2AH rules for the next block
-        const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
-
         CAmount nFees = 0;
         if (!Consensus::CheckTxInputs(tx, state, view, GetSpendHeight(view), nFees)) {
             return error("%s: Consensus::CheckTxInputs: %s, %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
@@ -685,11 +682,9 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         // Mineable asset registrations (assets_v2, docs/proposals/mineable-assets.md)
         CMineableAsset mineableReg;
         if (MineableRegistrationFromTx(tx, mineableReg)) {
-            if (!IsAssetsV2ActiveAfter(chainActive.Tip()))
-                return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active");
             CMineableSchedule schedule;
             std::string strMineableError;
-            if (!CheckMineableRegistration(tx, view, mineableRegistry, nullptr, schedule, strMineableError))
+            if (!CheckMineableRegistration(tx, view, nAssetsV2Height, mineableRegistry, nullptr, schedule, strMineableError))
                 return state.DoS(0, false, REJECT_INVALID, strMineableError); // a peer one block behind may relay it
             // One registration per name in the mempool
             LOCK(pool.cs);
@@ -706,7 +701,7 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         if (tx.HasWitness() && fRequireStandard && !IsWitnessStandard(tx, view))
             return state.DoS(0, false, REJECT_NONSTANDARD, "bad-witness-nonstandard", true);
 
-        int64_t nSigOpsCost = GetTransactionSigOpCost(tx, view, STANDARD_SCRIPT_VERIFY_FLAGS);
+        int64_t nSigOpsCost = GetTransactionSigOpCost(tx, view, STANDARD_SCRIPT_VERIFY_FLAGS, nAssetsV2Height);
 
         // nModifiedFees includes any fee deltas from PrioritiseTransaction
         CAmount nModifiedFees = nFees;
@@ -1030,7 +1025,9 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
 
         if (AreAssetsDeployed()) {
             for (auto out : tx.vout) {
-                if (out.scriptPubKey.IsAssetScript() || (nAssetsV2Height >= 0 && out.scriptPubKey.IsAssetV2Script())) {
+                int nType, nStart;
+                bool fIsOwner;
+                if (out.scriptPubKey.IsAssetScript(nType, fIsOwner, nStart, nAssetsV2Height >= 0)) {
                     CAssetOutputEntry data;
                     if (!GetAssetData(out.scriptPubKey, data, nAssetsV2Height >= 0))
                         continue;
@@ -1664,13 +1661,21 @@ bool CheckInputs(const CTransaction& tx, CValidationState &state, const CCoinsVi
                 flags |= SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL;
             /** RVN END */
 
+            // A coin from before assets_v2 with the form of an asset on P2SH is no P2SH coin, so the flags differ by input
+            // and by the height of the coin. That isn't what the cache knows: don't use it for such a transaction.
+            bool fOldP2SHCoin = false;
+            for (const CTxIn& txin : tx.vin) {
+                const Coin& coin = inputs.AccessCoin(txin.prevout);
+                fOldP2SHCoin = fOldP2SHCoin || (!IsAssetsV2Coin(coin.nHeight, nAssetsV2Height) && coin.out.scriptPubKey.IsP2SHAssetScript());
+            }
+
             uint256 hashCacheEntry;
             // We only use the first 19 bytes of nonce to avoid a second SHA
             // round - giving us 19 + 32 + 4 = 55 bytes (+ 8 + 1 = 64)
             static_assert(55 - sizeof(flags) - 32 >= 128/8, "Want at least 128 bits of nonce for script execution cache");
             CSHA256().Write(scriptExecutionCacheNonce.begin(), 55 - sizeof(flags) - 32).Write(tx.GetWitnessHash().begin(), 32).Write((unsigned char*)&flags, sizeof(flags)).Finalize(hashCacheEntry.begin());
             AssertLockHeld(cs_main); //TODO: Remove this requirement by making CuckooCache not require external locks
-            if (scriptExecutionCache.contains(hashCacheEntry, !cacheFullScriptStore)) {
+            if (!fOldP2SHCoin && scriptExecutionCache.contains(hashCacheEntry, !cacheFullScriptStore)) {
                 return true;
             }
 
@@ -1686,7 +1691,8 @@ bool CheckInputs(const CTransaction& tx, CValidationState &state, const CCoinsVi
                 // spent being checked as a part of CScriptCheck.
 
                 // Verify signature
-                CScriptCheck check(coin.out, tx, i, flags, cacheSigStore, &txdata);
+                const unsigned int nInputFlags = fOldP2SHCoin && !IsAssetsV2Coin(coin.nHeight, nAssetsV2Height) ? flags | SCRIPT_ASSET_P2SH_OLD_COIN : flags;
+                CScriptCheck check(coin.out, tx, i, nInputFlags, cacheSigStore, &txdata);
                 if (pvChecks) {
                     pvChecks->push_back(CScriptCheck());
                     check.swap(pvChecks->back());
@@ -1699,7 +1705,7 @@ bool CheckInputs(const CTransaction& tx, CValidationState &state, const CCoinsVi
                         // avoid splitting the network between upgraded and
                         // non-upgraded nodes.
                         CScriptCheck check2(coin.out, tx, i,
-                                flags & ~STANDARD_NOT_MANDATORY_VERIFY_FLAGS, cacheSigStore, &txdata);
+                                nInputFlags & ~STANDARD_NOT_MANDATORY_VERIFY_FLAGS, cacheSigStore, &txdata);
                         if (check2())
                             return state.Invalid(false, REJECT_NONSTANDARD, strprintf("non-mandatory-script-verify-flag (%s)", ScriptErrorString(check.GetScriptError())));
                     }
@@ -1715,7 +1721,7 @@ bool CheckInputs(const CTransaction& tx, CValidationState &state, const CCoinsVi
                 }
             }
 
-            if (cacheFullScriptStore && !pvChecks) {
+            if (cacheFullScriptStore && !pvChecks && !fOldP2SHCoin) {
                 // We executed all of the provided scripts, and were told to
                 // cache the result. Do so now.
                 scriptExecutionCache.insert(hashCacheEntry);
@@ -1980,7 +1986,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         // exactly.
         int indexOfRestrictedAssetVerifierString = -1;
         for (size_t o = 0; o < tx.vout.size(); o++) {
-            if (fAssetsV2 && IsUnspendableAssetUpdate(tx.vout[o].scriptPubKey)) {
+            if (fAssetsV2 && IsUnspendableAssetV2(tx.vout[o].scriptPubKey)) {
                 // was never a coin (F-6)
             } else if (!tx.vout[o].scriptPubKey.IsUnspendable()) {
                 COutPoint out(hash, o);
@@ -1993,7 +1999,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                 /** RVN START */
                 if (AreAssetsDeployed()) {
                     if (assetsCache) {
-                        if (IsScriptTransferAsset(tx.vout[o].scriptPubKey))
+                        if (IsScriptTransferAsset(tx.vout[o].scriptPubKey, fAssetsV2))
                             vAssetTxIndex.emplace_back(o);
                     }
                 }
@@ -2127,7 +2133,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                             }
                         }
                     }
-                } else if (tx.IsNewMsgChannelAsset()) {
+                } else if (tx.IsNewMsgChannelAsset(fAssetsV2)) {
                     CNewAsset asset;
                     std::string strAddress;
 
@@ -2143,7 +2149,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                             return DISCONNECT_FAILED;
                         }
                     }
-                } else if (tx.IsNewQualifierAsset()) {
+                } else if (tx.IsNewQualifierAsset(fAssetsV2)) {
                     CNewAsset asset;
                     std::string strAddress;
 
@@ -2182,7 +2188,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                     }
 
                     CNullAssetTxVerifierString verifier;
-                    if (!AssetNullVerifierDataFromScript(tx.vout[indexOfRestrictedAssetVerifierString].scriptPubKey, verifier)) {
+                    if (!AssetNullVerifierDataFromScript(tx.vout[indexOfRestrictedAssetVerifierString].scriptPubKey, verifier, fAssetsV2)) {
                         error("%s : Failed to get the restricted asset verifier string from trasaction. TxID : %s", __func__, tx.GetHash().GetHex());
                         return DISCONNECT_FAILED;
                     }
@@ -2641,15 +2647,6 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     std::set<CMessage> setMessages;
     std::vector<std::pair<std::string, CNullAssetTxData>> myNullAssetData;
 
-    if (fAssetsV2) {
-        // CheckTxAssets is not run on the coinbase
-        for (const CTxOut& out : block.vtx[0]->vout) {
-            if (out.scriptPubKey.IsTypedNullAssetForm())
-                return state.DoS(100, error("%s: coinbase contains typed null asset data", __func__), REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
-            if (HasAssetAuthEnvelope(out.scriptPubKey) && !IsStrictAssetAuthEnvelope(out.scriptPubKey))
-                return state.DoS(100, error("%s: coinbase contains a bad asset output on P2AH", __func__), REJECT_INVALID, "bad-asset-v2-envelope");
-        }
-    }
     // Mineable assets (assets_v2, docs/proposals/mineable-assets.md). The registry is the state before this
     // block: the node's own when the block extends its tip, otherwise (-checklevel=4) rebuilt from undo data.
     CMineableRegistry mineableRegistryBefore;
@@ -2669,7 +2666,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         // CheckTransaction lets mineable transfers through in a coinbase; before assets_v2 they are refused, as
         // "&" names always were (bad-txns-transfer-asset-name-invalid before the coinbase asset rule)
         for (const CTxOut& out : block.vtx[0]->vout)
-            if (IsMineableTransferScript(out.scriptPubKey))
+            if (IsMineableTransferScript(out.scriptPubKey, false))
                 return state.DoS(100, error("%s: coinbase contains a mineable asset before assets_v2", __func__),
                                  REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
     }
@@ -2717,7 +2714,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
             if (fAssetsV2 && MineableRegistrationFromTx(tx, mineableReg)) {
                 CMineableSchedule schedule;
                 std::string strMineableError;
-                if (!CheckMineableRegistration(tx, view, *pMineableRegistry, &setMineableRegistered, schedule, strMineableError)) {
+                if (!CheckMineableRegistration(tx, view, nAssetsV2Height, *pMineableRegistry, &setMineableRegistered, schedule, strMineableError)) {
                     state.SetFailedTransaction(tx.GetHash());
                     return state.DoS(100, error("%s: %s", __func__, strMineableError), REJECT_INVALID, strMineableError);
                 }
@@ -2815,7 +2812,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         // * legacy (always)
         // * p2sh (when P2SH enabled in flags and excludes coinbase)
         // * witness (when witness enabled in flags and excludes coinbase)
-        nSigOpsCost += GetTransactionSigOpCost(tx, view, flags);
+        nSigOpsCost += GetTransactionSigOpCost(tx, view, flags, nAssetsV2Height);
         if (nSigOpsCost > MAX_BLOCK_SIGOPS_COST)
             return state.DoS(100, error("ConnectBlock(): too many sigops"),
                              REJECT_INVALID, "bad-blk-sigops");
@@ -4417,7 +4414,7 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     }
 
     /** RVN START */
-    // assets_v2: the form of transactions with the letters Q and R depends on the state of the parent
+    // assets_v2: what depends on the state of the parent only
     const bool fAssetsV2 = pindexPrev != nullptr && IsAssetsV2ActiveAfter(pindexPrev);
     for (const auto& tx : block.vtx) {
         if (!ContextualCheckAssetForm(*tx, state, fAssetsV2, false, true))
@@ -6141,22 +6138,6 @@ bool IsTransferOverflowCheckDeployed()
         fCheckTransferOverflowIsActive = true;
 
     return fCheckTransferOverflowIsActive;
-}
-
-// Only used by the unit tests: -1 follows the chain, 0 or 1 forces the result
-static int nP2SHAssetsOverrideForTesting = -1;
-void SetP2SHAssetsForTesting(int value)
-{
-    nP2SHAssetsOverrideForTesting = value;
-}
-
-bool AreP2SHAssetsAllowed()
-{
-    if (nP2SHAssetsOverrideForTesting >= 0)
-        return nP2SHAssetsOverrideForTesting > 0;
-
-    // Not cached: the rule must follow the tip across a reorg back over the activation height
-    return VersionBitsTipState(GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2) == THRESHOLD_ACTIVE;
 }
 
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev)

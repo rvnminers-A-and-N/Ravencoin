@@ -925,9 +925,9 @@ BOOST_AUTO_TEST_CASE(amount_zero_updates)
 {
     const CReissueAsset zero = Update(Record(), AssetUpdateOperation::METADATA);
     const CReissueAsset one = Update(Record(), AssetUpdateOperation::REMINT, COIN);
-    BOOST_CHECK(IsUnspendableAssetUpdate(UpdateOut(zero).scriptPubKey));
-    BOOST_CHECK(!IsUnspendableAssetUpdate(UpdateOut(one).scriptPubKey));
-    BOOST_CHECK(!IsUnspendableAssetUpdate(IssueOut(Record()).scriptPubKey));
+    BOOST_CHECK(IsUnspendableAssetV2(UpdateOut(zero).scriptPubKey));
+    BOOST_CHECK(!IsUnspendableAssetV2(UpdateOut(one).scriptPubKey));
+    BOOST_CHECK(!IsUnspendableAssetV2(IssueOut(Record()).scriptPubKey));
 
     const CTransaction tx = Tx({UpdateOut(zero), UpdateOut(one)});
     for (int nAssetsV2Height : {-1, 100, 101}) {

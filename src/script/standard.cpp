@@ -273,6 +273,8 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet,
         addressRet = CAssetAuthID(uint160(vSolutions[0]));
         return true;
     } else if (whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET || whichType == TX_TRANSFER_ASSET) {
+        if (!fAssetsV2 && scriptPubKey.IsAssetV2Script())
+            return false; // no asset then, and no script with an address
         if (scriptType == TX_SCRIPTHASH) {
             addressRet = CScriptID(uint160(vSolutions[0]));
         } else if (scriptType == TX_ASSET_AUTH && fAssetsV2) {

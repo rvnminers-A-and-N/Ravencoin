@@ -1299,15 +1299,15 @@ UniValue listmyassets(const JSONRPCRequest &request)
                         throw JSONRPCError(RPC_INTERNAL_ERROR, "Couldn't get asset from script.");
                     txAmount = asset.nAmount;
                 }
-                else if (CheckTransferOwnerTx(txOut)) {
+                else if (CheckTransferOwnerTx(txOut, true)) {
                     CAssetTransfer asset;
-                    if (!TransferAssetFromScript(txOut.scriptPubKey, asset, strAddress))
+                    if (!TransferAssetFromScript(txOut.scriptPubKey, asset, strAddress, true))
                         throw JSONRPCError(RPC_INTERNAL_ERROR, "Couldn't get asset from script.");
                     txAmount = asset.nAmount;
                 }
-                else if (CheckOwnerDataTx(txOut)) {
+                else if (CheckOwnerDataTx(txOut, true)) {
                     std::string assetName;
-                    if (!OwnerAssetFromScript(txOut.scriptPubKey, assetName, strAddress))
+                    if (!OwnerAssetFromScript(txOut.scriptPubKey, assetName, strAddress, true))
                         throw JSONRPCError(RPC_INTERNAL_ERROR, "Couldn't get asset from script.");
                     txAmount = OWNER_ASSET_AMOUNT;
                 }

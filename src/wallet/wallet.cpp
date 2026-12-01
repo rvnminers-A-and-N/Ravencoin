@@ -463,7 +463,7 @@ void CWallet::WatchAssetAuthOfTokens(const CTransaction& tx, int64_t nTime)
     for (const CTxOut& out : tx.vout) {
         std::string strName;
         CAmount nAmount;
-        if (!out.scriptPubKey.IsAssetScript() || out.scriptPubKey.IsAssetAuthScript() || !(IsMine(out) & ISMINE_SPENDABLE))
+        if (!out.scriptPubKey.IsAnyAssetScript() || out.scriptPubKey.IsAssetAuthScript() || !(IsMine(out) & ISMINE_SPENDABLE))
             continue;
         if (!GetAssetInfoFromScript(out.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
             continue;
@@ -482,7 +482,7 @@ void CWallet::WatchAssetAuthOfHeldTokens()
     for (const auto& entry : mapWallet) {
         bool fUnspentToken = false;
         for (unsigned int i = 0; i < entry.second.tx->vout.size() && !fUnspentToken; i++)
-            fUnspentToken = entry.second.tx->vout[i].scriptPubKey.IsAssetScript() && !IsSpent(entry.first, i);
+            fUnspentToken = entry.second.tx->vout[i].scriptPubKey.IsAnyAssetScript() && !IsSpent(entry.first, i);
         if (fUnspentToken && entry.second.GetDepthInMainChain() >= 0)
             vTx.emplace_back(entry.second.tx, entry.second.GetTxTime());
     }
@@ -529,7 +529,7 @@ bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& st
 
     std::string strToken;
     CAmount nAmount;
-    if (fAllowSelfLock || !scriptPubKey.IsAssetScript() || !GetAssetInfoFromScript(scriptPubKey, strToken, nAmount) || !IsAssetAuthName(strToken))
+    if (fAllowSelfLock || !scriptPubKey.IsAnyAssetScript() || !GetAssetInfoFromScript(scriptPubKey, strToken, nAmount) || !IsAssetAuthName(strToken))
         return true;
 
     // Where the tokens are, after this deposit, as far as this wallet knows: token -> vault
@@ -539,7 +539,7 @@ bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& st
             const CScript& script = entry.second.tx->vout[i].scriptPubKey;
             std::string strName;
             uint160 vault;
-            if (script.IsAssetScript() && IsAssetAuthOutput(entry.second, i) && !IsSpent(entry.first, i) &&
+            if (script.IsAnyAssetScript() && IsAssetAuthOutput(entry.second, i) && !IsSpent(entry.first, i) &&
                 GetAssetInfoFromScript(script, strName, nAmount) && IsAssetAuthName(strName) && AssetAuthHashFromScript(script, vault))
                 mapTokenVault[strName] = vault;
         }
@@ -2587,7 +2587,7 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
             for (unsigned int i = 0; i < pcoin->tx->vout.size(); i++) {
 
                 // Letters Q and R in a block before assets_v2: no asset, and no script this wallet spends
-                if (pcoin->tx->vout[i].scriptPubKey.HasAssetV2Letter() && !IsAssetsV2Output(*pcoin))
+                if (pcoin->tx->vout[i].scriptPubKey.HasAssetV2Form() && !IsAssetsV2Output(*pcoin))
                     continue;
 
                 int nType;
@@ -2627,7 +2627,7 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
                         continue;
 
                     // An update with amount 0 (assets_v2) is not a coin
-                    if (IsUnspendableAssetUpdate(pcoin->tx->vout[i].scriptPubKey))
+                    if (IsUnspendableAssetV2(pcoin->tx->vout[i].scriptPubKey))
                         continue;
 
                     address = EncodeDestination(output_data.destination);
@@ -3163,13 +3163,13 @@ bool CWallet::SelectAssetsMinConf(const CAmount& nTargetValue, const int nConfMi
         } else if (nType == TX_TRANSFER_ASSET) { // Transfer Asset
             CAssetTransfer transferTemp;
             std::string address;
-            if (!TransferAssetFromScript(coin.txout.scriptPubKey, transferTemp, address))
+            if (!TransferAssetFromScript(coin.txout.scriptPubKey, transferTemp, address, true))
                 continue;
             nTempAmount = transferTemp.nAmount;
         } else if (nType == TX_NEW_ASSET && fIsOwner) { // Owner Asset
             std::string ownerName;
             std::string address;
-            if (!OwnerAssetFromScript(coin.txout.scriptPubKey, ownerName, address))
+            if (!OwnerAssetFromScript(coin.txout.scriptPubKey, ownerName, address, true))
                 continue;
             nTempAmount = OWNER_ASSET_AMOUNT;
         } else if (nType == TX_REISSUE_ASSET) { // Reissue Asset
@@ -3478,7 +3478,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
         if (fTransferAsset || fReissueAsset || assetType == AssetType::SUB || assetType == AssetType::UNIQUE || assetType == AssetType::MSGCHANNEL || assetType == AssetType::SUB_QUALIFIER || assetType == AssetType::RESTRICTED) {
             CAssetTransfer assetTransfer;
             std::string address;
-            if (TransferAssetFromScript(recipient.scriptPubKey, assetTransfer, address)) {
+            if (TransferAssetFromScript(recipient.scriptPubKey, assetTransfer, address, true)) {
                 if (!mapAssetValue.count(assetTransfer.strName))
                     mapAssetValue[assetTransfer.strName] = 0;
 
@@ -3662,7 +3662,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                         }
                     }
 
-                    if (IsDust(txout, ::dustRelayFee) && !IsScriptTransferAsset(recipient.scriptPubKey)) /** RVN START */ /** RVN END */
+                    if (IsDust(txout, ::dustRelayFee) && !IsScriptTransferAsset(recipient.scriptPubKey, true)) /** RVN START */ /** RVN END */
                     {
                         if (recipient.fSubtractFeeFromAmount && nFeeRet > 0)
                         {

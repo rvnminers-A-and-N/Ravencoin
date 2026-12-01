@@ -239,104 +239,14 @@ static bool HasAssetAuthPrefix(const CScript& script)
 bool CScript::IsAssetScript() const
 {
     int nType = 0;
-    int nScriptType = 0;
-    bool isOwner = false;
-    int start = 0;
-    return IsAssetScript(nType, nScriptType, isOwner, start);
+    bool fIsOwner = false;
+    return IsAssetScript(nType, fIsOwner);
 }
 
 bool CScript::IsAssetScript(int& nType, bool& fIsOwner) const
 {
-    int start = 0;
-    int nScriptType = 0;
-    return IsAssetScript(nType, nScriptType, fIsOwner, start);
-}
-
-bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& isOwner) const
-{
-    int start = 0;
-    return IsAssetScript(nType, nScriptType, isOwner, start);
-}
-
-bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex) const
-{
-    // Classification rules (see docs/proposals/assets-on-p2sh.md):
-    //
-    // 1. P2SH form: OP_HASH160 <20 bytes> OP_EQUAL OP_RVN_ASSET ..., the asset data starting at byte 23.
-    //    nScriptType = TX_SCRIPTHASH. These outputs are only valid once DEPLOYMENT_ASSETS_V2 is
-    //    active; the activation check is done in Consensus::CheckTxAssets.
-    // 2. Legacy form: OP_RVN_ASSET at byte 25. Consensus accepts any 25 bytes in front of it, exactly as
-    //    before. nScriptType = TX_PUBKEYHASH when those 25 bytes are a P2PKH script, TX_ASSET_AUTH
-    //    when they are a P2AH base (OP_DUP OP_HASH160 <20 bytes> OP_EQUAL OP_NIP, see
-    //    docs/proposals/p2ah.md), otherwise TX_NONSTANDARD (the asset is still recognised; only
-    //    policy, wallet and indexes treat it differently). TX_ASSET_AUTH is a statement about the
-    //    bytes only: whether the P2AH rules apply to an output depends on the height it was created
-    //    at (IsAssetsV2Coin); before assets_v2 such an output is what it always was.
-    //
-    // The P2SH form is tried first; if it does not parse, the legacy form is tried, so every script that
-    // older versions recognise as an asset is still recognised with the same type and data offset.
-    nScriptType = TX_NONSTANDARD;
-    if (this->size() > 31) {
-        int index = -1;
-
-        if ((*this)[0] == OP_HASH160 && (*this)[1] == 0x14 && (*this)[22] == OP_EQUAL && (*this)[23] == OP_RVN_ASSET) {
-            index = SearchForRVN(*this, 25);
-            if (index > 0)
-                nScriptType = TX_SCRIPTHASH;
-        }
-
-        if (index < 0 && (*this)[25] == OP_RVN_ASSET) {
-            index = SearchForRVN(*this, 27);
-            if (index > 0) {
-                bool fP2PKHPrefix = (*this)[0] == OP_DUP && (*this)[1] == OP_HASH160 && (*this)[2] == 0x14 &&
-                                    (*this)[23] == OP_EQUALVERIFY && (*this)[24] == OP_CHECKSIG;
-                if (fP2PKHPrefix)
-                    nScriptType = TX_PUBKEYHASH;
-                else if (HasAssetAuthPrefix(*this))
-                    nScriptType = TX_ASSET_AUTH;
-            }
-        }
-
-        if (index > 0) {
-            nStartingIndex = index + 1; // Set the index where the asset data begins. Use to serialize the asset data into asset objects
-            if ((*this)[index] == RVN_T) { // Transfer first anticipating more transfers than other assets operations
-                nType = TX_TRANSFER_ASSET;
-                return true;
-            } else if ((*this)[index] == RVN_Q && this->size() > 39) {
-                nType = TX_NEW_ASSET;
-                fIsOwner = false;
-                return true;
-            } else if ((*this)[index] == RVN_O) {
-                nType = TX_NEW_ASSET;
-                fIsOwner = true;
-                return true;
-            } else if ((*this)[index] == RVN_R) {
-                nType = TX_REISSUE_ASSET;
-                return true;
-            }
-        }
-    }
-
-    nScriptType = TX_NONSTANDARD;
-    return false;
-}
-
-bool CScript::IsP2SHAssetScript() const
-{
-    int nType = 0;
-    int nScriptType = 0;
-    bool isOwner = false;
-    return IsAssetScript(nType, nScriptType, isOwner) && nScriptType == TX_SCRIPTHASH;
-}
-
-bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const
-{
-    if (fAssetsV2 && IsAssetV2Script(nType, nStartingIndex)) {
-        nScriptType = TX_PUBKEYHASH;
-        fIsOwner = false;
-        return true;
-    }
-    return IsAssetScript(nType, nScriptType, fIsOwner, nStartingIndex);
+    int nStart = 0;
+    return IsAssetScript(nType, fIsOwner, nStart, false);
 }
 
 bool CScript::IsAssetScript(int& nType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const
@@ -345,21 +255,82 @@ bool CScript::IsAssetScript(int& nType, bool& fIsOwner, int& nStartingIndex, boo
     return IsAssetScript(nType, nScriptType, fIsOwner, nStartingIndex, fAssetsV2);
 }
 
-bool CScript::IsAssetV2Script(int& nType, int& nStartingIndex) const
+bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const
 {
-    // K base: OP_DUP OP_HASH160 <20> OP_EQUALVERIFY OP_CHECKSIG, then OP_RVN_ASSET
-    if (this->size() < 33 || (*this)[0] != OP_DUP || (*this)[1] != OP_HASH160 || (*this)[2] != 20 ||
-        (*this)[23] != OP_EQUALVERIFY || (*this)[24] != OP_CHECKSIG || (*this)[25] != OP_RVN_ASSET)
+    // The two readings never overlap: IsAssetV2Script has the opcode at byte 23, or at byte 25 with a letter that the
+    // reading below doesn't know (docs/proposals/assets-v2.md)
+    if (fAssetsV2 && IsAssetV2Script(nType, nScriptType, fIsOwner, nStartingIndex))
+        return true;
+
+    nScriptType = TX_NONSTANDARD;
+    if (this->size() <= 31 || (*this)[25] != OP_RVN_ASSET) // OP_RVN_ASSET is always in the 25 index of the script if it exists
         return false;
 
+    const int index = SearchForRVN(*this, 27);
+    if (index <= 0)
+        return false;
+
+    nStartingIndex = index + 1; // Set the index where the asset data begins. Use to serialize the asset data into asset objects
+    if ((*this)[index] == RVN_T) { // Transfer first anticipating more transfers than other assets operations
+        nType = TX_TRANSFER_ASSET;
+    } else if ((*this)[index] == RVN_Q && this->size() > 39) {
+        nType = TX_NEW_ASSET;
+        fIsOwner = false;
+    } else if ((*this)[index] == RVN_O) {
+        nType = TX_NEW_ASSET;
+        fIsOwner = true;
+    } else if ((*this)[index] == RVN_R) {
+        nType = TX_REISSUE_ASSET;
+    } else {
+        return false;
+    }
+
+    // Any 25 bytes may stand in front of the opcode. The asset is recognised whatever they are; policy, wallet and
+    // indexes look at what they are.
+    size_t nBaseSize;
+    if (!GetAssetBase(nScriptType, nBaseSize) || nBaseSize != 25)
+        nScriptType = TX_NONSTANDARD;
+    return true;
+}
+
+bool CScript::GetAssetBase(int& nBaseType, size_t& nBaseSize) const
+{
+    if (this->size() > 23 && (*this)[0] == OP_HASH160 && (*this)[1] == 0x14 && (*this)[22] == OP_EQUAL && (*this)[23] == OP_RVN_ASSET) {
+        nBaseType = TX_SCRIPTHASH;
+        nBaseSize = 23;
+        return true;
+    }
+    if (this->size() > 25 && (*this)[0] == OP_DUP && (*this)[1] == OP_HASH160 && (*this)[2] == 0x14 && (*this)[25] == OP_RVN_ASSET) {
+        nBaseSize = 25;
+        if ((*this)[23] == OP_EQUALVERIFY && (*this)[24] == OP_CHECKSIG) {
+            nBaseType = TX_PUBKEYHASH;
+            return true;
+        }
+        if ((*this)[23] == OP_EQUAL && (*this)[24] == OP_NIP) {
+            nBaseType = TX_ASSET_AUTH;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CScript::IsStrictAssetEnvelope(int& nBaseType, int& nLetter) const
+{
+    size_t nPush;
+    if (!GetAssetBase(nBaseType, nPush))
+        return false;
+    nPush++; // after OP_RVN_ASSET
+
     // One minimal push. GetOp() can't be used: it takes everything after OP_RVN_ASSET as data
+    if (this->size() < nPush + 2)
+        return false;
     size_t nSize, nData;
-    if ((*this)[26] < OP_PUSHDATA1) {
-        nSize = (*this)[26];
-        nData = 27;
-    } else if ((*this)[26] == OP_PUSHDATA1) {
-        nSize = (*this)[27];
-        nData = 28;
+    if ((*this)[nPush] < OP_PUSHDATA1) {
+        nSize = (*this)[nPush];
+        nData = nPush + 1;
+    } else if ((*this)[nPush] == OP_PUSHDATA1) {
+        nSize = (*this)[nPush + 1];
+        nData = nPush + 2;
         if (nSize < OP_PUSHDATA1)
             return false;
     } else {
@@ -371,51 +342,93 @@ bool CScript::IsAssetV2Script(int& nType, int& nStartingIndex) const
         return false;
     if ((*this)[nData] != RVN_ASSET_MARKER[0] || (*this)[nData + 1] != RVN_ASSET_MARKER[1] || (*this)[nData + 2] != RVN_ASSET_MARKER[2])
         return false;
+    nLetter = nData + 3;
+    return true;
+}
 
-    if ((*this)[nData + 3] == RVN_ISSUE_V2)
-        nType = TX_NEW_ASSET;
-    else if ((*this)[nData + 3] == RVN_UPDATE_V2)
-        nType = TX_REISSUE_ASSET;
-    else
+bool CScript::IsAssetV2Script(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex) const
+{
+    int nBaseType, nLetter;
+    if (!IsStrictAssetEnvelope(nBaseType, nLetter))
         return false;
 
-    nStartingIndex = nData + 4;
+    switch ((*this)[nLetter]) {
+    case RVN_ISSUE_V2:
+        nType = TX_NEW_ASSET;
+        fIsOwner = false;
+        break;
+    case RVN_UPDATE_V2:
+        nType = TX_REISSUE_ASSET;
+        break;
+    default:
+        // The other letters are no news behind 25 bytes
+        if (nBaseType != TX_SCRIPTHASH)
+            return false;
+        if ((*this)[nLetter] == RVN_T) {
+            nType = TX_TRANSFER_ASSET;
+        } else if ((*this)[nLetter] == RVN_Q) {
+            nType = TX_NEW_ASSET;
+            fIsOwner = false;
+        } else if ((*this)[nLetter] == RVN_O) {
+            nType = TX_NEW_ASSET;
+            fIsOwner = true;
+        } else if ((*this)[nLetter] == RVN_R) {
+            nType = TX_REISSUE_ASSET;
+        } else {
+            return false;
+        }
+    }
+    nScriptType = nBaseType;
+    nStartingIndex = nLetter + 1;
     return true;
 }
 
 bool CScript::IsAssetV2Script() const
 {
-    int nType, nStart;
-    return IsAssetV2Script(nType, nStart);
+    int nType, nScriptType, nStart;
+    bool fIsOwner;
+    return IsAssetV2Script(nType, nScriptType, fIsOwner, nStart);
 }
 
 bool CScript::HasAssetV2Letter() const
 {
-    // The asset opcode follows the base; the marker follows a push of any encoding
-    for (const size_t nBase : {size_t(23), size_t(25)}) {
-        if (this->size() <= nBase || (*this)[nBase] != OP_RVN_ASSET)
+    int nBaseType;
+    size_t nBase;
+    if (!GetAssetBase(nBaseType, nBase))
+        return false;
+    // The marker follows a push of any encoding
+    const size_t nPushOp = nBase + 1;
+    for (const size_t nPush : {size_t(1), size_t(2), size_t(3), size_t(5)}) { // direct, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4
+        const size_t nData = nPushOp + nPush;
+        if (this->size() < nData + 4)
+            break;
+        const unsigned char op = (*this)[nPushOp];
+        if ((nPush == 1 && op >= OP_PUSHDATA1) || (nPush == 2 && op != OP_PUSHDATA1) ||
+            (nPush == 3 && op != OP_PUSHDATA2) || (nPush == 5 && op != OP_PUSHDATA4))
             continue;
-        const bool fBase = nBase == 23 ?
-            (*this)[0] == OP_HASH160 && (*this)[1] == 20 && (*this)[22] == OP_EQUAL : // P2SH
-            (*this)[0] == OP_DUP && (*this)[1] == OP_HASH160 && (*this)[2] == 20 &&
-                (((*this)[23] == OP_EQUALVERIFY && (*this)[24] == OP_CHECKSIG) || // P2PKH
-                 ((*this)[23] == OP_EQUAL && (*this)[24] == OP_NIP));             // P2AH
-        if (!fBase)
-            continue;
-        for (const size_t nPush : {size_t(1), size_t(2), size_t(3), size_t(5)}) { // direct, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4
-            const size_t nData = nBase + 1 + nPush;
-            if (this->size() < nData + 4)
-                break;
-            const unsigned char op = (*this)[nBase + 1];
-            if ((nPush == 1 && op >= OP_PUSHDATA1) || (nPush == 2 && op != OP_PUSHDATA1) ||
-                (nPush == 3 && op != OP_PUSHDATA2) || (nPush == 5 && op != OP_PUSHDATA4))
-                continue;
-            if ((*this)[nData] == RVN_ASSET_MARKER[0] && (*this)[nData + 1] == RVN_ASSET_MARKER[1] && (*this)[nData + 2] == RVN_ASSET_MARKER[2] &&
-                ((*this)[nData + 3] == RVN_ISSUE_V2 || (*this)[nData + 3] == RVN_UPDATE_V2))
-                return true;
-        }
+        if ((*this)[nData] == RVN_ASSET_MARKER[0] && (*this)[nData + 1] == RVN_ASSET_MARKER[1] && (*this)[nData + 2] == RVN_ASSET_MARKER[2] &&
+            ((*this)[nData + 3] == RVN_ISSUE_V2 || (*this)[nData + 3] == RVN_UPDATE_V2))
+            return true;
     }
     return false;
+}
+
+bool CScript::HasAssetV2Form() const
+{
+    int nBaseType;
+    size_t nBaseSize;
+    if (GetAssetBase(nBaseType, nBaseSize) && nBaseType == TX_SCRIPTHASH)
+        return true;
+    if (IsNullAssetVerifierTxDataScript() && (*this)[2] >= OP_PUSHDATA1)
+        return true;
+    return HasAssetV2Letter();
+}
+
+bool CScript::IsP2SHAssetScript() const
+{
+    int nType, nScriptType, nStart;
+    bool fIsOwner;
+    return IsAssetV2Script(nType, nScriptType, fIsOwner, nStart) && nScriptType == TX_SCRIPTHASH;
 }
 
 bool CScript::IsAnyAssetScript(int& nType, int& nScriptType, bool& fIsOwner) const
@@ -493,7 +506,7 @@ bool CScript::IsNullAssetTxDataScript() const
 bool CScript::IsTypedNullAssetForm() const
 {
     // OP_RVN_ASSET <push of type byte and program>: 20 byte programs and (reserved) 32 byte programs
-    return (this->size() > 2 &&
+    return (this->size() > 1 &&
             (*this)[0] == OP_RVN_ASSET &&
             ((*this)[1] == 0x15 || (*this)[1] == 0x21));
 }
@@ -532,7 +545,7 @@ bool CScript::IsAssetAuthScript() const
     int nType = 0;
     int nScriptType = 0;
     bool fIsOwner = false;
-    return IsAssetScript(nType, nScriptType, fIsOwner) && nScriptType == TX_ASSET_AUTH;
+    return IsAnyAssetScript(nType, nScriptType, fIsOwner) && nScriptType == TX_ASSET_AUTH;
 }
 /** RVN END */
 
@@ -646,9 +659,8 @@ bool GetAssetAmountFromScript(const CScript& script, CAmount& nAmount)
     std::string assetName = "";
 
     int nType = 0;
-    int nScriptType = 0;
     bool fIsOwner = false;
-    if (!script.IsAssetScript(nType, nScriptType, fIsOwner)) {
+    if (!script.IsAssetScript(nType, fIsOwner)) {
         return false;
     }
 
@@ -678,9 +690,8 @@ bool GetAssetAmountFromScript(const CScript& script, CAmount& nAmount)
 bool ScriptNewAsset(const CScript& scriptPubKey, int& nStartingIndex)
 {
     int nType = 0;
-    int nScriptType = 0;
     bool fIsOwner = false;
-    if (scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner, nStartingIndex)) {
+    if (scriptPubKey.IsAssetScript(nType, fIsOwner, nStartingIndex, false)) {
         return nType == TX_NEW_ASSET && !fIsOwner;
     }
 
@@ -690,9 +701,8 @@ bool ScriptNewAsset(const CScript& scriptPubKey, int& nStartingIndex)
 bool ScriptTransferAsset(const CScript& scriptPubKey, int& nStartingIndex)
 {
     int nType = 0;
-    int nScriptType = 0;
     bool fIsOwner = false;
-    if (scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner, nStartingIndex)) {
+    if (scriptPubKey.IsAssetScript(nType, fIsOwner, nStartingIndex, false)) {
         return nType == TX_TRANSFER_ASSET;
     }
 
@@ -702,9 +712,8 @@ bool ScriptTransferAsset(const CScript& scriptPubKey, int& nStartingIndex)
 bool ScriptReissueAsset(const CScript& scriptPubKey, int& nStartingIndex)
 {
     int nType = 0;
-    int nScriptType = 0;
     bool fIsOwner = false;
-    if (scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner, nStartingIndex)) {
+    if (scriptPubKey.IsAssetScript(nType, fIsOwner, nStartingIndex, false)) {
         return nType == TX_REISSUE_ASSET;
     }
 

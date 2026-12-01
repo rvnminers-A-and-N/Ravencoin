@@ -671,24 +671,43 @@ public:
 
     /** RVN START */
     enum class txnouttype;
-    //! As IsAssetScript(nType, nScriptType, fIsOwner, nStartingIndex), and with fAssetsV2 also the assets_v2 letters Q and R (IsAssetV2Script). fAssetsV2 says whether the
-    //! output belongs to a block in which assets_v2 is active; without it those letters have no meaning.
+    /**
+     * Asset scripts. A script is read in one of two ways, and validation code always says which:
+     * fAssetsV2 false: as before assets_v2. The asset opcode at byte 25, after any 25 bytes. nScriptType is
+     * TX_PUBKEYHASH, TX_ASSET_AUTH (the bytes of a P2AH base; the address is decided elsewhere) or TX_NONSTANDARD.
+     * fAssetsV2 true: the output belongs to a block (or the coin was created in a block) in which assets_v2 is
+     * active. Then also IsAssetV2Script(): the P2SH base, and the letters Q and R behind every base.
+     * nStartingIndex is where the data after the letter begins.
+     */
     bool IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const;
     bool IsAssetScript(int& nType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const;
-    //! assets_v2 issue (Q, TX_NEW_ASSET) or update (R, TX_REISSUE_ASSET) in the one valid envelope behind P2PKH:
-    //! OP_RVN_ASSET, one minimal push of "rvn" + letter + data, OP_DROP, nothing else
-    bool IsAssetV2Script(int& nType, int& nStartingIndex) const;
-    bool IsAssetV2Script() const;
-    //! Does the output carry letter Q or R right after a P2PKH, P2SH or P2AH base, well formed or not?
-    bool HasAssetV2Letter() const;
-    //! Any asset script, legacy or assets_v2, whatever the chain state. For wallet and display code, not for validation
+    //! As before assets_v2
+    bool IsAssetScript() const;
+    bool IsAssetScript(int& nType, bool& fIsOwner) const;
+    //! Any asset script, whatever the chain state. For wallet and display code, not for validation
     bool IsAnyAssetScript(int& nType, int& nScriptType, bool& fIsOwner) const;
     bool IsAnyAssetScript(int& nType, bool& fIsOwner) const;
     bool IsAnyAssetScript() const;
-    bool IsAssetScript() const;
-    bool IsAssetScript(int& nType, bool& fIsOwner) const;
-    bool IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner) const;
-    bool IsAssetScript(int& nTXType, int& nScriptType, bool& fIsOwner, int& nStartingIndex) const;
+    /**
+     * The scripts that are assets only with assets_v2, in their one valid envelope: the base (P2SH with any letter,
+     * P2PKH or P2AH with Q or R), OP_RVN_ASSET, one minimal push of "rvn" + letter + data, OP_DROP, nothing else.
+     * Looks at the envelope, not at the data.
+     */
+    bool IsAssetV2Script(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex) const;
+    bool IsAssetV2Script() const;
+    /**
+     * The base (P2PKH, P2SH or P2AH) that the asset opcode follows directly; what comes after the opcode doesn't matter.
+     * False if there is none. nBaseType is TX_PUBKEYHASH, TX_SCRIPTHASH or TX_ASSET_AUTH.
+     */
+    bool GetAssetBase(int& nBaseType, size_t& nBaseSize) const;
+    //! Is the script base, OP_RVN_ASSET, minimal push of "rvn" + letter + data, OP_DROP? nLetter is where the letter is
+    bool IsStrictAssetEnvelope(int& nBaseType, int& nLetter) const;
+    //! Does the output carry letter Q or R right after a P2PKH, P2SH or P2AH base, well formed or not?
+    bool HasAssetV2Letter() const;
+    //! Is the output one that is read differently with assets_v2 than before: letter Q or R, the asset opcode after a
+    //! P2SH base, or a verifier that isn't a direct push? Well formed or not.
+    bool HasAssetV2Form() const;
+    //! An asset script on a P2SH base (by its form; only coins created with assets_v2 are spent as P2SH)
     bool IsP2SHAssetScript() const;
     bool IsNewAsset() const;
     bool IsOwnerAsset() const;

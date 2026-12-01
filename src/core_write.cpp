@@ -247,7 +247,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                         CNewAsset asset;
                         if (AssetFromScript(scriptPubKey, asset, _assetAddress, true) && asset.nIssueVersion == 2) {
                             AddIssueV2ToUniv(asset, assetInfo);
-                        } else if (AssetFromScript(scriptPubKey, asset, _assetAddress)) {
+                        } else if (AssetFromScript(scriptPubKey, asset, _assetAddress, true)) {
                             assetInfo.pushKV("units", asset.units);
                             assetInfo.pushKV("reissuable", asset.nReissuable > 0 ? true : false);
                             if (asset.nHasIPFS > 0) {
@@ -262,7 +262,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                     CReissueAsset asset;
                     if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress, true) && asset.nVersion == 2) {
                         AddUpdateV2ToUniv(asset, assetInfo);
-                    } else if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress)) {
+                    } else if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress, true)) {
                         if (asset.nUnits >= 0) {
                             assetInfo.pushKV("units", asset.nUnits);
                         }
@@ -312,7 +312,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
             assetInfo.pushKV("restricted_name", data.asset_name);
             assetInfo.pushKV("restricted_type", data.flag ? "freezing" : "unfreezing");
             assetInfo.pushKV("address", "all addresses");
-        } else if (AssetNullVerifierDataFromScript(scriptPubKey, verifierData)) {
+        } else if (AssetNullVerifierDataFromScript(scriptPubKey, verifierData, scriptPubKey.HasAssetV2Form())) {
             assetInfo.pushKV("verifier_string", verifierData.verifier_string);
         }
 

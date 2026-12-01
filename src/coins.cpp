@@ -160,7 +160,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                     // Search through all outputs until you find a restricted verifier change.
                     for (auto index: tx.vout) {
                         if (index.scriptPubKey.IsNullAssetVerifierTxDataScript()) {
-                            if (!AssetNullVerifierDataFromScript(index.scriptPubKey, verifier)) {
+                            if (!AssetNullVerifierDataFromScript(index.scriptPubKey, verifier, fAssetsV2)) {
                                 error("%s: Failed to get asset null verifier data and add it to the coins CTxOut: %s", __func__,
                                       index.ToString());
                                 break;
@@ -216,7 +216,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                                   asset.strName);
                     }
                 }
-            } else if (tx.IsNewMsgChannelAsset()) {
+            } else if (tx.IsNewMsgChannelAsset(fAssetsV2)) {
                 CNewAsset asset;
                 std::string strAddress;
                 MsgChannelAssetFromTransaction(tx, asset, strAddress, fAssetsV2);
@@ -225,7 +225,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                 if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
                     error("%s : Failed at adding a new asset to our cache. asset: %s", __func__,
                           asset.strName);
-            } else if (tx.IsNewQualifierAsset()) {
+            } else if (tx.IsNewQualifierAsset(fAssetsV2)) {
                 CNewAsset asset;
                 std::string strAddress;
                 QualifierAssetFromTransaction(tx, asset, strAddress, fAssetsV2);
@@ -250,7 +250,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                 for (auto index: tx.vout) {
                     if (index.scriptPubKey.IsNullAssetVerifierTxDataScript()) {
                         CNullAssetTxVerifierString verifier;
-                        if (!AssetNullVerifierDataFromScript(index.scriptPubKey, verifier))
+                        if (!AssetNullVerifierDataFromScript(index.scriptPubKey, verifier, fAssetsV2))
                             error("%s: Failed to get asset null data and add it to the coins CTxOut: %s", __func__,
                                   index.ToString());
 
@@ -268,8 +268,8 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
     /** RVN END */
 
     for (size_t i = 0; i < tx.vout.size(); ++i) {
-        // F-6: an update with amount 0 never enters the UTXO set
-        if (fAssetsV2 && IsUnspendableAssetUpdate(tx.vout[i].scriptPubKey))
+        // F-6: an output with amount 0 never enters the UTXO set
+        if (fAssetsV2 && IsUnspendableAssetV2(tx.vout[i].scriptPubKey))
             continue;
 
         bool overwrite = check ? cache.HaveCoin(COutPoint(txid, i)) : fCoinbase;

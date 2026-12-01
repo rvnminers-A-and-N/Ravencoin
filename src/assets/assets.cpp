@@ -570,7 +570,7 @@ bool AssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string&
 bool MsgChannelAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress, bool fAssetsV2)
 {
     // Check to see if the transaction is an new asset issue tx
-    if (!tx.IsNewMsgChannelAsset())
+    if (!tx.IsNewMsgChannelAsset(fAssetsV2))
         return false;
 
     // Get the scriptPubKey from the last tx in vout
@@ -582,7 +582,7 @@ bool MsgChannelAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, st
 bool QualifierAssetFromTransaction(const CTransaction& tx, CNewAsset& asset, std::string& strAddress, bool fAssetsV2)
 {
     // Check to see if the transaction is an new asset qualifier issue tx
-    if (!tx.IsNewQualifierAsset())
+    if (!tx.IsNewQualifierAsset(fAssetsV2))
         return false;
 
     // Get the scriptPubKey from the last tx in vout
@@ -671,7 +671,7 @@ bool OwnerFromTransaction(const CTransaction& tx, std::string& ownerName, std::s
 bool TransferAssetFromScript(const CScript& scriptPubKey, CAssetTransfer& assetTransfer, std::string& strAddress, bool fAssetsV2)
 {
     int nStartingIndex = 0;
-    if (!IsScriptTransferAsset(scriptPubKey, nStartingIndex)) {
+    if (!IsScriptTransferAsset(scriptPubKey, nStartingIndex, fAssetsV2)) {
         return false;
     }
 
@@ -716,7 +716,7 @@ bool AssetFromScript(const CScript& scriptPubKey, CNewAsset& assetNew, std::stri
 
     strAddress = EncodeDestination(destination);
 
-    if (fAssetsV2 && scriptPubKey.IsAssetV2Script()) {
+    if (scriptPubKey[nStartingIndex - 1] == RVN_ISSUE_V2) {
         std::string strReject;
         return IssueV2FromScript(scriptPubKey, assetNew, strReject);
     }
@@ -738,7 +738,7 @@ bool AssetFromScript(const CScript& scriptPubKey, CNewAsset& assetNew, std::stri
 bool MsgChannelAssetFromScript(const CScript& scriptPubKey, CNewAsset& assetNew, std::string& strAddress, bool fAssetsV2)
 {
     int nStartingIndex = 0;
-    if (!IsScriptNewMsgChannelAsset(scriptPubKey, nStartingIndex))
+    if (!IsScriptNewMsgChannelAsset(scriptPubKey, nStartingIndex, fAssetsV2))
         return false;
 
     CTxDestination destination;
@@ -763,7 +763,7 @@ bool MsgChannelAssetFromScript(const CScript& scriptPubKey, CNewAsset& assetNew,
 bool QualifierAssetFromScript(const CScript& scriptPubKey, CNewAsset& assetNew, std::string& strAddress, bool fAssetsV2)
 {
     int nStartingIndex = 0;
-    if (!IsScriptNewQualifierAsset(scriptPubKey, nStartingIndex))
+    if (!IsScriptNewQualifierAsset(scriptPubKey, nStartingIndex, fAssetsV2))
         return false;
 
     CTxDestination destination;
@@ -796,7 +796,7 @@ bool RestrictedAssetFromScript(const CScript& scriptPubKey, CNewAsset& assetNew,
 
     strAddress = EncodeDestination(destination);
 
-    if (fAssetsV2 && scriptPubKey.IsAssetV2Script()) {
+    if (scriptPubKey[nStartingIndex - 1] == RVN_ISSUE_V2) {
         std::string strReject;
         return IssueV2FromScript(scriptPubKey, assetNew, strReject);
     }
@@ -818,7 +818,7 @@ bool RestrictedAssetFromScript(const CScript& scriptPubKey, CNewAsset& assetNew,
 bool OwnerAssetFromScript(const CScript& scriptPubKey, std::string& assetName, std::string& strAddress, bool fAssetsV2)
 {
     int nStartingIndex = 0;
-    if (!IsScriptOwnerAsset(scriptPubKey, nStartingIndex))
+    if (!IsScriptOwnerAsset(scriptPubKey, nStartingIndex, fAssetsV2))
         return false;
 
     CTxDestination destination;
@@ -851,7 +851,7 @@ bool ReissueAssetFromScript(const CScript& scriptPubKey, CReissueAsset& reissue,
 
     strAddress = EncodeDestination(destination);
 
-    if (fAssetsV2 && scriptPubKey.IsAssetV2Script()) {
+    if (scriptPubKey[nStartingIndex - 1] == RVN_UPDATE_V2) {
         std::string strReject;
         return UpdateV2FromScript(scriptPubKey, reissue, strReject);
     }
@@ -951,14 +951,25 @@ bool GlobalAssetNullDataFromScript(const CScript& scriptPubKey, CNullAssetTxData
     return true;
 }
 
-bool AssetNullVerifierDataFromScript(const CScript& scriptPubKey, CNullAssetTxVerifierString& verifierData)
+bool AssetNullVerifierDataFromScript(const CScript& scriptPubKey, CNullAssetTxVerifierString& verifierData, bool fAssetsV2)
 {
     if (!scriptPubKey.IsNullAssetVerifierTxDataScript()) {
         return false;
     }
 
     std::vector<unsigned char> vchAssetData;
-    vchAssetData.insert(vchAssetData.end(), scriptPubKey.begin() + OFFSET_THREE, scriptPubKey.end());
+    if (fAssetsV2) {
+        // OP_RVN_ASSET OP_RESERVED <push>. GetOp() takes everything after OP_RVN_ASSET as data, so start after it
+        CScript::const_iterator pc = scriptPubKey.begin() + 2;
+        opcodetype opcode;
+        if (!scriptPubKey.GetOp(pc, opcode, vchAssetData) || opcode > OP_PUSHDATA4 || pc != scriptPubKey.end())
+            return false;
+        // One encoding of the string, nothing after it
+        if (vchAssetData.empty() || vchAssetData[0] >= 253 || vchAssetData.size() != 1 + (size_t)vchAssetData[0])
+            return false;
+    } else {
+        vchAssetData.insert(vchAssetData.end(), scriptPubKey.begin() + OFFSET_THREE, scriptPubKey.end());
+    }
     CDataStream ssData(vchAssetData, SER_NETWORK, PROTOCOL_VERSION);
 
     try {
@@ -987,7 +998,7 @@ bool CTransaction::IsNewAsset(bool fAssetsV2) const
         return false;
 
     // Check to make sure the owner asset is created
-    if (!CheckOwnerDataTx(vout[vout.size() - 2]))
+    if (!CheckOwnerDataTx(vout[vout.size() - 2], fAssetsV2))
         return false;
 
     // Don't overlap with IsNewUniqueAsset()
@@ -1085,7 +1096,7 @@ bool CTransaction::VerifyNewUniqueAsset(std::string& strError, bool fAssetsV2) c
     for (auto out : vout) {
         CAssetTransfer transfer;
         std::string transferAddress;
-        if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress)) {
+        if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress, fAssetsV2)) {
             if (assetRoot + OWNER_TAG == transfer.strName) {
                 fOwnerOutFound = true;
                 break;
@@ -1128,7 +1139,7 @@ bool CTransaction::VerifyNewAsset(std::string& strError, bool fAssetsV2) const {
     }
 
     // Check to make sure the owner asset is created
-    if (!CheckOwnerDataTx(vout[vout.size() - 2])) {
+    if (!CheckOwnerDataTx(vout[vout.size() - 2], fAssetsV2)) {
         strError = "bad-txns-issue-owner-data-not-found";
         return false;
     }
@@ -1145,7 +1156,7 @@ bool CTransaction::VerifyNewAsset(std::string& strError, bool fAssetsV2) const {
     IsAssetNameValid(asset.strName, assetType);
 
     std::string strOwnerName;
-    if (!OwnerAssetFromScript(vout[vout.size() - 2].scriptPubKey, strOwnerName, address)) {
+    if (!OwnerAssetFromScript(vout[vout.size() - 2].scriptPubKey, strOwnerName, address, fAssetsV2)) {
         strError = "bad-txns-issue-owner-serialzation-failed";
         return false;
     }
@@ -1175,7 +1186,7 @@ bool CTransaction::VerifyNewAsset(std::string& strError, bool fAssetsV2) const {
         for (auto out : this->vout) {
             CAssetTransfer transfer;
             std::string transferAddress;
-            if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress)) {
+            if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress, fAssetsV2)) {
                 if (root + OWNER_TAG == transfer.strName) {
                     fOwnerOutFound = true;
                     break;
@@ -1205,20 +1216,20 @@ bool CTransaction::VerifyNewAsset(std::string& strError, bool fAssetsV2) const {
 }
 
 //! Make sure to call VerifyNewUniqueAsset if this call returns true
-bool CTransaction::IsNewMsgChannelAsset() const
+bool CTransaction::IsNewMsgChannelAsset(bool fAssetsV2) const
 {
     // Check trailing outpoint for issue data with unique asset name
-    if (!CheckIssueDataTx(vout[vout.size() - 1]))
+    if (!CheckIssueDataTx(vout[vout.size() - 1], fAssetsV2))
         return false;
 
-    if (!IsScriptNewMsgChannelAsset(vout[vout.size() - 1].scriptPubKey))
+    if (!IsScriptNewMsgChannelAsset(vout[vout.size() - 1].scriptPubKey, fAssetsV2))
         return false;
 
     return true;
 }
 
 //! To be called on CTransactions where IsNewAsset returns true
-bool CTransaction::VerifyNewMsgChannelAsset(std::string &strError) const
+bool CTransaction::VerifyNewMsgChannelAsset(std::string &strError, bool fAssetsV2) const
 {
     // Issuing an Asset must contain at least 3 CTxOut( Raven Burn Tx, Any Number of other Outputs ..., Owner Asset Tx, New Asset Tx)
     if (vout.size() < 3) {
@@ -1227,7 +1238,7 @@ bool CTransaction::VerifyNewMsgChannelAsset(std::string &strError) const
     }
 
     // Check for the assets data CTxOut. This will always be the last output in the transaction
-    if (!CheckIssueDataTx(vout[vout.size() - 1])) {
+    if (!CheckIssueDataTx(vout[vout.size() - 1], fAssetsV2)) {
         strError  = "bad-txns-issue-data-not-found";
         return false;
     }
@@ -1235,7 +1246,7 @@ bool CTransaction::VerifyNewMsgChannelAsset(std::string &strError) const
     // Get the asset type
     CNewAsset asset;
     std::string address;
-    if (!MsgChannelAssetFromScript(vout[vout.size() - 1].scriptPubKey, asset, address)) {
+    if (!MsgChannelAssetFromScript(vout[vout.size() - 1].scriptPubKey, asset, address, fAssetsV2)) {
         strError = "bad-txns-issue-msgchannel-serialzation-failed";
         return error("%s : Failed to get new msgchannel asset from transaction: %s", __func__, this->GetHash().GetHex());
     }
@@ -1263,7 +1274,7 @@ bool CTransaction::VerifyNewMsgChannelAsset(std::string &strError) const
     for (auto out : vout) {
         CAssetTransfer transfer;
         std::string transferAddress;
-        if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress)) {
+        if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress, fAssetsV2)) {
             if (root + OWNER_TAG == transfer.strName) {
                 fOwnerOutFound = true;
                 break;
@@ -1281,7 +1292,7 @@ bool CTransaction::VerifyNewMsgChannelAsset(std::string &strError) const
     int nOwners = 0;
     int nIssues = 0;
     int nReissues = 0;
-    GetTxOutAssetTypes(vout, nIssues, nReissues, nTransfers, nOwners);
+    GetTxOutAssetTypes(vout, nIssues, nReissues, nTransfers, nOwners, fAssetsV2);
 
     if (nOwners != 0 || nIssues != 1 || nReissues > 0) {
         strError = "bad-txns-failed-issue-msgchannel-asset-formatting-check";
@@ -1292,20 +1303,20 @@ bool CTransaction::VerifyNewMsgChannelAsset(std::string &strError) const
 }
 
 //! Make sure to call VerifyNewQualifierAsset if this call returns true
-bool CTransaction::IsNewQualifierAsset() const
+bool CTransaction::IsNewQualifierAsset(bool fAssetsV2) const
 {
     // Check trailing outpoint for issue data with unique asset name
-    if (!CheckIssueDataTx(vout[vout.size() - 1]))
+    if (!CheckIssueDataTx(vout[vout.size() - 1], fAssetsV2))
         return false;
 
-    if (!IsScriptNewQualifierAsset(vout[vout.size() - 1].scriptPubKey))
+    if (!IsScriptNewQualifierAsset(vout[vout.size() - 1].scriptPubKey, fAssetsV2))
         return false;
 
     return true;
 }
 
 //! To be called on CTransactions where IsNewQualifierAsset returns true
-bool CTransaction::VerifyNewQualfierAsset(std::string &strError) const
+bool CTransaction::VerifyNewQualfierAsset(std::string &strError, bool fAssetsV2) const
 {
     // Issuing an Asset must contain at least 2 CTxOut( Raven Burn Tx, New Asset Tx, Any Number of other Outputs...)
     if (vout.size() < 2) {
@@ -1314,7 +1325,7 @@ bool CTransaction::VerifyNewQualfierAsset(std::string &strError) const
     }
 
     // Check for the assets data CTxOut. This will always be the last output in the transaction
-    if (!CheckIssueDataTx(vout[vout.size() - 1])) {
+    if (!CheckIssueDataTx(vout[vout.size() - 1], fAssetsV2)) {
         strError  = "bad-txns-issue-qualifider-data-not-found";
         return false;
     }
@@ -1322,7 +1333,7 @@ bool CTransaction::VerifyNewQualfierAsset(std::string &strError) const
     // Get the asset type
     CNewAsset asset;
     std::string address;
-    if (!QualifierAssetFromScript(vout[vout.size() - 1].scriptPubKey, asset, address)) {
+    if (!QualifierAssetFromScript(vout[vout.size() - 1].scriptPubKey, asset, address, fAssetsV2)) {
         strError = "bad-txns-issue-qualifier-serialzation-failed";
         return error("%s : Failed to get new qualifier asset from transaction: %s", __func__, this->GetHash().GetHex());
     }
@@ -1351,7 +1362,7 @@ bool CTransaction::VerifyNewQualfierAsset(std::string &strError) const
         for (auto out : vout) {
             CAssetTransfer transfer;
             std::string transferAddress;
-            if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress)) {
+            if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress, fAssetsV2)) {
                 if (root == transfer.strName) {
                     fOwnerOutFound = true;
                     break;
@@ -1370,7 +1381,7 @@ bool CTransaction::VerifyNewQualfierAsset(std::string &strError) const
     int nOwners = 0;
     int nIssues = 0;
     int nReissues = 0;
-    GetTxOutAssetTypes(vout, nIssues, nReissues, nTransfers, nOwners);
+    GetTxOutAssetTypes(vout, nIssues, nReissues, nTransfers, nOwners, fAssetsV2);
 
     if (nOwners != 0 || nIssues != 1 || nReissues > 0) {
         strError = "bad-txns-failed-issue-asset-formatting-check";
@@ -1439,7 +1450,7 @@ bool CTransaction::VerifyNewRestrictedAsset(std::string& strError, bool fAssetsV
     for (auto out : vout) {
         CAssetTransfer transfer;
         std::string transferAddress;
-        if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress)) {
+        if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress, fAssetsV2)) {
             if (strippedRoot == transfer.strName) {
                 fRootOwnerOutFound = true;
                 break;
@@ -1454,7 +1465,7 @@ bool CTransaction::VerifyNewRestrictedAsset(std::string& strError, bool fAssetsV
 
     // Check to make sure we can get the verifier string from the transaction
     CNullAssetTxVerifierString verifier;
-    if (!GetVerifierStringFromTx(verifier, strError)) {
+    if (!GetVerifierStringFromTx(verifier, strError, fAssetsV2)) {
         return false;
     }
 
@@ -1475,7 +1486,7 @@ bool CTransaction::VerifyNewRestrictedAsset(std::string& strError, bool fAssetsV
     return true;
 }
 
-bool CTransaction::GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier, std::string& strError, bool& fNotFound) const
+bool CTransaction::GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier, std::string& strError, bool& fNotFound, bool fAssetsV2) const
 {
     fNotFound = false;
     bool found = false;
@@ -1488,7 +1499,7 @@ bool CTransaction::GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier,
                 strError = _("Multiple verifier strings found in transaction");
                 return false;
             }
-            if (!AssetNullVerifierDataFromScript(out.scriptPubKey, verifier)) {
+            if (!AssetNullVerifierDataFromScript(out.scriptPubKey, verifier, fAssetsV2)) {
                 strError = _("Failed to get verifier string from output: ") + out.ToString();
                 return false;
             }
@@ -1506,16 +1517,16 @@ bool CTransaction::GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier,
     return found && count == 1;
 }
 
-bool CTransaction::GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier, std::string& strError) const
+bool CTransaction::GetVerifierStringFromTx(CNullAssetTxVerifierString& verifier, std::string& strError, bool fAssetsV2) const
 {
     bool fNotFound = false;
-    return GetVerifierStringFromTx(verifier, strError, fNotFound);
+    return GetVerifierStringFromTx(verifier, strError, fNotFound, fAssetsV2);
 }
 
-bool CTransaction::HasAssetV2Letter() const
+bool CTransaction::HasAssetV2Form() const
 {
     for (const CTxOut& out : vout)
-        if (out.scriptPubKey.HasAssetV2Letter())
+        if (out.scriptPubKey.HasAssetV2Form())
             return true;
     return false;
 }
@@ -1572,7 +1583,7 @@ bool CTransaction::VerifyReissueAsset(std::string& strError, bool fAssetsV2) con
     for (auto out : vout) {
         CAssetTransfer transfer;
         std::string transferAddress;
-        if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress)) {
+        if (TransferAssetFromScript(out.scriptPubKey, transfer, transferAddress, fAssetsV2)) {
             if (asset_name_to_check + OWNER_TAG == transfer.strName) {
                 fOwnerOutFound = true;
                 break;
@@ -1928,45 +1939,15 @@ bool AssetAuthPreimageFromScriptSig(const CScript& scriptSig, CAssetAuthPreimage
 
 bool HasAssetAuthEnvelope(const CScript& scriptPubKey)
 {
-    return scriptPubKey.size() > 25 && scriptPubKey[25] == OP_RVN_ASSET &&
-           CScript(scriptPubKey.begin(), scriptPubKey.begin() + 25).IsPayToAssetAuthHash();
+    int nBaseType;
+    size_t nBaseSize;
+    return scriptPubKey.GetAssetBase(nBaseType, nBaseSize) && nBaseType == TX_ASSET_AUTH;
 }
 
 bool IsStrictAssetAuthEnvelope(const CScript& scriptPubKey)
 {
-    int nType = 0;
-    int nScriptType = 0;
-    bool fIsOwner = false;
-    if (!scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner) || nScriptType != TX_ASSET_AUTH)
-        return false;
-
-    // Decode, write again, compare: minimal push, OP_DROP, nothing after it, no second encoding of the data
-    CScript script(scriptPubKey.begin(), scriptPubKey.begin() + 25);
-    std::string strAddress;
-    if (nType == TX_TRANSFER_ASSET) {
-        CAssetTransfer transfer;
-        if (!TransferAssetFromScript(scriptPubKey, transfer, strAddress))
-            return false;
-        transfer.ConstructTransaction(script);
-    } else if (nType == TX_NEW_ASSET && fIsOwner) {
-        std::string strOwner;
-        if (!OwnerAssetFromScript(scriptPubKey, strOwner, strAddress) || strOwner.empty() || strOwner.back() != OWNER_TAG[0])
-            return false;
-        CNewAsset(strOwner.substr(0, strOwner.size() - 1), 0).ConstructOwnerTransaction(script);
-    } else if (nType == TX_NEW_ASSET) {
-        CNewAsset asset;
-        if (!AssetFromScript(scriptPubKey, asset, strAddress))
-            return false;
-        asset.ConstructTransaction(script);
-    } else if (nType == TX_REISSUE_ASSET) {
-        CReissueAsset reissue;
-        if (!ReissueAssetFromScript(scriptPubKey, reissue, strAddress))
-            return false;
-        reissue.ConstructTransaction(script);
-    } else {
-        return false;
-    }
-    return script == scriptPubKey;
+    std::string strReject;
+    return HasAssetAuthEnvelope(scriptPubKey) && IsStrictAssetScript(scriptPubKey, strReject);
 }
 
 bool AssetAuthHashFromScript(const CScript& scriptPubKey, uint160& hashRet)
@@ -2026,10 +2007,11 @@ bool CheckTxAssetAuthInputs(const CTransaction& tx, const CCoinsViewCache& input
 
         // Get the owner asset held at this input, if any
         std::string strAssetHeld = "";
-        if (coin.IsAsset()) {
+        const bool fCoinAssetsV2 = IsAssetsV2Coin(coin.nHeight, nAssetsV2Height);
+        if (coin.IsAsset(fCoinAssetsV2) && !(fCoinAssetsV2 && IsUnspendableAssetV2(coin.out.scriptPubKey))) {
             std::string strName;
             CAmount nAmount;
-            if (GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount)) {
+            if (GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount, fCoinAssetsV2)) {
                 if (nAmount == OWNER_ASSET_AMOUNT && IsAssetAuthName(strName)) // the same amount for uniques
                     strAssetHeld = strName;
             }
@@ -3753,20 +3735,20 @@ bool CheckReissueDataTx(const CTxOut& txOut, bool fAssetsV2)
     return IsScriptReissueAsset(scriptPubKey, fAssetsV2);
 }
 
-bool CheckOwnerDataTx(const CTxOut& txOut)
+bool CheckOwnerDataTx(const CTxOut& txOut, bool fAssetsV2)
 {
     // Verify 'rvnq' is in the transaction
     CScript scriptPubKey = txOut.scriptPubKey;
 
-    return IsScriptOwnerAsset(scriptPubKey);
+    return IsScriptOwnerAsset(scriptPubKey, fAssetsV2);
 }
 
-bool CheckTransferOwnerTx(const CTxOut& txOut)
+bool CheckTransferOwnerTx(const CTxOut& txOut, bool fAssetsV2)
 {
     // Verify 'rvnq' is in the transaction
     CScript scriptPubKey = txOut.scriptPubKey;
 
-    return IsScriptTransferAsset(scriptPubKey);
+    return IsScriptTransferAsset(scriptPubKey, fAssetsV2);
 }
 
 bool IsScriptNewAsset(const CScript& scriptPubKey, bool fAssetsV2)
@@ -3812,13 +3794,13 @@ bool IsScriptNewUniqueAsset(const CScript &scriptPubKey, int &nStartingIndex, bo
     return AssetType::UNIQUE == assetType;
 }
 
-bool IsScriptNewMsgChannelAsset(const CScript& scriptPubKey)
+bool IsScriptNewMsgChannelAsset(const CScript& scriptPubKey, bool fAssetsV2)
 {
     int index = 0;
-    return IsScriptNewMsgChannelAsset(scriptPubKey, index);
+    return IsScriptNewMsgChannelAsset(scriptPubKey, index, fAssetsV2);
 }
 
-bool IsScriptNewMsgChannelAsset(const CScript &scriptPubKey, int &nStartingIndex)
+bool IsScriptNewMsgChannelAsset(const CScript &scriptPubKey, int &nStartingIndex, bool fAssetsV2)
 {
     int nType = 0;
     int nScriptType = 0;
@@ -3838,14 +3820,14 @@ bool IsScriptNewMsgChannelAsset(const CScript &scriptPubKey, int &nStartingIndex
     return AssetType::MSGCHANNEL == assetType;
 }
 
-bool IsScriptOwnerAsset(const CScript& scriptPubKey)
+bool IsScriptOwnerAsset(const CScript& scriptPubKey, bool fAssetsV2)
 {
 
     int index = 0;
-    return IsScriptOwnerAsset(scriptPubKey, index);
+    return IsScriptOwnerAsset(scriptPubKey, index, fAssetsV2);
 }
 
-bool IsScriptOwnerAsset(const CScript& scriptPubKey, int& nStartingIndex)
+bool IsScriptOwnerAsset(const CScript& scriptPubKey, int& nStartingIndex, bool fAssetsV2)
 {
     int nType = 0;
     int nScriptType = 0;
@@ -3875,13 +3857,13 @@ bool IsScriptReissueAsset(const CScript& scriptPubKey, int& nStartingIndex, bool
     return false;
 }
 
-bool IsScriptTransferAsset(const CScript& scriptPubKey)
+bool IsScriptTransferAsset(const CScript& scriptPubKey, bool fAssetsV2)
 {
     int index = 0;
-    return IsScriptTransferAsset(scriptPubKey, index);
+    return IsScriptTransferAsset(scriptPubKey, index, fAssetsV2);
 }
 
-bool IsScriptTransferAsset(const CScript& scriptPubKey, int& nStartingIndex)
+bool IsScriptTransferAsset(const CScript& scriptPubKey, int& nStartingIndex, bool fAssetsV2)
 {
     int nType = 0;
     int nScriptType = 0;
@@ -3893,13 +3875,13 @@ bool IsScriptTransferAsset(const CScript& scriptPubKey, int& nStartingIndex)
     return false;
 }
 
-bool IsScriptNewQualifierAsset(const CScript& scriptPubKey)
+bool IsScriptNewQualifierAsset(const CScript& scriptPubKey, bool fAssetsV2)
 {
     int index = 0;
-    return IsScriptNewQualifierAsset(scriptPubKey, index);
+    return IsScriptNewQualifierAsset(scriptPubKey, index, fAssetsV2);
 }
 
-bool IsScriptNewQualifierAsset(const CScript &scriptPubKey, int &nStartingIndex)
+bool IsScriptNewQualifierAsset(const CScript &scriptPubKey, int &nStartingIndex, bool fAssetsV2)
 {
     int nType = 0;
     int nScriptType = 0;
@@ -4118,21 +4100,16 @@ bool CAssetsCache::GetAssetMetaDataIfExists(const std::string &name, CNewAsset &
     return false;
 }
 
-bool GetAssetInfoFromScript(const CScript& scriptPubKey, std::string& strName, CAmount& nAmount)
+bool GetAssetInfoFromScript(const CScript& scriptPubKey, std::string& strName, CAmount& nAmount, bool fAssetsV2)
 {
     CAssetOutputEntry data;
-    if(!GetAssetData(scriptPubKey, data, true))
+    if(!GetAssetData(scriptPubKey, data, fAssetsV2))
         return false;
 
     strName = data.assetName;
     nAmount = data.nAmount;
 
     return true;
-}
-
-bool GetAssetInfoFromCoin(const Coin& coin, std::string& strName, CAmount& nAmount)
-{
-    return GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount);
 }
 
 bool GetAssetData(const CScript& script, CAssetOutputEntry& data, bool fAssetsV2)
@@ -5123,7 +5100,7 @@ bool ParseAssetScript(CScript scriptPubKey, uint160 &hashBytes, int& nScriptType
     if (scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner, _nStartingPoint, fAssetsV2)) {
         if (nType == TX_NEW_ASSET) {
             if (fIsOwner) {
-                if (OwnerAssetFromScript(scriptPubKey, assetName, _strAddress)) {
+                if (OwnerAssetFromScript(scriptPubKey, assetName, _strAddress, fAssetsV2)) {
                     assetAmount = OWNER_ASSET_AMOUNT;
                     isAsset = true;
                 } else {
@@ -5150,7 +5127,7 @@ bool ParseAssetScript(CScript scriptPubKey, uint160 &hashBytes, int& nScriptType
             }
         } else if (nType == TX_TRANSFER_ASSET) {
             CAssetTransfer asset;
-            if (TransferAssetFromScript(scriptPubKey, asset, _strAddress)) {
+            if (TransferAssetFromScript(scriptPubKey, asset, _strAddress, fAssetsV2)) {
                 assetName = asset.strName;
                 assetAmount = asset.nAmount;
                 isAsset = true;
@@ -5182,7 +5159,7 @@ bool ParseAssetScript(CScript scriptPubKey, uint160 &hashBytes, int& nScriptType
 int GetAssetAddressIndexType(const CTxOut& out, bool fAssetsV2, uint160& hashRet, std::string& nameRet, CAmount& amountRet)
 {
     int nScriptType = TX_NONSTANDARD;
-    if (fAssetsV2 && IsUnspendableAssetUpdate(out.scriptPubKey))
+    if (fAssetsV2 && IsUnspendableAssetV2(out.scriptPubKey))
         return 0; // never a coin (F-6)
     if (ParseAssetScript(out.scriptPubKey, hashRet, nScriptType, nameRet, amountRet, fAssetsV2)) {
         switch (nScriptType) {
@@ -5746,10 +5723,10 @@ bool VerifyGlobalRestrictedChange(CAssetsCache& cache, const CNullAssetTxData& d
 ////////////////
 
 
-bool CheckVerifierAssetTxOut(const CTxOut& txout, std::string& strError)
+bool CheckVerifierAssetTxOut(const CTxOut& txout, std::string& strError, bool fAssetsV2)
 {
     CNullAssetTxVerifierString verifier;
-    if (!AssetNullVerifierDataFromScript(txout.scriptPubKey, verifier)) {
+    if (!AssetNullVerifierDataFromScript(txout.scriptPubKey, verifier, fAssetsV2)) {
         strError = "bad-txns-null-verifier-data-serialization";
         return false;
     }
@@ -5827,10 +5804,10 @@ bool ContextualCheckGlobalAssetTxOut(const CTxOut& txout, CAssetsCache* assetCac
     return true;
 }
 
-bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, std::string& strError)
+bool ContextualCheckVerifierAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache, std::string& strError, bool fAssetsV2)
 {
     CNullAssetTxVerifierString verifier;
-    if (!AssetNullVerifierDataFromScript(txout.scriptPubKey, verifier)) {
+    if (!AssetNullVerifierDataFromScript(txout.scriptPubKey, verifier, fAssetsV2)) {
         strError = "bad-txns-null-verifier-data-serialization";
         return false;
     }
@@ -6240,7 +6217,7 @@ bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& 
         bool fNotFound = false;
 
         // Try and get the verifier string if it was changed
-        if (!tx.GetVerifierStringFromTx(new_verifier, strError, fNotFound)) {
+        if (!tx.GetVerifierStringFromTx(new_verifier, strError, fNotFound, fAssetsV2)) {
             // If it return false for any other reason besides not being found, fail the transaction check
             if (!fNotFound) {
                 return false;

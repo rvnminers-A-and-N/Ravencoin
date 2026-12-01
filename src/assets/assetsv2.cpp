@@ -5,6 +5,7 @@
 #include "assets/assetsv2.h"
 
 #include "assets/assets.h"
+#include "assets/mineable.h"
 #include "base58.h"
 #include "chainparams.h"
 #include "crypto/sha256.h"
@@ -290,12 +291,12 @@ bool DecodeUpdateV2(const std::vector<unsigned char>& data, CReissueAsset& updat
     return true;
 }
 
-static bool DataFromScript(const CScript& script, int nTypeWanted, std::vector<unsigned char>& data)
+static bool DataFromScript(const CScript& script, unsigned char letter, std::vector<unsigned char>& data)
 {
-    int nType, nStart;
-    if (!script.IsAssetV2Script(nType, nStart) || nType != nTypeWanted)
+    int nBaseType, nLetter;
+    if (!script.IsStrictAssetEnvelope(nBaseType, nLetter) || script[nLetter] != letter)
         return false;
-    data.assign(script.begin() + nStart, script.end() - 1); // without OP_DROP
+    data.assign(script.begin() + nLetter + 1, script.end() - 1); // without OP_DROP
     return true;
 }
 
@@ -303,37 +304,144 @@ bool IssueV2FromScript(const CScript& script, CNewAsset& asset, std::string& str
 {
     std::vector<unsigned char> data;
     strReject = "bad-asset-v2-envelope";
-    return DataFromScript(script, TX_NEW_ASSET, data) && DecodeIssueV2(data, asset, strReject);
+    return DataFromScript(script, RVN_ISSUE_V2, data) && DecodeIssueV2(data, asset, strReject);
 }
 
 bool UpdateV2FromScript(const CScript& script, CReissueAsset& update, std::string& strReject)
 {
     std::vector<unsigned char> data;
     strReject = "bad-asset-v2-envelope";
-    return DataFromScript(script, TX_REISSUE_ASSET, data) && DecodeUpdateV2(data, update, strReject);
+    return DataFromScript(script, RVN_UPDATE_V2, data) && DecodeUpdateV2(data, update, strReject);
+}
+
+bool IsStrictAssetScript(const CScript& script, std::string& strReject)
+{
+    strReject = "bad-asset-v2-envelope";
+    int nBaseType, nLetter;
+    if (!script.IsStrictAssetEnvelope(nBaseType, nLetter))
+        return false;
+
+    // The base, with the data written again after it
+    size_t nBaseSize;
+    script.GetAssetBase(nBaseType, nBaseSize);
+    CScript again(script.begin(), script.begin() + nBaseSize);
+    std::string strAddress;
+    switch (script[nLetter]) {
+    case RVN_ISSUE_V2: {
+        CNewAsset asset;
+        return IssueV2FromScript(script, asset, strReject); // re-encodes itself
+    }
+    case RVN_UPDATE_V2: {
+        CReissueAsset update;
+        return UpdateV2FromScript(script, update, strReject);
+    }
+    case RVN_T: {
+        CAssetTransfer transfer;
+        if (!TransferAssetFromScript(script, transfer, strAddress, true))
+            return false;
+        transfer.ConstructTransaction(again);
+        break;
+    }
+    case RVN_O: {
+        std::string strOwner;
+        if (!OwnerAssetFromScript(script, strOwner, strAddress, true) || strOwner.empty() || strOwner.back() != OWNER_TAG[0])
+            return false;
+        CNewAsset(strOwner.substr(0, strOwner.size() - 1), 0).ConstructOwnerTransaction(again);
+        break;
+    }
+    case RVN_Q: {
+        CNewAsset asset;
+        if (!AssetFromScript(script, asset, strAddress, true))
+            return false;
+        asset.ConstructTransaction(again);
+        break;
+    }
+    case RVN_R: {
+        CReissueAsset reissue;
+        if (!ReissueAssetFromScript(script, reissue, strAddress, true))
+            return false;
+        reissue.ConstructTransaction(again);
+        break;
+    }
+    default:
+        return false;
+    }
+    if (again != script)
+        return false;
+    strReject.clear();
+    return true;
 }
 
 bool CheckAssetV2Output(const CTxOut& out, std::string& strReject)
 {
-    if (!out.scriptPubKey.HasAssetV2Letter())
+    const CScript& script = out.scriptPubKey;
+    strReject.clear();
+
+    if (script.IsTypedNullAssetForm()) {
+        CNullAssetTxData data;
+        std::string strAddress;
+        if (!AssetTypedNullDataFromScript(script, data, strAddress)) {
+            strReject = "bad-txns-null-data-typed";
+            return false;
+        }
         return true;
-    int nType, nStart;
-    if (!out.scriptPubKey.IsAssetV2Script(nType, nStart)) {
-        strReject = "bad-asset-v2-envelope";
+    }
+
+    if (script.IsNullAssetVerifierTxDataScript()) {
+        CNullAssetTxVerifierString verifier;
+        if (!AssetNullVerifierDataFromScript(script, verifier, true)) {
+            strReject = "bad-txns-null-verifier-data-serialization";
+            return false;
+        }
+        return true;
+    }
+
+    int nBaseType = TX_NONSTANDARD;
+    size_t nBaseSize;
+    if (script.GetAssetBase(nBaseType, nBaseSize)) {
+        if ((nBaseType != TX_PUBKEYHASH || script.HasAssetV2Letter()) && !IsStrictAssetScript(script, strReject))
+            return false;
+    } else if (script.size() > 30 && script[25] == OP_RVN_ASSET && script[0] != OP_RETURN && SearchForRVN(script, 27) > 0) {
+        strReject = "bad-txns-asset-base";
+        return false;
+    } else if (script.size() == 30 && script[25] == OP_RVN_ASSET && script[0] != OP_RETURN &&
+               script[27] == RVN_ASSET_MARKER[0] && script[28] == RVN_ASSET_MARKER[1] && script[29] == RVN_ASSET_MARKER[2]) {
+        strReject = "bad-txns-asset-base";
         return false;
     }
-    CNewAsset asset;
-    CReissueAsset update;
-    return nType == TX_NEW_ASSET ? IssueV2FromScript(out.scriptPubKey, asset, strReject) : UpdateV2FromScript(out.scriptPubKey, update, strReject);
+
+    int nType;
+    bool fIsOwner;
+    if (out.nValue != 0 && script.IsAnyAssetScript(nType, fIsOwner) && nType == TX_REISSUE_ASSET) {
+        strReject = "bad-txns-asset-reissued-amount-isn't-zero";
+        return false;
+    }
+    return true;
 }
 
-bool IsUnspendableAssetUpdate(const CScript& script)
+bool OutputNeedsAssetsV2(const CTxOut& out)
 {
-    if (!script.IsAssetV2Script())
-        return false;
-    CReissueAsset update;
-    std::string strReject;
-    return UpdateV2FromScript(script, update, strReject) && update.nAmount == 0;
+    const CScript& script = out.scriptPubKey;
+    int nBaseType;
+    size_t nBaseSize;
+    if (script.GetAssetBase(nBaseType, nBaseSize) && (nBaseType != TX_PUBKEYHASH || script.HasAssetV2Letter()))
+        return true;
+    return script.IsPayToAssetAuthHash() || script.IsTypedNullAssetForm();
+}
+
+bool TransactionNeedsAssetsV2(const CTransaction& tx)
+{
+    for (const CTxOut& out : tx.vout)
+        if (OutputNeedsAssetsV2(out) || IsMineableRegistrationAttempt(out.scriptPubKey))
+            return true;
+    return false;
+}
+
+bool IsUnspendableAssetV2(const CScript& script)
+{
+    std::string strName;
+    CAmount nAmount;
+    return script.IsAssetV2Script() && GetAssetInfoFromScript(script, strName, nAmount, true) && nAmount == 0;
 }
 
 std::string AssetUpdateOwnerToken(const std::string& name)
@@ -494,7 +602,7 @@ bool ContextualCheckAssetUpdate(CAssetsCache* assetCache, const CReissueAsset& u
 
     CNullAssetTxVerifierString verifier;
     bool fNotFound = false;
-    if (!tx.GetVerifierStringFromTx(verifier, strReject, fNotFound)) {
+    if (!tx.GetVerifierStringFromTx(verifier, strReject, fNotFound, true)) {
         if (!fNotFound)
             return false;
     } else if (update.nOperation != (int8_t)AssetUpdateOperation::REISSUE) {

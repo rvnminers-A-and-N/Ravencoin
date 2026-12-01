@@ -30,9 +30,9 @@ bool CheckTransaction(const CTransaction& tx, CValidationState& state, bool fChe
 
 /** RVN START */
 /**
- * A transaction with an output of letter Q or R is read differently before and after assets_v2. CheckTransaction() has
- * no context (its result is cached), so it leaves the asset form of such a transaction to this function, which gets the
- * state for the block the transaction is in (or is to be in). Without the letters it has nothing to check.
+ * assets_v2: what depends on the state for the block the transaction is in (or is to be in). When active, the form of
+ * every output (CheckAssetV2Output). And CheckTransaction() has no context (its result is cached), so it leaves a
+ * transaction with an output that is read differently before and after (CTransaction::HasAssetV2Form) to this function.
  */
 bool ContextualCheckAssetForm(const CTransaction& tx, CValidationState& state, bool fAssetsV2, bool fMempoolCheck, bool fBlockCheck);
 /** RVN END */
@@ -68,7 +68,7 @@ unsigned int GetLegacySigOpCount(const CTransaction& tx);
  * @return maximum number of sigops required to validate this transaction's inputs
  * @see CTransaction::FetchInputs
  */
-unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& mapInputs);
+unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& mapInputs, int nAssetsV2Height = 0);
 
 /**
  * Compute total signature operation cost of a transaction.
@@ -77,7 +77,7 @@ unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& ma
  * @param[out] flags Script verification flags
  * @return Total signature operation cost of tx
  */
-int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags);
+int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags, int nAssetsV2Height = 0);
 
 /**
  * Check if transaction is final and can be included in a block with the

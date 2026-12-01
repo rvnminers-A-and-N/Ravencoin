@@ -193,8 +193,8 @@ CScript MineableDestination(const CScript& script)
             return CScript();
         return CScript(script.begin(), script.begin() + nSize);
     };
-    const CScript keyHash = front(25);
-    if (keyHash.IsPayToPublicKeyHash())
+    const CScript keyHash = front(25); // P2PKH and P2AH
+    if (keyHash.IsPayToPublicKeyHash() || keyHash.IsPayToAssetAuthHash())
         return keyHash;
     const CScript scriptHash = front(23);
     if (scriptHash.IsPayToScriptHash())
@@ -258,14 +258,12 @@ bool MineableRegistrationFromTx(const CTransaction& tx, CMineableAsset& asset)
     return nAttempts > 0;
 }
 
-bool IsMineableTransferScript(const CScript& script)
+bool IsMineableTransferScript(const CScript& script, bool fAssetsV2)
 {
-    if (!script.IsTransferAsset())
-        return false;
     CAssetTransfer transfer;
     std::string strAddress;
     AssetType type;
-    return TransferAssetFromScript(script, transfer, strAddress) && IsAssetNameValid(transfer.strName, type) &&
+    return IsScriptTransferAsset(script, fAssetsV2) && TransferAssetFromScript(script, transfer, strAddress, fAssetsV2) && IsAssetNameValid(transfer.strName, type) &&
            type == AssetType::MINEABLE;
 }
 
@@ -275,7 +273,7 @@ static int FindOwnerOutput(const CTransaction& tx, const std::string& strOwner, 
     for (unsigned int i = 0; i < tx.vout.size(); i++) {
         CAssetTransfer transfer;
         std::string strAddress;
-        if (TransferAssetFromScript(tx.vout[i].scriptPubKey, transfer, strAddress) && transfer.strName == strOwner) {
+        if (TransferAssetFromScript(tx.vout[i].scriptPubKey, transfer, strAddress, true) && transfer.strName == strOwner) {
             baseScript = MineableDestination(tx.vout[i].scriptPubKey);
             return (int)i;
         }
@@ -298,7 +296,7 @@ std::vector<std::string> MineableRequiredTokens(const std::string& strName)
     return vTokens;
 }
 
-bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& inputs, const CMineableRegistry& registry,
+bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetsV2Height, const CMineableRegistry& registry,
                                const std::set<std::string>* setRegisteredInBlock, CMineableSchedule& schedule,
                                std::string& strError)
 {
@@ -327,8 +325,8 @@ bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& in
         return false;
     }
 
-    if (tx.IsNewAsset() || tx.IsReissueAsset() || tx.IsNewUniqueAsset() || tx.IsNewMsgChannelAsset() ||
-        tx.IsNewQualifierAsset() || tx.IsNewRestrictedAsset()) {
+    if (tx.IsNewAsset(true) || tx.IsReissueAsset(true) || tx.IsNewUniqueAsset(true) || tx.IsNewMsgChannelAsset(true) ||
+        tx.IsNewQualifierAsset(true) || tx.IsNewRestrictedAsset(true)) {
         strError = "bad-mineable-combined-with-issuance";
         return false;
     }
@@ -345,7 +343,7 @@ bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& in
         const Coin& coin = inputs.AccessCoin(in.prevout);
         std::string strName;
         CAmount nAmount;
-        if (!coin.IsSpent() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount))
+        if (!coin.IsSpent() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height)))
             setSpent.insert(strName);
     }
     for (const std::string& strToken : MineableRequiredTokens(asset.strName)) {
@@ -400,12 +398,14 @@ bool CheckCoinbaseMineableOutputs(const CTransaction& coinbase, int nHeight, boo
     // Group the coinbase's mineable asset outputs by asset
     std::map<std::string, std::vector<const CTxOut*>> mapOutputs;
     for (const CTxOut& out : coinbase.vout) {
-        if (!out.scriptPubKey.IsAssetScript() && !out.scriptPubKey.IsNullAsset())
+        int nType, nStart;
+        bool fIsOwner;
+        if (!out.scriptPubKey.IsAssetScript(nType, fIsOwner, nStart, fActive) && !out.scriptPubKey.IsNullAsset())
             continue;
         CAssetTransfer transfer;
         std::string strAddress;
         AssetType type;
-        if (!out.scriptPubKey.IsTransferAsset() || !TransferAssetFromScript(out.scriptPubKey, transfer, strAddress) ||
+        if (!IsScriptTransferAsset(out.scriptPubKey, fActive) || !TransferAssetFromScript(out.scriptPubKey, transfer, strAddress, fActive) ||
             !IsAssetNameValid(transfer.strName, type) || type != AssetType::MINEABLE) {
             strError = "bad-cb-asset-not-mineable";
             return false;
@@ -451,7 +451,7 @@ bool CheckCoinbaseMineableOutputs(const CTransaction& coinbase, int nHeight, boo
         for (const CTxOut* out : item.second) {
             CAssetTransfer transfer;
             std::string strAddress;
-            TransferAssetFromScript(out->scriptPubKey, transfer, strAddress);
+            TransferAssetFromScript(out->scriptPubKey, transfer, strAddress, true);
             if (!fFundSeen && out->scriptPubKey == fundOutput) {
                 fFundSeen = true;
             } else if (!fMinerSeen && transfer.nAmount == nMinerAmount) {
@@ -575,7 +575,7 @@ void CMineableRegistry::ApplyBlock(const CBlock& block, int nHeight, const uint2
         for (const CTxOut& out : block.vtx[0]->vout) {
             CAssetTransfer transfer;
             std::string strAddress;
-            if (IsMineableTransferScript(out.scriptPubKey) && TransferAssetFromScript(out.scriptPubKey, transfer, strAddress))
+            if (IsMineableTransferScript(out.scriptPubKey, true) && TransferAssetFromScript(out.scriptPubKey, transfer, strAddress, true))
                 setClaimed.insert(transfer.strName);
         }
         for (const std::string& strName : setClaimed) {
@@ -940,7 +940,7 @@ bool CreateMineableTransaction(CWallet* pwallet, const CCoinControl& coinControl
         CAssetOutputEntry data;
         auto it = mapAssetCoins.find(strToken);
         if (it == mapAssetCoins.end() || it->second.empty() ||
-            !GetAssetData(it->second.front().tx->tx->vout[it->second.front().i].scriptPubKey, data)) {
+            !GetAssetData(it->second.front().tx->tx->vout[it->second.front().i].scriptPubKey, data, true)) {
             error = std::make_pair(RPC_INVALID_REQUEST, "Wallet doesn't have asset: " + strToken);
             return false;
         }
@@ -966,7 +966,7 @@ bool CreateMineableTransaction(CWallet* pwallet, const CCoinControl& coinControl
             view.AccessCoin(in.prevout);
         view.SetBackend(viewDummy);
     }
-    if (!CheckMineableRegistration(*wtxNew.tx, view, mineableRegistry, nullptr, schedule, strError)) {
+    if (!CheckMineableRegistration(*wtxNew.tx, view, GetAssetsV2Height(chainActive.Tip()), mineableRegistry, nullptr, schedule, strError)) {
         error = std::make_pair(RPC_TRANSACTION_ERROR, strError);
         return false;
     }

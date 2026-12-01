@@ -545,7 +545,7 @@ static std::vector<P2AHUtxo> CollectVaultUtxos(CWallet* pwallet)
             utxo.txout = txout;
             utxo.assetAmount = 0;
             utxo.nDepth = wtx.GetDepthInMainChain();
-            if (txout.scriptPubKey.IsAssetScript())
+            if (txout.scriptPubKey.IsAnyAssetScript())
                 GetAssetInfoFromScript(txout.scriptPubKey, utxo.assetName, utxo.assetAmount);
             result.push_back(utxo);
         }
@@ -962,7 +962,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             for (const CTxOut& out : requested.vOuts) {
                 std::string strName;
                 CAmount nAmount;
-                if (out.scriptPubKey.IsAssetScript() && GetAssetInfoFromScript(out.scriptPubKey, strName, nAmount) && strName == name)
+                if (out.scriptPubKey.IsAnyAssetScript() && GetAssetInfoFromScript(out.scriptPubKey, strName, nAmount) && strName == name)
                     ExtractDestination(out.scriptPubKey, dest);
             }
             result.tokenDestinations.push_back(EncodeDestination(dest));
@@ -1044,7 +1044,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
         std::string strName;
         CAmount nAmount;
         uint160 hash;
-        if (AssetAuthHashFromScript(out.scriptPubKey, hash) && out.scriptPubKey.IsAssetScript() &&
+        if (AssetAuthHashFromScript(out.scriptPubKey, hash) && out.scriptPubKey.IsAnyAssetScript() &&
             GetAssetInfoFromScript(out.scriptPubKey, strName, nAmount) && setChained.count(strName) &&
             resolver.mapVaultTokens.count(strName) && resolver.mapVaultTokens.at(strName).vault == hash)
             continue;
@@ -1070,7 +1070,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
         pwallet->AvailableCoins(vAvailable, true, nullptr);
         for (const COutput& out : vAvailable) {
             const CTxOut& txout = out.tx->tx->vout[out.i];
-            if (out.fSpendable && !txout.scriptPubKey.IsAssetScript() && !txout.scriptPubKey.IsAssetAuthScript())
+            if (out.fSpendable && !txout.scriptPubKey.IsAnyAssetScript() && !txout.scriptPubKey.IsAssetAuthScript())
                 vWalletCoins.emplace_back(COutPoint(out.tx->GetHash(), out.i), txout);
         }
         std::sort(vWalletCoins.begin(), vWalletCoins.end(),

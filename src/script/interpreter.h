@@ -119,6 +119,10 @@ enum
     // signatures on the other (authorizing) inputs. Those signatures must commit to the
     // whole transaction, otherwise a miner could rewrite the outputs and steal P2AH value.
             SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL = (1U << 16),
+
+    // The coin was created before assets_v2. An asset script on a P2SH base is spent as P2SH, but such a coin isn't an
+    // asset and stays the hash lock it was. Set per input by the code that knows the coin's height.
+            SCRIPT_ASSET_P2SH_OLD_COIN = (1U << 17),
 };
 
 bool CheckSignatureEncoding(const std::vector<unsigned char> &vchSig, unsigned int flags, ScriptError *serror);

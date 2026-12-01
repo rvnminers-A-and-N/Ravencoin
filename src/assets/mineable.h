@@ -194,7 +194,7 @@ std::vector<std::string> MineableRequiredTokens(const std::string& strName);
  * names of the allowed forms, for getblocktemplate, are next to it.
  */
 CScript MineableDestination(const CScript& script);
-static const std::vector<std::string> MINEABLE_DESTINATION_TYPES{"pubkeyhash", "scripthash"};
+static const std::vector<std::string> MINEABLE_DESTINATION_TYPES{"pubkeyhash", "scripthash", "assetauth"};
 
 /** Asset data that makes a base script carry nAmount of strName (append to a P2PKH script) */
 CScript MineableTransferSuffix(const std::string& strName, CAmount nAmount);
@@ -261,15 +261,12 @@ bool MineableRegistrationFromScript(const CScript& script, CMineableAsset& asset
  */
 bool MineableRegistrationFromTx(const CTransaction& tx, CMineableAsset& asset);
 
-/** Is assets_v2 active for the block after pindexPrev? */
-bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
-
 /**
  * Consensus checks for a registration transaction (call once assets_v2 is active). registry is the state
  * before the block (or the tip's, for the mempool); setRegisteredInBlock holds names registered earlier in
  * the same block (may be null). On success fills schedule's asset, fund script and owner outpoint.
  */
-bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& inputs, const CMineableRegistry& registry,
+bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetsV2Height, const CMineableRegistry& registry,
                                const std::set<std::string>* setRegisteredInBlock, CMineableSchedule& schedule,
                                std::string& strError);
 
@@ -284,7 +281,7 @@ bool CheckCoinbaseMineableOutputs(const CTransaction& coinbase, int nHeight, boo
                                   const CMineableRegistry& registry, std::string& strError);
 
 /** Is this a transfer of a mineable ("&") asset? */
-bool IsMineableTransferScript(const CScript& script);
+bool IsMineableTransferScript(const CScript& script, bool fAssetsV2);
 
 /**
  * The claims this node makes at nHeight: everything claimable, or MINEABLE_MAX_CLAIMS_PER_BLOCK of it with a
