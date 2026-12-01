@@ -18,6 +18,8 @@ static const char ADDRESS_ASSET_QUANTITY_FLAG = 'C';
 static const char MY_ASSET_FLAG = 'M';
 static const char BLOCK_ASSET_UNDO_DATA = 'U';
 static const char MEMPOOL_REISSUED_TX = 'Z';
+static const char BLOCK_RECORD_UNDO = 'W';
+static const char FLUSH_MARKER = 'F';
 
 static size_t MAX_DATABASE_RESULTS = 50000;
 
@@ -96,6 +98,33 @@ bool CAssetsDB::ReadBlockUndoAssetData(const uint256 &blockhash, std::vector<std
 
     // If it doesn't exist, we just return true because we don't want to fail just because it didn't exist in the db
     return true;
+}
+
+bool CAssetsDB::WriteBlockRecordUndo(const uint256& blockhash, const std::vector<CAssetRecordUndo>& vUndo)
+{
+    return Write(std::make_pair(BLOCK_RECORD_UNDO, blockhash), vUndo);
+}
+
+bool CAssetsDB::ReadBlockRecordUndo(const uint256& blockhash, std::vector<CAssetRecordUndo>& vUndo)
+{
+    vUndo.clear();
+    const auto key = std::make_pair(BLOCK_RECORD_UNDO, blockhash);
+    return !Exists(key) || Read(key, vUndo);
+}
+
+bool CAssetsDB::WriteFlushMarker(const uint256& blockhash)
+{
+    return Write(FLUSH_MARKER, blockhash, true);
+}
+
+bool CAssetsDB::EraseFlushMarker()
+{
+    return Erase(FLUSH_MARKER, true);
+}
+
+bool CAssetsDB::HasFlushMarker()
+{
+    return Exists(FLUSH_MARKER);
 }
 
 bool CAssetsDB::WriteReissuedMempoolState()

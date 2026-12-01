@@ -219,10 +219,10 @@ bool ScanForMessageChannels(std::string& strError)
                 int nType = -1;
                 bool fOwner = false;
                 if (vpwallets[0]->IsMine(out) == ISMINE_SPENDABLE) { // Is the out mine
-                    if (out.scriptPubKey.IsAssetScript(nType, fOwner)) {
+                    if (out.scriptPubKey.IsAnyAssetScript(nType, fOwner)) {
                         CAssetOutputEntry assetData;
                         // Get the asset data from the script
-                        if (GetAssetData(out.scriptPubKey, assetData)) {
+                        if (GetAssetData(out.scriptPubKey, assetData, true)) {
                             AssetType type;
                             IsAssetNameValid(assetData.assetName, type);
 

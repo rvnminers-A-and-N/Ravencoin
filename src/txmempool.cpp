@@ -6,6 +6,7 @@
 
 #include "txmempool.h"
 
+#include "assets/assetsv2.h"
 #include "consensus/consensus.h"
 #include "consensus/tx_verify.h"
 #include "consensus/validation.h"
@@ -420,6 +421,7 @@ bool CTxMemPool::addUnchecked(const uint256& hash, const CTxMemPoolEntry &entry,
 
 void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewCache &view)
 {
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     LOCK(cs);
     const CTransaction& tx = entry.GetTx();
     std::vector<CMempoolAddressDeltaKey> inserted;
@@ -452,7 +454,7 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewC
                 uint160 hashBytes;
                 std::string assetName;
                 CAmount assetAmount;
-                if (ParseAssetScript(prevout.scriptPubKey, hashBytes, assetName, assetAmount)) {
+                if (ParseAssetScript(prevout.scriptPubKey, hashBytes, assetName, assetAmount, IsAssetsV2Coin(view.AccessCoin(input.prevout).nHeight, nAssetsV2Height))) {
                     CMempoolAddressDeltaKey key(1, hashBytes, assetName, txhash, j, 1);
                     CMempoolAddressDelta delta(entry.GetTime(), assetAmount * -1, input.prevout.hash, input.prevout.n);
                     mapAddress.insert(std::make_pair(key, delta));
@@ -488,7 +490,7 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewC
                 uint160 hashBytes;
                 std::string assetName;
                 CAmount assetAmount;
-                if (ParseAssetScript(out.scriptPubKey, hashBytes, assetName, assetAmount)) {
+                if (!IsUnspendableAssetUpdate(out.scriptPubKey) && ParseAssetScript(out.scriptPubKey, hashBytes, assetName, assetAmount, nAssetsV2Height >= 0)) {
                     std::pair<addressDeltaMap::iterator, bool> ret;
                     CMempoolAddressDeltaKey key(1, hashBytes, assetName, txhash, k, 0);
                     mapAddress.insert(std::make_pair(key, CMempoolAddressDelta(entry.GetTime(), assetAmount)));
@@ -644,6 +646,12 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
 
     /** RVN START */
     // If the transaction being removed from the mempool is locking other reissues. Free them
+    const auto itUpdate = mapUpdateToAsset.find(hash);
+    if (itUpdate != mapUpdateToAsset.end()) {
+        mapAssetToUpdate.erase(itUpdate->second);
+        mapUpdateToAsset.erase(itUpdate);
+    }
+
     if (mapReissuedTx.count(hash)) {
         if (mapReissuedAssets.count(mapReissuedTx.at(hash))) {
             mapReissuedAssets.erase(mapReissuedTx.at((hash)));
@@ -787,13 +795,37 @@ void CTxMemPool::removeRecursive(const CTransaction &origTx, MemPoolRemovalReaso
     }
 }
 
+/**
+ * assets_v2 after a reorg: is this transaction still acceptable for the next block? Its letters need the deployment, and
+ * an update was checked against a record (burn counters, flags) that may be another now.
+ */
+static bool CheckAssetsV2ForReorg(const CTransaction& tx, int nAssetsV2Height)
+{
+    if (!tx.HasAssetV2Letter())
+        return true;
+    if (nAssetsV2Height < 0)
+        return false;
+
+    CReissueAsset update;
+    std::string strAddress, strReject;
+    if (!ReissueAssetFromTransaction(tx, update, strAddress, true))
+        return true; // an issuance depends on nothing that a reorg changes without removing its inputs
+    CNewAsset record;
+    if (!passets || !passets->GetAssetMetaDataIfExists(update.strName, record))
+        return true; // issued by another mempool transaction? It stays or goes with its inputs
+    return ContextualCheckAssetUpdate(passets, update, tx, strReject);
+}
+
 void CTxMemPool::removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMemPoolHeight, int flags)
 {
     // Remove transactions spending a coinbase which are now immature and no-longer-final transactions
     LOCK(cs);
     setEntries txToRemove;
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     for (indexed_transaction_set::const_iterator it = mapTx.begin(); it != mapTx.end(); it++) {
         const CTransaction& tx = it->GetTx();
+        if (!CheckAssetsV2ForReorg(tx, nAssetsV2Height))
+            txToRemove.insert(it);
         LockPoints lp = it->GetLockPoints();
         bool validLP =  TestLockPointValidity(&lp);
         if (!CheckFinalTx(tx, flags) || !CheckSequenceLocks(tx, flags, &lp, validLP)) {
@@ -970,7 +1002,7 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
                     if (i != mapTx.end()) {
                         CValidationState state;
                         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets)) {
+                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()))) {
                             entries.push_back(&*i);
                             trans.emplace_back(i->GetTx());
                             setAlreadyRemoving.insert(hash);
@@ -1028,6 +1060,8 @@ void CTxMemPool::_clear()
     ++nTransactionsUpdated;
     mapAssetToHash.clear();
     mapHashToAsset.clear();
+    mapAssetToUpdate.clear();
+    mapUpdateToAsset.clear();
 
     mapAddressesMarkedFrozen.clear();
     mapHashToAddressMarkedFrozen.clear();
@@ -1063,12 +1097,12 @@ static void CheckInputsAndUpdateCoins(const CTransaction& tx, CCoinsViewCache& m
     /** RVN START */
     if (AreAssetsDeployed()) {
         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets);
+        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()));
         assert(fCheckResult && fCheckAssets);
     } else
         assert(fCheckResult);
     /** RVN END */
-    UpdateCoins(tx, mempoolDuplicate, 1000000);
+    UpdateCoins(tx, mempoolDuplicate, MEMPOOL_HEIGHT); // what the coins of the next block are (assets_v2)
 }
 
 void CTxMemPool::check(const CCoinsViewCache *pcoins) const

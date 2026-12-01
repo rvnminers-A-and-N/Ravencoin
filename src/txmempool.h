@@ -470,6 +470,9 @@ public:
 
     std::map<std::string, uint256> mapAssetToHash;
     std::map<uint256, std::string> mapHashToAsset;
+    //! assets_v2: the transaction in the mempool that updates an asset (version 2 form), one per asset
+    std::map<std::string, uint256> mapAssetToUpdate;
+    std::map<uint256, std::string> mapUpdateToAsset;
 
     /** Restricted assets maps */
     // Helper maps for when addresses are marked as frozen

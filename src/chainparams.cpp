@@ -267,9 +267,16 @@ public:
         strIssueSubQualifierAssetBurnAddress = "RXissueSubQuaLifierXXXXXXXXXVTzvv5";
         strIssueRestrictedAssetBurnAddress = "RXissueRestrictedXXXXXXXXXXXXzJZ1q";
         strAddNullQualifierTagBurnAddress = "RXaddTagBurnXXXXXXXXXXXXXXXXZQm5ya";
+        // Mineable asset registrations (assets_v2). Derived like the others: the text padded with X to 34
+        // characters, its first 21 bytes kept, the checksum recomputed (docs/proposals/mineable-assets.md).
+        strIssueMineableAssetBurnAddress = "RXissueMineabLeAssetXXXXXXXXaxx3ut";
 
             //Global Burn Address
         strGlobalBurnAddress = "RXBurnXXXXXXXXXXXXXXXXXXXXXXWUo9FV";
+
+        // Burn-mint address (assets_v2), derived like the others: the text padded with X to 34 characters, its
+        // first 21 bytes kept, the checksum recomputed
+        strBurnMintAddress = "RXBurnMintXXXXXXXXXXXXXXXXXXYqLr8T";
 
         // DGW Activation
         nDGWActivationBlock = 338778;
@@ -501,9 +508,16 @@ public:
         strIssueSubQualifierAssetBurnAddress = "n1issueSubQuaLifierXXXXXXXXXYffPLh";
         strIssueRestrictedAssetBurnAddress = "n1issueRestrictedXXXXXXXXXXXXZVT9V";
         strAddNullQualifierTagBurnAddress = "n1addTagBurnXXXXXXXXXXXXXXXXX5oLMH";
+        // Mineable asset registrations (assets_v2). Derived like the others: the text padded with X to 34
+        // characters, its first 21 bytes kept, the checksum recomputed (docs/proposals/mineable-assets.md).
+        strIssueMineableAssetBurnAddress = "n1issueMineabLeAssetXXXXXXXXYecPzM";
 
         // Global Burn Address
         strGlobalBurnAddress = "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP";
+
+        // Burn-mint address (assets_v2), derived like the others: the text padded with X to 34 characters, its
+        // first 21 bytes kept, the checksum recomputed
+        strBurnMintAddress = "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY";
 
         // DGW Activation
         nDGWActivationBlock = 1;
@@ -716,9 +730,16 @@ public:
         strIssueSubQualifierAssetBurnAddress = "n1issueSubQuaLifierXXXXXXXXXYffPLh";
         strIssueRestrictedAssetBurnAddress = "n1issueRestrictedXXXXXXXXXXXXZVT9V";
         strAddNullQualifierTagBurnAddress = "n1addTagBurnXXXXXXXXXXXXXXXXX5oLMH";
+        // Mineable asset registrations (assets_v2). Derived like the others: the text padded with X to 34
+        // characters, its first 21 bytes kept, the checksum recomputed (docs/proposals/mineable-assets.md).
+        strIssueMineableAssetBurnAddress = "n1issueMineabLeAssetXXXXXXXXYecPzM";
 
         // Global Burn Address
         strGlobalBurnAddress = "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP";
+
+        // Burn-mint address (assets_v2), derived like the others: the text padded with X to 34 characters, its
+        // first 21 bytes kept, the checksum recomputed
+        strBurnMintAddress = "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY";
 
         // DGW Activation
         nDGWActivationBlock = 200;

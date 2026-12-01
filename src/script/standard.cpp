@@ -74,7 +74,7 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, std::vector<std::v
     /** RVN START */
     int nType = 0;
     bool fIsOwner = false;
-    if (scriptPubKey.IsAssetScript(nType, fIsOwner)) {
+    if (scriptPubKey.IsAnyAssetScript(nType, fIsOwner)) { // for wallet and policy; validation decides by height what it is
         typeRet = (txnouttype)nType;
         std::vector<unsigned char> hashBytes(scriptPubKey.begin()+3, scriptPubKey.begin()+23);
         vSolutionsRet.push_back(hashBytes);

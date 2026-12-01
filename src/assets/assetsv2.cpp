@@ -1,0 +1,545 @@
+// Copyright (c) 2026 The Raven Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#include "assets/assetsv2.h"
+
+#include "assets/assets.h"
+#include "base58.h"
+#include "chainparams.h"
+#include "crypto/sha256.h"
+#include "script/standard.h"
+#include "utilstrencodings.h"
+
+#include <algorithm>
+#include <limits>
+
+namespace {
+
+//! Bounded reader of Q and R data
+class Reader
+{
+    const std::vector<unsigned char>& data;
+    size_t pos = 0;
+
+public:
+    explicit Reader(const std::vector<unsigned char>& dataIn) : data(dataIn) {}
+
+    bool Byte(unsigned char& out)
+    {
+        if (pos >= data.size())
+            return false;
+        out = data[pos++];
+        return true;
+    }
+
+    bool Bytes(size_t n, std::string& out)
+    {
+        if (data.size() - pos < n)
+            return false;
+        out.assign(data.begin() + pos, data.begin() + pos + n);
+        pos += n;
+        return true;
+    }
+
+    bool Amount(CAmount& out)
+    {
+        std::string bytes;
+        if (!Bytes(8, bytes))
+            return false;
+        uint64_t n = 0;
+        for (int i = 7; i >= 0; i--)
+            n = (n << 8) | (unsigned char)bytes[i];
+        out = (CAmount)n;
+        return true;
+    }
+
+    bool Name(std::string& out)
+    {
+        unsigned char n;
+        if (!Byte(n) || n >= 253 || !Bytes(n, out))
+            return false;
+        for (char c : out)
+            if ((unsigned char)c >= 0x80)
+                return false;
+        return true;
+    }
+
+    bool Hash(std::string& out)
+    {
+        unsigned char type, n;
+        std::string value;
+        if (!Byte(type) || !Byte(n) || !Bytes(n, value))
+            return false;
+        out = type == IPFS_SHA2_256 ? std::string(1, type) + std::string(1, n) + value : value;
+        // Re-encoding catches everything that isn't one of the three fields
+        return EncodeAssetHashField(out) == std::string(1, type) + std::string(1, n) + value;
+    }
+
+    bool End() const { return pos == data.size(); }
+};
+
+void AppendName(std::vector<unsigned char>& out, const std::string& name)
+{
+    out.push_back((unsigned char)name.size());
+    out.insert(out.end(), name.begin(), name.end());
+}
+
+void AppendAmount(std::vector<unsigned char>& out, CAmount amount)
+{
+    for (int i = 0; i < 8; i++)
+        out.push_back((unsigned char)((uint64_t)amount >> (8 * i)));
+}
+
+void AppendHash(std::vector<unsigned char>& out, const std::string& hash)
+{
+    const std::string field = EncodeAssetHashField(hash);
+    out.insert(out.end(), field.begin(), field.end());
+}
+
+unsigned char Flags(bool fReissuable, bool fMetadataMutable, bool fRemintable, const std::string& metadata, const std::string& permanent)
+{
+    return (fReissuable ? ASSET_V2_REISSUABLE : 0) | (fMetadataMutable ? ASSET_V2_METADATA_MUTABLE : 0) |
+           (fRemintable ? ASSET_V2_REMINTABLE : 0) | (metadata.empty() ? 0 : ASSET_V2_HAS_METADATA) |
+           (permanent.empty() ? 0 : ASSET_V2_HAS_PERMANENT);
+}
+
+//! Root, sub, unique or restricted
+bool IsVersion2Name(const std::string& name, AssetType& type)
+{
+    return IsAssetNameValid(name, type) &&
+           (type == AssetType::ROOT || type == AssetType::SUB || type == AssetType::UNIQUE || type == AssetType::RESTRICTED);
+}
+
+} // namespace
+
+bool IsAssetHashV2(const std::string& hash)
+{
+    if (hash.size() == 32)
+        return true;
+    if (hash.size() == 34)
+        return hash[0] == IPFS_SHA2_256 && hash[1] == IPFS_SHA2_256_LEN;
+    return hash.size() == ASSET_HASH_CIDV1_SIZE && hash[0] == 0x01 && (hash[1] == 0x55 || hash[1] == 0x70) &&
+           (hash[2] == 0x12 || hash[2] == 0x1e) && hash[3] == 0x20;
+}
+
+std::string EncodeAssetHashField(const std::string& hash)
+{
+    if (!IsAssetHashV2(hash))
+        return "";
+    if (hash.size() == 34) // type and length are already there
+        return hash;
+    const char type = hash.size() == 32 ? TXID_NOTIFIER : 0x01;
+    return std::string(1, type) + std::string(1, (char)hash.size()) + hash;
+}
+
+std::string EncodeAssetHashText(const std::string& hash)
+{
+    if (!IsAssetHashV2(hash))
+        return "";
+    if (hash.size() != ASSET_HASH_CIDV1_SIZE)
+        return EncodeAssetData(hash);
+    std::string text = EncodeBase32((const unsigned char*)hash.data(), hash.size());
+    text.erase(std::find(text.begin(), text.end(), '='), text.end());
+    return "b" + text;
+}
+
+std::string DecodeAssetHashText(const std::string& text)
+{
+    std::string hash;
+    if (text.size() == 64 && IsHex(text)) {
+        const std::vector<unsigned char> bytes = ParseHex(text);
+        hash.assign(bytes.begin(), bytes.end());
+    } else if (text.size() == 46) {
+        std::vector<unsigned char> bytes;
+        if (!DecodeBase58(text, bytes))
+            return "";
+        hash.assign(bytes.begin(), bytes.end());
+        if (hash.size() != 34)
+            return "";
+    } else if (text.size() == 59 && text[0] == 'b') { // 36 bytes are 58 base32 characters
+        bool fInvalid = false;
+        const std::vector<unsigned char> bytes = DecodeBase32((text.substr(1) + "======").c_str(), &fInvalid);
+        if (fInvalid)
+            return "";
+        hash.assign(bytes.begin(), bytes.end());
+        // One text per hash
+        if (EncodeAssetHashText(hash) != text)
+            return "";
+    }
+    return IsAssetHashV2(hash) ? hash : "";
+}
+
+std::vector<unsigned char> EncodeIssueV2(const CNewAsset& asset)
+{
+    std::vector<unsigned char> out;
+    out.push_back(ASSET_V2_VERSION);
+    out.push_back(Flags(asset.nReissuable != 0, asset.nMetadataMutable != 0, asset.nRemintable != 0, asset.GetMetadataHash(), asset.strPermanentIPFSHash));
+    AppendName(out, asset.strName);
+    AppendAmount(out, asset.nAmount);
+    out.push_back((unsigned char)asset.units);
+    AppendHash(out, asset.GetMetadataHash());
+    AppendHash(out, asset.strPermanentIPFSHash);
+    return out;
+}
+
+bool DecodeIssueV2(const std::vector<unsigned char>& data, CNewAsset& asset, std::string& strReject)
+{
+    asset.SetNull();
+    strReject = "bad-asset-v2-payload";
+
+    Reader reader(data);
+    unsigned char version, flags, units;
+    if (!reader.Byte(version) || version != ASSET_V2_VERSION || !reader.Byte(flags) || (flags & 0xe0) ||
+        !reader.Name(asset.strName) || !reader.Amount(asset.nAmount) || !reader.Byte(units) || units > MAX_UNIT)
+        return false;
+    if ((flags & ASSET_V2_HAS_METADATA) && !reader.Hash(asset.strIPFSHash))
+        return false;
+    if ((flags & ASSET_V2_HAS_PERMANENT) && !reader.Hash(asset.strPermanentIPFSHash))
+        return false;
+    if (!reader.End())
+        return false;
+
+    asset.units = (int8_t)units;
+    asset.nReissuable = (flags & ASSET_V2_REISSUABLE) ? 1 : 0;
+    asset.nMetadataMutable = (flags & ASSET_V2_METADATA_MUTABLE) ? 1 : 0;
+    asset.nRemintable = (flags & ASSET_V2_REMINTABLE) ? 1 : 0;
+    asset.nHasIPFS = (flags & ASSET_V2_HAS_METADATA) ? 1 : 0;
+    asset.nIssueVersion = ASSET_V2_VERSION;
+    asset.nRecordVersion = ASSET_V2_VERSION;
+
+    AssetType type;
+    if (!IsVersion2Name(asset.strName, type)) {
+        strReject = "bad-asset-v2-name";
+        return false;
+    }
+    if (asset.nAmount < 1 || asset.nAmount > MAX_MONEY || !CheckAmountWithUnits(asset.nAmount, asset.units)) {
+        strReject = "bad-asset-v2-amount";
+        return false;
+    }
+    if (type == AssetType::UNIQUE && (asset.nAmount != UNIQUE_ASSET_AMOUNT || asset.units != UNIQUE_ASSET_UNITS || asset.nReissuable || asset.nRemintable)) {
+        strReject = "bad-asset-v2-unique";
+        return false;
+    }
+
+    strReject.clear();
+    return true;
+}
+
+std::vector<unsigned char> EncodeUpdateV2(const CReissueAsset& update)
+{
+    std::vector<unsigned char> out;
+    out.push_back(ASSET_V2_VERSION);
+    out.push_back((unsigned char)update.nOperation);
+    out.push_back(Flags(update.nReissuable != 0, update.nMetadataMutable != 0, update.nRemintable != 0, update.strIPFSHash, update.strPermanentIPFSHash));
+    AppendName(out, update.strName);
+    AppendAmount(out, update.nAmount);
+    out.push_back((unsigned char)update.nUnits);
+    AppendHash(out, update.strIPFSHash);
+    AppendHash(out, update.strPermanentIPFSHash);
+    return out;
+}
+
+bool DecodeUpdateV2(const std::vector<unsigned char>& data, CReissueAsset& update, std::string& strReject)
+{
+    update.SetNull();
+    strReject = "bad-asset-v2-payload";
+
+    Reader reader(data);
+    unsigned char version, operation, flags, units;
+    if (!reader.Byte(version) || version != ASSET_V2_VERSION || !reader.Byte(operation) || operation < 1 || operation > 3 ||
+        !reader.Byte(flags) || (flags & 0xe0) || !reader.Name(update.strName) || !reader.Amount(update.nAmount) ||
+        !reader.Byte(units) || (units > MAX_UNIT && units != 0xff))
+        return false;
+    if ((flags & ASSET_V2_HAS_METADATA) && !reader.Hash(update.strIPFSHash))
+        return false;
+    if ((flags & ASSET_V2_HAS_PERMANENT) && !reader.Hash(update.strPermanentIPFSHash))
+        return false;
+    if (!reader.End())
+        return false;
+
+    update.nVersion = ASSET_V2_VERSION;
+    update.nOperation = (int8_t)operation;
+    update.nUnits = (int8_t)units; // ff is -1, as in the legacy reissue
+    update.nReissuable = (flags & ASSET_V2_REISSUABLE) ? 1 : 0;
+    update.nMetadataMutable = (flags & ASSET_V2_METADATA_MUTABLE) ? 1 : 0;
+    update.nRemintable = (flags & ASSET_V2_REMINTABLE) ? 1 : 0;
+
+    AssetType type;
+    if (!IsVersion2Name(update.strName, type)) {
+        strReject = "bad-asset-v2-name";
+        return false;
+    }
+    if (update.nAmount < 0 || update.nAmount > MAX_MONEY) {
+        strReject = "bad-asset-v2-amount";
+        return false;
+    }
+    const AssetUpdateOperation op = (AssetUpdateOperation)update.nOperation;
+    if ((op == AssetUpdateOperation::METADATA && (update.nAmount != 0 || update.nUnits != -1)) ||
+        (op == AssetUpdateOperation::REMINT && (update.nAmount == 0 || update.nUnits != -1 ||
+                                                !update.strIPFSHash.empty() || !update.strPermanentIPFSHash.empty()))) {
+        strReject = "bad-asset-v2-operation";
+        return false;
+    }
+    if (type == AssetType::UNIQUE && (op != AssetUpdateOperation::METADATA || update.nReissuable || update.nRemintable)) {
+        strReject = "bad-asset-v2-unique";
+        return false;
+    }
+
+    strReject.clear();
+    return true;
+}
+
+static bool DataFromScript(const CScript& script, int nTypeWanted, std::vector<unsigned char>& data)
+{
+    int nType, nStart;
+    if (!script.IsAssetV2Script(nType, nStart) || nType != nTypeWanted)
+        return false;
+    data.assign(script.begin() + nStart, script.end() - 1); // without OP_DROP
+    return true;
+}
+
+bool IssueV2FromScript(const CScript& script, CNewAsset& asset, std::string& strReject)
+{
+    std::vector<unsigned char> data;
+    strReject = "bad-asset-v2-envelope";
+    return DataFromScript(script, TX_NEW_ASSET, data) && DecodeIssueV2(data, asset, strReject);
+}
+
+bool UpdateV2FromScript(const CScript& script, CReissueAsset& update, std::string& strReject)
+{
+    std::vector<unsigned char> data;
+    strReject = "bad-asset-v2-envelope";
+    return DataFromScript(script, TX_REISSUE_ASSET, data) && DecodeUpdateV2(data, update, strReject);
+}
+
+bool CheckAssetV2Output(const CTxOut& out, std::string& strReject)
+{
+    if (!out.scriptPubKey.HasAssetV2Letter())
+        return true;
+    int nType, nStart;
+    if (!out.scriptPubKey.IsAssetV2Script(nType, nStart)) {
+        strReject = "bad-asset-v2-envelope";
+        return false;
+    }
+    CNewAsset asset;
+    CReissueAsset update;
+    return nType == TX_NEW_ASSET ? IssueV2FromScript(out.scriptPubKey, asset, strReject) : UpdateV2FromScript(out.scriptPubKey, update, strReject);
+}
+
+bool IsUnspendableAssetUpdate(const CScript& script)
+{
+    if (!script.IsAssetV2Script())
+        return false;
+    CReissueAsset update;
+    std::string strReject;
+    return UpdateV2FromScript(script, update, strReject) && update.nAmount == 0;
+}
+
+std::string AssetUpdateOwnerToken(const std::string& name)
+{
+    AssetType type = AssetType::INVALID;
+    IsAssetNameValid(name, type);
+    if (type == AssetType::RESTRICTED)
+        return RestrictedNameToOwnerName(name);
+    if (type == AssetType::UNIQUE)
+        return GetParentName(name) + OWNER_TAG;
+    return name + OWNER_TAG;
+}
+
+CAmount AssetUpdateBurnAmount(int8_t nOperation)
+{
+    switch ((AssetUpdateOperation)nOperation) {
+    case AssetUpdateOperation::METADATA: return GetParams().UpdateMetadataBurnAmount();
+    case AssetUpdateOperation::REMINT: return GetParams().RemintAssetBurnAmount();
+    case AssetUpdateOperation::REISSUE: break;
+    }
+    return GetParams().ReissueAssetBurnAmount();
+}
+
+bool ApplyAssetUpdate(const CNewAsset& record, const CReissueAsset& update, CNewAsset& result, std::string& strReject)
+{
+    const AssetUpdateOperation op = (AssetUpdateOperation)update.nOperation;
+    const bool fReissuable = record.IsReissuable();
+    const bool fMetadataMutable = record.IsMetadataMutable();
+    const bool fRemintable = record.IsRemintable();
+    const std::string metadata = record.GetMetadataHash();
+
+    const auto Reject = [&strReject](const char* reason) {
+        strReject = reason;
+        return false;
+    };
+
+    // M-1: flags only go from 1 to 0
+    if ((update.nReissuable && !fReissuable) || (update.nMetadataMutable && !fMetadataMutable) || (update.nRemintable && !fRemintable))
+        return Reject("bad-asset-v2-flag");
+    // M-3: an asset with a legacy issue never has mutable metadata with a fixed supply
+    if (record.nIssueVersion == 1 && update.nMetadataMutable && !update.nReissuable)
+        return Reject("bad-asset-v2-flag");
+
+    result = record;
+    result.nRecordVersion = 2;
+    result.nReissuable = update.nReissuable ? 1 : 0;
+    result.nMetadataMutable = update.nMetadataMutable ? 1 : 0;
+    result.nRemintable = update.nRemintable ? 1 : 0;
+
+    // M-4
+    if (!update.strIPFSHash.empty()) {
+        if (!fMetadataMutable)
+            return Reject("bad-asset-v2-metadata-immutable");
+        result.nHasIPFS = 1;
+        result.strIPFSHash = update.strIPFSHash;
+    }
+
+    // M-5
+    if (!update.strPermanentIPFSHash.empty()) {
+        if (!record.strPermanentIPFSHash.empty())
+            return Reject("bad-asset-v2-permanent");
+        if (record.nIssueVersion == 1 && !fMetadataMutable && update.strPermanentIPFSHash != metadata)
+            return Reject("bad-asset-v2-permanent");
+        result.strPermanentIPFSHash = update.strPermanentIPFSHash;
+    }
+
+    // Every unit that ever existed must fit the burn counter: it is at most burned_total + circulating, which only
+    // issuance and remint raise. (With the 21 billion maximum this takes four complete burn and remint cycles.)
+    const CAmount nCirculating = std::max<CAmount>(0, record.nAmount - record.nCurrentlyBurned);
+    const bool fCountersFit = update.nAmount <= std::numeric_limits<CAmount>::max() - nCirculating - record.nBurnedTotal;
+
+    switch (op) {
+    case AssetUpdateOperation::REISSUE:
+        // M-7
+        if (!fReissuable)
+            return Reject("bad-asset-v2-not-reissuable");
+        if (update.nUnits != -1) {
+            if (update.nUnits < record.units)
+                return Reject("bad-asset-v2-operation");
+            result.units = update.nUnits;
+        }
+        if (update.nAmount > MAX_MONEY - record.nAmount || !fCountersFit || !CheckAmountWithUnits(update.nAmount, result.units))
+            return Reject("bad-asset-v2-amount");
+        result.nAmount += update.nAmount;
+        break;
+
+    case AssetUpdateOperation::METADATA:
+        // M-6
+        if (result.nReissuable == (fReissuable ? 1 : 0) && result.nMetadataMutable == (fMetadataMutable ? 1 : 0) &&
+            result.nRemintable == (fRemintable ? 1 : 0) && result.GetMetadataHash() == metadata &&
+            result.strPermanentIPFSHash == record.strPermanentIPFSHash)
+            return Reject("bad-asset-v2-no-change");
+        break;
+
+    case AssetUpdateOperation::REMINT:
+        // R-2
+        if (!fRemintable)
+            return Reject("bad-asset-v2-not-remintable");
+        if (result.nReissuable != (fReissuable ? 1 : 0) || result.nMetadataMutable != (fMetadataMutable ? 1 : 0))
+            return Reject("bad-asset-v2-operation");
+        if (update.nAmount > record.nCurrentlyBurned || !fCountersFit)
+            return Reject("bad-asset-v2-remint-amount");
+        if (!CheckAmountWithUnits(update.nAmount, record.units))
+            return Reject("bad-asset-v2-amount");
+        result.nCurrentlyBurned -= update.nAmount;
+        break;
+
+    default:
+        return Reject("bad-asset-v2-payload");
+    }
+
+    strReject.clear();
+    return true;
+}
+
+void ApplyAssetBurn(CNewAsset& record, CAmount amount)
+{
+    // ApplyAssetUpdate keeps the sum in range; the limit is for units that a defect created
+    const CAmount nAdd = std::min(amount, std::numeric_limits<CAmount>::max() - record.nBurnedTotal);
+    record.nBurnedTotal += nAdd;
+    record.nCurrentlyBurned += nAdd;
+}
+
+bool AssetBurnFromOutput(const CTxOut& out, std::string& name, CAmount& amount)
+{
+    static const size_t BASE_SIZE = 25;
+    if (out.scriptPubKey.size() <= BASE_SIZE || !IsScriptTransferAsset(out.scriptPubKey))
+        return false;
+    const CScript burnMint = GetScriptForDestination(DecodeDestination(GetParams().BurnMintAddress()));
+    if (burnMint.size() != BASE_SIZE || !std::equal(burnMint.begin(), burnMint.end(), out.scriptPubKey.begin()))
+        return false;
+
+    CAssetTransfer transfer;
+    std::string address;
+    if (!TransferAssetFromScript(out.scriptPubKey, transfer, address) || transfer.nAmount <= 0)
+        return false;
+    AssetType type;
+    if (!IsAssetNameValid(transfer.strName, type) ||
+        (type != AssetType::ROOT && type != AssetType::SUB && type != AssetType::RESTRICTED))
+        return false;
+    name = transfer.strName;
+    amount = transfer.nAmount;
+    return true;
+}
+
+bool ContextualCheckAssetUpdate(CAssetsCache* assetCache, const CReissueAsset& update, const CTransaction& tx, std::string& strReject)
+{
+    CNewAsset record, result;
+    if (!assetCache->GetAssetMetaDataIfExists(update.strName, record)) {
+        strReject = "bad-asset-v2-not-found";
+        return false;
+    }
+    if (!ApplyAssetUpdate(record, update, result, strReject))
+        return false;
+
+    if (!IsAssetNameAnRestricted(update.strName))
+        return true;
+
+    CNullAssetTxVerifierString verifier;
+    bool fNotFound = false;
+    if (!tx.GetVerifierStringFromTx(verifier, strReject, fNotFound)) {
+        if (!fNotFound)
+            return false;
+    } else if (update.nOperation != (int8_t)AssetUpdateOperation::REISSUE) {
+        // A new verifier costs what a reissue costs
+        strReject = "bad-asset-v2-operation";
+        return false;
+    }
+
+    if (update.nAmount > 0) {
+        if (update.nOperation == (int8_t)AssetUpdateOperation::REMINT && assetCache->CheckForGlobalRestriction(update.strName, true)) {
+            strReject = "bad-txns-transfer-restricted-asset-that-is-globally-restricted";
+            return false;
+        }
+        if (fNotFound && !assetCache->GetAssetVerifierStringIfExists(update.strName, verifier)) {
+            strReject = "bad-asset-v2-verifier-not-found";
+            return false;
+        }
+        CTxDestination dest;
+        if (!ExtractDestination(tx.vout.back().scriptPubKey, dest) ||
+            !ContextualCheckVerifierString(assetCache, verifier.verifier_string, EncodeDestination(dest), strReject))
+            return false;
+    }
+    strReject.clear();
+    return true;
+}
+
+static std::string DigestHash(const std::string& hash)
+{
+    return HexStr(EncodeAssetHashField(hash));
+}
+
+std::string AssetDigestLine(const CNewAsset& asset)
+{
+    return strprintf("A|%s|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d", asset.strName, asset.nAmount, (int)asset.units, asset.IsReissuable() ? 1 : 0,
+                     (int)asset.nRecordVersion, asset.IsMetadataMutable() ? 1 : 0, asset.IsRemintable() ? 1 : 0,
+                     DigestHash(asset.GetMetadataHash()), DigestHash(asset.strPermanentIPFSHash), asset.nBurnedTotal, asset.nCurrentlyBurned);
+}
+
+std::string AssetStateDigest(std::vector<std::string> lines)
+{
+    std::sort(lines.begin(), lines.end());
+    CSHA256 sha;
+    for (const std::string& line : lines)
+        sha.Write((const unsigned char*)line.data(), line.size()).Write((const unsigned char*)"\n", 1);
+    unsigned char hash[CSHA256::OUTPUT_SIZE];
+    sha.Finalize(hash);
+    return HexStr(hash, hash + sizeof(hash));
+}
