@@ -15,7 +15,7 @@ Allow asset outputs (transfer, issue, ownership and reissue scripts) to
 be locked by a pay-to-script-hash script. The asset data follows the
 23-byte P2SH script directly, as it does on Evrmore. Spending such an
 output runs the redeem script, as for any P2SH output. The change is
-activated with a BIP9 versionbits deployment, `p2sh_assets`, the same
+activated with the shared BIP9 versionbits deployment `assets_v2`, the same
 way earlier asset rules were activated.
 
 ## Motivation
@@ -100,15 +100,16 @@ mines but can never be spent.
 
 | | |
 |---|---|
-| Name | `p2sh_assets` |
-| Enum | `Consensus::DEPLOYMENT_P2SH_ASSETS` |
-| Bit | 13 |
-| Main net | start and timeout to be set (placeholders 2100-01-01 / 2101-01-01 in the branch); threshold 1714 of 2016 (85%) |
-| Testnet | to be set; threshold 1310 of 2016 |
+| Name | `assets_v2` (shared with mineable assets) |
+| Enum | `Consensus::DEPLOYMENT_ASSETS_V2` |
+| Bit | 14 |
+| Main net | start and timeout to be set (placeholders 2100-01-01 / 2101-01-01 in the branch); threshold 1815 of 2016 (90%) |
+| Testnet | to be set; threshold 1815 of 2016 |
 | Regtest | start 0, no timeout, 108 of 144 |
 
-Bit 11 was used by PR #873 but is now `transfer_overflow`. Bit 12 is
-used by the P2AH proposal (PR #1283), so this deployment takes 13.
+Bit 11 was used by PR #873 but is now `transfer_overflow`; bits 12 and 13
+are claimed by open proposals. This text first used bit 13 of its own; it
+now shares `assets_v2`, bit 14, with mineable assets.
 
 All rules below apply when the deployment is `ACTIVE` for the block being
 validated (for the mempool: for the next block).
@@ -137,7 +138,7 @@ meaning.
 ### Consensus rules
 
 1. **Validity.** An output in the P2SH form is valid only when the
-   deployment is active (`bad-txns-p2sh-assets-not-active` otherwise).
+   deployment is active (`assets-v2-not-active` otherwise).
    The `CheckTransaction` and `CheckTxAssets` location checks accept it
    because `IsAssetScript` recognises it; the activation check is in
    `CheckTxAssets`, which runs in `ConnectBlock`.
@@ -243,7 +244,7 @@ the choice is open.
 | Point | Evrmore | This proposal | Why |
 |---|---|---|---|
 | Script form | `OP_HASH160 <20> OP_EQUAL OP_EVR_ASSET ...` | same with `OP_RVN_ASSET` | compatibility |
-| Activation | always on (`AreP2SHAssetsAllowed()` returns true) | BIP9 `p2sh_assets` | Ravencoin has existing chain and nodes |
+| Activation | always on (`AreP2SHAssetsAllowed()` returns true) | BIP9 `assets_v2` | Ravencoin has existing chain and nodes |
 | Prefix `OP_HASH160 <20> OP_EQUAL` + 2 bytes + asset at byte 25 | treated as P2SH (redeem script runs) | legacy form, unchanged | must not change the meaning of scripts valid under v4.8.0 |
 | P2SH form whose `rvn` marker does not parse at byte 25/26 | not an asset (the byte-25 form is not tried) | byte-25 form is tried | same reason |
 | Redeem-script sigops | not counted for P2SH asset inputs | counted | block sigop limit should cover them |

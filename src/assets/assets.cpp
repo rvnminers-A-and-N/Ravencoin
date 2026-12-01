@@ -273,6 +273,15 @@ bool IsAssetNameValid(const std::string& name, AssetType& assetType, std::string
 
         return ret;
     }
+    else if (name.size() > 1 && name[0] == '&')
+    {
+        // Mineable asset (assets_v2): "&" + a valid root or sub-asset name (issue #1120)
+        bool ret = IsTypeCheckNameValid(AssetType::MINEABLE, name, error);
+        if (ret)
+            assetType = AssetType::MINEABLE;
+
+        return ret;
+    }
     else
     {
         auto type = IsAssetNameASubasset(name) ? AssetType::SUB : AssetType::ROOT;
@@ -366,6 +375,15 @@ bool IsTypeCheckNameValid(const AssetType type, const std::string& name, std::st
         if (name.size() > MAX_NAME_LENGTH) { error = "Name is greater than max length of " + std::to_string(MAX_NAME_LENGTH); return false; }
         bool valid = IsRestrictedNameValid(name);
         if (!valid) { error = "Restricted name contains invalid characters (Valid characters are: A-Z 0-9 _ .) ($ must be the first character, _ . special characters can't be the first or last characters)";  return false; }
+        return true;
+    } else if (type == AssetType::MINEABLE) {
+        // What follows the "&" is the name of a root or sub-asset that can exist, so that it has an owner token:
+        // up to MAX_NAME_LENGTH - 1 characters (the "&" takes the room of the "!"), any sub-asset depth
+        std::string baseError;
+        if (name.size() < 2 || name[0] != '&') { error = "Mineable asset names start with &"; return false; }
+        const std::string base = name.substr(1);
+        bool valid = IsTypeCheckNameValid(IsAssetNameASubasset(base) ? AssetType::SUB : AssetType::ROOT, base, baseError);
+        if (!valid) { error = "Invalid mineable asset name: " + baseError; return false; }
         return true;
     } else {
         if (name.size() > MAX_NAME_LENGTH - 1) { error = "Name is greater than max length of " + std::to_string(MAX_NAME_LENGTH - 1); return false; }  //Assets and sub-assets need to leave one extra char for OWNER indicator
@@ -4205,6 +4223,8 @@ std::string GetBurnAddress(const AssetType type)
             return GetParams().IssueRestrictedAssetBurnAddress();
         case AssetType::NULL_ADD_QUALIFIER:
             return GetParams().AddNullQualifierTagBurnAddress();
+        case AssetType::MINEABLE:
+            return GetParams().IssueMineableAssetBurnAddress();
         default:
             return "";
     }
@@ -5862,6 +5882,11 @@ bool CheckNewAsset(const CNewAsset& asset, std::string& strError)
 
     if (IsAssetNameAnOwner(std::string(asset.strName))) {
         strError = _("Invalid parameters: asset_name can't have a '!' at the end of it. See help for more details.");
+        return false;
+    }
+
+    if (assetType == AssetType::MINEABLE) {
+        strError = _("Invalid parameter: mineable assets are created by a mineable registration, not by issue");
         return false;
     }
 

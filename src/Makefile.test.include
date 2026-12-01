@@ -18,7 +18,11 @@ JSON_TEST_FILES = \
   test/data/base58_keys_invalid.json \
   test/data/tx_invalid.json \
   test/data/tx_valid.json \
-  test/data/sighash.json
+  test/data/sighash.json \
+  test/data/assets_v2_mineable.json \
+  test/data/mineable_valid.json \
+  test/data/mineable_invalid.json \
+  test/data/mineable_coinbase.json
 
 RAW_TEST_FILES =
 
@@ -32,6 +36,7 @@ RAVEN_TESTS =\
   test/assets/serialization_tests.cpp \
   test/assets/asset_p2sh_tests.cpp \
   test/assets/asset_tx_tests.cpp \
+  test/assets/mineable_tests.cpp \
   test/assets/cache_tests.cpp \
   test/assets/asset_reissue_tests.cpp \
   test/assets/messaging_tests.cpp \

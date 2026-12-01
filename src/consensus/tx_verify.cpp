@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <assets/assets.h>
+#include <assets/mineable.h>
 #include <script/standard.h>
 #include <util.h>
 #include <validation.h>
@@ -382,6 +383,11 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
 
         if (AreCoinbaseCheckAssetsDeployed()) {
             for (auto vout : tx.vout) {
+                // Transfers of mineable ("&") assets are left to ConnectBlock, which knows the block's
+                // assets_v2 state: it refuses them before activation and checks them against the
+                // registered schedules after (CheckCoinbaseMineableOutputs). No tip state here.
+                if (IsMineableTransferScript(vout.scriptPubKey))
+                    continue;
                 if (vout.scriptPubKey.IsAssetScript() || vout.scriptPubKey.IsNullAsset()) {
                     return state.DoS(0, error("%s: coinbase contains asset transaction", __func__),
                                      REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
@@ -702,7 +708,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
 
         if (fIsAsset && nScriptType == TX_SCRIPTHASH) {
             if (!AreP2SHAssetsAllowed())
-                return state.DoS(0, false, REJECT_INVALID, "bad-txns-p2sh-assets-not-active", false, "", tx.GetHash());
+                return state.DoS(0, false, REJECT_INVALID, "assets-v2-not-active", false, "", tx.GetHash());
 
             // Restricted assets stay off P2SH until assets_v2 brings typed null asset data: freezing and qualifier tags are written against a key hash
             // (null asset data: OP_RVN_ASSET <20 byte key hash> ...), so a P2SH holder could neither be

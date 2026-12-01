@@ -3,7 +3,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-"""Assets on P2SH outputs (DEPLOYMENT_P2SH_ASSETS), before and after activation.
+"""Assets on P2SH outputs (DEPLOYMENT_ASSETS_V2), before and after activation.
 
 Nodes:
   node0  upgraded, -acceptnonstdtxn=0 (main-net relay policy), -addressindex
@@ -54,17 +54,15 @@ class P2SHAssetsTest(RavenTestFramework):
         self.setup_clean_chain = True
         self.num_nodes = 3
         self.p2sh_start = int(time.time()) + 3600
-        vb = "-vbparams=p2sh_assets:%d:999999999999" % self.p2sh_start
-        # assets_v2 lifts the refusal of restricted assets on P2SH (see feature_p2ah.py)
-        v2 = "-vbparams=assets_v2:%d:%d" % (NEVER, NEVER + 1)
+        vb = "-vbparams=assets_v2:%d:999999999999" % self.p2sh_start
         self.extra_args = [
-            ["-assetindex", "-addressindex", "-acceptnonstdtxn=0", vb, v2],
-            ["-assetindex", vb, v2],
-            ["-assetindex", "-vbparams=p2sh_assets:%d:%d" % (NEVER, NEVER + 1), v2],
+            ["-assetindex", "-addressindex", "-acceptnonstdtxn=0", vb],
+            ["-assetindex", vb],
+            ["-assetindex", "-vbparams=assets_v2:%d:%d" % (NEVER, NEVER + 1)],
         ]
 
     def p2sh_status(self, node):
-        return node.getblockchaininfo()["bip9_softforks"]["p2sh_assets"]["status"]
+        return node.getblockchaininfo()["bip9_softforks"]["assets_v2"]["status"]
 
     def htlc(self, secret_hash, recipient, sender, locktime):
         return CScript([OP_IF, OP_SHA256, secret_hash, OP_EQUALVERIFY, recipient.get_pubkey().get_bytes(), OP_CHECKSIG,
@@ -115,9 +113,9 @@ class P2SHAssetsTest(RavenTestFramework):
         htlc1_addr = n0.decodescript(bytes_to_hex_str(htlc1))["p2sh"]
 
         self.log.info("Before activation: a transfer to a P2SH address is refused")
-        assert_raises_rpc_error(None, "bad-txns-p2sh-assets-not-active", n0.transfer, ASSET, 100, htlc1_addr)
+        assert_raises_rpc_error(None, "assets-v2-not-active", n0.transfer, ASSET, 100, htlc1_addr)
 
-        self.log.info("Signal and activate DEPLOYMENT_P2SH_ASSETS")
+        self.log.info("Signal and activate DEPLOYMENT_ASSETS_V2")
         mocktime = self.p2sh_start + 60
         for _ in range(8):
             set_node_times(self.nodes, mocktime)

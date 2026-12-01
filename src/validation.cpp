@@ -54,6 +54,7 @@
 #include <wallet/wallet.h>
 
 #include "assets/assets.h"
+#include "assets/mineable.h"
 #include "assets/assetdb.h"
 #include "base58.h"
 
@@ -672,6 +673,21 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                 return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                              FormatStateMessage(state));
         }
+
+        // Mineable asset registrations (assets_v2, docs/proposals/mineable-assets.md)
+        CMineableAsset mineableReg;
+        if (MineableRegistrationFromTx(tx, mineableReg)) {
+            if (!IsAssetsV2ActiveAfter(chainActive.Tip()))
+                return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active");
+            CMineableSchedule schedule;
+            std::string strMineableError;
+            if (!CheckMineableRegistration(tx, view, mineableRegistry, nullptr, schedule, strMineableError))
+                return state.DoS(0, false, REJECT_INVALID, strMineableError); // a peer one block behind may relay it
+            // One registration per name in the mempool
+            LOCK(pool.cs);
+            if (pool.mapAssetToHash.count(mineableReg.strName))
+                return state.DoS(0, false, REJECT_DUPLICATE, "mineable-registration-already-in-mempool");
+        }
         /** RVN END */
 
         // Check for non-standard pay-to-script-hash in inputs
@@ -987,6 +1003,11 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         for (auto out : vReissueAssets) {
             mapReissuedAssets.insert(out);
             mapReissuedTx.insert(std::make_pair(out.second, out.first));
+        }
+
+        if (!mineableReg.strName.empty()) {
+            pool.mapAssetToHash[mineableReg.strName] = hash;
+            pool.mapHashToAsset[hash] = mineableReg.strName;
         }
 
         if (AreAssetsDeployed()) {
@@ -1953,6 +1974,29 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         }
 
         /** RVN START */
+        // Undo a mineable asset registration in the asset cache (the registry is undone in DisconnectTip)
+        {
+            CMineableAsset mineableReg;
+            if (assetsCache && !is_coinbase && MineableRegistrationFromTx(tx, mineableReg) && !mineableReg.strName.empty() && IsAssetsV2ActiveAfter(pindex->pprev)) {
+                const CNewAsset asset = mineableReg.ToNewAsset();
+                // The address the registration recorded: where the owner token went in this transaction
+                std::string strFundAddress;
+                const std::string strOwner = MineableFundToken(mineableReg.strName);
+                for (const CTxOut& out : tx.vout) {
+                    CAssetTransfer transfer;
+                    std::string strAddress;
+                    if (TransferAssetFromScript(out.scriptPubKey, transfer, strAddress) && transfer.strName == strOwner) {
+                        strFundAddress = strAddress;
+                        break;
+                    }
+                }
+                if (assetsCache->ContainsAsset(asset) && !assetsCache->RemoveNewAsset(asset, strFundAddress)) {
+                    error("%s : Failed to remove mineable asset %s", __func__, asset.strName);
+                    return DISCONNECT_FAILED;
+                }
+            }
+        }
+
         if (AreAssetsDeployed()) {
             if (assetsCache) {
                 if (tx.IsNewAsset()) {
@@ -2534,6 +2578,31 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                 return state.DoS(100, error("%s: coinbase contains a bad asset output on P2AH", __func__), REJECT_INVALID, "bad-asset-v2-envelope");
         }
     }
+    // Mineable assets (assets_v2, docs/proposals/mineable-assets.md). The registry is the state before this
+    // block: the node's own when the block extends its tip, otherwise (-checklevel=4) rebuilt from undo data.
+    const bool fMineableActive = IsAssetsV2ActiveAfter(pindex->pprev);
+    CMineableRegistry mineableRegistryBefore;
+    const CMineableRegistry* pMineableRegistry = &mineableRegistry;
+    std::set<std::string> setMineableRegistered;
+    if (fMineableActive) {
+        if (pindex->pprev && mineableRegistry.hashBestBlock != pindex->pprev->GetBlockHash() &&
+            !mineableRegistry.mapSchedules.empty()) {
+            if (!MineableRegistryAt(pindex->pprev, mineableRegistryBefore))
+                return error("%s: no mineable asset state for the parent of block %s", __func__, pindex->GetBlockHash().ToString());
+            pMineableRegistry = &mineableRegistryBefore;
+        }
+        std::string strMineableError;
+        if (!CheckCoinbaseMineableOutputs(*block.vtx[0], pindex->nHeight, true, *pMineableRegistry, strMineableError))
+            return state.DoS(100, error("%s: %s", __func__, strMineableError), REJECT_INVALID, strMineableError);
+    } else {
+        // CheckTransaction lets mineable transfers through in a coinbase; before assets_v2 they are refused, as
+        // "&" names always were (bad-txns-transfer-asset-name-invalid before the coinbase asset rule)
+        for (const CTxOut& out : block.vtx[0]->vout)
+            if (IsMineableTransferScript(out.scriptPubKey))
+                return state.DoS(100, error("%s: coinbase contains a mineable asset before assets_v2", __func__),
+                                 REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
+    }
+
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         const CTransaction &tx = *(block.vtx[i]);
@@ -2569,6 +2638,25 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     state.SetFailedTransaction(tx.GetHash());
                     return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                                  FormatStateMessage(state));
+                }
+            }
+
+            // Mineable asset registration (assets_v2)
+            CMineableAsset mineableReg;
+            if (fMineableActive && MineableRegistrationFromTx(tx, mineableReg)) {
+                CMineableSchedule schedule;
+                std::string strMineableError;
+                if (!CheckMineableRegistration(tx, view, *pMineableRegistry, &setMineableRegistered, schedule, strMineableError)) {
+                    state.SetFailedTransaction(tx.GetHash());
+                    return state.DoS(100, error("%s: %s", __func__, strMineableError), REJECT_INVALID, strMineableError);
+                }
+                setMineableRegistered.insert(schedule.asset.strName);
+                if (assetsCache) {
+                    const CNewAsset asset = schedule.asset.ToNewAsset();
+                    CTxDestination fundDest;
+                    ExtractDestination(schedule.fundScript, fundDest);
+                    if (!assetsCache->AddNewAsset(asset, EncodeDestination(fundDest), pindex->nHeight, block.GetHash()))
+                        return state.DoS(100, error("%s: failed to add mineable asset %s", __func__, asset.strName), REJECT_INVALID, "bad-mineable-add");
                 }
             }
 
@@ -3167,6 +3255,10 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
 
         bool assetsFlushed = assetCache.Flush();
         assert(assetsFlushed);
+
+        // Mineable asset registry: back to the state before this block
+        if (IsAssetsV2ActiveAfter(pindexDelete->pprev) && !MineableDisconnectBlock(pindexDelete))
+            return AbortNode(state, "Failed to undo the mineable asset registry");
     }
     LogPrint(BCLog::BENCH, "- Disconnect block: %.2fms\n", (GetTimeMicros() - nStart) * MILLI);
     // Write the chain state to disk, if necessary.
@@ -3351,6 +3443,10 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
         nTimeAssetsFlush = GetTimeMicros();
         bool assetFlushed = assetCache.Flush();
         assert(assetFlushed);
+
+        // Mineable asset registry: apply this block (validated in ConnectBlock)
+        if (IsAssetsV2ActiveAfter(pindexNew->pprev) && !MineableConnectBlock(blockConnecting, pindexNew))
+            return AbortNode(state, "Failed to update the mineable asset registry");
         int64_t nTimeAssetFlushFinished = GetTimeMicros(); nTimeAssetFlush += nTimeAssetFlushFinished - nTimeAssetsFlush;
         LogPrint(BCLog::BENCH, "  - Flush Assets: %.2fms [%.2fs (%.2fms/blk)]\n", (nTimeAssetFlushFinished - nTimeAssetsFlush) * MILLI, nTimeAssetFlush * MICRO, nTimeAssetFlush * MILLI / nBlocksTotal);
         /** RVN END */
@@ -5961,7 +6057,7 @@ bool AreP2SHAssetsAllowed()
         return nP2SHAssetsOverrideForTesting > 0;
 
     // Not cached: the rule must follow the tip across a reorg back over the activation height
-    return VersionBitsTipState(GetParams().GetConsensus(), Consensus::DEPLOYMENT_P2SH_ASSETS) == THRESHOLD_ACTIVE;
+    return VersionBitsTipState(GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2) == THRESHOLD_ACTIVE;
 }
 
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev)

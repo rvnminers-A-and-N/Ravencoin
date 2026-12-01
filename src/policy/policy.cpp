@@ -9,6 +9,7 @@
 #include "policy/policy.h"
 
 #include "consensus/validation.h"
+#include "assets/mineable.h"
 #include "validation.h"
 #include "coins.h"
 #include "tinyformat.h"
@@ -74,8 +75,13 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, txnouttype& 
         if (m < 1 || m > n)
             return false;
     } else if (whichType == TX_NULL_DATA &&
-               (!fAcceptDatacarrier || scriptPubKey.size() > nMaxDatacarrierBytes))
-        return false;
+               (!fAcceptDatacarrier || scriptPubKey.size() > nMaxDatacarrierBytes)) {
+        // A well-formed mineable asset registration (assets_v2, at most 102 bytes) is a protocol message, not
+        // free-form data. Before activation the mempool refuses it (assets-v2-not-active).
+        CMineableAsset asset;
+        if (!MineableRegistrationFromScript(scriptPubKey, asset))
+            return false;
+    }
     else if (whichType == TX_RESTRICTED_ASSET_DATA && scriptPubKey.size() > MAX_OP_RETURN_RELAY)
         return false;
     else if (!witnessEnabled && (whichType == TX_WITNESS_V0_KEYHASH || whichType == TX_WITNESS_V0_SCRIPTHASH))

@@ -2,7 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-// Assets on P2SH outputs (DEPLOYMENT_P2SH_ASSETS, docs/proposals/assets-on-p2sh.md).
+// Assets on P2SH outputs (DEPLOYMENT_ASSETS_V2, docs/proposals/assets-on-p2sh.md).
 // The first two cases come from the upstream P2SH assets work (PR #873); the rest cover the
 // classification rules, the interpreter, sigop counting, policy and the activation gate.
 
@@ -304,7 +304,7 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         SetP2SHAssetsForTesting(0);
         CValidationState state;
         BOOST_CHECK(!Consensus::CheckTxAssets(tx, state, coins, nullptr, false, vReissueAssets, -1, true));
-        BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-p2sh-assets-not-active");
+        BOOST_CHECK_EQUAL(state.GetRejectReason(), "assets-v2-not-active");
 
         // After activation the same transaction passes
         SetP2SHAssetsForTesting(1);

@@ -263,7 +263,7 @@ bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& n
     // Classification rules (see docs/proposals/assets-on-p2sh.md):
     //
     // 1. P2SH form: OP_HASH160 <20 bytes> OP_EQUAL OP_RVN_ASSET ..., the asset data starting at byte 23.
-    //    nScriptType = TX_SCRIPTHASH. These outputs are only valid once DEPLOYMENT_P2SH_ASSETS is
+    //    nScriptType = TX_SCRIPTHASH. These outputs are only valid once DEPLOYMENT_ASSETS_V2 is
     //    active; the activation check is done in Consensus::CheckTxAssets.
     // 2. Legacy form: OP_RVN_ASSET at byte 25. Consensus accepts any 25 bytes in front of it, exactly as
     //    before. nScriptType = TX_PUBKEYHASH when those 25 bytes are a P2PKH script, TX_ASSET_AUTH

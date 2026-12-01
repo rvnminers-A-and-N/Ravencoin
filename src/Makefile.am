@@ -130,6 +130,7 @@ RAVEN_CORE_H = \
   addrman.h \
   assets/assets.h \
   assets/assetdb.h \
+  assets/mineable.h \
   assets/assettypes.h \
   assets/messages.h \
   assets/myassetsdb.h \
@@ -265,6 +266,7 @@ libraven_server_a_SOURCES = \
   noui.cpp \
   assets/assets.cpp \
   assets/assetdb.cpp \
+  assets/mineable.cpp \
   assets/assettypes.cpp \
   assets/messages.cpp \
   assets/myassetsdb.cpp \

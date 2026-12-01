@@ -6,6 +6,7 @@
 
 #include "txmempool.h"
 
+#include "assets/mineable.h"
 #include "consensus/consensus.h"
 #include "consensus/tx_verify.h"
 #include "consensus/validation.h"
@@ -867,6 +868,14 @@ void CTxMemPool::removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMem
         if (!validLP) {
             mapTx.modify(it, update_lock_points(lp));
         }
+    }
+    // Mineable asset registrations the new chain cannot take: assets_v2 not active (it would be plain data and
+    // the burn would buy nothing), or the name registered on it
+    for (auto it = mapAssetToHash.lower_bound("&"); it != mapAssetToHash.end() && it->first[0] == '&'; ++it) {
+        CMineableSchedule schedule;
+        txiter entry = mapTx.find(it->second);
+        if (entry != mapTx.end() && (!IsAssetsV2ActiveAfter(chainActive.Tip()) || mineableRegistry.Get(it->first, schedule)))
+            txToRemove.insert(entry);
     }
     setEntries setAllRemoves;
     for (txiter it : txToRemove) {

@@ -85,6 +85,8 @@ BASE_SCRIPTS= [
     'wallet_basic.py',
     'mempool_limit.py',
     'feature_assets.py',
+    'feature_mineable_assets.py',
+    'feature_mineable_issue.py',
     'feature_assets_p2sh.py',
     'feature_assets_p2sh_wallet.py',
     'feature_assetauth.py',

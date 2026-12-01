@@ -26,7 +26,7 @@ class AssetTest(RavenTestFramework):
         self.sync_all()
         n0.generate(431)
         self.sync_all()
-        assert_equal("active", n0.getblockchaininfo()['bip9_softforks']['p2sh_assets']['status'])
+        assert_equal("active", n0.getblockchaininfo()['bip9_softforks']['assets_v2']['status'])
 
     def p2sh_issue_asset_test(self):
         self.log.info("Running p2sh_issue_asset_test")
