@@ -35,6 +35,8 @@ public:
     bool WriteRestrictedAddress(const std::string& address, const std::string& assetName);
     bool ReadRestrictedAddress(const std::string& address, const std::string& assetName);
     bool EraseRestrictedAddress(const std::string& address, const std::string& assetName);
+    //! All addresses the asset is frozen at
+    bool GetRestrictedAddresses(const std::string& assetName, std::set<std::string>& addresses);
 
     // Database of Restricted Trading Global Off
     bool WriteGlobalRestriction(const std::string& assetName);
