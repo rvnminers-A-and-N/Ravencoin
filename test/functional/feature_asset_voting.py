@@ -106,7 +106,8 @@ class AssetVotingTest(RavenTestFramework):
         self.log.info("Activating assets")
         n0.generate(1)
         self.mine(431)
-        assert_equal("active", n0.getblockchaininfo()["bip9_softforks"]["assets"]["status"])
+        if CHAIN == "rvn":  # always active on Evrmore
+            assert_equal("active", n0.getblockchaininfo()["bip9_softforks"]["assets"]["status"])
         self.a0, self.a1, self.a2 = n0.getnewaddress(), n1.getnewaddress(), n2.getnewaddress()
         for address in (self.a0, self.a1, self.a2):
             self.fund(address, 10)
