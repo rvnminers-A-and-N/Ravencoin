@@ -35,7 +35,8 @@ public:
         Type = 3,
         ToAddress = 4,
         Amount = 5,
-        AssetName = 6
+        AssetName = 6,
+        From = 7
     };
 
     /** Roles to get specific information from a transaction row.
@@ -76,6 +77,10 @@ public:
         RawDecorationRole,
         /** RVN or name of an asset */
         AssetNameRole,
+        /** Whether it is the name of an asset that moved in this row */
+        IsAssetRole,
+        /** Amount with the decimals of the asset or the unit of the coin, with the name */
+        NamedAmountRole,
     };
 
     int rowCount(const QModelIndex &parent) const;
@@ -102,6 +107,7 @@ private:
     QString formatTxDate(const TransactionRecord *wtx) const;
     QString formatTxType(const TransactionRecord *wtx) const;
     QString formatTxToAddress(const TransactionRecord *wtx, bool tooltip) const;
+    QString formatTxFrom(const TransactionRecord *wtx) const;
     QString formatTxAmount(const TransactionRecord *wtx, bool showUnconfirmed=true, RavenUnits::SeparatorStyle separators=RavenUnits::separatorStandard) const;
     QString formatTooltip(const TransactionRecord *rec) const;
     QVariant txStatusDecoration(const TransactionRecord *wtx) const;

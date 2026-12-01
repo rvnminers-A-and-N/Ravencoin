@@ -1504,14 +1504,12 @@ void RavenGUI::showEvent(QShowEvent *event)
 }
 
 #ifdef ENABLE_WALLET
-void RavenGUI::incomingTransaction(const QString& date, int unit, const CAmount& amount, const QString& type, const QString& address, const QString& label, const QString& assetName)
+void RavenGUI::incomingTransaction(const QString& date, const CAmount& amount, const QString& amountText, const QString& type, const QString& address, const QString& label, const QString& assetName)
 {
     // On new transaction, make an info balloon
     QString msg = tr("Date: %1\n").arg(date);
-    if (assetName == "RVN")
-        msg += tr("Amount: %1\n").arg(RavenUnits::formatWithUnit(unit, amount, true));
-    else
-        msg += tr("Amount: %1\n").arg(RavenUnits::formatWithCustomName(assetName, amount, MAX_ASSET_UNITS, true));
+    Q_UNUSED(assetName);
+    msg += tr("Amount: %1\n").arg(amountText);
 
     msg += tr("Type: %1\n").arg(type);
 

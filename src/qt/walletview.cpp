@@ -18,6 +18,7 @@
 #include "receivecoinsdialog.h"
 #include "sendcoinsdialog.h"
 #include "signverifymessagedialog.h"
+#include "transactionrecord.h"
 #include "transactiontablemodel.h"
 #include "assettablemodel.h"
 #include "transactionview.h"
@@ -148,7 +149,7 @@ void WalletView::setRavenGUI(RavenGUI *gui)
         connect(this, SIGNAL(encryptionStatusChanged(int)), gui, SLOT(setEncryptionStatus(int)));
 
         // Pass through transaction notifications
-        connect(this, SIGNAL(incomingTransaction(QString,int,CAmount,QString,QString,QString,QString)), gui, SLOT(incomingTransaction(QString,int,CAmount,QString,QString,QString,QString)));
+        connect(this, SIGNAL(incomingTransaction(QString,CAmount,QString,QString,QString,QString,QString)), gui, SLOT(incomingTransaction(QString,CAmount,QString,QString,QString,QString,QString)));
 
         // Connect HD enabled state signal 
         connect(this, SIGNAL(hdEnabledStatusChanged(int)), gui, SLOT(setHDStatus(int)));
@@ -229,7 +230,15 @@ void WalletView::processNewTransaction(const QModelIndex& parent, int start, int
     // so we need to loop through all new transaction that were added to the transaction table and display
     // notifications for each individual transaction
     QString assetName = "";
+    QString feeHash, feeText;
     for (int i = start; i <= end; i++) {
+        // What an asset transaction cost is told with the assets, not as a payment to yourself
+        const QModelIndex row = ttm->index(i, 0, parent);
+        if (ttm->data(row, TransactionTableModel::TypeRole).toInt() == TransactionRecord::AssetFee) {
+            feeHash = ttm->data(row, TransactionTableModel::TxHashRole).toString();
+            feeText = ttm->data(row, TransactionTableModel::NamedAmountRole).toString();
+            continue;
+        }
         QString date = ttm->index(i, TransactionTableModel::Date, parent).data().toString();
         qint64 amount = ttm->index(i, TransactionTableModel::Amount, parent).data(Qt::EditRole).toULongLong();
         QString type = ttm->index(i, TransactionTableModel::Type, parent).data().toString();
@@ -238,8 +247,10 @@ void WalletView::processNewTransaction(const QModelIndex& parent, int start, int
         QString label = ttm->data(index, TransactionTableModel::LabelRole).toString();
         assetName = ttm->data(index, TransactionTableModel::AssetNameRole).toString();
 
-        Q_EMIT incomingTransaction(date, walletModel->getOptionsModel()->getDisplayUnit(), amount, type, address, label,
-                                   assetName);
+        QString amountText = ttm->data(index, TransactionTableModel::NamedAmountRole).toString();
+        if (!feeText.isEmpty() && ttm->data(index, TransactionTableModel::TxHashRole).toString() == feeHash)
+            amountText += "\n" + tr("Fee: %1").arg(feeText);
+        Q_EMIT incomingTransaction(date, amount, amountText, type, address, label, assetName);
     }
     /** RVN END */
 

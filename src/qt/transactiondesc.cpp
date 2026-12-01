@@ -49,25 +49,10 @@ QString TransactionDesc::FormatTxStatus(const CWalletTx& wtx)
 
 static QString GetFromAddresses(CWallet *wallet, const CWalletTx& wtx)
 {
-    QStringList addresses;
     bool fUnknown = false;
-    for (const CTxIn& txin : wtx.tx->vin)
-    {
-        const CWalletTx* previous = wallet->GetWalletTx(txin.prevout.hash);
-        CTxDestination address;
-        if (previous && txin.prevout.n < previous->tx->vout.size() &&
-            ExtractDestination(previous->tx->vout[txin.prevout.n].scriptPubKey, address))
-        {
-            const QString encoded = QString::fromStdString(EncodeDestination(address));
-            if (!addresses.contains(encoded))
-                addresses.append(encoded);
-        }
-        else
-        {
-            fUnknown = true;
-        }
-    }
-    // The wallet only knows the inputs that spend its own transactions
+    QStringList addresses;
+    for (const std::string& address : TransactionRecord::sourceAddresses(wallet, wtx, fUnknown))
+        addresses.append(QString::fromStdString(address));
     if (fUnknown && !addresses.isEmpty())
         addresses.append(TransactionDesc::tr("unknown"));
     return addresses.join(", ");

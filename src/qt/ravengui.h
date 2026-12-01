@@ -243,7 +243,7 @@ public Q_SLOTS:
     bool handlePaymentRequest(const SendCoinsRecipient& recipient);
 
     /** Show incoming transaction notification for new transactions. */
-    void incomingTransaction(const QString& date, int unit, const CAmount& amount, const QString& type, const QString& address, const QString& label, const QString& assetName);
+    void incomingTransaction(const QString& date, const CAmount& amount, const QString& amountText, const QString& type, const QString& address, const QString& label, const QString& assetName);
 
     /** Show the number of unread messages at the messaging button */
     void setUnreadMessages(int count);

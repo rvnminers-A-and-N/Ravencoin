@@ -39,7 +39,8 @@ static int column_alignments[] = {
         Qt::AlignLeft|Qt::AlignVCenter, /* type */
         Qt::AlignLeft|Qt::AlignVCenter, /* address */
         Qt::AlignRight|Qt::AlignVCenter,  /* amount */
-        Qt::AlignLeft|Qt::AlignVCenter /* assetName */
+        Qt::AlignLeft|Qt::AlignVCenter, /* assetName */
+        Qt::AlignLeft|Qt::AlignVCenter /* from */
     };
 
 // Comparison operator for sort/binary search of model tx list
@@ -251,7 +252,7 @@ TransactionTableModel::TransactionTableModel(const PlatformStyle *_platformStyle
         fProcessingQueuedTransactions(false),
         platformStyle(_platformStyle)
 {
-    columns << QString() << QString() << tr("Date") << tr("Type") << tr("Label") << tr("Amount") << tr("Asset");
+    columns << QString() << QString() << tr("Date") << tr("Type") << tr("Label") << tr("Amount") << tr("Asset") << tr("From");
 
     priv->refreshWallet();
 
@@ -391,6 +392,8 @@ QString TransactionTableModel::formatTxType(const TransactionRecord *wtx) const
         return tr("Assets Received");
     case TransactionRecord::TransferTo:
         return tr("Assets Sent");
+    case TransactionRecord::AssetFee:
+        return tr("Fee for assets");
     case TransactionRecord::Swap:
         return tr("Atomic Swap");
     case TransactionRecord::SwapExecute:
@@ -458,6 +461,14 @@ QString TransactionTableModel::formatTxToAddress(const TransactionRecord *wtx, b
     }
 }
 
+QString TransactionTableModel::formatTxFrom(const TransactionRecord *wtx) const
+{
+    if (wtx->fromAddress.empty())
+        return QString();
+    const QString label = walletModel->getAddressTableModel()->labelForAddress(QString::fromStdString(wtx->fromAddress));
+    return label.isEmpty() ? QString::fromStdString(wtx->fromAddress) : label;
+}
+
 QVariant TransactionTableModel::addressColor(const TransactionRecord *wtx) const
 {
     // Show addresses without label in a less visible color
@@ -472,6 +483,7 @@ QVariant TransactionTableModel::addressColor(const TransactionRecord *wtx) const
             return COLOR_BAREADDRESS;
         } break;
     case TransactionRecord::SendToSelf:
+    case TransactionRecord::AssetFee:
         return COLOR_BAREADDRESS;
     default:
         break;
@@ -580,6 +592,7 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
         case AssetName:
             return QString::fromStdString(rec->assetName);
         case Amount: return {};
+        case From: return {};
         } // no default case, so the compiler can warn about missing cases
         assert(false);
     case Qt::DecorationRole:
@@ -604,6 +617,8 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
                return QString::fromStdString(rec->assetName);
             else
                return QString(RavenUnits::name(walletModel->getOptionsModel()->getDisplayUnit()));
+        case From:
+            return formatTxFrom(rec);
         } // no default case, so the compiler can warn about missing cases
         assert(false);
     case Qt::EditRole:
@@ -623,9 +638,13 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
             return qint64(rec->credit + rec->debit);
         case AssetName:
             return QString::fromStdString(rec->assetName);
+        case From:
+            return formatTxFrom(rec);
         } // no default case, so the compiler can warn about missing cases
         assert(false);
     case Qt::ToolTipRole:
+        if (column == From && !rec->fromAddress.empty())
+            return QString::fromStdString(rec->fromAddress);
         return formatTooltip(rec);
     case Qt::TextAlignmentRole:
         return column_alignments[index.column()];
@@ -718,6 +737,12 @@ QVariant TransactionTableModel::data(const QModelIndex &index, int role) const
                assetName.append(QString(RavenUnits::name(walletModel->getOptionsModel()->getDisplayUnit())));
             return assetName;
         }
+    case IsAssetRole:
+        return rec->isAsset();
+    case NamedAmountRole:
+        if (rec->isAsset())
+            return formatTxAmount(rec, false, RavenUnits::separatorAlways) + " " + QString::fromStdString(rec->assetName);
+        return RavenUnits::formatWithUnit(walletModel->getOptionsModel()->getDisplayUnit(), rec->credit + rec->debit, true);
     case StatusRole:
         return rec->status.status;
     }
@@ -753,6 +778,8 @@ QVariant TransactionTableModel::headerData(int section, Qt::Orientation orientat
                 return tr("Amount removed from or added to balance.");
             case AssetName:
                 return tr("The asset (or RVN) removed or added to balance.");
+            case From:
+                return tr("The addresses that sent it, as far as they can be told. Don't send anything back to them: they may belong to a service.");
             }
         }
     }

@@ -15,6 +15,7 @@
 #include "wallet/wallet.h"
 #include "core_io.h"
 
+#include <algorithm>
 #include <stdint.h>
 
 
@@ -119,7 +120,12 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
             // Payment to self
             CAmount nChange = wtx.GetChange();
 
-            parts.append(TransactionRecord(hash, nTime, TransactionRecord::SendToSelf, "",
+            // Where assets moved, this is what it cost; the assets have their own records
+            bool fAssets = false;
+            for (const CTxOut& txout : wtx.tx->vout)
+                fAssets |= txout.scriptPubKey.IsAssetScript() || txout.scriptPubKey.IsNullAssetTxDataScript() || txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript();
+
+            parts.append(TransactionRecord(hash, nTime, fAssets ? TransactionRecord::AssetFee : TransactionRecord::SendToSelf, "",
                             -(nDebit - nChange), nCredit - nChange));
             parts.last().involvesWatchAddress = involvesWatchAddress;   // maybe pass to TransactionRecord as constructor argument
         }
@@ -307,7 +313,65 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
     }
     /** RVN END */
 
+    // Where it came from
+    std::string strFrom;
+    bool fFrom = false;
+    for (TransactionRecord& record : parts) {
+        if (record.type != RecvWithAddress && record.type != RecvFromOther && record.type != TransferFrom)
+            continue;
+        if (!fFrom) {
+            fFrom = true;
+            bool fUnknown;
+            for (const std::string& address : sourceAddresses(wallet, wtx, fUnknown))
+                strFrom += (strFrom.empty() ? "" : ", ") + address;
+            if (fUnknown && !strFrom.empty())
+                strFrom += ", ...";
+        }
+        record.fromAddress = strFrom;
+    }
+
     return parts;
+}
+
+bool TransactionRecord::isAsset() const
+{
+    return assetName != "RVN" && type != Swap && type != SwapExecute;
+}
+
+std::vector<std::string> TransactionRecord::sourceAddresses(const CWallet *wallet, const CWalletTx &wtx, bool &fUnknown)
+{
+    std::vector<std::string> addresses;
+    fUnknown = false;
+    for (const CTxIn& txin : wtx.tx->vin)
+    {
+        CTxDestination address;
+        auto previous = wallet->mapWallet.find(txin.prevout.hash);
+        if (previous != wallet->mapWallet.end()) {
+            if (txin.prevout.n >= previous->second.tx->vout.size() ||
+                !ExtractDestination(previous->second.tx->vout[txin.prevout.n].scriptPubKey, address))
+                address = CNoDestination();
+        } else {
+            // The output that is spent isn't known, but an input of the usual kind ends with the public key of the address
+            opcodetype opcode;
+            std::vector<unsigned char> vSignature, vKey;
+            CScript::const_iterator pc = txin.scriptSig.begin();
+            if (txin.scriptSig.GetOp(pc, opcode, vSignature) && txin.scriptSig.GetOp(pc, opcode, vKey) && pc == txin.scriptSig.end()
+                && vSignature.size() > 8 && vSignature[0] == 0x30) {
+                const CPubKey key(vKey);
+                if (key.IsFullyValid())
+                    address = key.GetID();
+            }
+        }
+
+        if (!IsValidDestination(address)) {
+            fUnknown = true;
+            continue;
+        }
+        const std::string encoded = EncodeDestination(address);
+        if (std::find(addresses.begin(), addresses.end(), encoded) == addresses.end())
+            addresses.push_back(encoded);
+    }
+    return addresses;
 }
 
 bool TransactionRecord::isSwapTransaction(const CWallet *wallet, const CWalletTx &wtx, QList<TransactionRecord> &txRecords, const CAmount& nCredit, const CAmount& nDebit, const CAmount& nNet)
