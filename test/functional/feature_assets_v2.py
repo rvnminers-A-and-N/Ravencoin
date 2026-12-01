@@ -246,7 +246,13 @@ class AssetsV2Test(AssetsV2MetadataTest):
         hashlock = self.build([(COIN, a)])
         early_tag = self.build([(0, typed(3, self.hash_a, "#KYC", 1))])
         self.digest_before = self.digest()
+        # accepted by the old reading (non-standard), refused by the new one: it must not stay in the mempool
+        old = self.token("OLD")
+        odd = n0.sendrawtransaction(self.build([(0, asset_script(b"\x61" * 25, transfer_data("OLD", COIN))),
+                                                (0, asset_script(k, transfer_data("OLD", old["amount"] - COIN)))], [old]))
         self.in_block([hashlock, early_tag])
+        assert odd not in n0.getrawmempool()
+        n0.abandontransaction(odd)
         assert_equal(n0.getbestblockhash(), n2.getbestblockhash())
         assert_equal(self.status(n0), "active")  # for the next block
         self.activation_height = n0.getblockcount() + 1
