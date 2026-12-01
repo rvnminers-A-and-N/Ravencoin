@@ -169,9 +169,9 @@ with amount 0 is not an output anybody has. Nodes with `-addressindex` need no r
 
 | Test | What |
 |---|---|
-| `src/test/assets/assets_v2_tests.cpp` | Vectors ADDR, PREFIX, ENV, VERIFIER, ACT; that the features' files hold the same vectors as the joint text and all are run; the base rules; forms by state; old coins; pairs of features |
+| `src/test/assets/assets_v2_tests.cpp` | Vectors ADDR, PREFIX, ENV, VERIFIER, ACT; that the features' files hold the same vectors as the joint text and all are run; the base rules; forms by state; old coins; wrapped witness spends; pairs of features |
 | `p2ah_tests`, `assets_v2_record_tests`, `mineable_tests`, `asset_p2sh_tests` | The features' own, with the remaining vectors |
-| `test/functional/feature_assets_v2.py` | Before, at and after the boundary with all forms; each pair; a block by block walk back and 60 blocks deep, compared with a node that only went forward; restart, `-checklevel`, `-reindex-chainstate`, `-reindex`; peers; an upgrade after activation. With `RVN_OLD_RAVEND` set to a v4.8.0 `ravend`, against the real one |
+| `test/functional/feature_assets_v2.py` | Before, at and after the boundary with all forms; each pair; a block by block walk back and 60 blocks deep, compared with a node that only went forward; restart, `-checklevel`, `-reindex-chainstate`, `-reindex`; a process that ends between any two writes of a flush (`-dbcrashratio`, `-assetcrashratio`); peers; an upgrade after activation. With `RVN_OLD_RAVEND` set to a v4.8.0 `ravend`, against the real one |
 | The features' functional tests | Unchanged in substance |
 
 `-checklevel=4` runs over the blocks with everything but tags: v4.8.0 itself stops at a block with a tag.

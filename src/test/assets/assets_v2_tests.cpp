@@ -18,6 +18,7 @@
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <policy/policy.h>
+#include <random.h>
 #include <keystore.h>
 #include <script/interpreter.h>
 #include <script/sign.h>
@@ -819,6 +820,180 @@ BOOST_AUTO_TEST_CASE(burn_holder)
     for (const std::string& other : {"&ACME", "ACME!", "ACME#1", "#KYC", "ACME~CHAN"})
         BOOST_CHECK(!AssetBurnFromOutput(CTxOut(0, Transfer(holder, other)), name, amount));
     SelectParams(CBaseChainParams::MAIN);
+}
+
+namespace {
+//! CScript::IsAssetScript of v4.8.0
+bool OldIsAssetScript(const CScript& script, int& nType, bool& fIsOwner, int& nStartingIndex)
+{
+    if (script.size() > 31) {
+        if (script[25] == OP_RVN_ASSET) {
+            int index = -1;
+            if (script[27] == RVN_R) {
+                if (script[28] == RVN_V)
+                    if (script[29] == RVN_N)
+                        index = 30;
+            } else {
+                if (script[28] == RVN_R)
+                    if (script[29] == RVN_V)
+                        if (script[30] == RVN_N)
+                            index = 31;
+            }
+            if (index > 0) {
+                nStartingIndex = index + 1;
+                if (script[index] == RVN_T) {
+                    nType = TX_TRANSFER_ASSET;
+                    return true;
+                } else if (script[index] == RVN_Q && script.size() > 39) {
+                    nType = TX_NEW_ASSET;
+                    fIsOwner = false;
+                    return true;
+                } else if (script[index] == RVN_O) {
+                    nType = TX_NEW_ASSET;
+                    fIsOwner = true;
+                    return true;
+                } else if (script[index] == RVN_R) {
+                    nType = TX_REISSUE_ASSET;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
+//! Every parser of the new forms on bytes that are almost right, and the reading of v4.8.0 for what comes before
+BOOST_AUTO_TEST_CASE(parsers_on_mutated_bytes)
+{
+    SelectParams(CBaseChainParams::MAIN);
+    std::vector<std::vector<unsigned char> > seeds;
+    for (const auto& item : AllVectors()) {
+        const UniValue& input = item.second.second["input"];
+        for (const std::string& key : {"script", "preimage", "data", "payload"})
+            if (input.isObject() && input.exists(key) && input[key].isStr() && IsHex(input[key].get_str()))
+                seeds.push_back(ParseHex(input[key].get_str()));
+    }
+    for (const CScript& base : {BaseK(), BaseS(), BaseA()})
+        for (const CScript& script : {Transfer(base, "ACME"), IssueV2(base, "ACME", COIN), IssueV2(base, "ACME#1", COIN, true),
+                                      UpdateV2(base, "ACME", AssetUpdateOperation::METADATA, 0), UpdateV2(base, "ACME", AssetUpdateOperation::REMINT, COIN)})
+            seeds.emplace_back(script.begin(), script.end());
+    CMineableAsset registration;
+    registration.strName = "&ACME";
+    registration.nTotal = 1000 * COIN;
+    registration.nPerBlock = 100 * COIN;
+    registration.nInterval = 1;
+    const CScript registrationScript = registration.RegistrationScript();
+    seeds.emplace_back(registrationScript.begin(), registrationScript.end());
+    CScript verifier;
+    CNullAssetTxVerifierString(std::string(80, 'A')).ConstructTransaction(verifier);
+    seeds.emplace_back(verifier.begin(), verifier.end());
+    BOOST_CHECK(seeds.size() > 100);
+
+    FastRandomContext random(true);
+    const unsigned char SPECIAL[] = {0x00, 0x01, 0x14, 0x15, 0x21, 0x4b, 0x4c, 0x4d, 0x4e, 0x50, 0x52, 0x51, 0x6a, 0x72, 0x75, 0x76, 0x77, 0x7f, 0x80, 0x87, 0x88, 0xa9, 0xac, 0xc0, 0xfd, 0xff};
+    int nAccepted = 0, nAssets = 0;
+    for (const auto& seed : seeds) {
+        for (int n = 0; n < 400; n++) {
+            std::vector<unsigned char> bytes = seed;
+            for (int changes = random.randrange(4); changes > 0 && !bytes.empty(); changes--) {
+                const size_t pos = random.randrange(bytes.size());
+                const unsigned char value = random.randbool() ? SPECIAL[random.randrange(sizeof(SPECIAL))] : (unsigned char)random.randbits(8);
+                switch (random.randrange(5)) {
+                case 0: bytes[pos] = value; break;
+                case 1: bytes[pos] ^= 1 << random.randrange(8); break;
+                case 2: bytes.insert(bytes.begin() + pos, value); break;
+                case 3: bytes.erase(bytes.begin() + pos); break;
+                case 4: bytes.resize(pos); break;
+                }
+            }
+            const CScript script(bytes.begin(), bytes.end());
+
+            // Before: v4.8.0's reading, for every script there is
+            int nType = -1, nOldType = -1, nStart = -1, nOldStart = -1, nScriptType;
+            bool fOwner = false, fOldOwner = false;
+            const bool fOld = OldIsAssetScript(script, nOldType, fOldOwner, nOldStart);
+            BOOST_CHECK_EQUAL(script.IsAssetScript(nType, nScriptType, fOwner, nStart, false), fOld);
+            if (fOld)
+                BOOST_CHECK(nType == nOldType && nStart == nOldStart && fOwner == fOldOwner);
+            // What isn't of a new form is read the same way after
+            if (!script.HasAssetV2Form()) {
+                BOOST_CHECK_EQUAL(script.IsAssetScript(nType, nScriptType, fOwner, nStart, true), fOld);
+                if (fOld)
+                    BOOST_CHECK(nType == nOldType && nStart == nOldStart && fOwner == fOldOwner);
+            }
+
+            // After: whatever passes is the one encoding of what it decodes to
+            std::string strReject, strName, strAddress;
+            CAmount nAmount;
+            const bool fValid = CheckAssetV2Output(CTxOut(0, script), strReject);
+            BOOST_CHECK_EQUAL(fValid, strReject.empty());
+            int nBaseType;
+            size_t nBaseSize;
+            if (fValid && script.GetAssetBase(nBaseType, nBaseSize) && (nBaseType != TX_PUBKEYHASH || script.HasAssetV2Letter())) {
+                nAccepted++;
+                BOOST_CHECK(script.IsAssetScript(nType, nScriptType, fOwner, nStart, true) && nScriptType == nBaseType);
+                CAssetOutputEntry data;
+                BOOST_CHECK(GetAssetData(script, data, true));
+                BOOST_CHECK(GetScriptForDestination(data.destination) == CScript(script.begin(), script.begin() + nBaseSize));
+                CNewAsset issue;
+                CReissueAsset update;
+                CScript again(script.begin(), script.begin() + nBaseSize);
+                if (script[nStart - 1] == RVN_ISSUE_V2) {
+                    BOOST_CHECK(IssueV2FromScript(script, issue, strReject));
+                    issue.ConstructTransaction(again);
+                    BOOST_CHECK(again == script);
+                } else if (script[nStart - 1] == RVN_UPDATE_V2) {
+                    BOOST_CHECK(UpdateV2FromScript(script, update, strReject));
+                    update.ConstructTransaction(again);
+                    BOOST_CHECK(again == script);
+                }
+            }
+
+            // Nothing here may throw or read past the end (run it with the sanitizers)
+            nAssets += script.IsAnyAssetScript();
+            GetAssetInfoFromScript(script, strName, nAmount, true);
+            GetAssetInfoFromScript(script, strName, nAmount, false);
+            IsUnspendableAssetV2(script);
+            script.IsUnspendable();
+            OutputNeedsAssetsV2(CTxOut(0, script));
+            uint160 hash;
+            GetAssetAddressIndexType(CTxOut(0, script), true, hash, strName, nAmount);
+            CTxDestination dest;
+            ExtractDestination(script, dest, true);
+            ExtractDestination(script, dest, false);
+            CNullAssetTxData nullData;
+            AnyAssetNullDataFromScript(script, nullData, strAddress, true);
+            CNullAssetTxVerifierString text;
+            AssetNullVerifierDataFromScript(script, text, true);
+            AssetNullVerifierDataFromScript(script, text, false);
+            CMineableAsset mineable;
+            if (MineableRegistrationFromScript(script, mineable))
+                BOOST_CHECK(mineable.RegistrationScript() == script);
+            IsMineableTransferScript(script, true);
+            AssetBurnFromOutput(CTxOut(0, script), strName, nAmount);
+            CAssetAuthPreimage preimage;
+            if (AssetAuthPreimageStrictFromRaw(bytes, preimage, strReject)) {
+                CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
+                ss << preimage;
+                BOOST_CHECK(std::vector<unsigned char>(ss.begin(), ss.end()) == bytes);
+            }
+            CNewAsset issue;
+            CReissueAsset update;
+            if (DecodeIssueV2(bytes, issue, strReject))
+                BOOST_CHECK(EncodeIssueV2(issue) == bytes);
+            if (DecodeUpdateV2(bytes, update, strReject))
+                BOOST_CHECK(EncodeUpdateV2(update) == bytes);
+            CMutableTransaction mtx;
+            mtx.vin.emplace_back(COutPoint(uint256S("01"), 0), script);
+            mtx.vout.emplace_back(0, script);
+            for (const bool fActive : {false, true}) {
+                CValidationState state;
+                ContextualCheckAssetForm(CTransaction(mtx), state, fActive, false, true);
+            }
+        }
+    }
+    BOOST_CHECK(nAccepted > 1000 && nAssets > nAccepted);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

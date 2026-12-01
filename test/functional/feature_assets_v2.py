@@ -786,7 +786,8 @@ class AssetsV2Test(AssetsV2MetadataTest):
         n0, n1, n2 = self.nodes
         self.log.info("A node that stops in the middle of a flush comes back to the same state")
         final, tip = self.digest(), n0.getbestblockhash()
-        fork = n0.getblockhash(n0.getblockcount() - 25)
+        fork_height = n0.getblockcount() - 25
+        fork = n0.getblockhash(fork_height)
         mocktime = "-mocktime=%d" % self.mocktime
         crashes, tries, places = 0, 0, set()
         while len(places) < 3 and tries < 25:
@@ -813,6 +814,8 @@ class AssetsV2Test(AssetsV2MetadataTest):
                 places.add([x for x in log if "Simulating a crash" in x][-1].split(" ", 2)[-1].split("Simulating")[-1].strip())
             # without the option it repairs itself: replay, or a rebuild of the chain state
             self.start_node(1, self.extra_args[1] + [mocktime])
+            # (v4.8.0's ActivateBestChain isn't for two threads: not before the rebuild is through)
+            wait_until(lambda: n1.getblockcount() >= fork_height - 1, err_msg="rebuild", timeout=240)
             n1.reconsiderblock(fork)
             wait_until(lambda: n1.getbestblockhash() == tip, err_msg="tip after a crash", timeout=240)
             assert_equal(self.digest(n1), final)

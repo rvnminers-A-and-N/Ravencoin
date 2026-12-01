@@ -283,11 +283,10 @@ On the implementation branch:
   path, mutated signature).
 - `make check` and the existing asset functional tests.
 
-Not done yet: a reorg back across the activation height in a functional
-test, a sync test against a v4.8.0 binary (the functional test uses a
-node whose deployment never starts as a stand-in), a P2SH-P2WSH asset
-spend, and a main net scan for existing legacy-form outputs whose prefix
-is not P2PKH.
+The reorg back across the activation, the real v4.8.0 node and the wrapped
+witness spends are in the combined tests ([assets-v2.md](assets-v2.md)). Open:
+a main net scan for existing legacy-form outputs whose prefix is not
+P2PKH.
 
 ## Reference implementation
 
