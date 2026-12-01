@@ -783,8 +783,8 @@ static bool MineableReplay(const CBlockIndex* pfrom)
 /**
  * The asset database must have a record for every schedule and no other for an "&" name. A record without a schedule
  * is left by a version that disconnected the registration without knowing it, or by a crash between two writes: erase
- * it. A schedule without a record means that a version without assets_v2 connected the registration; its checks were
- * not made and the asset is missing, so the chain state has to be rebuilt.
+ * it. A schedule without a record, or with the record of another block, means that a version without assets_v2
+ * connected the registration; its checks were not made, so the chain state has to be rebuilt.
  */
 static bool MineableCheckAssetRecords()
 {
@@ -801,10 +801,13 @@ static bool MineableCheckAssetRecords()
         if (!passetsdb->EraseAssetData(strName))
             return false;
     }
-    const std::set<std::string> setNames(vNames.begin(), vNames.end());
-    for (const auto& item : mineableRegistry.mapSchedules)
-        if (!setNames.count(item.first))
+    for (const auto& item : mineableRegistry.mapSchedules) {
+        CNewAsset asset;
+        int nHeight = 0;
+        uint256 hash;
+        if (!passetsdb->ReadAssetData(item.first, asset, nHeight, hash) || hash != item.second.registrationBlock)
             return error("%s: %s was registered in a block connected by a version without assets_v2", __func__, item.first);
+    }
     return true;
 }
 
