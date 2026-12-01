@@ -212,6 +212,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "cancelsnapshotrequest", 1, "block_height"},
     { "distributereward", 1, "snapshot_height"},
     { "distributereward", 3, "gross_distribution_amount"},
+    { "distributereward", 6, "dry_run"},
     { "canceldistribution", 1, "snapshot_height"},
     { "canceldistribution", 3, "gross_distribution_amount"},
     { "getdistributestatus", 1, "snapshot_height"},

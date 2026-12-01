@@ -121,6 +121,9 @@ public:
     /** A message channel was subscribed to or unsubscribed from. Called like NotifyMessageChanged. */
     boost::signals2::signal<void (const std::string& channel, bool fSubscribed)> NotifyMessageChannelChanged;
 
+    /** A snapshot or a reward distribution was added, removed or changed. Called like NotifyMessageChanged. */
+    boost::signals2::signal<void ()> NotifyRewardsChanged;
+
     /** Banlist did change. */
     boost::signals2::signal<void (void)> BannedListChanged;
 };

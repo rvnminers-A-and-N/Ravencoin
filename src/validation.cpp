@@ -3377,6 +3377,8 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
                        assetEntry.assetName.c_str(), pindexNew->nHeight);
                 }
             }
+            if (!assetsToSnapshot.empty())
+                uiInterface.NotifyRewardsChanged();
         }
         else {
             LogPrint(BCLog::REWARDS, "ConnectTip: Failed to load payable Snapshot Requests at height %d!\n", pindexNew->nHeight);

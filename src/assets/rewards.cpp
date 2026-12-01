@@ -7,6 +7,7 @@
 #include <validation.h>
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
+#include <boost/algorithm/string/trim.hpp>
 #include <chainparams.h>
 #include <univalue/include/univalue.h>
 #include <core_io.h>
@@ -17,6 +18,8 @@
 #include <utilmoneystr.h>
 #include "assets/rewards.h"
 #include "assetsnapshotdb.h"
+#include "rpc/protocol.h"
+#include "ui_interface.h"
 #include "wallet/wallet.h"
 
 std::map<uint256, CRewardSnapshot> mapRewardSnapshots;
@@ -33,6 +36,7 @@ static void SetRewardStatus(const uint256& hash, int nStatus)
         return;
     it->second.nStatus = nStatus;
     pDistributeSnapshotDb->OverrideDistributeSnapshot(hash, it->second);
+    uiInterface.NotifyRewardsChanged();
 }
 
 bool AddDistributeRewardSnapshot(CRewardSnapshot& p_rewardSnapshot, const CRewardPayer& p_payer)
@@ -47,6 +51,7 @@ bool AddDistributeRewardSnapshot(CRewardSnapshot& p_rewardSnapshot, const CRewar
     if (!pDistributeSnapshotDb->WriteDistributePayer(hash, p_payer) || !pDistributeSnapshotDb->AddDistributeSnapshot(hash, p_rewardSnapshot))
         return false;
     mapRewardSnapshots[hash] = p_rewardSnapshot;
+    uiInterface.NotifyRewardsChanged();
 
     return true;
 }
@@ -57,7 +62,9 @@ bool CancelDistributeRewardSnapshot(const uint256& hash)
     if (!pDistributeSnapshotDb->RetrieveDistributeSnapshotRequest(hash, stored) || stored.nStatus == CRewardSnapshot::COMPLETE)
         return false;
     mapRewardSnapshots.erase(hash);
-    return pDistributeSnapshotDb->RemoveDistributeSnapshotRequest(hash);
+    const bool fRemoved = pDistributeSnapshotDb->RemoveDistributeSnapshotRequest(hash);
+    uiInterface.NotifyRewardsChanged();
+    return fRemoved;
 }
 
 void LoadDistributeRewardSnapshots()
@@ -72,6 +79,20 @@ void LoadDistributeRewardSnapshots()
         if (item.second.nStatus != CRewardSnapshot::COMPLETE && pDistributeSnapshotDb->ReadDistributePayer(item.first, payer))
             mapRewardSnapshots.insert(item);
     }
+}
+
+//! The addresses that get nothing
+static std::set<std::string> GetExceptionAddresses(const CRewardSnapshot& snapshot)
+{
+    std::vector<std::string> vAddresses;
+    boost::split(vAddresses, snapshot.strExceptionAddresses, boost::is_any_of(ADDRESS_COMMA_DELIMITER));
+    std::set<std::string> setAddresses;
+    for (std::string& address : vAddresses) {
+        // "a, b" excluded " b", which nobody holds, and paid b
+        boost::trim(address);
+        setAddresses.insert(address);
+    }
+    return setAddresses;
 }
 
 bool GenerateDistributionList(const CRewardSnapshot& p_rewardSnapshot, std::vector<OwnerAndAmount>& vecDistributionList)
@@ -141,8 +162,7 @@ bool GenerateDistributionList(const CRewardSnapshot& p_rewardSnapshot, std::vect
              p_rewardSnapshot.strOwnershipAsset.c_str(), ownershipAsset.units, tgtUnitDivisor);
 
     //  Remove exception addresses & amounts from the list
-    std::set<std::string> exceptionAddressSet;
-    boost::split(exceptionAddressSet, p_rewardSnapshot.strExceptionAddresses, boost::is_any_of(ADDRESS_COMMA_DELIMITER));
+    const std::set<std::string> exceptionAddressSet = GetExceptionAddresses(p_rewardSnapshot);
 
     std::set<OwnerAndAmount> nonExceptionOwnerships;
     CAmount totalAmtOwned = 0;
@@ -201,11 +221,195 @@ bool GenerateDistributionList(const CRewardSnapshot& p_rewardSnapshot, std::vect
             vecDistributionList.push_back(OwnerAndAmount(ownership.address, rewardAmt));
     }
 
-    CAmount change = totalAmtOwned - totalSentAsRewards;
+    CAmount change = p_rewardSnapshot.nDistributionAmount - totalSentAsRewards;
     if (change > 0) {
         LogPrint(BCLog::REWARDS, "%s: Found change amount of %u\n", __func__, change);
     }
 
+    return true;
+}
+
+int GetRewardHeight(int nSnapshotHeight)
+{
+    return nSnapshotHeight + gArgs.GetArg("-minrewardheight", MINIMUM_REWARDS_PAYOUT_HEIGHT);
+}
+
+static bool CheckSnapshotDatabases(std::pair<int, std::string>& error)
+{
+    if (!fAssetIndex)
+        error = std::make_pair(RPC_INVALID_REQUEST, std::string("The asset index is off. Restart with -assetindex, this will require a reindex"));
+    else if (!passets)
+        error = std::make_pair(RPC_DATABASE_ERROR, std::string("Asset cache not setup. Please restart wallet to try again"));
+    else if (!passetsdb)
+        error = std::make_pair(RPC_DATABASE_ERROR, std::string("Assets database is not setup. Please restart wallet to try again"));
+    else if (!pAssetSnapshotDb)
+        error = std::make_pair(RPC_DATABASE_ERROR, std::string("Asset Snapshot database is not setup. Please restart wallet to try again"));
+    else if (!pSnapshotRequestDb)
+        error = std::make_pair(RPC_DATABASE_ERROR, std::string("Snapshot Request database is not setup. Please restart wallet to try again"));
+    else if (!pDistributeSnapshotDb)
+        error = std::make_pair(RPC_DATABASE_ERROR, std::string("Distribution database is not setup. Please restart wallet to try again"));
+    else
+        return true;
+    return false;
+}
+
+//! Whether snapshots can be taken of an asset with this name, and rewards paid with it
+static bool IsSnapshotAsset(const std::string& name, const std::string& argument, std::pair<int, std::string>& error)
+{
+    AssetType type;
+    if (!IsAssetNameValid(name, type)) {
+        error = std::make_pair(RPC_INVALID_PARAMETER, strprintf("Invalid %s: Please use a valid asset name", argument));
+        return false;
+    }
+    if (type == AssetType::UNIQUE || type == AssetType::OWNER || type == AssetType::MSGCHANNEL) {
+        error = std::make_pair(RPC_INVALID_PARAMETER, strprintf("Invalid %s: OWNER, UNQIUE, MSGCHANNEL assets are not allowed for this call", argument));
+        return false;
+    }
+    return true;
+}
+
+bool RequestSnapshot(const std::string& name, int nHeight, std::pair<int, std::string>& error)
+{
+    LOCK(cs_main);
+    if (!IsSnapshotAsset(name, "asset_name", error) || !CheckSnapshotDatabases(error))
+        return false;
+
+    CNewAsset asset;
+    if (!GetCurrentAssetCache()->GetAssetMetaDataIfExists(name, asset)) {
+        error = std::make_pair(RPC_INVALID_PARAMETER, std::string("Invalid asset_name: asset does not exist."));
+        return false;
+    }
+    if (nHeight <= chainActive.Height()) {
+        error = std::make_pair(RPC_INVALID_PARAMETER, std::string("Invalid block_height: block height should be greater than current active chain height"));
+        return false;
+    }
+    if (!pSnapshotRequestDb->ScheduleSnapshot(name, nHeight)) {
+        error = std::make_pair(RPC_MISC_ERROR, std::string("Failed to add requested snapshot to database"));
+        return false;
+    }
+    uiInterface.NotifyRewardsChanged();
+    return true;
+}
+
+bool CancelSnapshotRequest(const std::string& name, int nHeight, std::pair<int, std::string>& error)
+{
+    LOCK(cs_main);
+    if (!CheckSnapshotDatabases(error))
+        return false;
+    if (!pSnapshotRequestDb->RemoveSnapshotRequest(name, nHeight)) {
+        error = std::make_pair(RPC_MISC_ERROR, std::string("Failed to remove specified snapshot request"));
+        return false;
+    }
+    uiInterface.NotifyRewardsChanged();
+    return true;
+}
+
+bool ListSnapshots(std::vector<CSnapshotInfo>& vSnapshots, std::pair<int, std::string>& error)
+{
+    LOCK(cs_main);
+    vSnapshots.clear();
+    if (!CheckSnapshotDatabases(error))
+        return false;
+
+    std::set<CSnapshotRequestDBEntry> setRequests;
+    if (!pSnapshotRequestDb->RetrieveSnapshotRequestsForHeight("", 0, setRequests)) {
+        error = std::make_pair(RPC_DATABASE_ERROR, std::string("Failed to read the snapshot requests"));
+        return false;
+    }
+    for (const CSnapshotRequestDBEntry& request : setRequests) {
+        CSnapshotInfo info;
+        info.strName = request.assetName;
+        info.nHeight = request.heightForSnapshot;
+        // A block that was disconnected may have left a snapshot behind; it is taken again
+        if (request.heightForSnapshot > chainActive.Height())
+            info.state = CSnapshotInfo::PENDING;
+        else
+            info.state = pAssetSnapshotDb->ContainsOwnershipSnapshot(request.assetName, request.heightForSnapshot) ? CSnapshotInfo::TAKEN : CSnapshotInfo::MISSED;
+        vSnapshots.push_back(info);
+    }
+    return true;
+}
+
+bool GetSnapshotHolders(const std::string& name, int nHeight, std::vector<OwnerAndAmount>& vHolders, std::pair<int, std::string>& error)
+{
+    vHolders.clear();
+    if (!CheckSnapshotDatabases(error))
+        return false;
+
+    CAssetSnapshotDBEntry entry;
+    if (!pAssetSnapshotDb->RetrieveOwnershipSnapshot(name, nHeight, entry)) {
+        error = std::make_pair(RPC_INVALID_REQUEST, std::string("There is no snapshot of this asset at this height"));
+        return false;
+    }
+    for (const auto& item : entry.ownersAndAmounts)
+        vHolders.emplace_back(item.first, item.second);
+    return true;
+}
+
+bool ListRewardDistributions(std::vector<CRewardInfo>& vDistributions, std::pair<int, std::string>& error)
+{
+    LOCK(cs_main);
+    vDistributions.clear();
+    if (!CheckSnapshotDatabases(error))
+        return false;
+
+    std::map<uint256, CRewardSnapshot> mapStored;
+    pDistributeSnapshotDb->LoadAllDistributeSnapshot(mapStored);
+    for (const auto& item : mapStored) {
+        CRewardInfo info;
+        info.hash = item.first;
+        info.snapshot = item.second;
+        info.fActive = mapRewardSnapshots.count(item.first) > 0;
+        pDistributeSnapshotDb->ReadDistributePayer(item.first, info.payer);
+        uint256 txid;
+        for (int i = 0; pDistributeSnapshotDb->GetDistributeTransaction(item.first, i, txid); i++) {
+            int nDepth = 0;
+#ifdef ENABLE_WALLET
+            for (CWallet* pwallet : vpwallets) {
+                LOCK(pwallet->cs_wallet);
+                const CWalletTx* wtx = pwallet->GetWalletTx(txid);
+                if (wtx)
+                    nDepth = wtx->GetDepthInMainChain();
+            }
+#endif
+            info.vTransactions.push_back(std::make_pair(txid, nDepth));
+        }
+        vDistributions.push_back(info);
+    }
+    return true;
+}
+
+bool PreviewRewardDistribution(const CRewardSnapshot& snapshot, CRewardPreview& preview, std::pair<int, std::string>& error)
+{
+    LOCK(cs_main);
+    preview = CRewardPreview();
+
+    std::vector<OwnerAndAmount> vHolders;
+    if (!GetSnapshotHolders(snapshot.strOwnershipAsset, snapshot.nHeight, vHolders, error))
+        return false;
+    if (!GenerateDistributionList(snapshot, preview.vPayments)) {
+        error = std::make_pair(RPC_INVALID_REQUEST, std::string("There is nobody to pay: all holders are excluded, or the asset doesn't exist"));
+        return false;
+    }
+
+    std::map<std::string, CAmount> mapHoldings;
+    const std::set<std::string> setExceptions = GetExceptionAddresses(snapshot);
+    for (const OwnerAndAmount& holder : vHolders) {
+        mapHoldings[holder.address] = holder.amount;
+        if (setExceptions.count(holder.address) || GetParams().IsBurnAddress(holder.address))
+            preview.nExcluded++;
+    }
+    for (const std::string& address : setExceptions) {
+        if (!address.empty() && !mapHoldings.count(address))
+            preview.vUnknown.push_back(address);
+    }
+    preview.nHolders = vHolders.size();
+    for (const OwnerAndAmount& payment : preview.vPayments) {
+        preview.vHoldings.push_back(mapHoldings[payment.address]);
+        preview.nTotal += payment.amount;
+    }
+    preview.nRemainder = snapshot.nDistributionAmount - preview.nTotal;
+    preview.nTransactions = ((int)preview.vPayments.size() + MAX_PAYMENTS_PER_TRANSACTION - 1) / MAX_PAYMENTS_PER_TRANSACTION;
     return true;
 }
 
@@ -315,137 +519,228 @@ void DistributeRewardSnapshot(CWallet * p_wallet, const CRewardSnapshot& p_rewar
     mapRewardSnapshots.erase(hash);
 }
 
-bool BuildTransaction(
-        CWallet * const p_walletPtr, const CRewardSnapshot& p_rewardSnapshot,
-        const std::vector<OwnerAndAmount> & p_pendingPayments,const int& start,
-        std::string& change_address, uint256& retTxid)
+//! What a wallet has of an asset and can spend
+static CAmount GetWalletAssetBalance(CWallet* pwallet, const std::string& name)
 {
-    int expectedCount = 0;
-    int actualCount = 0;
-    CValidationState state;
+    std::map<std::string, std::vector<COutput> > mapOutputs;
+    pwallet->AvailableAssets(mapOutputs, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0);
 
-    int stop = start + MAX_PAYMENTS_PER_TRANSACTION;
-    auto rewardSnapshotHash = p_rewardSnapshot.GetHash();
+    CAmount nBalance = 0;
+    for (const COutput& out : mapOutputs[name]) {
+        CAssetOutputEntry data;
+        if (GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data))
+            nBalance += data.nAmount;
+    }
+    return nBalance;
+}
 
-    LogPrint(BCLog::REWARDS, "Generating transactions for payments...\n");
+//! Creates the transaction that pays the payments from start on, as many as fit. On failure it sets the status of the distribution.
+static bool CreateRewardTransaction(
+        CWallet* const p_walletPtr, const CRewardSnapshot& p_rewardSnapshot,
+        const std::vector<OwnerAndAmount>& p_pendingPayments, const int& start, const std::string& change_address,
+        CWalletTx& wtx, CReserveKey& reservekey, CAmount& nFeeRequired, int& nFailStatus, std::string& strError)
+{
+    const int stop = std::min((int)p_pendingPayments.size(), start + MAX_PAYMENTS_PER_TRANSACTION);
+    CAmount totalPaymentAmt = 0;
+    for (int i = start; i < stop; i++)
+        totalPaymentAmt += p_pendingPayments[i].amount;
 
     //  Transfer the specified amount of the asset from the source to the target
     CCoinControl ctrl;
     ctrl.destChange = DecodeDestination(change_address);
     ctrl.assetDestChange = DecodeDestination(change_address);
-    std::shared_ptr<CWalletTx> txnPtr = std::make_shared<CWalletTx>();
-    std::shared_ptr<CReserveKey> reserveKeyPtr = std::make_shared<CReserveKey>(p_walletPtr);
-    std::shared_ptr<UniValue> batchResult = std::make_shared<UniValue>(UniValue::VOBJ);
-    CAmount nFeeRequired = 0;
-    CAmount totalPaymentAmt = 0;
-
 
     //  Handle payouts using RVN differently from those using an asset
     if (p_rewardSnapshot.strDistributionAsset == "RVN") {
-        // Check amount
-        CAmount curBalance = p_walletPtr->GetBalance();
-
-        if (p_walletPtr->GetBroadcastTransactions() && !g_connman) {
-            SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::NETWORK_ERROR);
-            LogPrint(BCLog::REWARDS, "Error: Peer-to-peer functionality missing or disabled\n");
-            return false;
-        }
-
         std::vector<CRecipient> vDestinations;
-
-        //  This should (due to external logic) only include pending payments
-        for (int i = start; i < (int)p_pendingPayments.size() && i < stop; i++) {
-            expectedCount++;
-
+        for (int i = start; i < stop; i++) {
             // Parse Raven address (already validated during ownership snapshot creation)
-            CTxDestination dest = DecodeDestination(p_pendingPayments[i].address);
-            CScript scriptPubKey = GetScriptForDestination(dest);
-            CRecipient recipient = {scriptPubKey, p_pendingPayments[i].amount, false};
-            vDestinations.emplace_back(recipient);
-
-            totalPaymentAmt += p_pendingPayments[i].amount;
-            actualCount++;
+            vDestinations.push_back({GetScriptForDestination(DecodeDestination(p_pendingPayments[i].address)), p_pendingPayments[i].amount, false});
         }
 
         //  Verify funds
+        const CAmount curBalance = p_walletPtr->GetBalance();
         if (totalPaymentAmt > curBalance) {
-            SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::LOW_FUNDS);
-            LogPrint(BCLog::REWARDS, "Insufficient funds: total payment %lld > available balance %lld\n",
-                     totalPaymentAmt, curBalance);
+            nFailStatus = CRewardSnapshot::LOW_FUNDS;
+            strError = strprintf("Insufficient funds: total payment %s > available balance %s", FormatMoney(totalPaymentAmt), FormatMoney(curBalance));
             return false;
         }
 
-        // Create and send the transaction
-        std::string strError;
         int nChangePosRet = -1;
-
-        if (!p_walletPtr->CreateTransaction(vDestinations, *txnPtr.get(), *reserveKeyPtr.get(), nFeeRequired, nChangePosRet, strError, ctrl)) {
+        if (!p_walletPtr->CreateTransaction(vDestinations, wtx, reservekey, nFeeRequired, nChangePosRet, strError, ctrl)) {
             if (totalPaymentAmt + nFeeRequired > curBalance) {
-                SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::NOT_ENOUGH_FEE);
+                nFailStatus = CRewardSnapshot::NOT_ENOUGH_FEE;
                 strError = strprintf("Error: This transaction requires a transaction fee of at least %s",
                                      FormatMoney(nFeeRequired));
             } else {
-                SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::FAILED_CREATE_TRANSACTION);
+                nFailStatus = CRewardSnapshot::FAILED_CREATE_TRANSACTION;
             }
-
-            LogPrint(BCLog::REWARDS, "%s\n", strError.c_str());
             return false;
         }
-
-        // Written to the wallet together with the transaction, see FindRewardTransaction()
-        txnPtr->mapValue[REWARD_MAP_KEY] = RewardMapValue(rewardSnapshotHash, start / MAX_PAYMENTS_PER_TRANSACTION);
-        if (!p_walletPtr->CommitTransaction(*txnPtr.get(), *reserveKeyPtr.get(), g_connman.get(), state)) {
-            SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::FAILED_COMMIT_TRANSACTION);
-            LogPrint(BCLog::REWARDS, "%s\n", state.GetRejectReason());
-            return false;
-        }
-    }
-    else {
-        std::pair<int, std::string> error;
-        std::vector< std::pair<CAssetTransfer, std::string> > vDestinations;
-        CAmount nTotalAssetAmount = 0;
-
-        // Get the total amount of distribution assets this wallet has
-        CAmount totalAssetBalance = 0;
-        GetMyAssetBalance(p_rewardSnapshot.strDistributionAsset, totalAssetBalance, 0);
-
-        //  This should (due to external logic) only include pending payments
-        for (int i = start; i < (int)p_pendingPayments.size() && i < stop; i++) {
-            expectedCount++;
-
-            vDestinations.emplace_back(std::make_pair(
-                    CAssetTransfer(p_rewardSnapshot.strDistributionAsset, p_pendingPayments[i].amount, DecodeAssetData(""), 0), p_pendingPayments[i].address));
-
-            nTotalAssetAmount += p_pendingPayments[i].amount;
-            actualCount++;
-        }
-
-        if (nTotalAssetAmount > totalAssetBalance) {
-            SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::LOW_REWARDS);
-            LogPrint(BCLog::REWARDS, "Insufficient asset funds: total payment %lld > available balance %lld\n",
-                     nTotalAssetAmount, totalAssetBalance);
-            return false;
-        }
-
-        // Create the Transaction (this also verifies dest address)
-        if (!CreateTransferAssetTransaction(p_walletPtr, ctrl, vDestinations, "", error, *txnPtr.get(), *reserveKeyPtr.get(), nFeeRequired)) {
-            SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::FAILED_CREATE_TRANSACTION);
-            LogPrint(BCLog::REWARDS, "Failed to create transfer asset transaction: %s\n", error.second.c_str());
-            return false;
-        }
-
-        // Written to the wallet together with the transaction, see FindRewardTransaction()
-        txnPtr->mapValue[REWARD_MAP_KEY] = RewardMapValue(rewardSnapshotHash, start / MAX_PAYMENTS_PER_TRANSACTION);
-        if (!p_walletPtr->CommitTransaction(*txnPtr.get(), *reserveKeyPtr.get(), g_connman.get(), state)) {
-            SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::FAILED_COMMIT_TRANSACTION);
-            LogPrint(BCLog::REWARDS, "%s\n", state.GetRejectReason());
-            return false;
-        }
+        return true;
     }
 
-    retTxid = txnPtr->GetHash();
+    std::vector< std::pair<CAssetTransfer, std::string> > vDestinations;
+    for (int i = start; i < stop; i++) {
+        vDestinations.emplace_back(std::make_pair(
+                CAssetTransfer(p_rewardSnapshot.strDistributionAsset, p_pendingPayments[i].amount, DecodeAssetData(""), 0), p_pendingPayments[i].address));
+    }
+
+    const CAmount totalAssetBalance = GetWalletAssetBalance(p_walletPtr, p_rewardSnapshot.strDistributionAsset);
+    if (totalPaymentAmt > totalAssetBalance) {
+        nFailStatus = CRewardSnapshot::LOW_REWARDS;
+        strError = strprintf("Insufficient asset funds: total payment %s > available balance %s", FormatMoney(totalPaymentAmt), FormatMoney(totalAssetBalance));
+        return false;
+    }
+
+    // Create the Transaction (this also verifies dest address)
+    std::pair<int, std::string> error;
+    if (!CreateTransferAssetTransaction(p_walletPtr, ctrl, vDestinations, "", error, wtx, reservekey, nFeeRequired)) {
+        nFailStatus = CRewardSnapshot::FAILED_CREATE_TRANSACTION;
+        strError = error.second;
+        return false;
+    }
+    return true;
+}
+
+bool BuildTransaction(
+        CWallet * const p_walletPtr, const CRewardSnapshot& p_rewardSnapshot,
+        const std::vector<OwnerAndAmount> & p_pendingPayments,const int& start,
+        std::string& change_address, uint256& retTxid)
+{
+    const uint256 rewardSnapshotHash = p_rewardSnapshot.GetHash();
+
+    LogPrint(BCLog::REWARDS, "Generating transactions for payments...\n");
+
+    if (p_rewardSnapshot.strDistributionAsset == "RVN" && p_walletPtr->GetBroadcastTransactions() && !g_connman) {
+        SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::NETWORK_ERROR);
+        LogPrint(BCLog::REWARDS, "Error: Peer-to-peer functionality missing or disabled\n");
+        return false;
+    }
+
+    CWalletTx wtx;
+    CReserveKey reservekey(p_walletPtr);
+    CAmount nFeeRequired = 0;
+    int nFailStatus = CRewardSnapshot::REWARD_ERROR;
+    std::string strError;
+    if (!CreateRewardTransaction(p_walletPtr, p_rewardSnapshot, p_pendingPayments, start, change_address, wtx, reservekey, nFeeRequired, nFailStatus, strError)) {
+        SetRewardStatus(rewardSnapshotHash, nFailStatus);
+        LogPrint(BCLog::REWARDS, "%s\n", strError);
+        return false;
+    }
+
+    // Written to the wallet together with the transaction, see FindRewardTransaction()
+    wtx.mapValue[REWARD_MAP_KEY] = RewardMapValue(rewardSnapshotHash, start / MAX_PAYMENTS_PER_TRANSACTION);
+    CValidationState state;
+    if (!p_walletPtr->CommitTransaction(wtx, reservekey, g_connman.get(), state)) {
+        SetRewardStatus(rewardSnapshotHash, CRewardSnapshot::FAILED_COMMIT_TRANSACTION);
+        LogPrint(BCLog::REWARDS, "%s\n", state.GetRejectReason());
+        return false;
+    }
+
+    retTxid = wtx.GetHash();
     LogPrint(BCLog::REWARDS, "Transaction generation succeeded : %s\n", retTxid.GetHex());
 
+    return true;
+}
+
+bool CheckRewardDistribution(CWallet* pwallet, const CRewardSnapshot& snapshot, const std::string& strChangeAddress, std::pair<int, std::string>& error)
+{
+    LOCK2(cs_main, pwallet->cs_wallet);
+
+    if (!strChangeAddress.empty() && !IsValidDestinationString(strChangeAddress)) {
+        error = std::make_pair(RPC_INVALID_PARAMETER, std::string("Invalid change address: Use a valid RVN address"));
+        return false;
+    }
+
+    if (!IsSnapshotAsset(snapshot.strOwnershipAsset, "asset_name", error))
+        return false;
+
+    if ((int)snapshot.nHeight > chainActive.Height()) {
+        error = std::make_pair(RPC_INVALID_PARAMETER, std::string("Invalid snapshot_height: block height should be less than or equal to the current active chain height"));
+        return false;
+    }
+
+    if (snapshot.strDistributionAsset != "RVN") {
+        if (!IsSnapshotAsset(snapshot.strDistributionAsset, "distribution_asset_name", error))
+            return false;
+        if (GetWalletAssetBalance(pwallet, snapshot.strDistributionAsset + OWNER_TAG) <= 0) {
+            error = std::make_pair(RPC_INVALID_REQUEST, std::string("Wallet doesn't have the ownership token(!) for the distribution asset"));
+            return false;
+        }
+    }
+
+    if (chainActive.Height() < GetRewardHeight(snapshot.nHeight)) {
+        error = std::make_pair(RPC_INVALID_REQUEST, strprintf(
+                "For security of the rewards payout, it is recommended to wait until chain is %d blocks ahead of the snapshot height. You can change this with the -minrewardheight option.", GetRewardHeight(0)));
+        return false;
+    }
+
+    if (!CheckSnapshotDatabases(error))
+        return false;
+
+    CNewAsset asset;
+    if (!passets->GetAssetMetaDataIfExists(snapshot.strOwnershipAsset, asset)) {
+        error = std::make_pair(RPC_INVALID_REQUEST, std::string("The asset hasn't been created: ") + snapshot.strOwnershipAsset);
+        return false;
+    }
+
+    if (!pSnapshotRequestDb->ContainsSnapshotRequest(snapshot.strOwnershipAsset, snapshot.nHeight)) {
+        error = std::make_pair(RPC_INVALID_REQUEST, std::string("Snapshot request not found"));
+        return false;
+    }
+    return true;
+}
+
+bool EstimateRewardFee(CWallet* pwallet, const CRewardSnapshot& snapshot, const std::string& strChangeAddress, CAmount& nFee, std::pair<int, std::string>& error)
+{
+    LOCK2(cs_main, pwallet->cs_wallet);
+
+    CRewardPreview preview;
+    if (!PreviewRewardDistribution(snapshot, preview, error))
+        return false;
+
+    // All payments have to be covered, not only those of the first transaction
+    const bool fCoins = snapshot.strDistributionAsset == "RVN";
+    const CAmount nAvailable = fCoins ? pwallet->GetBalance() : GetWalletAssetBalance(pwallet, snapshot.strDistributionAsset);
+    if (preview.nTotal > nAvailable) {
+        error = std::make_pair(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("Insufficient funds: the payments are %s, the available balance is %s", FormatMoney(preview.nTotal), FormatMoney(nAvailable)));
+        return false;
+    }
+
+    CWalletTx wtx;
+    CReserveKey reservekey(pwallet);
+    CAmount nFirstFee = 0;
+    int nFailStatus;
+    std::string strError;
+    if (!CreateRewardTransaction(pwallet, snapshot, preview.vPayments, 0, strChangeAddress, wtx, reservekey, nFirstFee, nFailStatus, strError)) {
+        error = std::make_pair(RPC_WALLET_ERROR, strError);
+        return false;
+    }
+
+    const size_t nFirst = std::min<size_t>(preview.vPayments.size(), MAX_PAYMENTS_PER_TRANSACTION);
+    nFee = nFirst == preview.vPayments.size() ? nFirstFee : nFirstFee / (CAmount)nFirst * (CAmount)preview.vPayments.size();
+    if (fCoins && preview.nTotal + nFee > nAvailable) {
+        error = std::make_pair(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("Insufficient funds: the payments are %s, the fee is about %s, the available balance is %s", FormatMoney(preview.nTotal), FormatMoney(nFee), FormatMoney(nAvailable)));
+        return false;
+    }
+    return true;
+}
+
+bool StartRewardDistribution(CWallet* pwallet, CRewardSnapshot& snapshot, const std::string& strChangeAddress, std::pair<int, std::string>& error)
+{
+    LOCK2(cs_main, pwallet->cs_wallet);
+
+    if (!CheckRewardDistribution(pwallet, snapshot, strChangeAddress, error))
+        return false;
+
+    if (!AddDistributeRewardSnapshot(snapshot, CRewardPayer(pwallet->GetName(), strChangeAddress))) {
+        error = std::make_pair(RPC_INVALID_REQUEST, std::string("Distribution of reward has already be created. You must remove the distribution before creating another one"));
+        return false;
+    }
+
+    // Trigger the distribution
+    DistributeRewardSnapshot(pwallet, snapshot);
     return true;
 }
 

@@ -14,6 +14,8 @@
 #include <map>
 #include <unordered_map>
 #include <list>
+#include <utility>
+#include <vector>
 
 
 class CRewardSnapshot;
@@ -177,7 +179,68 @@ bool CancelDistributeRewardSnapshot(const uint256& hash);
 //! Continues with the distributions that were under way when the node was stopped
 void LoadDistributeRewardSnapshots();
 
+//! The height from which on the rewards of a snapshot can be distributed, see -minrewardheight
+int GetRewardHeight(int nSnapshotHeight);
+
+/** A snapshot that was requested */
+struct CSnapshotInfo
+{
+    enum State {
+        PENDING, //!< the block is still to come
+        TAKEN,
+        MISSED   //!< the block has come, but nobody held the asset or the snapshot wasn't taken
+    };
+
+    std::string strName;
+    int nHeight = 0;
+    State state = PENDING;
+};
+
+/**
+ * The functions below are what the RPCs and the GUI share. They take the locks that they need. On failure they return
+ * false and set the error, with the code that the RPC returns.
+ */
+bool RequestSnapshot(const std::string& name, int nHeight, std::pair<int, std::string>& error);
+bool CancelSnapshotRequest(const std::string& name, int nHeight, std::pair<int, std::string>& error);
+bool ListSnapshots(std::vector<CSnapshotInfo>& vSnapshots, std::pair<int, std::string>& error);
+//! The holders of an asset at a snapshot, and what they held
+bool GetSnapshotHolders(const std::string& name, int nHeight, std::vector<OwnerAndAmount>& vHolders, std::pair<int, std::string>& error);
+
+/** A distribution that was asked for, and how far it is */
+struct CRewardInfo
+{
+    uint256 hash;
+    CRewardSnapshot snapshot;
+    CRewardPayer payer;
+    bool fActive = false;                 //!< goes on with the next block; not if an older version left it behind
+    std::vector<std::pair<uint256, int> > vTransactions; //!< what was sent, and its confirmations (-1 conflicted)
+};
+
+bool ListRewardDistributions(std::vector<CRewardInfo>& vDistributions, std::pair<int, std::string>& error);
+
+/** What a distribution would pay */
+struct CRewardPreview
+{
+    std::vector<OwnerAndAmount> vPayments; //!< exactly what is sent, in this order
+    std::vector<CAmount> vHoldings;        //!< what each of them holds
+    size_t nHolders = 0;                   //!< addresses in the snapshot
+    size_t nExcluded = 0;                  //!< excluded or burn addresses
+    std::vector<std::string> vUnknown;     //!< exceptions that hold nothing
+    CAmount nTotal = 0;                    //!< sum of the payments
+    CAmount nRemainder = 0;                //!< what stays, because shares are rounded down
+    int nTransactions = 0;
+};
+
+bool PreviewRewardDistribution(const CRewardSnapshot& snapshot, CRewardPreview& preview, std::pair<int, std::string>& error);
+
 #ifdef ENABLE_WALLET
+//! Whether this distribution may be started with this wallet
+bool CheckRewardDistribution(CWallet* pwallet, const CRewardSnapshot& snapshot, const std::string& strChangeAddress, std::pair<int, std::string>& error);
+//! Creates, but doesn't send, the first transaction. The fee of the others is estimated from it. The wallet must be unlocked.
+bool EstimateRewardFee(CWallet* pwallet, const CRewardSnapshot& snapshot, const std::string& strChangeAddress, CAmount& nFee, std::pair<int, std::string>& error);
+//! Starts a distribution and sends what can be sent. The wallet must be unlocked.
+bool StartRewardDistribution(CWallet* pwallet, CRewardSnapshot& snapshot, const std::string& strChangeAddress, std::pair<int, std::string>& error);
+
 void DistributeRewardSnapshot(CWallet * p_wallet, const CRewardSnapshot& p_rewardSnapshot);
 
 bool BuildTransaction(

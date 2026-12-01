@@ -97,38 +97,13 @@ UniValue requestsnapshot(const JSONRPCRequest& request) {
     std::string asset_name = request.params[0].get_str();
     int block_height = request.params[1].get_int();
 
-    AssetType ownershipAssetType;
+    std::pair<int, std::string> error;
+    if (!RequestSnapshot(asset_name, block_height, error))
+        throw JSONRPCError(error.first, error.second);
 
-    if (!IsAssetNameValid(asset_name, ownershipAssetType))
-        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid asset_name: Please use a valid asset name"));
-
-    if (ownershipAssetType == AssetType::UNIQUE || ownershipAssetType == AssetType::OWNER || ownershipAssetType == AssetType::MSGCHANNEL)
-        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid asset_name: OWNER, UNQIUE, MSGCHANNEL assets are not allowed for this call"));
-
-    auto currentActiveAssetCache = GetCurrentAssetCache();
-    if (!currentActiveAssetCache)
-        return "_Couldn't get current asset cache.";
-    CNewAsset asset;
-    if (!currentActiveAssetCache->GetAssetMetaDataIfExists(asset_name, asset))
-        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid asset_name: asset does not exist."));
-
-    if (block_height <= chainActive.Height()) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid block_height: block height should be greater than current active chain height"));
-    }
-
-    if (!pSnapshotRequestDb)
-        throw JSONRPCError(RPC_DATABASE_ERROR, std::string("Snapshot Request database is not setup. Please restart wallet to try again"));
-
-    //  Build our snapshot request record for scheduling
-    if (pSnapshotRequestDb->ScheduleSnapshot(asset_name, block_height)) {
-        UniValue obj(UniValue::VOBJ);
-
-        obj.push_back(Pair("request_status", "Added"));
-
-        return obj;
-    }
-
-    throw JSONRPCError(RPC_MISC_ERROR, std::string("Failed to add requested snapshot to database"));
+    UniValue obj(UniValue::VOBJ);
+    obj.push_back(Pair("request_status", "Added"));
+    return obj;
 }
 
 UniValue getsnapshotrequest(const JSONRPCRequest& request) {
@@ -266,29 +241,19 @@ UniValue cancelsnapshotrequest(const JSONRPCRequest& request) {
     std::string asset_name = request.params[0].get_str();
     int block_height = request.params[1].get_int();
 
-    if (!pSnapshotRequestDb)
-        throw JSONRPCError(RPC_DATABASE_ERROR, std::string("Snapshot Request database is not setup. Please restart wallet to try again"));
+    std::pair<int, std::string> error;
+    if (!CancelSnapshotRequest(asset_name, block_height, error))
+        throw JSONRPCError(error.first, error.second);
 
-    //  Retrieve the specified reward
-    if (pSnapshotRequestDb->RemoveSnapshotRequest(asset_name, block_height)) {
-        UniValue obj(UniValue::VOBJ);
-
-        obj.push_back(Pair("request_status", "Removed"));
-
-        return obj;
-    }
-    else {
-        LogPrint(BCLog::REWARDS, "Failed to cancel specified snapshot request for asset '%s' at height %d!\n",
-            asset_name.c_str(), block_height);
-    }
-
-    throw JSONRPCError(RPC_MISC_ERROR, std::string("Failed to remove specified snapshot request"));
+    UniValue obj(UniValue::VOBJ);
+    obj.push_back(Pair("request_status", "Removed"));
+    return obj;
 }
 
 UniValue distributereward(const JSONRPCRequest& request) {
-    if (request.fHelp || request.params.size() < 4)
+    if (request.fHelp || request.params.size() < 4 || request.params.size() > 7)
         throw std::runtime_error(
-                "distributereward \"asset_name\" snapshot_height \"distribution_asset_name\" gross_distribution_amount ( \"exception_addresses\" ) (\"change_address\") (\"dry_run\")\n"
+                "distributereward \"asset_name\" snapshot_height \"distribution_asset_name\" gross_distribution_amount ( \"exception_addresses\" ) ( \"change_address\" ) ( dry_run )\n"
                 "\nSplits the specified amount of the distribution asset to all owners of asset_name that are not in the optional exclusion_addresses\n"
 
                 "\nArguments:\n"
@@ -298,7 +263,20 @@ UniValue distributereward(const JSONRPCRequest& request) {
                 "4. \"gross_distribution_amount\"  (number, required) The amount of the distribution asset that will be split amongst all owners\n"
                 "5. \"exception_addresses\"        (string, optional) Ownership addresses that should be excluded\n"
                 "6. \"change_address\"             (string, optional) If the rewards can't be fully distributed. The change will be sent to this address\n"
+                "7. \"dry_run\"                    (boolean, optional, default=false) Only show what would be paid, nothing is sent or stored\n"
 
+                "\nResult (with dry_run):\n"
+                "{\n"
+                "  \"payments\": [                (array) Exactly what would be paid\n"
+                "    { \"address\": \"address\", \"holds\": n, \"amount\": n }, ...\n"
+                "  ],\n"
+                "  \"holders\": n,                (number) Addresses in the snapshot\n"
+                "  \"excluded\": n,               (number) Excluded and burn addresses\n"
+                "  \"unknown_exceptions\": [...], (array) Exception addresses that hold nothing\n"
+                "  \"total\": n,                  (number) Sum of the payments\n"
+                "  \"remainder\": n,              (number) What would not be paid, because the shares are rounded down\n"
+                "  \"transactions\": n            (number) The number of transactions\n"
+                "}\n"
                 "\nResult:\n"
                 "{\n"
                 "  error_txn_gen_failed: (string),\n"
@@ -339,7 +317,9 @@ UniValue distributereward(const JSONRPCRequest& request) {
     ObserveSafeMode();
     LOCK2(cs_main, walletPtr->cs_wallet);
 
-    EnsureWalletIsUnlocked(walletPtr);
+    const bool dry_run = !request.params[6].isNull() && request.params[6].get_bool();
+    if (!dry_run)
+        EnsureWalletIsUnlocked(walletPtr);
 
     //  Extract parameters
     std::string asset_name(request.params[0].get_str());
@@ -347,74 +327,45 @@ UniValue distributereward(const JSONRPCRequest& request) {
     std::string distribution_asset_name(request.params[2].get_str());
     CAmount distribution_amount = AmountFromValue(request.params[3], (distribution_asset_name == "RVN"));
     std::string exception_addresses;
-    if (request.params.size() > 4) {
+    if (!request.params[4].isNull())
         exception_addresses = request.params[4].get_str();
 
-        //LogPrint(BCLog::REWARDS, "Excluding \"%s\"\n", exception_addresses.c_str());
-    }
-
     std::string change_address = "";
-    if (request.params.size() > 5) {
+    if (!request.params[5].isNull())
         change_address = request.params[5].get_str();
-        if (!change_address.empty() && !IsValidDestinationString(change_address))
-            throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid change address: Use a valid RVN address"));
-    }
-
-    AssetType ownershipAssetType;
-    AssetType distributionAssetType;
-
-    if (!IsAssetNameValid(asset_name, ownershipAssetType))
-        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid asset_name: Please use a valid asset name"));
-
-    if (ownershipAssetType == AssetType::UNIQUE || ownershipAssetType == AssetType::OWNER || ownershipAssetType == AssetType::MSGCHANNEL)
-        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid asset_name: OWNER, UNQIUE, MSGCHANNEL assets are not allowed for this call"));
-
-    if (snapshot_height > chainActive.Height()) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid snapshot_height: block height should be less than or equal to the current active chain height"));
-    }
-
-    if (distribution_asset_name != "RVN") {
-        if (!IsAssetNameValid(distribution_asset_name, distributionAssetType))
-            throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid distribution_asset_name: Please use a valid asset name"));
-
-        if (distributionAssetType == AssetType::UNIQUE || distributionAssetType == AssetType::OWNER || distributionAssetType == AssetType::MSGCHANNEL)
-            throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid distribution_asset_name: OWNER, UNQIUE, MSGCHANNEL assets are not allowed for this call"));
-
-        std::pair<int, std::string> errorPair;
-        if (!VerifyWalletHasAsset(distribution_asset_name + OWNER_TAG, errorPair))
-            throw JSONRPCError(RPC_INVALID_REQUEST, std::string("Wallet doesn't have the ownership token(!) for the distribution asset"));
-    }
-
-    const int64_t min_reward_height = gArgs.GetArg("-minrewardheight", MINIMUM_REWARDS_PAYOUT_HEIGHT);
-    if (chainActive.Height() - snapshot_height < min_reward_height) {
-        throw JSONRPCError(RPC_INVALID_REQUEST, strprintf(
-                "For security of the rewards payout, it is recommended to wait until chain is %d blocks ahead of the snapshot height. You can change this with the -minrewardheight option.", min_reward_height));
-    }
-
-    if (!passets)
-        throw JSONRPCError(RPC_DATABASE_ERROR, std::string("Asset cache not setup. Please restart wallet to try again"));
-
-    CNewAsset assetMetaData;
-    if (!passets->GetAssetMetaDataIfExists(asset_name, assetMetaData))
-        throw JSONRPCError(RPC_INVALID_REQUEST, std::string("The asset hasn't been created: ") + asset_name);
-
-    if (!passetsdb)
-        throw JSONRPCError(RPC_DATABASE_ERROR, std::string("Assets database is not setup. Please restart wallet to try again"));
-    if (!pAssetSnapshotDb)
-        throw JSONRPCError(RPC_DATABASE_ERROR, std::string("Asset Snapshot database is not setup. Please restart wallet to try again"));
-
-    if (!pSnapshotRequestDb)
-        throw JSONRPCError(RPC_DATABASE_ERROR, std::string("Snapshot Request database is not setup. Please restart wallet to try again"));
-
-    if (!pSnapshotRequestDb->ContainsSnapshotRequest(asset_name, snapshot_height))
-        throw JSONRPCError(RPC_INVALID_REQUEST, std::string("Snapshot request not found"));
 
     CRewardSnapshot distribRewardSnapshotData(asset_name, distribution_asset_name, exception_addresses, distribution_amount, snapshot_height);
-    if (!AddDistributeRewardSnapshot(distribRewardSnapshotData, CRewardPayer(walletPtr->GetName(), change_address)))
-        throw JSONRPCError(RPC_INVALID_REQUEST, std::string("Distribution of reward has already be created. You must remove the distribution before creating another one"));
+    std::pair<int, std::string> error;
+    if (dry_run) {
+        CRewardPreview preview;
+        if (!CheckRewardDistribution(walletPtr, distribRewardSnapshotData, change_address, error) ||
+            !PreviewRewardDistribution(distribRewardSnapshotData, preview, error))
+            throw JSONRPCError(error.first, error.second);
 
-    // Trigger the distribution
-    DistributeRewardSnapshot(walletPtr, distribRewardSnapshotData);
+        UniValue payments(UniValue::VARR);
+        for (size_t i = 0; i < preview.vPayments.size(); i++) {
+            UniValue payment(UniValue::VOBJ);
+            payment.push_back(Pair("address", preview.vPayments[i].address));
+            payment.push_back(Pair("holds", ValueFromAmount(preview.vHoldings[i])));
+            payment.push_back(Pair("amount", ValueFromAmount(preview.vPayments[i].amount)));
+            payments.push_back(payment);
+        }
+        UniValue unknown(UniValue::VARR);
+        for (const std::string& address : preview.vUnknown)
+            unknown.push_back(address);
+        UniValue result(UniValue::VOBJ);
+        result.push_back(Pair("payments", payments));
+        result.push_back(Pair("holders", (uint64_t)preview.nHolders));
+        result.push_back(Pair("excluded", (uint64_t)preview.nExcluded));
+        result.push_back(Pair("unknown_exceptions", unknown));
+        result.push_back(Pair("total", ValueFromAmount(preview.nTotal)));
+        result.push_back(Pair("remainder", ValueFromAmount(preview.nRemainder)));
+        result.push_back(Pair("transactions", preview.nTransactions));
+        return result;
+    }
+
+    if (!StartRewardDistribution(walletPtr, distribRewardSnapshotData, change_address, error))
+        throw JSONRPCError(error.first, error.second);
 
     return "Created reward distribution";
 }
@@ -483,6 +434,67 @@ UniValue getdistributestatus(const JSONRPCRequest& request) {
     responseObj.push_back(std::make_pair("Transactions", txids));
 
     return responseObj;
+}
+
+UniValue listdistributions(const JSONRPCRequest& request) {
+    if (request.fHelp || request.params.size() > 0)
+        throw std::runtime_error(
+                "listdistributions\n"
+                "\nLists the reward distributions that were asked for, with what was sent.\n"
+
+                "\nResult:\n"
+                "[\n"
+                "  {\n"
+                "    \"asset_name\": \"name\",              (string) The asset whose holders are paid\n"
+                "    \"snapshot_height\": n,               (number) The height of the snapshot\n"
+                "    \"distribution_asset_name\": \"name\", (string) What is paid\n"
+                "    \"gross_distribution_amount\": n,     (number) The amount that is divided\n"
+                "    \"exception_addresses\": \"list\",     (string) The addresses that get nothing\n"
+                "    \"change_address\": \"address\",       (string) Where the change goes\n"
+                "    \"wallet\": \"name\",                  (string) The wallet that pays\n"
+                "    \"status\": n,                        (number) 1 under way, 2 complete, others: see getdistributestatus\n"
+                "    \"active\": true|false,               (boolean) Whether it goes on with the next block\n"
+                "    \"transactions\": [                   (array) What was sent\n"
+                "      { \"txid\": \"txid\", \"confirmations\": n }, ...\n"
+                "    ]\n"
+                "  }, ...\n"
+                "]\n"
+
+                "\nExamples:\n"
+                + HelpExampleCli("listdistributions", "")
+                + HelpExampleRpc("listdistributions", "")
+        );
+
+    ObserveSafeMode();
+
+    std::vector<CRewardInfo> vDistributions;
+    std::pair<int, std::string> error;
+    if (!ListRewardDistributions(vDistributions, error))
+        throw JSONRPCError(error.first, error.second);
+
+    UniValue result(UniValue::VARR);
+    for (const CRewardInfo& info : vDistributions) {
+        UniValue transactions(UniValue::VARR);
+        for (const auto& item : info.vTransactions) {
+            UniValue transaction(UniValue::VOBJ);
+            transaction.push_back(Pair("txid", item.first.GetHex()));
+            transaction.push_back(Pair("confirmations", item.second));
+            transactions.push_back(transaction);
+        }
+        UniValue obj(UniValue::VOBJ);
+        obj.push_back(Pair("asset_name", info.snapshot.strOwnershipAsset));
+        obj.push_back(Pair("snapshot_height", (int)info.snapshot.nHeight));
+        obj.push_back(Pair("distribution_asset_name", info.snapshot.strDistributionAsset));
+        obj.push_back(Pair("gross_distribution_amount", ValueFromAmount(info.snapshot.nDistributionAmount)));
+        obj.push_back(Pair("exception_addresses", info.snapshot.strExceptionAddresses));
+        obj.push_back(Pair("change_address", info.payer.strChangeAddress));
+        obj.push_back(Pair("wallet", info.payer.strWallet));
+        obj.push_back(Pair("status", info.snapshot.nStatus));
+        obj.push_back(Pair("active", info.fActive));
+        obj.push_back(Pair("transactions", transactions));
+        result.push_back(obj);
+    }
+    return result;
 }
 
 UniValue canceldistribution(const JSONRPCRequest& request) {
@@ -554,8 +566,9 @@ static const CRPCCommand commands[] =
             {   "rewards",      "getsnapshotrequest",         &getsnapshotrequest,         {"asset_name", "block_height"}},
             {   "rewards",      "listsnapshotrequests",         &listsnapshotrequests,         {"asset_name", "block_height"}},
             {   "rewards",      "cancelsnapshotrequest",      &cancelsnapshotrequest,      {"asset_name", "block_height"}},
-            {   "rewards",      "distributereward",           &distributereward,           {"asset_name", "snapshot_height", "distribution_asset_name", "gross_distribution_amount", "exception_addresses", "change_address"}},
+            {   "rewards",      "distributereward",           &distributereward,           {"asset_name", "snapshot_height", "distribution_asset_name", "gross_distribution_amount", "exception_addresses", "change_address", "dry_run"}},
             {   "rewards",      "getdistributestatus",        &getdistributestatus,            {"asset_name", "snapshot_height|block_height", "distribution_asset_name", "gross_distribution_amount", "exception_addresses"}},
+            {   "rewards",      "listdistributions",          &listdistributions,          {}},
             {   "rewards",      "canceldistribution",         &canceldistribution,         {"asset_name", "snapshot_height", "distribution_asset_name", "gross_distribution_amount", "exception_addresses"}}
     #endif
     };

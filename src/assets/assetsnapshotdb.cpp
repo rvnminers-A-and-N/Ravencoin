@@ -130,6 +130,11 @@ bool CAssetSnapshotDB::RetrieveOwnershipSnapshot(
     return succeeded;
 }
 
+bool CAssetSnapshotDB::ContainsOwnershipSnapshot(const std::string & p_assetName, int p_height)
+{
+    return Exists(std::make_pair(SNAPSHOTCHECK_FLAG, std::to_string(p_height) + p_assetName));
+}
+
 bool CAssetSnapshotDB::RemoveOwnershipSnapshot(
     const std::string & p_assetName, int p_height)
 {

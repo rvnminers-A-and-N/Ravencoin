@@ -69,6 +69,9 @@ public:
         const std::string & p_assetName, int p_height,
         CAssetSnapshotDBEntry & p_snapshotEntry);
 
+    //  Whether there is a snapshot, without reading it
+    bool ContainsOwnershipSnapshot(const std::string & p_assetName, int p_height);
+
     //  Remove the asset snapshot at the specified height
     bool RemoveOwnershipSnapshot(
         const std::string & p_assetName, int p_height);

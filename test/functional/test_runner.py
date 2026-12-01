@@ -115,6 +115,7 @@ BASE_SCRIPTS= [
     'p2p_leak.py',
     'feature_versionbits_warning.py',
     'feature_rewards_resume.py',
+    'feature_rewards_preview.py',
     'rpc_spentindex.py',
     'feature_rawassettransactions.py',
     'wallet_importmulti.py',
