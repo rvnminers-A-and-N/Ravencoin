@@ -525,21 +525,34 @@ raven_tx_SOURCES = raven-tx.cpp
 raven_tx_CPPFLAGS = $(AM_CPPFLAGS) $(RAVEN_INCLUDES)
 raven_tx_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 raven_tx_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS)
+raven_tx_LIBTOOLFLAGS = --preserve-dup-deps
 
 if TARGET_WINDOWS
 raven_tx_SOURCES += raven-tx-res.rc
 endif
 
+# The common library needs the asset code of the server library, which needs everything ravend does,
+# the wallet included. They depend on each other, so they are listed more than once.
 raven_tx_LDADD = \
-  $(LIBUNIVALUE) \
   $(LIBRAVEN_COMMON) \
   $(LIBRAVEN_SERVER) \
+  $(LIBRAVEN_WALLET) \
+  $(LIBRAVEN_SERVER) \
+  $(LIBRAVEN_COMMON) \
+  $(LIBRAVEN_WALLET) \
+  $(LIBRAVEN_SERVER) \
+  $(LIBRAVEN_COMMON) \
+  $(LIBUNIVALUE) \
   $(LIBRAVEN_UTIL) \
+  $(LIBRAVEN_ZMQ) \
   $(LIBRAVEN_CONSENSUS) \
   $(LIBRAVEN_CRYPTO) \
+  $(LIBLEVELDB) \
+  $(LIBLEVELDB_SSE42) \
+  $(LIBMEMENV) \
   $(LIBSECP256K1)
 
-raven_tx_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS)
+raven_tx_LDADD += $(BOOST_LIBS) $(BDB_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS) $(EVENT_PTHREADS_LIBS) $(EVENT_LIBS) $(ZMQ_LIBS)
 #
 
 # ravenconsensus library #
