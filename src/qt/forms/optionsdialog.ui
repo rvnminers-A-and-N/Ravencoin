@@ -492,6 +492,48 @@
         </layout>
        </item>
        <item>
+        <widget class="QGroupBox" name="webSites">
+         <property name="title">
+          <string>Web sites</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_WebSites">
+          <item>
+           <widget class="QCheckBox" name="fetchPrice">
+            <property name="toolTip">
+             <string>Show the market price at the top of the window. Without this, it is hidden.</string>
+            </property>
+            <property name="text">
+             <string>Show the market &amp;price, from %1 (at the start, then every 10 seconds)</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QCheckBox" name="checkUpdates">
+            <property name="toolTip">
+             <string>Tell when there is a newer version. Nothing is downloaded or installed.</string>
+            </property>
+            <property name="text">
+             <string>Look for a new &amp;version, at %1 (once, at the start)</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="webSitesLabel">
+            <property name="text">
+             <string>These sites learn your network address, that you use %1 and when. Nothing about your wallet is sent. The proxy above is not used for them. Both also apply on the test networks, and take effect at once.</string>
+            </property>
+            <property name="textFormat">
+             <enum>Qt::PlainText</enum>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <spacer name="verticalSpacer_Network">
          <property name="orientation">
           <enum>Qt::Vertical</enum>

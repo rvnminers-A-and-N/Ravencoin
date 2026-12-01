@@ -223,6 +223,9 @@ public Q_SLOTS:
     void onCurrencyChange(int newIndex);
 
     void getPriceInfo();
+    /** Show the market price and fetch it, or neither */
+    void setPriceShown(bool fShown);
+    void setUpdatesChecked(bool fChecked);
 
     void getLatestVersion();
 

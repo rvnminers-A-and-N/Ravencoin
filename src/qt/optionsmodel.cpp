@@ -103,6 +103,15 @@ void OptionsModel::Init(bool resetSettings)
         settings.setValue("fDarkModeEnabled", false);
     fDarkModeEnabled = settings.value("fDarkModeEnabled", false).toBool();
 
+    // Web sites that the wallet asks
+    if (!settings.contains("fFetchPrice"))
+        settings.setValue("fFetchPrice", true);
+    fFetchPrice = settings.value("fFetchPrice", true).toBool();
+
+    if (!settings.contains("fCheckUpdates"))
+        settings.setValue("fCheckUpdates", true);
+    fCheckUpdates = settings.value("fCheckUpdates", true).toBool();
+
     // These are shared with the core or have a command-line parameter
     // and we want command-line parameters to overwrite the GUI settings.
     //
@@ -301,6 +310,10 @@ QVariant OptionsModel::data(const QModelIndex & index, int role) const
             return fCustomFeeFeatures;
         case DarkModeEnabled:
             return fDarkModeEnabled;
+        case FetchPrice:
+            return fFetchPrice;
+        case CheckUpdates:
+            return fCheckUpdates;
         default:
             return QVariant();
         }
@@ -333,6 +346,20 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
             fToolbarIconsOnly = value.toBool();
             settings.setValue("fToolbarIconsOnly", fToolbarIconsOnly);
             Q_EMIT updateIconsOnlyToolbar(fToolbarIconsOnly);
+            break;
+        case FetchPrice:
+            if (fFetchPrice != value.toBool()) {
+                fFetchPrice = value.toBool();
+                settings.setValue("fFetchPrice", fFetchPrice);
+                Q_EMIT fetchPriceChanged(fFetchPrice);
+            }
+            break;
+        case CheckUpdates:
+            if (fCheckUpdates != value.toBool()) {
+                fCheckUpdates = value.toBool();
+                settings.setValue("fCheckUpdates", fCheckUpdates);
+                Q_EMIT checkUpdatesChanged(fCheckUpdates);
+            }
             break;
         case MapPortUPnP: // core option - can be changed on-the-fly
             settings.setValue("fUseUPnP", value.toBool());

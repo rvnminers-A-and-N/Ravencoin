@@ -52,6 +52,8 @@ public:
         Listen,                 // bool
         CustomFeeFeatures,      // bool
         DarkModeEnabled,        // bool
+        FetchPrice,             // bool
+        CheckUpdates,           // bool
         OptionIDRowCount,
     };
 
@@ -78,6 +80,8 @@ public:
     bool getCoinControlFeatures() const { return fCoinControlFeatures; }
     bool getCustomFeeFeatures() const { return fCustomFeeFeatures; }
     bool getDarkModeEnabled() const { return fDarkModeEnabled; }
+    bool getFetchPrice() const { return fFetchPrice; }
+    bool getCheckUpdates() const { return fCheckUpdates; }
     const QString& getOverriddenByCommandLine() { return strOverriddenByCommandLine; }
 
     /* Restart flag helper */
@@ -99,6 +103,8 @@ private:
     /** RVN START*/
     bool fCustomFeeFeatures;
     bool fDarkModeEnabled;
+    bool fFetchPrice;
+    bool fCheckUpdates;
     /** RVN END*/
     /* settings that were overridden by command-line */
     QString strOverriddenByCommandLine;
@@ -115,6 +121,8 @@ Q_SIGNALS:
     void customFeeFeaturesChanged(bool);
     void hideTrayIconChanged(bool);
     void updateIconsOnlyToolbar(bool);
+    void fetchPriceChanged(bool);
+    void checkUpdatesChanged(bool);
 };
 
 #endif // RAVEN_QT_OPTIONSMODEL_H

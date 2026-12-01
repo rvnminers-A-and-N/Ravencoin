@@ -114,6 +114,10 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
 #endif
 
     ui->unit->setModel(new RavenUnits(this));
+
+    ui->fetchPrice->setText(ui->fetchPrice->text().arg(PRICE_HOST));
+    ui->checkUpdates->setText(ui->checkUpdates->text().arg(RELEASE_HOST));
+    ui->webSitesLabel->setText(ui->webSitesLabel->text().arg(tr(PACKAGE_NAME)));
     QStringList currencyList;
     for(int unitNum = 0; unitNum < CurrencyUnits::count() ; unitNum++) {
         ui->currencyUnitIndex->addItem(QString(CurrencyUnits::CurrencyOptions[unitNum].Header), unitNum);
@@ -202,6 +206,9 @@ void OptionsDialog::setMapper()
     mapper->addMapping(ui->connectSocksTor, OptionsModel::ProxyUseTor);
     mapper->addMapping(ui->proxyIpTor, OptionsModel::ProxyIPTor);
     mapper->addMapping(ui->proxyPortTor, OptionsModel::ProxyPortTor);
+
+    mapper->addMapping(ui->fetchPrice, OptionsModel::FetchPrice);
+    mapper->addMapping(ui->checkUpdates, OptionsModel::CheckUpdates);
 
     /* Window */
 #ifndef Q_OS_MAC

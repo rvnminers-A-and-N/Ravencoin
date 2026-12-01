@@ -816,7 +816,7 @@ void RavenGUI::createToolBars()
                             }
                             this->unitChanged = false;
                             labelCurrentPrice->setText(QString("%1").arg(QString().setNum(next, 'f', this->currentPriceDisplay->Decimals)));
-                            labelCurrentPrice->setToolTip(tr("Brought to you by binance.com"));
+                            labelCurrentPrice->setToolTip(tr("Brought to you by %1").arg(PRICE_HOST));
                         }
                     }
                 }
@@ -829,8 +829,7 @@ void RavenGUI::createToolBars()
         connect(comboRvnUnit, SIGNAL(activated(int)), this, SLOT(currencySelectionChanged(int)));
         // Create the timer
         connect(pricingTimer, SIGNAL(timeout()), this, SLOT(getPriceInfo()));
-        pricingTimer->start(10000);
-        getPriceInfo();
+        setPriceShown(settings.value("fFetchPrice", true).toBool());
         /** RVN END */
 
         // Get the latest Ravencoin release and let the user know if they are using the latest version
@@ -927,7 +926,7 @@ void RavenGUI::createToolBars()
                 }
         );
 
-        getLatestVersion();
+        setUpdatesChecked(settings.value("fCheckUpdates", true).toBool());
     }
 }
 
@@ -992,6 +991,12 @@ void RavenGUI::setClientModel(ClientModel *_clientModel)
 
             // Init the currency display from settings
             this->onCurrencyChange(optionsModel->getDisplayCurrencyIndex());
+
+            // The web sites that are asked
+            if (walletFrame) {
+                connect(optionsModel, SIGNAL(fetchPriceChanged(bool)), this, SLOT(setPriceShown(bool)));
+                connect(optionsModel, SIGNAL(checkUpdatesChanged(bool)), this, SLOT(setUpdatesChecked(bool)));
+            }
 
             // Signal to update toolbar on iconsonly checkbox clicked.
             connect(optionsModel, SIGNAL(updateIconsOnlyToolbar(bool)), this, SLOT(updateIconsOnlyToolbar(bool)));
@@ -1902,8 +1907,8 @@ void RavenGUI::onCurrencyChange(int newIndex)
 {
     qDebug() << "RavenGUI::onPriceUnitChange: " + QString::number(newIndex);
 
-    if(newIndex < 0 || newIndex >= CurrencyUnits::count()){
-        return;
+    if(newIndex < 0 || newIndex >= CurrencyUnits::count() || !comboRvnUnit){
+        return; // without a wallet there is no price
     }
 
     this->unitChanged = true;
@@ -1914,9 +1919,34 @@ void RavenGUI::onCurrencyChange(int newIndex)
     this->getPriceInfo();
 }
 
+void RavenGUI::setPriceShown(bool fShown)
+{
+    labelCurrentMarket->setVisible(fShown);
+    labelCurrentPrice->setVisible(fShown);
+    comboRvnUnit->setVisible(fShown);
+    if (fShown) {
+        pricingTimer->start(10000);
+        getPriceInfo();
+    } else {
+        pricingTimer->stop();
+        labelCurrentPrice->clear();
+    }
+}
+
+void RavenGUI::setUpdatesChecked(bool fChecked)
+{
+    if (fChecked)
+        getLatestVersion();
+    else
+        labelVersionUpdate->hide();
+}
+
 void RavenGUI::getPriceInfo()
 {
-    request->setUrl(QUrl(QString("https://api.binance.com/api/v1/ticker/price?symbol=%1").arg(this->currentPriceDisplay->Ticker)));
+    // The timer is stopped while the price isn't wanted
+    if (!pricingTimer->isActive())
+        return;
+    request->setUrl(QUrl(QString("https://" PRICE_HOST "/api/v1/ticker/price?symbol=%1").arg(this->currentPriceDisplay->Ticker)));
     networkManager->get(*request);
 }
 
@@ -1930,6 +1960,6 @@ void RavenGUI::mnemonic()
 
 void RavenGUI::getLatestVersion()
 {
-    versionRequest->setUrl(QUrl("https://api.github.com/repos/RavenProject/Ravencoin/releases"));
+    versionRequest->setUrl(QUrl("https://" RELEASE_HOST "/repos/RavenProject/Ravencoin/releases"));
     networkVersionManager->get(*versionRequest);
 }
