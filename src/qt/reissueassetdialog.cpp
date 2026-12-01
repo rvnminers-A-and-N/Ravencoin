@@ -69,6 +69,7 @@ ReissueAssetDialog::ReissueAssetDialog(const PlatformStyle *_platformStyle, QWid
     connect(ui->lineEditVerifierString, SIGNAL(textChanged(QString)), this, SLOT(onVerifierStringChanged(QString)));
     this->asset = new CNewAsset();
     asset->SetNull();
+    ui->unitNoteLabel->hide(); // until an asset is chosen
 
     GUIUtil::setupAddressWidget(ui->lineEditCoinControlChange, this);
 
