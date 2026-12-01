@@ -97,7 +97,8 @@ lowest difficulty is not reached with DGW either: it is tied to
 
 - A chance gap of more than 5 minutes is 1 in 90 blocks. It then costs a factor
   of 2 to 8 for one block, not a reset; the mean stays at 62 seconds.
-- In a simulation (200 runs each) of a hash rate that falls to 1 MH/s from the one
+- In a simulation (200 runs each; `devnet_difficulty_simulation_test` repeats it
+  with the code of the node) of a hash rate that falls to 1 MH/s from the one
   of the difficulty, the pace was back after about an hour:
 
   | Fall by | Next block, at most | Ten blocks, median (max) |
@@ -140,6 +141,69 @@ list `time` under `mutable` on devnet.
   `setgenerate` always work.
 - `headerhash`, `mixhash` and `nonce64` in `getblock` have no meaning here, as
   for the blocks before KAWPOW.
+
+## Solo mining, step by step
+
+This is a complete setup on one machine, without a pool and without any outside
+connection: two nodes, `contrib/devnet/solo_stratum.py` (a small stratum server
+over `getblocktemplate`, Python 3 without other packages), and a SHA256d miner.
+It was run like this with sisyphus-miner (commit `16d9a4c9`, CPU), which needed no
+change; any SHA256 miner for stratum v1 should do. `feature_devnet_solo.py` tests the server
+with a miner of its own.
+
+1. Two data directories, `a` and `b`, each with a `raven.conf`. This one is for
+   `a`; in `b`, swap the two addresses.
+
+        devnet=1
+        server=1
+        [devnet]
+        bind=127.0.0.1
+        rpcbind=127.0.0.1
+        rpcallowip=127.0.0.0/8
+        addnode=127.0.0.2
+        connect=0
+        listen=1
+        dnsseed=0
+        discover=0
+        listenonion=0
+        upnp=0
+        bypassdownload=1
+
+   The whole of 127.0.0.0/8 is this machine (on Linux), so both nodes can have the
+   default ports. With real hosts, use their addresses, and leave out `connect=0`.
+   `bypassdownload=1` lets a node without peers give out templates.
+
+2. Start the nodes and get an address for the rewards:
+
+        ravend -datadir=a -daemon
+        ravend -datadir=b -daemon
+        raven-cli -datadir=a getnewaddress
+        raven-cli -datadir=a getpeerinfo
+
+3. Start the server. It reads the RPC cookie of the node, listens on 127.0.0.1
+   only, and stops at once if the node is not on devnet.
+
+        contrib/devnet/solo_stratum.py <address> --cookie=a/devnet1/.cookie --port=3333
+
+4. Start the miner:
+
+        sisyphus-miner --algo sha256d --pool stratum+tcp://127.0.0.1:3333 \
+            --address <address> --worker cpu --threads 2
+
+5. Look at it: `raven-cli -datadir=a getmininginfo`, and the same height on `b` with
+   `-rpcconnect=127.0.0.2`.
+
+The server makes every share a block: its share target is the target of the
+block. It gives each connection its own extranonce, includes the transactions of
+the mempool, allows version rolling with the mask `0x0fffe000`, refuses shares
+with another `ntime`, and sends a new job when the tip, the target or the
+transactions change, at the latest after 30 seconds. "job not found", "stale" and "inconclusive"
+are normal while blocks come faster than a second, as at the start of a chain.
+
+A miner that does not know `mining.set_target` takes the difficulty, which says the same to 9
+digits or more. The first blocks need 0.0000153; a miner that cannot go below
+some difficulty finds fewer blocks at the start, and `generatetoaddress` can make
+those.
 
 ## Deployments
 

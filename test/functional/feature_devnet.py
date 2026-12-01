@@ -107,11 +107,11 @@ def solve(version, previous, root, block_time, bits):
 class DevnetTest(RavenTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
-        self.num_nodes = 6
+        self.networks = ["devnet=1\n"] * 3 + ["regtest=1\n", "testnet=1\n", ""]
+        self.num_nodes = len(self.networks)
 
     def setup_chain(self):
-        networks = ["devnet=1\n"] * 3 + ["regtest=1\n", "testnet=1\n", ""]
-        for i, network in enumerate(networks):
+        for i, network in enumerate(self.networks):
             datadir = os.path.join(self.options.tmpdir, "node%d" % i)
             os.makedirs(datadir)
             # On devnet, the ports come from the section for devnet
@@ -119,7 +119,7 @@ class DevnetTest(RavenTestFramework):
             with open(os.path.join(datadir, CONF), 'w', encoding='utf8') as f:
                 f.write(network + "rpcuser=devnet\nrpcpassword=devnet%d\n" % i)
                 f.write("connect=0\nlisten=1\nbind=127.0.0.1\ndnsseed=0\nupnp=0\nlistenonion=0\n")
-                f.write("port=1\nrpcport=1\n[devnet]\nmaxtipage=1000000000\n" + ports if i < 3 else ports)
+                f.write("port=1\nrpcport=1\n[devnet]\nmaxtipage=1000000000\n" + ports if network.startswith("devnet") else ports)
 
     def setup_network(self):
         self.setup_nodes()
@@ -195,14 +195,18 @@ class DevnetTest(RavenTestFramework):
     def testnet_dir(self):
         return next(d for d in os.listdir(self.nodes[4].datadir) if d.startswith("testnet"))
 
-    def test_mining(self):
-        self.log.info("Mine 110 blocks 90 seconds apart, sync")
+    def mine_mature(self):
+        """Mine 110 blocks 90 seconds apart, all of the lowest difficulty, to node 0"""
         self.script = bytes.fromhex(self.nodes[0].validateaddress(self.nodes[0].getnewaddress())['scriptPubKey'])
         genesis = self.nodes[0].getblock(GENESIS)
         self.headers = [(genesis['time'], int(genesis['bits'], 16))]
         self.tip = GENESIS
         for _ in range(110):
             assert_equal(self.mine(90), None)
+
+    def test_mining(self):
+        self.log.info("Mine 110 blocks 90 seconds apart, sync")
+        self.mine_mature()
         assert_equal(self.headers[-1][1], LIMIT_BITS)
         sync_blocks(self.devnet())
 

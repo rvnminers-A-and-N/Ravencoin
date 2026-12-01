@@ -421,8 +421,6 @@ std::string HelpMessage(HelpMessageMode mode)
         CreateChainParams(CBaseChainParams::REGTEST);
     } else if (bNetwork.fOnTestnet) {
         CreateChainParams(CBaseChainParams::TESTNET);
-    } else if (bNetwork.fOnDevnet) {
-        CreateChainParams(CBaseChainParams::DEVNET);
     } else {
         CreateChainParams(CBaseChainParams::MAIN);
     }

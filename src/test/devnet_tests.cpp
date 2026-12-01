@@ -11,6 +11,7 @@
 #include "hash.h"
 #include "key.h"
 #include "pow.h"
+#include "random.h"
 #include "streams.h"
 #include "util.h"
 #include "validation.h"
@@ -20,6 +21,8 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <set>
 
@@ -130,6 +133,85 @@ bool IsSecret(const std::string &str)
 {
     CRavenSecret secret;
     return secret.SetString(str);
+}
+
+/**
+ * Blocks found at a given hash rate. The time to a block is drawn from the
+ * targets of the difficulty rule itself, which change while the block is late.
+ */
+class Simulation
+{
+private:
+    FastRandomContext rng;
+    FakeChain chain;
+    double now; // seconds since the genesis block
+
+    int64_t Gap(double time) const { return (int64_t) (genesisTime + time) - chain.Tip()->nTime; }
+    uint32_t genesisTime;
+
+public:
+    Simulation() : rng(true), chain(GetParams().GenesisBlock().nTime), now(0), genesisTime(GetParams().GenesisBlock().nTime) {}
+
+    /** Seconds each of the blocks took */
+    std::vector<double> Mine(int count, double hashesPerSecond)
+    {
+        std::vector<double> spacings;
+        const int64_t nDelay = GetParams().GetConsensus().nPowEasingDelay;
+        const int64_t nStep = GetParams().GetConsensus().nPowTargetSpacing;
+        const double start = chain.Tip()->nTime - genesisTime;
+        double last = now > start ? now : start;
+        for (int i = 0; i < count; i++) {
+            // Exponential work, done at the rate the target of the moment allows
+            double work = -std::log((rng.rand32() + 0.5) / 4294967296.0);
+            double time = last;
+            while (true) {
+                const int64_t nGap = Gap(time);
+                const arith_uint256 target = chain.NextTarget(nGap);
+                const double rate = hashesPerSecond * std::ldexp(target.getdouble(), -256);
+                // The target holds until the block is late by one more step
+                const int64_t nUntil = nGap <= nDelay ? nDelay + 1 : nDelay + 1 + ((nGap - nDelay - 1) / nStep + 1) * nStep;
+                const double end = (double) chain.Tip()->nTime + nUntil - genesisTime;
+                if (target >= GetLimit() || time + work / rate < end) {
+                    time += work / rate;
+                    break;
+                }
+                work -= rate * (end - time);
+                time = end;
+            }
+            chain.Add(Gap(time));
+            spacings.push_back(time - last);
+            last = time;
+        }
+        now = last;
+        return spacings;
+    }
+
+    void Rest(double seconds) { now += seconds; }
+
+    static arith_uint256 GetLimit()
+    {
+        arith_uint256 limit;
+        return limit.SetCompact(UintToArith256(GetParams().GetConsensus().powLimit).GetCompact());
+    }
+};
+
+double Sum(const std::vector<double> &values, size_t from, size_t to)
+{
+    double sum = 0;
+    for (size_t i = from; i < to; i++) {
+        sum += values[i];
+    }
+    return sum;
+}
+
+/** Number of blocks before the first 20 whose mean is above 30 seconds */
+size_t FastBlocks(const std::vector<double> &spacings)
+{
+    size_t i = 0;
+    while (i + 20 <= spacings.size() && Sum(spacings, i, i + 20) < 20 * 30) {
+        i++;
+    }
+    return i;
 }
 
 arith_uint256 Limit()
@@ -439,6 +521,70 @@ BOOST_FIXTURE_TEST_SUITE(devnet_tests, BasicTestingSetup)
             chain.Add(1);
         }
         BOOST_CHECK(chain.NextTarget(1) < limit / 100);
+    }
+
+    BOOST_AUTO_TEST_CASE(devnet_difficulty_simulation_test)
+    {
+        // The figures of docs/devnet.md, with some room
+        SelectParams(CBaseChainParams::DEVNET);
+
+        // A steady hash rate gives a block a minute, with few late ones
+        for (double rate : {1e6, 1e9, 1e12}) {
+            Simulation simulation;
+            simulation.Mine(1000, rate);
+            const std::vector<double> spacings = simulation.Mine(5000, rate);
+            const double mean = Sum(spacings, 0, 5000) / 5000;
+            BOOST_CHECK_MESSAGE(mean > 58 && mean < 66, rate << " " << mean);
+            const auto late = std::count_if(spacings.begin(), spacings.end(), [](double s) { return s > 300; });
+            BOOST_CHECK_MESSAGE(late < 5000 / 50, rate << " " << late);
+            BOOST_CHECK(*std::max_element(spacings.begin(), spacings.end()) < 10 * 60);
+        }
+
+        // A new chain: the first coinbase is mature soon
+        {
+            Simulation simulation;
+            BOOST_CHECK(Sum(simulation.Mine(101, 1e6), 0, 101) < 20 * 60);
+        }
+
+        // The hash rate falls by a thousand, a million, a billion
+        for (int fall : {3, 6, 9}) {
+            std::vector<double> tens;
+            for (int run = 0; run < 30; run++) {
+                Simulation simulation;
+                // other random numbers for each run
+                simulation.Mine(run, 1e6);
+                simulation.Mine(800, 1e6 * std::pow(10, fall));
+                const std::vector<double> spacings = simulation.Mine(160, 1e6);
+                BOOST_CHECK_MESSAGE(spacings[0] < 60 * (10 + 10 * fall / 3 + 5), fall << " " << spacings[0]);
+                const double mean = Sum(spacings, 60, 160) / 100;
+                BOOST_CHECK_MESSAGE(mean > 40 && mean < 85, fall << " " << mean);
+                tens.push_back(Sum(spacings, 0, 10));
+            }
+            std::sort(tens.begin(), tens.end());
+            BOOST_CHECK_MESSAGE(tens[15] < 75 * 60, fall << " " << tens[15]);
+            BOOST_CHECK_MESSAGE(tens.back() < 100 * 60, fall << " " << tens.back());
+        }
+
+        // It rises: the fast blocks are few and soon over
+        for (int rise : {3, 6}) {
+            Simulation simulation;
+            simulation.Mine(800, 1e6);
+            const std::vector<double> spacings = simulation.Mine(1000, 1e6 * std::pow(10, rise));
+            const size_t fast = FastBlocks(spacings);
+            BOOST_CHECK_MESSAGE(fast > 20 && fast < (rise == 3 ? 130U : 260U), rise << " " << fast);
+            BOOST_CHECK(Sum(spacings, 0, fast) < 10 * 60);
+        }
+
+        // After two days of rest the chain goes on at once and is back at its pace soon
+        {
+            Simulation simulation;
+            simulation.Mine(800, 1e6);
+            simulation.Rest(2 * 24 * 60 * 60);
+            const std::vector<double> spacings = simulation.Mine(400, 1e6);
+            BOOST_CHECK(spacings[0] < 5);
+            BOOST_CHECK_MESSAGE(FastBlocks(spacings) < 150, FastBlocks(spacings));
+            BOOST_CHECK(Sum(spacings, 0, FastBlocks(spacings)) < 10 * 60);
+        }
     }
 
     BOOST_AUTO_TEST_CASE(difficulty_of_other_networks_test)
