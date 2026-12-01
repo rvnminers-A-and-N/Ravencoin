@@ -528,8 +528,8 @@ static std::string DigestHash(const std::string& hash)
 
 std::string AssetDigestLine(const CNewAsset& asset)
 {
-    return strprintf("A|%s|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d", asset.strName, asset.nAmount, (int)asset.units, asset.IsReissuable() ? 1 : 0,
-                     (int)asset.nRecordVersion, asset.IsMetadataMutable() ? 1 : 0, asset.IsRemintable() ? 1 : 0,
+    return strprintf("A|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d", asset.strName, asset.nAmount, (int)asset.units, asset.IsReissuable() ? 1 : 0,
+                     (int)asset.nIssueVersion, (int)asset.nRecordVersion, asset.IsMetadataMutable() ? 1 : 0, asset.IsRemintable() ? 1 : 0,
                      DigestHash(asset.GetMetadataHash()), DigestHash(asset.strPermanentIPFSHash), asset.nBurnedTotal, asset.nCurrentlyBurned);
 }
 
