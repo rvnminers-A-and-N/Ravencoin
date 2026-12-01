@@ -985,6 +985,8 @@ void RewardsPage::updateDistributionDetails()
     QStringList lines;
     lines << tr("%1: %2").arg(distributionState(entry), distributionHelp(entry));
     lines << tr("Transactions: %1 sent, %2 in a block, %3 in all.").arg(entry.txids.size()).arg(entry.confirmed).arg(entry.transactions ? QString::number(entry.transactions) : tr("unknown"));
+    if (!entry.wallet.isEmpty())
+        lines << tr("Paid by the wallet %1.").arg(entry.wallet);
     if (!entry.request.exceptions.isEmpty())
         lines << tr("Excluded addresses: %1").arg(entry.request.exceptions.join(", "));
     for (const QString& txid : entry.txids.mid(0, MAX_SHOWN_ADDRESSES))
