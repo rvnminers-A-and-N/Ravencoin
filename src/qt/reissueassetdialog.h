@@ -72,6 +72,7 @@ private:
     void disableAll();
     void enableDataEntry();
     void buildUpdatedData();
+    void updateUnitToolTip();
     void setDisplayedDataToNone();
 
     //CoinControl

@@ -13,6 +13,7 @@
 #include "core_io.h"
 #include "univalue.h"
 #include "assets/assettypes.h"
+#include "assetamount.h"
 #include "ravenunits.h"
 #include "optionsmodel.h"
 #include "sendcoinsdialog.h"
@@ -516,7 +517,7 @@ void ReissueAssetDialog::CheckFormState()
     }
 
     // If the quantity is to large
-    if (asset->nAmount + ui->quantitySpinBox->value() * COIN > MAX_MONEY) {
+    if (asset->nAmount + AssetAmount::fromDouble(ui->quantitySpinBox->value(), asset->units) > MAX_MONEY) {
         showMessage(tr("Quantity is to large. Max is 21,000,000,000"));
         return;
     }
@@ -621,23 +622,17 @@ void ReissueAssetDialog::enableDataEntry()
 
 void ReissueAssetDialog::buildUpdatedData()
 {
-    // Get the display value for the asset quantity
-    auto value = ValueFromAmount(asset->nAmount, asset->units);
-
-    double newValue = value.get_real() + ui->quantitySpinBox->value();
-
-    std::stringstream ss;
-    ss.precision(asset->units);
-    ss << std::fixed << newValue;
+    // The total, with the decimals that the asset will have
+    const QString total = AssetAmount::format(asset->nAmount + AssetAmount::fromDouble(ui->quantitySpinBox->value(), asset->units), ui->unitSpinBox->value());
 
     QString reissuable = ui->reissuableBox->isChecked() ? tr("Yes") : tr("No");
     QString name = formatBlack.arg(tr("Name"), ":", QString::fromStdString(asset->strName)) + "\n";
 
     QString quantity;
     if (ui->quantitySpinBox->value() > 0)
-        quantity = formatGreen.arg(tr("Total Quantity"), ":", QString::fromStdString(ss.str())) + "\n";
+        quantity = formatGreen.arg(tr("Total Quantity"), ":", total) + "\n";
     else
-        quantity = formatBlack.arg(tr("Total Quantity"), ":", QString::fromStdString(ss.str())) + "\n";
+        quantity = formatBlack.arg(tr("Total Quantity"), ":", total) + "\n";
 
     QString units;
     if (ui->unitSpinBox->value() != asset->units)
@@ -704,6 +699,7 @@ void ReissueAssetDialog::setDisplayedDataToNone()
     ui->updatedAssetData->clear();
     ui->currentAssetData->setText(tr("Please select a asset from the menu to display the assets current settings"));
     ui->updatedAssetData->setText(tr("Please select a asset from the menu to display the assets updated settings"));
+    updateUnitToolTip();
 }
 
 /** SLOTS */
@@ -736,24 +732,23 @@ void ReissueAssetDialog::onAssetSelected(int index)
         }
 
         // Get the display value for the asset quantity
-        auto value = ValueFromAmount(asset->nAmount, asset->units);
-        std::stringstream ss;
-        ss.precision(asset->units);
-        ss << std::fixed << value.get_real();
+        const QString total = AssetAmount::format(asset->nAmount, asset->units);
 
         ui->unitSpinBox->setMinimum(asset->units);
         ui->unitSpinBox->setValue(asset->units);
+        updateUnitToolTip();
 
         if (asset->units == MAX_ASSET_UNITS) {
             ui->unitSpinBox->setDisabled(true);
         }
-        
-        ui->quantitySpinBox->setMaximum(21000000000 - value.get_real());
+
+        ui->quantitySpinBox->setDecimals(asset->units);
+        ui->quantitySpinBox->setMaximum((double)(MAX_MONEY - asset->nAmount) / COIN);
 
         ui->currentAssetData->clear();
         // Create the QString to display to the user
         QString name = formatBlack.arg(tr("Name"), ":", QString::fromStdString(asset->strName)) + "\n";
-        QString quantity = formatBlack.arg(tr("Current Quantity"), ":", QString::fromStdString(ss.str())) + "\n";
+        QString quantity = formatBlack.arg(tr("Current Quantity"), ":", total) + "\n";
         QString units = formatBlack.arg(tr("Current Units"), ":", QString::number(ui->unitSpinBox->value()));
         QString reissue = formatBlack.arg(tr("Can Reissue"), ":", tr("Yes")) + "\n";
         QString assetdatahash = "";
@@ -927,7 +922,7 @@ void ReissueAssetDialog::onReissueAssetClicked()
     }
 
     QString name = ui->comboBox->currentText();
-    CAmount quantity = ui->quantitySpinBox->value() * COIN;
+    CAmount quantity = AssetAmount::fromDouble(ui->quantitySpinBox->value(), asset->units);
     bool reissuable = ui->reissuableBox->isChecked();
     bool hasIPFS = ui->ipfsBox->isChecked() && !ui->ipfsText->text().isEmpty();
 
@@ -1387,6 +1382,18 @@ void ReissueAssetDialog::onUnitChanged(int value)
     buildUpdatedData();
     CheckFormState();
 
+}
+
+void ReissueAssetDialog::updateUnitToolTip()
+{
+    // Why the number can't be made smaller isn't visible otherwise
+    const QString text = asset->units == MAX_ASSET_UNITS ? tr("This asset has the most decimals there are. Their number can be raised, but never lowered.") :
+                                                           tr("The number of decimals can be raised from %1 up to %2, but never lowered.").arg(asset->units).arg(MAX_ASSET_UNITS);
+    ui->unitSpinBox->setToolTip(text);
+    ui->unitSpinBox->setAccessibleDescription(text);
+    ui->unitLabel->setToolTip(text);
+    ui->unitNoteLabel->setText(text);
+    ui->unitNoteLabel->setVisible(!asset->strName.empty());
 }
 
 void ReissueAssetDialog::updateAssetsList()
