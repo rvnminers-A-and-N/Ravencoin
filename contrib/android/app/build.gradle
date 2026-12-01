@@ -1,0 +1,73 @@
+plugins {
+    id 'com.android.application'
+}
+
+def chain = new Properties()
+rootProject.file('chain.properties').withInputStream { chain.load(it) }
+
+// The version of the node, set by build-apk.sh from configure.ac.
+def nodeVersion = providers.gradleProperty('nodeVersion').getOrElse('0.0.0')
+def nodeCode = nodeVersion.tokenize('.').take(3).inject(0) { sum, part -> sum * 100 + part.toInteger() }
+
+android {
+    namespace = 'org.fullnode'
+    compileSdk = 37
+    buildToolsVersion = '37.0.0'
+
+    defaultConfig {
+        applicationId = chain.applicationId
+        minSdk = 28
+        targetSdk = 36
+        versionCode = Math.max(nodeCode, 1)
+        versionName = nodeVersion
+        resValue 'string', 'app_name', chain.label + ' node'
+        ['label', 'daemon', 'mainDir', 'testDir', 'regtestDir'].each {
+            buildConfigField 'String', it.replaceAll('([A-Z])', '_$1').toUpperCase(), '"' + chain[it] + '"'
+        }
+        ['mainPort', 'testPort', 'regtestPort'].each {
+            buildConfigField 'int', it.replaceAll('([A-Z])', '_$1').toUpperCase(), chain[it]
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+        resValues = true
+    }
+
+    buildTypes {
+        // Signed with the SDK's own debug key. There is no release signing
+        // configuration here on purpose: an unsigned release APK comes out, and
+        // whoever releases it signs it elsewhere.
+        debug {
+            applicationIdSuffix = '.debug'
+            // Debug builds start on regtest, so that a test can't join a real network by accident.
+            buildConfigField 'String', 'DEFAULT_NETWORK', '"regtest"'
+        }
+        release {
+            minifyEnabled = false
+            buildConfigField 'String', 'DEFAULT_NETWORK', '"main"'
+        }
+    }
+
+    sourceSets {
+        main {
+            res.srcDirs += 'src/generated/res'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            // The node is an executable, not a library. Since Android 10 an app may only
+            // execute files the package manager has put into its library directory, and the
+            // package manager only does that with lib*.so files and legacy packaging.
+            useLegacyPackaging = true
+            // build-apk.sh strips the executable, the plugin must leave it alone.
+            keepDebugSymbols += '**/*.so'
+        }
+    }
+}

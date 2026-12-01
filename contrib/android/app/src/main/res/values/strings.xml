@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="start">Start node</string>
+    <string name="stop">Stop node</string>
+    <string name="channel">Node status</string>
+    <string name="settings">Settings (used at the next start)</string>
+    <string name="network">Network</string>
+    <string name="prune">Keep only recent blocks (pruning)</string>
+    <string name="prune_size">Space for block files, MiB (at least 550)</string>
+    <string name="unmetered">Only on Wi-Fi or another unmetered network</string>
+    <string name="charging">Only while charging</string>
+    <string name="low_battery">Stop when the battery is below 20 %</string>
+    <string name="awake">Keep the processor awake with the screen off</string>
+    <string name="wallet">Wallet on this device</string>
+    <string name="wallet_note">The wallet file stays in this app\'s private storage and isn\'t backed up by Android. Removing the app or its data deletes it. Make your own backup with the backupwallet or dumpwallet command and encrypt the wallet first.</string>
+    <string name="log">Last messages</string>
+</resources>
