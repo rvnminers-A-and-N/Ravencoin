@@ -97,77 +97,62 @@
     </layout>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="horizontalLayout">
-     <item>
-      <widget class="QLabel" name="labelAddress_2">
-       <property name="text">
-        <string>Single Address Options</string>
-       </property>
-       <property name="alignment">
-        <set>Qt::AlignCenter</set>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="labelGlobal">
-       <property name="text">
-        <string>Global Options </string>
-       </property>
-       <property name="alignment">
-        <set>Qt::AlignCenter</set>
-       </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
     <layout class="QHBoxLayout" name="horizontalLayout_3">
      <item>
-      <widget class="QGroupBox" name="groupBoxFreezeOptions">
+      <widget class="QGroupBox" name="groupBoxAddress">
        <property name="title">
-        <string/>
+        <string>Single address</string>
        </property>
-       <layout class="QVBoxLayout" name="verticalLayout_5">
-        <item>
-         <layout class="QHBoxLayout" name="horizontalLayout_4">
-          <item>
-           <layout class="QVBoxLayout" name="verticalLayout">
-            <item>
-             <widget class="QRadioButton" name="radioButtonFreezeAddress">
-              <property name="text">
-               <string>Free&amp;ze trading on this address</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QRadioButton" name="radioButtonUnfreezeAddress">
-              <property name="text">
-               <string>Unfreeze tradin&amp;g on this address</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
-          </item>
-          <item>
-           <layout class="QVBoxLayout" name="verticalLayout_3">
-            <item>
-             <widget class="QRadioButton" name="radioButtonGlobalFreeze">
-              <property name="text">
-               <string>Freeze all &amp;trading for the selected restricted asset</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QRadioButton" name="radioButtonGlobalUnfreeze">
-              <property name="text">
-               <string>&amp;Unfreeze all trading for the selected restricted asset</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
-          </item>
-         </layout>
-        </item>
+       <layout class="QVBoxLayout" name="groupBoxAddressLayout">
+       <item>
+        <widget class="QRadioButton" name="radioButtonFreezeAddress">
+         <property name="text">
+          <string>Free&amp;ze trading on this address</string>
+         </property>
+         <attribute name="buttonGroup">
+          <string notr="true">freezeButtonGroup</string>
+         </attribute>
+        </widget>
+       </item>
+       <item>
+        <widget class="QRadioButton" name="radioButtonUnfreezeAddress">
+         <property name="text">
+          <string>Unfreeze tradin&amp;g on this address</string>
+         </property>
+         <attribute name="buttonGroup">
+          <string notr="true">freezeButtonGroup</string>
+         </attribute>
+        </widget>
+       </item>
+       </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="groupBoxGlobal">
+       <property name="title">
+        <string>All addresses</string>
+       </property>
+       <layout class="QVBoxLayout" name="groupBoxGlobalLayout">
+       <item>
+        <widget class="QRadioButton" name="radioButtonGlobalFreeze">
+         <property name="text">
+          <string>Freeze &amp;all trading</string>
+         </property>
+         <attribute name="buttonGroup">
+          <string notr="true">freezeButtonGroup</string>
+         </attribute>
+        </widget>
+       </item>
+       <item>
+        <widget class="QRadioButton" name="radioButtonGlobalUnfreeze">
+         <property name="text">
+          <string>&amp;Unfreeze all trading</string>
+         </property>
+         <attribute name="buttonGroup">
+          <string notr="true">freezeButtonGroup</string>
+         </attribute>
+        </widget>
+       </item>
        </layout>
       </widget>
      </item>
@@ -177,6 +162,9 @@
     <widget class="QLabel" name="labelWarning">
      <property name="text">
       <string/>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
      </property>
     </widget>
    </item>
@@ -229,4 +217,7 @@
  </customwidgets>
  <resources/>
  <connections/>
+ <buttongroups>
+  <buttongroup name="freezeButtonGroup"/>
+ </buttongroups>
 </ui>

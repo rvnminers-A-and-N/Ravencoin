@@ -33,6 +33,7 @@
 #include <QGraphicsDropShadowEffect>
 #include <QFontMetrics>
 #include <QMessageBox>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
 #include <QTextDocument>
@@ -111,14 +112,32 @@ void RestrictedAssetsDialog::setModel(WalletModel *_model)
         assignQualifier->setWalletModel(_model);
         assignQualifier->setObjectName("tab_assign_qualifier");
         connect(assignQualifier->getUI()->buttonSubmit, SIGNAL(clicked()), this, SLOT(assignQualifierClicked()));
-        ui->tabWidget->addTab(assignQualifier, "Assign/Remove Qualifier");
+        addFormTab(assignQualifier, tr("Assign/Remove Qualifier"));
 
         FreezeAddress *freezeAddress = new FreezeAddress(platformStyle, this);
         freezeAddress->setWalletModel(_model);
         freezeAddress->setObjectName("tab_freeze_address");
         connect(freezeAddress->getUI()->buttonSubmit, SIGNAL(clicked()), this, SLOT(freezeAddressClicked()));
-        ui->tabWidget->addTab(freezeAddress, "Restrict Addresses/Global");
+        addFormTab(freezeAddress, tr("Restrict Addresses/Global"));
+        freezeAddress->getUI()->radioButtonFreezeAddress->setChecked(true);
+
+        connect(ui->lineEditAssetSearch, SIGNAL(textChanged(QString)), assetFilterProxy, SLOT(setAssetNameContains(QString)));
+        myRestrictedAssetsFilterProxy->setFilterKeyColumn(-1); // all columns
+        connect(ui->lineEditAddressSearch, SIGNAL(textChanged(QString)), myRestrictedAssetsFilterProxy, SLOT(setFilterFixedString(QString)));
     }
+}
+
+void RestrictedAssetsDialog::addFormTab(QWidget *form, const QString &title)
+{
+    // In a small window the form gets scroll bars instead of being squeezed
+    form->setMinimumSize(form->sizeHint());
+    QScrollArea *area = new QScrollArea(ui->tabWidget);
+    area->setWidgetResizable(true);
+    area->setFrameShape(QFrame::NoFrame);
+    area->setWidget(form);
+    area->viewport()->setAutoFillBackground(false);
+    form->setAutoFillBackground(false);
+    ui->tabWidget->addTab(area, title);
 }
 
 RestrictedAssetsDialog::~RestrictedAssetsDialog()

@@ -14,6 +14,8 @@ class AssetFilterProxy : public QSortFilterProxyModel
 public:
     explicit AssetFilterProxy(QObject *parent = 0);
 
+public Q_SLOTS:
+    /** Only names that start with one and contain the other */
     void setAssetNamePrefix(const QString &assetNamePrefix);
     void setAssetNameContains(const QString &assetNameContains);
 
