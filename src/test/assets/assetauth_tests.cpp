@@ -719,17 +719,17 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
         std::vector<std::pair<std::string, uint256>> reissue;
 
         // Legacy (pre-activation) context: old nodes accept this hashlock spend.
-        BOOST_CHECK_MESSAGE(Consensus::CheckTxAssets(tx, state, coins, nullptr, false, reissue, /*nAssetAuthHeight=*/-1, true),
+        BOOST_CHECK_MESSAGE(Consensus::CheckTxAssets(tx, state, coins, nullptr, false, reissue, /*nAssetsV2Height=*/-1, true),
                             "pre-activation legacy-semantics spend must be accepted (F-01)");
 
         // Deployed context with no owner movement: authorization must fail.
         CValidationState state2;
-        BOOST_CHECK_MESSAGE(!Consensus::CheckTxAssets(tx, state2, coins, nullptr, false, reissue, /*nAssetAuthHeight=*/100, true),
+        BOOST_CHECK_MESSAGE(!Consensus::CheckTxAssets(tx, state2, coins, nullptr, false, reissue, /*nAssetsV2Height=*/100, true),
                             "deployed context must enforce owner movement");
 
         // A coin from before activation stays a hash lock afterwards
         CValidationState state3;
-        BOOST_CHECK(Consensus::CheckTxAssets(tx, state3, coins, nullptr, false, reissue, /*nAssetAuthHeight=*/101, true));
+        BOOST_CHECK(Consensus::CheckTxAssets(tx, state3, coins, nullptr, false, reissue, /*nAssetsV2Height=*/101, true));
     }
 
     BOOST_AUTO_TEST_CASE(preimage_strict_decoder_canonical_test)

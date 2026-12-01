@@ -94,9 +94,9 @@ void CCoinsViewCache::AddCoin(const COutPoint &outpoint, Coin&& coin, bool possi
     cachedCoinsUsage += it->second.coin.DynamicMemoryUsage();
 }
 
-void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint256 blockHash, bool check, CAssetsCache* assetsCache, std::pair<std::string, CBlockAssetUndo>* undoAssetData, int nAssetAuthHeight) {
+void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint256 blockHash, bool check, CAssetsCache* assetsCache, std::pair<std::string, CBlockAssetUndo>* undoAssetData, int nAssetsV2Height) {
     // Are the outputs of this block P2AH when they have its form?
-    const bool fAssetAuth = IsAssetAuthCoin(nHeight, nAssetAuthHeight);
+    const bool fAssetsV2 = IsAssetsV2Coin(nHeight, nAssetsV2Height);
     bool fCoinbase = tx.IsCoinBase();
     const uint256& txid = tx.GetHash();
 
@@ -106,11 +106,11 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
             if (tx.IsNewAsset()) { // This works are all new root assets, sub asset, and restricted assets
                 CNewAsset asset;
                 std::string strAddress;
-                AssetFromTransaction(tx, asset, strAddress, fAssetAuth);
+                AssetFromTransaction(tx, asset, strAddress, fAssetsV2);
 
                 std::string ownerName;
                 std::string ownerAddress;
-                OwnerFromTransaction(tx, ownerName, ownerAddress, fAssetAuth);
+                OwnerFromTransaction(tx, ownerName, ownerAddress, fAssetsV2);
 
                 // Add the new asset to cache
                 if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
@@ -125,7 +125,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
             } else if (tx.IsReissueAsset()) {
                 CReissueAsset reissue;
                 std::string strAddress;
-                ReissueAssetFromTransaction(tx, reissue, strAddress, fAssetAuth);
+                ReissueAssetFromTransaction(tx, reissue, strAddress, fAssetsV2);
 
                 int reissueIndex = tx.vout.size() - 1;
 
@@ -196,7 +196,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                     std::string strAddress;
 
                     if (IsScriptNewUniqueAsset(out.scriptPubKey)) {
-                        AssetFromScript(out.scriptPubKey, asset, strAddress, fAssetAuth);
+                        AssetFromScript(out.scriptPubKey, asset, strAddress, fAssetsV2);
 
                         // Add the new asset to cache
                         if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
@@ -207,7 +207,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
             } else if (tx.IsNewMsgChannelAsset()) {
                 CNewAsset asset;
                 std::string strAddress;
-                MsgChannelAssetFromTransaction(tx, asset, strAddress, fAssetAuth);
+                MsgChannelAssetFromTransaction(tx, asset, strAddress, fAssetsV2);
 
                 // Add the new asset to cache
                 if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
@@ -216,7 +216,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
             } else if (tx.IsNewQualifierAsset()) {
                 CNewAsset asset;
                 std::string strAddress;
-                QualifierAssetFromTransaction(tx, asset, strAddress, fAssetAuth);
+                QualifierAssetFromTransaction(tx, asset, strAddress, fAssetsV2);
 
                 // Add the new asset to cache
                 if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
@@ -225,7 +225,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
             }  else if (tx.IsNewRestrictedAsset()) {
                 CNewAsset asset;
                 std::string strAddress;
-                RestrictedAssetFromTransaction(tx, asset, strAddress, fAssetAuth);
+                RestrictedAssetFromTransaction(tx, asset, strAddress, fAssetsV2);
 
                 // Add the new asset to cache
                 if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
@@ -265,7 +265,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
         if (AreAssetsDeployed()) {
             if (assetsCache) {
                 CAssetOutputEntry assetData;
-                if (GetAssetData(tx.vout[i].scriptPubKey, assetData, fAssetAuth)) {
+                if (GetAssetData(tx.vout[i].scriptPubKey, assetData, fAssetsV2)) {
 
                     // If this is a transfer asset, and the amount is greater than zero
                     // We want to make sure it is added to the asset addresses database if (fAssetIndex == true)
@@ -331,12 +331,12 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                 }
 
                 CScript script = tx.vout[i].scriptPubKey;
-                const bool fTypedNullData = fAssetAuth && script.IsTypedNullAssetForm();
+                const bool fTypedNullData = fAssetsV2 && script.IsTypedNullAssetForm();
                 if (script.IsNullAsset() || fTypedNullData) {
                     if (script.IsNullAssetTxDataScript() || fTypedNullData) {
                         CNullAssetTxData data;
                         std::string address;
-                        AnyAssetNullDataFromScript(script, data, address, fAssetAuth);
+                        AnyAssetNullDataFromScript(script, data, address, fAssetsV2);
 
                         AssetType type;
                         IsAssetNameValid(data.asset_name, type);
@@ -359,7 +359,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
     }
 }
 
-bool CCoinsViewCache::SpendCoin(const COutPoint &outpoint, Coin* moveout, CAssetsCache* assetsCache, int nAssetAuthHeight) {
+bool CCoinsViewCache::SpendCoin(const COutPoint &outpoint, Coin* moveout, CAssetsCache* assetsCache, int nAssetsV2Height) {
 
     CCoinsMap::iterator it = FetchCoin(outpoint);
     if (it == cacheCoins.end())
@@ -383,7 +383,7 @@ bool CCoinsViewCache::SpendCoin(const COutPoint &outpoint, Coin* moveout, CAsset
     /** RVN START */
     if (AreAssetsDeployed()) {
         if (assetsCache) {
-            if (!assetsCache->TrySpendCoin(outpoint, tempCoin.out, IsAssetAuthCoin(tempCoin.nHeight, nAssetAuthHeight))) {
+            if (!assetsCache->TrySpendCoin(outpoint, tempCoin.out, IsAssetsV2Coin(tempCoin.nHeight, nAssetsV2Height))) {
                 return error("%s : Failed to try and spend the asset. COutPoint : %s", __func__, outpoint.ToString());
             }
         }

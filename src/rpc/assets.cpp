@@ -47,7 +47,7 @@ void CheckRestrictedAssetTransferInputs(const CWalletTx& transaction, const std:
 
                 if (coin.IsAsset()) {
                     CAssetOutputEntry data;
-                    if (!GetAssetData(coin.out.scriptPubKey, data, IsAssetAuthCoin(coin.nHeight, GetAssetAuthHeight(chainActive.Tip()))))
+                    if (!GetAssetData(coin.out.scriptPubKey, data, IsAssetsV2Coin(coin.nHeight, GetAssetsV2Height(chainActive.Tip()))))
                         throw JSONRPCError(RPC_DATABASE_ERROR, std::string(
                                 _("Unable to get coin to verify restricted asset transfer from address")));
 
@@ -1666,7 +1666,7 @@ UniValue reissue(const JSONRPCRequest& request)
         throw JSONRPCError(error.first, error.second);
 
     std::string strError = "";
-    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *transaction.tx.get(), AreAssetAuthDeployed()))
+    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *transaction.tx.get(), AreAssetsV2Deployed()))
         throw JSONRPCError(RPC_INVALID_REQUEST, strError);
 
     // Send the Transaction to the network
@@ -2773,7 +2773,7 @@ UniValue reissuerestrictedasset(const JSONRPCRequest& request)
         throw JSONRPCError(error.first, error.second);
 
     std::string strError = "";
-    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *transaction.tx.get(), AreAssetAuthDeployed()))
+    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *transaction.tx.get(), AreAssetsV2Deployed()))
         throw JSONRPCError(RPC_INVALID_REQUEST, strError);
 
     // Send the Transaction to the network

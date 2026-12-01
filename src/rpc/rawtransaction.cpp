@@ -1394,7 +1394,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     // tagging
                     for (int i = 0; i < (int)addresses.size(); i++) {
                         CTxDestination tag_dest = DecodeDestination(addresses[i].get_str());
-                        CScript tag_string_script = GetScriptForNullAssetDataDestination(tag_dest, AreAssetAuthDeployed());
+                        CScript tag_string_script = GetScriptForNullAssetDataDestination(tag_dest, AreAssetsV2Deployed());
                         if (tag_string_script.empty())
                             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid address, or a P2AH address before activation: ") + addresses[i].get_str());
                         CNullAssetTxData tagString(strQualifier, tag_op);
@@ -1434,7 +1434,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     // freezing
                     for (int i = 0; i < (int)addresses.size(); i++) {
                         CTxDestination freeze_dest = DecodeDestination(addresses[i].get_str());
-                        CScript freeze_string_script = GetScriptForNullAssetDataDestination(freeze_dest, AreAssetAuthDeployed());
+                        CScript freeze_string_script = GetScriptForNullAssetDataDestination(freeze_dest, AreAssetsV2Deployed());
                         if (freeze_string_script.empty())
                             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid address, or a P2AH address before activation: ") + addresses[i].get_str());
                         CNullAssetTxData freezeString(strAssetName, freeze_op);
@@ -2047,7 +2047,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
      *  boundary and during the completion verification instead of returning a
      *  "complete" transaction that consensus will reject. */
     bool fHasP2AHPrevout = false;
-    for (unsigned int i = 0; i < mtx.vin.size() && AreAssetAuthDeployed(); i++) {
+    for (unsigned int i = 0; i < mtx.vin.size() && AreAssetsV2Deployed(); i++) {
         if (view.AccessCoin(mtx.vin[i].prevout).out.scriptPubKey.IsAssetAuthScript()) {
             fHasP2AHPrevout = true;
             break;
@@ -2103,7 +2103,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
     }
     /** RVN START - P2AH: signing for a token that a spent vault names is the authority to spend that vault, so it
      *  needs the caller's consent. Compared after signing, so every way of signing is covered. */
-    if (AreAssetAuthDeployed() && !fAllowAssetAuth) {
+    if (AreAssetsV2Deployed() && !fAllowAssetAuth) {
         std::set<std::string> setNamed; // tokens that the spent vaults name
         bool fUnknown = false;          // a vault whose preimage isn't known here, or an input this node doesn't know
         std::string strVaults;

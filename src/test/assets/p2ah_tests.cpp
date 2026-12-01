@@ -82,10 +82,10 @@ struct Spend {
         const CScript script = BaseOf(preimage);
         In(held.empty() ? script : WithAsset(script, held), CScript() << Serialize(preimage), held.empty() ? COIN : 0, nHeight);
     }
-    std::string Check(int nAssetAuthHeight = 0, std::vector<CAssetAuthInputInfo>* vInfo = nullptr)
+    std::string Check(int nAssetsV2Height = 0, std::vector<CAssetAuthInputInfo>* vInfo = nullptr)
     {
         std::string strError;
-        const bool fValid = CheckTxAssetAuthInputs(CTransaction(mtx), coins, nAssetAuthHeight, strError, vInfo);
+        const bool fValid = CheckTxAssetAuthInputs(CTransaction(mtx), coins, nAssetsV2Height, strError, vInfo);
         BOOST_CHECK_EQUAL(fValid, strError.empty());
         return strError;
     }
@@ -326,11 +326,11 @@ BOOST_AUTO_TEST_CASE(only_coins_created_with_the_rule_active)
     SelectParams(CBaseChainParams::MAIN);
     const CAssetAuthPreimage preimage(1, {"ACME!"});
 
-    BOOST_CHECK(!IsAssetAuthCoin(100, -1));
-    BOOST_CHECK(!IsAssetAuthCoin(99, 100));
-    BOOST_CHECK(IsAssetAuthCoin(100, 100));
-    BOOST_CHECK(!IsAssetAuthCoin(MEMPOOL_HEIGHT, -1));
-    BOOST_CHECK(IsAssetAuthCoin(MEMPOOL_HEIGHT, 100));
+    BOOST_CHECK(!IsAssetsV2Coin(100, -1));
+    BOOST_CHECK(!IsAssetsV2Coin(99, 100));
+    BOOST_CHECK(IsAssetsV2Coin(100, 100));
+    BOOST_CHECK(!IsAssetsV2Coin(MEMPOOL_HEIGHT, -1));
+    BOOST_CHECK(IsAssetsV2Coin(MEMPOOL_HEIGHT, 100));
 
     for (const int nHeight : {99, 100}) {
         Spend spend;
@@ -352,7 +352,7 @@ BOOST_AUTO_TEST_CASE(only_coins_created_with_the_rule_active)
         early.Vault(preimage, "", 99);
         BOOST_CHECK_EQUAL(early.Check(-1), "");
         BOOST_CHECK_EQUAL(early.Check(100), "bad-txns-assetauth-insufficient-owner-movement");
-        BOOST_CHECK(!IsAssetAuthCoin(99, 100));
+        BOOST_CHECK(!IsAssetsV2Coin(99, 100));
     }
     UpdateAssetAuthEarlyCoins(false);
     SelectParams(CBaseChainParams::MAIN);
@@ -548,10 +548,10 @@ BOOST_AUTO_TEST_CASE(asset_checks_by_context)
     const CAssetAuthPreimage preimage(1, {"ACME!"});
     const CScript base = BaseOf(preimage);
 
-    auto check = [](Spend& spend, int nAssetAuthHeight, bool fMempool) {
+    auto check = [](Spend& spend, int nAssetsV2Height, bool fMempool) {
         CValidationState state;
         std::vector<std::pair<std::string, uint256> > vReissue;
-        const bool fValid = Consensus::CheckTxAssets(CTransaction(spend.mtx), state, spend.coins, nullptr, fMempool, vReissue, nAssetAuthHeight, true);
+        const bool fValid = Consensus::CheckTxAssets(CTransaction(spend.mtx), state, spend.coins, nullptr, fMempool, vReissue, nAssetsV2Height, true);
         BOOST_CHECK_EQUAL(fValid, state.IsValid());
         return state.GetRejectReason();
     };

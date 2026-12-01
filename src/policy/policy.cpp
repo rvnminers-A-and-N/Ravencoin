@@ -88,7 +88,7 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, txnouttype& 
         return false;
     // Pay-to-asset-hash (P2AH) outputs, with or without asset data, are only standard once active
     else if (whichType == TX_ASSET_AUTH || scriptType == TX_ASSET_AUTH)
-        return AreAssetAuthDeployed();
+        return AreAssetsV2Deployed();
     else if ((whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET || whichType == TX_TRANSFER_ASSET) &&
              scriptType != TX_PUBKEYHASH && scriptType != TX_SCRIPTHASH)
         // Asset data after 25 bytes that are not a P2PKH script: consensus-valid, but the script that
@@ -221,7 +221,7 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
         else if (whichType == TX_ASSET_AUTH || scriptType == TX_ASSET_AUTH)
         {
             // Before activation: as before P2AH (the bare base was nonstandard, asset data after it was not)
-            if (!AreAssetAuthDeployed()) {
+            if (!AreAssetsV2Deployed()) {
                 if (whichType == TX_ASSET_AUTH)
                     return false;
                 continue;

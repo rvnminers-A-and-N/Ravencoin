@@ -436,7 +436,7 @@ bool CWallet::IsAssetAuthOutput(const CWalletTx& wtx, unsigned int n) const
     if (nDepth < 0 || (nDepth == 0 && !wtx.InMempool()))
         return false;
     const Coin coin(wtx.tx->vout[n], nDepth > 0 && pindex ? pindex->nHeight : MEMPOOL_HEIGHT, wtx.IsCoinBase());
-    return IsAssetAuthInput(coin, GetAssetAuthHeight(chainActive.Tip()));
+    return IsAssetAuthInput(coin, GetAssetsV2Height(chainActive.Tip()));
 }
 
 /** Watch a P2AH address and remember its preimage. */
@@ -475,7 +475,7 @@ void CWallet::WatchAssetAuthOfTokens(const CTransaction& tx, int64_t nTime)
 void CWallet::WatchAssetAuthOfHeldTokens()
 {
     LOCK2(cs_main, cs_wallet);
-    if (!AreAssetAuthDeployed())
+    if (!AreAssetsV2Deployed())
         return;
     std::vector<std::pair<CTransactionRef, int64_t> > vTx; // watching adds to the wallet, so collect first
     for (const auto& entry : mapWallet) {
@@ -502,7 +502,7 @@ bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& st
     AssertLockHeld(cs_wallet);
     if (!scriptPubKey.IsAssetAuthScript())
         return true;
-    if (!AreAssetAuthDeployed()) {
+    if (!AreAssetsV2Deployed()) {
         strError = _("P2AH (pay-to-asset-hash) is not active yet, so anyone could spend an output sent to a P2AH address now");
         return false;
     }
@@ -1345,7 +1345,7 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const CBlockI
                 wtx.SetMerkleBranch(pIndex, posInBlock);
 
             const bool fAdded = AddToWallet(wtx, false);
-            if (AreAssetAuthDeployed())
+            if (AreAssetsV2Deployed())
                 WatchAssetAuthOfTokens(tx, pIndex != nullptr ? pIndex->GetBlockTime() : GetTime()); /** RVN START */ /* P2AH */ /** RVN END */
             return fAdded;
         }
@@ -2609,7 +2609,7 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
                 if (fGetAssets && AreAssetsDeployed() && isAssetScript) {
 
                     CAssetOutputEntry output_data;
-                    if (!GetAssetData(pcoin->tx->vout[i].scriptPubKey, output_data, AreAssetAuthDeployed()))
+                    if (!GetAssetData(pcoin->tx->vout[i].scriptPubKey, output_data, AreAssetsV2Deployed()))
                         continue;
 
                     address = EncodeDestination(output_data.destination);

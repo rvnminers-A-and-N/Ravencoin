@@ -611,10 +611,10 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
 }
 
 //! Check to make sure that the inputs and outputs CAmount match exactly.
-bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetAuthHeight, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData)
+bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData)
 {
     // P2AH: are outputs of this transaction P2AH when they have its form?
-    const bool fAssetAuth = nAssetAuthHeight >= 0;
+    const bool fAssetsV2 = nAssetsV2Height >= 0;
 
     // are the actual inputs available?
     if (!inputs.HaveInputs(tx)) {
@@ -634,7 +634,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
 
         if (coin.IsAsset()) {
             CAssetOutputEntry data;
-            if (!GetAssetData(coin.out.scriptPubKey, data, IsAssetAuthCoin(coin.nHeight, nAssetAuthHeight)))
+            if (!GetAssetData(coin.out.scriptPubKey, data, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height)))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-failed-to-get-asset-from-script", false, "", tx.GetHash());
 
             if (IsTransferOverflowCheckDeployed()) {
@@ -678,9 +678,9 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
     /** RVN START - Pay-to-asset-hash (P2AH) input authorization */
     // Only coins created with assets_v2 active are P2AH; an older coin of the same bytes is the hash lock it
     // always was. So nothing changes before activation, for blocks or for coins.
-    if (fAssetAuth) {
+    if (fAssetsV2) {
         std::string strAssetAuthError;
-        if (!CheckTxAssetAuthInputs(tx, inputs, nAssetAuthHeight, strAssetAuthError))
+        if (!CheckTxAssetAuthInputs(tx, inputs, nAssetsV2Height, strAssetAuthError))
             return state.DoS(100, false, REJECT_INVALID, strAssetAuthError, false, "", tx.GetHash());
     }
     /** RVN END */
@@ -703,7 +703,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             fIsAsset = true;
 
         // P2AH outputs carry assets in one encoding only
-        if (fAssetAuth && HasAssetAuthEnvelope(txout.scriptPubKey) && !IsStrictAssetAuthEnvelope(txout.scriptPubKey))
+        if (fAssetsV2 && HasAssetAuthEnvelope(txout.scriptPubKey) && !IsStrictAssetAuthEnvelope(txout.scriptPubKey))
             return state.DoS(100, false, REJECT_INVALID, "bad-asset-v2-envelope", false, "", tx.GetHash());
 
         if (fIsAsset && nScriptType == TX_SCRIPTHASH) {
@@ -717,9 +717,9 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             int nScriptTypeUnused = 0;
             std::string strAssetName;
             CAmount nAssetAmountUnused = 0;
-            if (!ParseAssetScript(txout.scriptPubKey, hashBytesUnused, nScriptTypeUnused, strAssetName, nAssetAmountUnused, fAssetAuth))
+            if (!ParseAssetScript(txout.scriptPubKey, hashBytesUnused, nScriptTypeUnused, strAssetName, nAssetAmountUnused, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-p2sh-asset-bad-script", false, "", tx.GetHash());
-            if (IsAssetNameAnRestricted(strAssetName) && !fAssetAuth)
+            if (IsAssetNameAnRestricted(strAssetName) && !fAssetsV2)
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-p2sh-restricted-asset", false, "", tx.GetHash());
         }
 
@@ -730,7 +730,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             // Keep outputs of the P2AH form out of the mempool before activation: they would be open
             // hash locks. Blocks that contain them stay valid, as they always were.
             // The same for typed null asset data, which would be without effect.
-            if (fCheckMempool && !fAssetAuth && (txout.scriptPubKey.IsAssetAuthScript() || txout.scriptPubKey.IsTypedNullAssetForm()))
+            if (fCheckMempool && !fAssetsV2 && (txout.scriptPubKey.IsAssetAuthScript() || txout.scriptPubKey.IsTypedNullAssetForm()))
                 return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active", false, "", tx.GetHash());
 
             if (txout.scriptPubKey.IsNullAsset()) {
@@ -755,7 +755,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
 
         // Typed null asset data (tags and freezes of P2SH and P2AH holders). CheckTransaction has no context and
         // must not read it, so the checks it makes on untyped data are made here.
-        if (fAssetAuth && txout.scriptPubKey.IsTypedNullAssetForm()) {
+        if (fAssetsV2 && txout.scriptPubKey.IsTypedNullAssetForm()) {
             if (!AreRestrictedAssetsDeployed())
                 return state.DoS(100, false, REJECT_INVALID, "bad-tx-null-asset-data-before-restricted-assets-activated", false, "", tx.GetHash());
 
@@ -777,7 +777,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         if (nType == TX_TRANSFER_ASSET) {
             CAssetTransfer transfer;
             std::string address = "";
-            if (!TransferAssetFromScript(txout.scriptPubKey, transfer, address, fAssetAuth))
+            if (!TransferAssetFromScript(txout.scriptPubKey, transfer, address, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-tx-asset-transfer-bad-deserialize", false, "", tx.GetHash());
 
             if (!ContextualCheckTransferAsset(assetCache, transfer, address, strError))
@@ -880,10 +880,10 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
 
             // CheckTransaction compares the owner token's address with the asset's as they were read before
             // assets_v2, where a P2AH base and a P2PKH script of the same 20 bytes are one address
-            if (fAssetAuth) {
+            if (fAssetsV2) {
                 std::string strOwnerName, strOwnerAddress, strAssetAddress;
-                if (!AssetFromTransaction(tx, asset, strAssetAddress, fAssetAuth) ||
-                    !OwnerFromTransaction(tx, strOwnerName, strOwnerAddress, fAssetAuth) || strOwnerAddress != strAssetAddress)
+                if (!AssetFromTransaction(tx, asset, strAssetAddress, fAssetsV2) ||
+                    !OwnerFromTransaction(tx, strOwnerName, strOwnerAddress, fAssetsV2) || strOwnerAddress != strAssetAddress)
                     return state.DoS(100, false, REJECT_INVALID, "bad-txns-owner-address-mismatch", false, "", tx.GetHash());
             }
 
@@ -894,7 +894,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                 error("%s : Failed to get new asset from transaction: %s", __func__, tx.GetHash().GetHex());
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-reissue-serialzation-failed", false, "", tx.GetHash());
             }
-            if (!ContextualCheckReissueAsset(assetCache, reissue_asset, strError, tx, fAssetAuth))
+            if (!ContextualCheckReissueAsset(assetCache, reissue_asset, strError, tx, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-reissue-contextual-" + strError, false, "", tx.GetHash());
         } else if (tx.IsNewUniqueAsset()) {
             if (!ContextualCheckUniqueAssetTx(assetCache, strError, tx))
@@ -930,7 +930,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             // Get asset data
             CNewAsset asset;
             std::string strAddress;
-            if (!RestrictedAssetFromTransaction(tx, asset, strAddress, fAssetAuth))
+            if (!RestrictedAssetFromTransaction(tx, asset, strAddress, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-restricted-serialzation-failed", false, "", tx.GetHash());
 
             if (!ContextualCheckNewAsset(assetCache, asset, strError, fCheckMempool))

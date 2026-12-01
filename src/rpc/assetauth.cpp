@@ -39,7 +39,7 @@
 
 std::string AssetAuthActivationWarning()
 {
-    return AreAssetAuthDeployed() ? "" : "\nTHIS COMMAND IS NOT YET ACTIVE! P2AH (pay-to-asset-hash) has not been activated on this network.\n";
+    return AreAssetsV2Deployed() ? "" : "\nTHIS COMMAND IS NOT YET ACTIVE! P2AH (pay-to-asset-hash) has not been activated on this network.\n";
 }
 
 /**
@@ -405,7 +405,7 @@ UniValue verifyassetauth(const JSONRPCRequest& request)
     }
 
     UniValue result(UniValue::VOBJ);
-    result.push_back(Pair("active", AreAssetAuthDeployed()));
+    result.push_back(Pair("active", AreAssetsV2Deployed()));
 
     if (!fAllInputsAvailable) {
         result.push_back(Pair("valid", false));
@@ -416,13 +416,13 @@ UniValue verifyassetauth(const JSONRPCRequest& request)
     // Run the same authorization check that consensus runs
     std::string strError;
     std::vector<CAssetAuthInputInfo> vInfo;
-    int nAssetAuthHeight;
+    int nAssetsV2Height;
     {
         LOCK(cs_main);
-        nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
+        nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     }
     // Not active yet: say what the result will be, as if every output of the form were P2AH
-    bool fValid = CheckTxAssetAuthInputs(tx, view, std::max(nAssetAuthHeight, 0), strError, &vInfo);
+    bool fValid = CheckTxAssetAuthInputs(tx, view, std::max(nAssetsV2Height, 0), strError, &vInfo);
 
     for (const auto& info : vInfo) {
         UniValue input(UniValue::VOBJ);
@@ -767,7 +767,7 @@ struct AssetAuthResolver {
             CAmount nAmount = 0;
             if (!GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount) || strName != root.first)
                 throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Root %s: the output does not hold it", root.first));
-            if (IsAssetAuthInput(coin, GetAssetAuthHeight(chainActive.Tip())))
+            if (IsAssetAuthInput(coin, GetAssetsV2Height(chainActive.Tip())))
                 throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Root %s: the output is a P2AH output", root.first));
             if (!mapRoots.count(root.first))
                 mapRoots[root.first] = AuthKeyInput{root.first, root.second, coin.out, false};
@@ -1262,7 +1262,7 @@ static AssetAuthRequest ParseAssetAuthOutputs(const UniValue& outputs)
 
 static void EnsureAssetAuthActive()
 {
-    if (!AreAssetAuthDeployed())
+    if (!AreAssetsV2Deployed())
         throw JSONRPCError(RPC_INVALID_REQUEST,
             "P2AH (pay-to-asset-hash) is not active on this network; spends of P2AH outputs are not permitted yet");
 }

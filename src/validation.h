@@ -361,7 +361,7 @@ int VersionBitsTipStateSinceHeight(const Consensus::Params& params, Consensus::D
 /** Apply the effects of this transaction on the UTXO set represented by view */
 void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, int nHeight);
 
-void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo& txundo, int nHeight, uint256 blockHash, CAssetsCache* assetCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr, int nAssetAuthHeight = -1);
+void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo& txundo, int nHeight, uint256 blockHash, CAssetsCache* assetCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr, int nAssetsV2Height = -1);
 
 /** Transaction validation functions */
 
@@ -619,13 +619,13 @@ bool IsRip5Active();
 bool AreTransferScriptsSizeDeployed();
 
 //! Is pay-to-asset-hash (P2AH, part of assets_v2) active for the next block? For policy, wallet and RPC code.
-bool AreAssetAuthDeployed();
+bool AreAssetsV2Deployed();
 /**
  * Height of the first block with assets_v2 active on the chain that ends in pindexPrev, or -1 if a block on top
  * of pindexPrev would not have it active. Together with a coin's height this says whether the coin is P2AH
- * (IsAssetAuthCoin in coins.h). Depends on pindexPrev only.
+ * (IsAssetsV2Coin in coins.h). Depends on pindexPrev only.
  */
-int GetAssetAuthHeight(const CBlockIndex* pindexPrev);
+int GetAssetsV2Height(const CBlockIndex* pindexPrev);
 
 bool IsDGWActive(unsigned int nBlockNumber);
 bool IsMessagingActive(unsigned int nBlockNumber);

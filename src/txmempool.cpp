@@ -427,7 +427,7 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewC
     std::vector<CMempoolAddressDeltaKey> inserted;
 
     uint256 txhash = tx.GetHash();
-    const int nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     for (unsigned int j = 0; j < tx.vin.size(); j++) {
         const CTxIn input = tx.vin[j];
         const CTxOut &prevout = view.AccessCoin(input.prevout).out;
@@ -455,7 +455,7 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewC
                 uint160 hashBytes;
                 std::string assetName;
                 CAmount assetAmount;
-                const int addressType = GetAssetAddressIndexType(prevout, IsAssetAuthCoin(view.AccessCoin(input.prevout).nHeight, nAssetAuthHeight), hashBytes, assetName, assetAmount);
+                const int addressType = GetAssetAddressIndexType(prevout, IsAssetsV2Coin(view.AccessCoin(input.prevout).nHeight, nAssetsV2Height), hashBytes, assetName, assetAmount);
                 if (addressType > 0) {
                     CMempoolAddressDeltaKey key(addressType, hashBytes, assetName, txhash, j, 1);
                     CMempoolAddressDelta delta(entry.GetTime(), assetAmount * -1, input.prevout.hash, input.prevout.n);
@@ -492,7 +492,7 @@ void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewC
                 uint160 hashBytes;
                 std::string assetName;
                 CAmount assetAmount;
-                const int addressType = GetAssetAddressIndexType(out, nAssetAuthHeight >= 0, hashBytes, assetName, assetAmount);
+                const int addressType = GetAssetAddressIndexType(out, nAssetsV2Height >= 0, hashBytes, assetName, assetAmount);
                 if (addressType > 0) {
                     CMempoolAddressDeltaKey key(addressType, hashBytes, assetName, txhash, k, 0);
                     mapAddress.insert(std::make_pair(key, CMempoolAddressDelta(entry.GetTime(), assetAmount)));
@@ -560,7 +560,7 @@ void CTxMemPool::addSpentIndex(const CTxMemPoolEntry &entry, const CCoinsViewCac
     std::vector<CSpentIndexKey> inserted;
 
     uint256 txhash = tx.GetHash();
-    const int nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     for (unsigned int j = 0; j < tx.vin.size(); j++) {
         const CTxIn input = tx.vin[j];
         const CTxOut &prevout = view.AccessCoin(input.prevout).out;
@@ -576,7 +576,7 @@ void CTxMemPool::addSpentIndex(const CTxMemPoolEntry &entry, const CCoinsViewCac
         } else if (prevout.scriptPubKey.IsPayToPublicKey()) {
             addressHash = Hash160(prevout.scriptPubKey.begin()+1, prevout.scriptPubKey.end()-1);
             addressType = 1;
-        } else if (prevout.scriptPubKey.IsAssetAuthScript() && IsAssetAuthCoin(view.AccessCoin(input.prevout).nHeight, nAssetAuthHeight)) {
+        } else if (prevout.scriptPubKey.IsAssetAuthScript() && IsAssetsV2Coin(view.AccessCoin(input.prevout).nHeight, nAssetsV2Height)) {
             addressHash = uint160(std::vector<unsigned char> (prevout.scriptPubKey.begin()+3, prevout.scriptPubKey.begin()+23));
             addressType = 3;
         } else {
@@ -796,13 +796,13 @@ void CTxMemPool::removeRecursive(const CTransaction &origTx, MemPoolRemovalReaso
 }
 
 /**
- * P2AH after a reorg that moved the height at which assets_v2 activates (GetAssetAuthHeight): is this mempool
+ * P2AH after a reorg that moved the height at which assets_v2 activates (GetAssetsV2Height): is this mempool
  * transaction still acceptable? Outputs of the P2AH form and typed null asset data need assets_v2 for the next
  * block, and a coin of the P2AH form may have become P2AH (or stopped being it).
  */
-static bool CheckAssetAuthForReorg(const CTransaction& tx, const CTxMemPool& pool, const CCoinsViewCache& coins, int nAssetAuthHeight)
+static bool CheckAssetAuthForReorg(const CTransaction& tx, const CTxMemPool& pool, const CCoinsViewCache& coins, int nAssetsV2Height)
 {
-    if (nAssetAuthHeight < 0) {
+    if (nAssetsV2Height < 0) {
         for (const CTxOut& out : tx.vout)
             if (out.scriptPubKey.IsAssetAuthScript() || out.scriptPubKey.IsTypedNullAssetForm())
                 return false;
@@ -817,14 +817,14 @@ static bool CheckAssetAuthForReorg(const CTransaction& tx, const CTxMemPool& poo
         Coin coin = parent ? Coin(parent->vout[txin.prevout.n], MEMPOOL_HEIGHT, false) : coins.AccessCoin(txin.prevout);
         if (coin.IsSpent())
             return true; // not for this check to judge
-        fSpendsAssetAuth = fSpendsAssetAuth || IsAssetAuthInput(coin, nAssetAuthHeight);
+        fSpendsAssetAuth = fSpendsAssetAuth || IsAssetAuthInput(coin, nAssetsV2Height);
         view.AddCoin(txin.prevout, std::move(coin), true);
     }
     if (!fSpendsAssetAuth)
         return true;
 
     std::string strError;
-    if (!CheckTxAssetAuthInputs(tx, view, nAssetAuthHeight, strError))
+    if (!CheckTxAssetAuthInputs(tx, view, nAssetsV2Height, strError))
         return false;
     for (unsigned int i = 0; i < tx.vin.size(); i++) {
         const CTxOut& prevout = view.AccessCoin(tx.vin[i].prevout).out;
@@ -841,10 +841,10 @@ void CTxMemPool::removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMem
     // Remove transactions spending a coinbase which are now immature and no-longer-final transactions
     LOCK(cs);
     setEntries txToRemove;
-    const int nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     for (indexed_transaction_set::const_iterator it = mapTx.begin(); it != mapTx.end(); it++) {
         const CTransaction& tx = it->GetTx();
-        if (!CheckAssetAuthForReorg(tx, *this, *pcoins, nAssetAuthHeight))
+        if (!CheckAssetAuthForReorg(tx, *this, *pcoins, nAssetsV2Height))
             txToRemove.insert(it);
         LockPoints lp = it->GetLockPoints();
         bool validLP =  TestLockPointValidity(&lp);
@@ -930,7 +930,7 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
     }
 
     /** RVN START */
-    const int nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     // Get the newly added assets, and make sure they are in the entries
     std::vector<CTransaction> trans;
     for (auto it : connectedBlockData.newAssetsToAdd) {
@@ -1031,7 +1031,7 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
                     if (i != mapTx.end()) {
                         CValidationState state;
                         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, nAssetAuthHeight)) {
+                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, nAssetsV2Height)) {
                             entries.push_back(&*i);
                             trans.emplace_back(i->GetTx());
                             setAlreadyRemoving.insert(hash);
@@ -1124,7 +1124,7 @@ static void CheckInputsAndUpdateCoins(const CTransaction& tx, CCoinsViewCache& m
     /** RVN START */
     if (AreAssetsDeployed()) {
         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetAuthHeight(chainActive.Tip()));
+        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()));
         assert(fCheckResult && fCheckAssets);
     } else
         assert(fCheckResult);

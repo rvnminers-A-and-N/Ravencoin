@@ -129,12 +129,12 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
 
 /**
  * The same, for code whose result depends on when the output was created (consensus, asset database,
- * address index): with fAssetAuth false the script is read the way it was before assets_v2, where a P2AH
+ * address index): with fAssetsV2 false the script is read the way it was before assets_v2, where a P2AH
  * base is a nonstandard hash lock (no destination), asset data after it is credited to bytes 3-22 as a key
  * hash, and typed null asset data is not recognised. The two argument form reads the script by its shape and
  * is for display, wallet and policy code.
  */
-bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet, bool fAssetAuth);
+bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet, bool fAssetsV2);
 
 /**
  * Parse a standard scriptPubKey with one or more destination addresses. For
@@ -160,7 +160,7 @@ CScript GetScriptForRawPubKey(const CPubKey& pubkey);
 CScript GetScriptForMultisig(int nRequired, const std::vector<CPubKey>& keys);
 
 /** Generate a script that contains an address used for qualifier, and restricted assets data transactions */
-//! fTyped: is typed null asset data active (AreAssetAuthDeployed)? Script hashes and P2AH addresses only have the
+//! fTyped: is typed null asset data active (AreAssetsV2Deployed)? Script hashes and P2AH addresses only have the
 //! typed form and give an empty script without it.
 CScript GetScriptForNullAssetDataDestination(const CTxDestination &dest, bool fTyped = true);
 

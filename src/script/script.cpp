@@ -271,7 +271,7 @@ bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& n
     //    docs/proposals/p2ah.md), otherwise TX_NONSTANDARD (the asset is still recognised; only
     //    policy, wallet and indexes treat it differently). TX_ASSET_AUTH is a statement about the
     //    bytes only: whether the P2AH rules apply to an output depends on the height it was created
-    //    at (IsAssetAuthCoin); before assets_v2 such an output is what it always was.
+    //    at (IsAssetsV2Coin); before assets_v2 such an output is what it always was.
     //
     // The P2SH form is tried first; if it does not parse, the legacy form is tried, so every script that
     // older versions recognise as an asset is still recognised with the same type and data offset.
