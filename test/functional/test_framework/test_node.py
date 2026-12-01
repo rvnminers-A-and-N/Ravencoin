@@ -127,6 +127,11 @@ class TestNode:
         """Stop the node."""
         if not self.running:
             return
+        if not self.rpc_connected:
+            # The node didn't start, or the start was given up: there is nothing to ask to stop, and the error that
+            # says why must not be hidden by another. __del__ cleans up what is left.
+            self.running = False
+            return
         self.log.debug("Stopping node")
         try:
             self.stop()
