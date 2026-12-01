@@ -91,6 +91,9 @@ public:
     /** Number of confirmation recommended for accepting a transaction */
     static const int RecommendedNumConfirmations = 60;
 
+    /** The icon of a transaction with fewer confirmations, 1 to 5 */
+    static int confirmationIcon(int nDepth);
+
     TransactionRecord():
             hash(), time(0), type(Other), address(""), debit(0), credit(0), assetName("RVN"), units(8), idx(0)
     {

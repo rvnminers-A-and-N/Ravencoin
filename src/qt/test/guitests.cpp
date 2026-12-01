@@ -265,6 +265,17 @@ void GuiTests::priceFeedTest()
     feed.stop();
 }
 
+void GuiTests::confirmationsTest()
+{
+    const int nRecommended = TransactionRecord::RecommendedNumConfirmations;
+    QCOMPARE(nRecommended, 60);
+    QCOMPARE(TransactionRecord::confirmationIcon(1), 1);
+    QCOMPARE(TransactionRecord::confirmationIcon(11), 1);
+    QCOMPARE(TransactionRecord::confirmationIcon(12), 2);
+    QCOMPARE(TransactionRecord::confirmationIcon(59), 5);
+    QCOMPARE(TransactionRecord::confirmationIcon(1000), 5);
+}
+
 void GuiTests::assetFeeTest()
 {
     TestingSetup setup(CBaseChainParams::REGTEST);
