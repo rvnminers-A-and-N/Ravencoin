@@ -305,7 +305,10 @@ std::vector<CTxOut> MineableClaimOutputs(const CMineableRegistry& registry, cons
 /** Registry persistence (asset DB). Call with cs_main held. */
 bool MineableConnectBlock(const CBlock& block, const CBlockIndex* pindex);
 bool MineableDisconnectBlock(const CBlockIndex* pindex);
-/** Load at startup and bring the registry to the active tip (replaying or undoing blocks if needed) */
+/**
+ * Load at startup and bring the registry to the active tip (replaying or undoing blocks if needed). False if the chain
+ * state has to be rebuilt, also because a version without assets_v2 connected blocks with registrations.
+ */
 bool MineableLoad();
 /** The registry as it was after pindex (an ancestor of its best block within the undo depth). */
 bool MineableRegistryAt(const CBlockIndex* pindex, CMineableRegistry& registry);
