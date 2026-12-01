@@ -50,7 +50,6 @@ extern void noui_connect();
 // This is all you need to run all the tests
 int main(int argc, char *argv[])
 {
-    return 0; //~~ The QT UI has had major changes made to it.  This test suite needs to be re-written/adapted to the new changes.  Until then, just return true so that make check passes for auto-build-testing.
     SetupEnvironment();
     SetupNetworking();
     SelectParams(CBaseChainParams::MAIN);
