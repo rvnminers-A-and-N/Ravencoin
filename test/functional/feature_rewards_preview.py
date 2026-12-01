@@ -126,6 +126,16 @@ class RewardsPreviewTest(RavenTestFramework):
         assert_equal(len(preview["payments"]), 3)
         assert_raises_rpc_error(-13, "walletpassphrase", n0.distributereward, "HOLD", height, "RVN", 100, owner)
 
+        self.log.info("A distribution that was sent becomes complete with a locked wallet too")
+        n0.walletpassphrase("secret", 600)
+        n0.distributereward("HOLD", height, "RVN", 7, owner)
+        n0.walletlock()
+        listed = [d for d in n0.listdistributions() if d["gross_distribution_amount"] == 7]
+        assert_equal((listed[0]["status"], len(listed[0]["transactions"])), (UNDER_WAY, 1))
+        n0.generate(2)
+        listed = [d for d in n0.listdistributions() if d["gross_distribution_amount"] == 7]
+        assert_equal((listed[0]["status"], listed[0]["active"]), (COMPLETE, False))
+
 
 if __name__ == '__main__':
     RewardsPreviewTest().main()

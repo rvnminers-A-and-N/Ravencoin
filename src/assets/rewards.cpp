@@ -439,11 +439,6 @@ static bool FindRewardTransaction(CWallet* p_wallet, const uint256& hash, int nB
 
 void DistributeRewardSnapshot(CWallet * p_wallet, const CRewardSnapshot& p_rewardSnapshot)
 {
-    if (p_wallet->IsLocked()) {
-        LogPrint(BCLog::REWARDS, "Skipping distribution: Wallet is locked!\n");
-        return;
-    }
-
     if (IsInitialBlockDownload()) {
         LogPrint(BCLog::REWARDS, "Skipping distribution: Syncing Chain!\n");
         return;
@@ -500,6 +495,11 @@ void DistributeRewardSnapshot(CWallet * p_wallet, const CRewardSnapshot& p_rewar
             }
         } else {
             LogPrint(BCLog::REWARDS, "Didn't find transaction in database creating new transaction: %s %s %d %d\n", p_rewardSnapshot.strOwnershipAsset, p_rewardSnapshot.strDistributionAsset, p_rewardSnapshot.nDistributionAmount, i);
+            // What was sent can be followed with a locked wallet, but nothing more can be sent
+            if (p_wallet->IsLocked()) {
+                LogPrint(BCLog::REWARDS, "Skipping distribution: Wallet is locked!\n");
+                return;
+            }
             // Create a new transaction and database it
             int start = i * MAX_PAYMENTS_PER_TRANSACTION;
             uint256 retTxid;
