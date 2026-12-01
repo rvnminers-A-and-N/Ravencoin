@@ -920,7 +920,7 @@ class AssetsV2MetadataTest(RavenTestFramework):
         for args, what in (([], "restart"), (["-checklevel=3", "-checkblocks=0"], "checklevel 3, all blocks"),
                            (["-reindex-chainstate"], "reindex-chainstate"), (["-reindex"], "reindex")):
             self.log.info(what)
-            self.restart_node(0, self.extra_args[0] + args)
+            self.restart_node(0, self.extra_args[0] + args + ["-mocktime=%d" % self.mocktime])
             set_node_times([n0], self.mocktime)
             wait_until(lambda: n0.getbestblockhash() == tip, err_msg="no such block", timeout=240)
             assert_equal(self.digest(), final)

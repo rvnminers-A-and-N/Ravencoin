@@ -15,6 +15,8 @@ Set RVN_OLD_RAVEND to a v4.8.0 ravend to use it as node2 instead.
 """
 
 import hashlib
+import http.client
+import os
 import socket
 import struct
 from decimal import Decimal
@@ -22,6 +24,7 @@ from decimal import Decimal
 from feature_assets_v2_metadata import (AssetsV2MetadataTest, BURN, CID0, CID0B, COIN, METADATA, REISSUE, REMINT, WINDOW,
                                         asset_script, i64, issue_data, name_bytes, transfer_data, txid_field, update_data)
 from feature_p2ah import preimage, p2ah_script, push
+from test_framework.authproxy import JSONRPCException
 from test_framework.messages import CTransaction, CTxOut, MsgVersion, from_hex, to_hex
 from test_framework.mineable import pool_block, registration_script
 from test_framework.mininode import COutPoint, CTxIn
@@ -757,7 +760,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
         for args, what in (([], "restart"), (["-checklevel=3", "-checkblocks=0"], "checklevel 3, all blocks"),
                            (["-reindex-chainstate"], "reindex-chainstate"), (["-reindex"], "reindex")):
             self.log.info(what)
-            self.restart_node(0, self.extra_args[0] + args)
+            self.restart_node(0, self.extra_args[0] + args + ["-mocktime=%d" % self.mocktime])
             set_node_times([n0], self.mocktime)
             wait_until(lambda: n0.getbestblockhash() == tip, err_msg="no such block", timeout=240)
             assert_equal(self.digest(), final)
@@ -773,6 +776,52 @@ class AssetsV2Test(AssetsV2MetadataTest):
         set_node_times([n0], self.mocktime)
         assert_equal(self.digest(), final)
 
+    def test_crash(self):
+        n0, n1, n2 = self.nodes
+        self.log.info("A node that stops in the middle of a flush comes back to the same state")
+        final, tip = self.digest(), n0.getbestblockhash()
+        fork = n0.getblockhash(n0.getblockcount() - 25)
+        mocktime = "-mocktime=%d" % self.mocktime
+        crashes, tries, places = 0, 0, set()
+        while len(places) < 3 and tries < 25:
+            tries += 1
+            self.stop_node(1)
+            self.start_node(1, self.extra_args[1] + [mocktime, "-dbcrashratio=12", "-assetcrashratio=12", "-dbbatchsize=1000"])
+            try:
+                for _ in range(40):
+                    # each digest flushes
+                    n1.invalidateblock(fork)
+                    self.digest(n1)
+                    n1.reconsiderblock(fork)
+                    self.digest(n1)
+                    n1.clearmempool()
+            except (OSError, http.client.HTTPException, JSONRPCException) as e:
+                self.log.debug("node1: %r", e)
+                self.wait_for_node_exit(1, timeout=30)
+                n1.running = False
+                n1.process = None
+                crashes += 1
+            else:
+                continue
+            with open(os.path.join(self.options.tmpdir, "node1", "regtest", "debug.log"), encoding="utf8", errors="replace") as log:
+                places.add([x for x in log if "Simulating a crash" in x][-1].split(" ", 2)[-1].split("Simulating")[-1].strip())
+            # without the option it repairs itself: replay, or a rebuild of the chain state
+            self.start_node(1, self.extra_args[1] + [mocktime])
+            n1.reconsiderblock(fork)
+            wait_until(lambda: n1.getbestblockhash() == tip, err_msg="tip after a crash", timeout=240)
+            assert_equal(self.digest(n1), final)
+            # and what is on disk undoes as before
+            n1.invalidateblock(fork)
+            n0_digest = self.fork_digest
+            assert_equal(self.digest(n1), n0_digest)
+            n1.reconsiderblock(fork)
+            assert_equal(self.digest(n1), final)
+            n1.clearmempool()
+        self.log.info("%d crashes: %s", crashes, sorted(places))
+        assert_equal(len(places), 3)
+        self.restart_node(1, self.extra_args[1] + [mocktime])
+        assert_equal(self.digest(n1), final)
+
     def test_late_upgrade(self):
         n0, n1, n2 = self.nodes
         self.log.info("A node that is upgraded after the activation needs -reindex")
@@ -785,14 +834,14 @@ class AssetsV2Test(AssetsV2MetadataTest):
         self.stop_node(2)
         n2.args[0] = n0.args[0]
         self.assert_start_raises_init_error(2, self.extra_args[0], "You need to rebuild the database using -reindex")
-        self.start_node(2, self.extra_args[0] + ["-reindex"])
+        self.start_node(2, self.extra_args[0] + ["-reindex", "-mocktime=%d" % self.mocktime])
         set_node_times([n2], self.mocktime)
         wait_until(lambda: n2.getblockcount() == self.activation_height + 2, err_msg="reindex", timeout=240)
         connect_nodes_bi(self.nodes, 0, 2)
         wait_until(lambda: n2.getbestblockhash() == tip, err_msg="sync", timeout=240)
         assert_equal(self.digest(n2), final)
         self.stop_node(2)
-        self.start_node(2, self.extra_args[0])
+        self.start_node(2, self.extra_args[0] + ["-mocktime=%d" % self.mocktime])
         assert_equal(self.digest(n2), final)
 
     def run_test(self):
@@ -811,6 +860,12 @@ class AssetsV2Test(AssetsV2MetadataTest):
         self.test_everything()
         self.test_reorg()
         self.test_restart()
+        fork = self.nodes[0].getblockhash(self.nodes[0].getblockcount() - 25)
+        self.nodes[0].invalidateblock(fork)
+        self.fork_digest = self.digest()
+        self.nodes[0].reconsiderblock(fork)
+        self.nodes[0].clearmempool()
+        self.test_crash()
         self.test_late_upgrade()
 
 

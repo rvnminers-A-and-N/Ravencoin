@@ -3212,6 +3212,7 @@ bool static FlushStateToDisk(const CChainParams& chainparams, CValidationState &
                 return AbortNode(state, "Failed to write to coin database");
 
             /** RVN START */
+            SimulateCrash("-assetcrashratio", "between the coins and the asset databases");
             // Flush the assetstate
             if (AreAssetsDeployed()) {
                 // Flush the assetstate
@@ -3222,6 +3223,7 @@ bool static FlushStateToDisk(const CChainParams& chainparams, CValidationState &
                 }
             }
 
+            SimulateCrash("-assetcrashratio", "after the asset databases");
             if (fFlushMarker && !passetsdb->EraseFlushMarker())
                 return AbortNode(state, "Failed to write to asset database");
 
