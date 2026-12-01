@@ -111,6 +111,7 @@ void OptionsModel::Init(bool resetSettings)
     if (!settings.contains("fCheckUpdates"))
         settings.setValue("fCheckUpdates", true);
     fCheckUpdates = settings.value("fCheckUpdates", true).toBool();
+    strPriceKey = settings.value("strPriceKey").toString();
 
     // These are shared with the core or have a command-line parameter
     // and we want command-line parameters to overwrite the GUI settings.
@@ -314,6 +315,8 @@ QVariant OptionsModel::data(const QModelIndex & index, int role) const
             return fFetchPrice;
         case CheckUpdates:
             return fCheckUpdates;
+        case PriceKey:
+            return strPriceKey;
         default:
             return QVariant();
         }
@@ -352,6 +355,16 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
                 fFetchPrice = value.toBool();
                 settings.setValue("fFetchPrice", fFetchPrice);
                 Q_EMIT fetchPriceChanged(fFetchPrice);
+            }
+            break;
+        case PriceKey:
+            if (strPriceKey != value.toString().trimmed()) {
+                strPriceKey = value.toString().trimmed();
+                if (strPriceKey.isEmpty())
+                    settings.remove("strPriceKey");
+                else
+                    settings.setValue("strPriceKey", strPriceKey);
+                Q_EMIT priceKeyChanged(strPriceKey);
             }
             break;
         case CheckUpdates:

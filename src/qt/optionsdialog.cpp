@@ -21,6 +21,7 @@
 #include "txdb.h" // for -dbcache defaults
 
 #include <QDataWidgetMapper>
+#include <QDesktopServices>
 #include <QDir>
 #include <QIntValidator>
 #include <QLocale>
@@ -29,6 +30,7 @@
 
 OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     QDialog(parent),
+    urlOpener([](const QUrl& url) { QDesktopServices::openUrl(url); }),
     ui(new Ui::OptionsDialog),
     model(0),
     mapper(0)
@@ -120,7 +122,18 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     ui->checkUpdates->setText(ui->checkUpdates->text().arg(RELEASE_HOST));
     ui->webSitesLabel->setText(ui->webSitesLabel->text().arg(tr(PACKAGE_NAME)));
     // A layout in a tab doesn't give room to lines that wrap
-    ui->webSitesLabel->setMinimumHeight(ui->webSitesLabel->heightForWidth(fontMetrics().averageCharWidth() * 70));
+    ui->priceKeyNote->setText(ui->priceKeyNote->text().arg(CoinGeckoSource().host()));
+    for (QLabel* label : {ui->webSitesLabel, ui->priceKeyNote})
+        label->setMinimumHeight(label->heightForWidth(fontMetrics().averageCharWidth() * 70));
+    connect(ui->priceKeyShow, &QPushButton::toggled, [this](bool fShow) {
+        ui->priceKey->setEchoMode(fShow ? QLineEdit::Normal : QLineEdit::Password);
+        ui->priceKeyShow->setText(fShow ? tr("Hide") : tr("Show"));
+    });
+    connect(ui->priceKeyGet, &QPushButton::clicked, [this]() { urlOpener(QUrl(CoinGeckoSource::keyUrl())); });
+    connect(ui->priceKey, &QLineEdit::textChanged, [this](const QString& text) {
+        const QString key = text.trimmed();
+        ui->priceKey->setStyleSheet(key.isEmpty() || CoinGeckoSource::isKey(key) ? "" : STYLE_INVALID);
+    });
     QStringList currencyList;
     for(int unitNum = 0; unitNum < CurrencyUnits::count() ; unitNum++) {
         ui->currencyUnitIndex->addItem(QString(CurrencyUnits::CurrencyOptions[unitNum].Header), unitNum);
@@ -212,6 +225,7 @@ void OptionsDialog::setMapper()
 
     mapper->addMapping(ui->fetchPrice, OptionsModel::FetchPrice);
     mapper->addMapping(ui->checkUpdates, OptionsModel::CheckUpdates);
+    mapper->addMapping(ui->priceKey, OptionsModel::PriceKey);
 
     /* Window */
 #ifndef Q_OS_MAC
@@ -270,8 +284,35 @@ void OptionsDialog::on_openRavenConfButton_clicked()
         QMessageBox::critical(this, tr("Error"), tr("The configuration file could not be opened."));
 }
 
+bool OptionsDialog::checkPriceFeed()
+{
+    const QString key = ui->priceKey->text().trimmed();
+    if (!key.isEmpty() && !CoinGeckoSource::isKey(key)) {
+        QMessageBox::warning(this, tr("API key"), tr("An API key has only letters, digits, - and _."), QMessageBox::Ok);
+        ui->priceKey->setFocus();
+        return false;
+    }
+    if (!model || !ui->fetchPrice->isChecked() || !key.isEmpty() || (model->getFetchPrice() && model->getPriceKey().isEmpty()))
+        return true;
+
+    // Switched on without a key, or the key was taken away
+    QMessageBox box(QMessageBox::Information, tr("Market price without a key?"), tr("Ask %1 for the market price without an API key?").arg(CoinGeckoSource().host()), QMessageBox::Yes | QMessageBox::No, this);
+    box.setObjectName("priceWithoutKey");
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(tr("CoinGecko doesn't mean access without a key for production use. It is limited to a few requests a minute, shared by everyone at your network address, so there may be no price at times.") + "\n\n" +
+        tr("You can go on without a key, or enter the key of a free account."));
+    box.button(QMessageBox::Yes)->setText(tr("Go on without a key"));
+    box.button(QMessageBox::No)->setText(tr("Back"));
+    box.setDefaultButton(QMessageBox::No);
+    box.setEscapeButton(QMessageBox::No);
+    return box.exec() == QMessageBox::Yes;
+}
+
 void OptionsDialog::on_okButton_clicked()
 {
+    if (!checkPriceFeed())
+        return;
+
     mapper->submit();
     accept();
     updateDefaultProxyNets();

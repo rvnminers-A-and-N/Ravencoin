@@ -508,6 +508,78 @@
            </widget>
           </item>
           <item>
+           <layout class="QHBoxLayout" name="horizontalLayout_PriceKey">
+            <item>
+             <widget class="QLabel" name="priceKeyLabel">
+              <property name="text">
+               <string>Your CoinGecko demo API &amp;key (optional):</string>
+              </property>
+              <property name="buddy">
+               <cstring>priceKey</cstring>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLineEdit" name="priceKey">
+              <property name="toolTip">
+               <string>The key of a free CoinGecko account. With a key, the limit on requests is your own.</string>
+              </property>
+              <property name="inputMethodHints">
+               <set>Qt::ImhHiddenText|Qt::ImhNoAutoUppercase|Qt::ImhNoPredictiveText|Qt::ImhSensitiveData</set>
+              </property>
+              <property name="maxLength">
+               <number>100</number>
+              </property>
+              <property name="echoMode">
+               <enum>QLineEdit::Password</enum>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="priceKeyShow">
+              <property name="toolTip">
+               <string>Show or hide the key</string>
+              </property>
+              <property name="text">
+               <string>Show</string>
+              </property>
+              <property name="checkable">
+               <bool>true</bool>
+              </property>
+              <property name="autoDefault">
+               <bool>false</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="priceKeyGet">
+              <property name="toolTip">
+               <string>Open the page of CoinGecko where you can get a key, in your browser</string>
+              </property>
+              <property name="text">
+               <string>Get a key...</string>
+              </property>
+              <property name="autoDefault">
+               <bool>false</bool>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <widget class="QLabel" name="priceKeyNote">
+            <property name="text">
+             <string>The key is stored unencrypted in the settings of this wallet, where other programs of yours can read it. It is sent only to %1, encrypted.</string>
+            </property>
+            <property name="textFormat">
+             <enum>Qt::PlainText</enum>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item>
            <widget class="QCheckBox" name="checkUpdates">
             <property name="toolTip">
              <string>Tell when there is a newer version. Nothing is downloaded or installed.</string>

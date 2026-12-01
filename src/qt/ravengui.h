@@ -143,6 +143,7 @@ private:
     QLabel *labelCurrentPrice = nullptr;
     QComboBox *comboRvnUnit = nullptr;
     QLabel *labelPriceSource = nullptr;
+    QLabel *labelPriceStatus = nullptr;
     PriceFeed *priceFeed = nullptr;
     QMap<QString, double> prices;
     QLabel *labelVersionUpdate = nullptr;
@@ -228,6 +229,9 @@ public Q_SLOTS:
 
     /** Show the market prices by currency, or hide everything about them if there are none */
     void setPrices(const QMap<QString, double>& prices);
+    /** Tell why there is no price */
+    void updatePriceStatus();
+    void setPriceKey(const QString& key);
     /** Show the market price and fetch it, or neither */
     void setPriceShown(bool fShown);
     void setUpdatesChecked(bool fChecked);

@@ -9,7 +9,10 @@
 #include "currencyunits.h"
 
 #include <QDialog>
+#include <QUrl>
 #include <QValidator>
+
+#include <functional>
 
 class OptionsModel;
 class QValidatedLineEdit;
@@ -46,6 +49,9 @@ public:
     void setModel(OptionsModel *model);
     void setMapper();
 
+    /** Opens a web address; tests replace it */
+    std::function<void(const QUrl&)> urlOpener;
+
 private Q_SLOTS:
     /* set OK button state (enabled / disabled) */
     void setOkButtonState(bool fState);
@@ -68,6 +74,9 @@ Q_SIGNALS:
     void proxyIpChecks(QValidatedLineEdit *pUiProxyIp, int nProxyPort);
 
 private:
+    /** Whether the settings of the market price can be taken; asks if need be */
+    bool checkPriceFeed();
+
     Ui::OptionsDialog *ui;
     OptionsModel *model;
     QDataWidgetMapper *mapper;
