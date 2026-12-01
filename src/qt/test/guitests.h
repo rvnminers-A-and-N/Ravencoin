@@ -1,0 +1,30 @@
+// Copyright (c) 2026 The Raven Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#ifndef RAVEN_QT_TEST_GUITESTS_H
+#define RAVEN_QT_TEST_GUITESTS_H
+
+#include <QObject>
+#include <QTemporaryDir>
+#include <QTest>
+
+/** The colours, the settings, and records and lists of the older pages */
+class GuiTests : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void initTestCase();
+
+    void contrastTest();
+    void webSitesTest();
+    void assetFeeTest();
+    void sourceAddressTest();
+    void assetFilterTest();
+
+private:
+    QTemporaryDir settingsDir;
+};
+
+#endif // RAVEN_QT_TEST_GUITESTS_H

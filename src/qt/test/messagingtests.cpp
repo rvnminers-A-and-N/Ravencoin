@@ -35,6 +35,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QStyle>
 #include <QTabWidget>
 #include <QTimer>
 #include <QUrl>
@@ -1226,5 +1227,8 @@ void MessagingTests::screenshots()
         }
     }
     darkModeEnabled = false;
+    qApp->setStyleSheet(QString());
+    QApplication::setStyle("fusion");
+    QApplication::setPalette(QApplication::style()->standardPalette());
     QApplication::setFont(font);
 }
