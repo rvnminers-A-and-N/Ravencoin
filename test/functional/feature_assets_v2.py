@@ -793,8 +793,8 @@ class AssetsV2Test(AssetsV2MetadataTest):
         while len(places) < 3 and tries < 25:
             tries += 1
             self.stop_node(1)
-            self.start_node(1, self.extra_args[1] + [mocktime, "-dbcrashratio=12", "-assetcrashratio=12", "-dbbatchsize=1000"])
             try:
+                self.start_node(1, self.extra_args[1] + [mocktime, "-dbcrashratio=12", "-assetcrashratio=12", "-dbbatchsize=1000"])
                 for _ in range(40):
                     # each digest flushes
                     n1.invalidateblock(fork)
@@ -802,7 +802,8 @@ class AssetsV2Test(AssetsV2MetadataTest):
                     n1.reconsiderblock(fork)
                     self.digest(n1)
                     n1.clearmempool()
-            except (OSError, http.client.HTTPException, JSONRPCException) as e:
+            except (AssertionError, OSError, http.client.HTTPException, JSONRPCException) as e:
+                # (it may also end while it starts). A wrong state isn't among these: the comparisons are below
                 self.log.debug("node1: %r", e)
                 self.wait_for_node_exit(1, timeout=30)
                 n1.running = False
