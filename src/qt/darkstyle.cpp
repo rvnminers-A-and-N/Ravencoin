@@ -61,8 +61,8 @@ void DarkStyle::polish(QPalette &palette)
   palette.setColor(QPalette::ButtonText,Qt::white);
   palette.setColor(QPalette::Disabled,QPalette::ButtonText,QColor(127,127,127));
   palette.setColor(QPalette::BrightText,Qt::red);
-  palette.setColor(QPalette::Link,QColor(42,130,218));
-  palette.setColor(QPalette::Highlight,QColor(42,130,218));
+  palette.setColor(QPalette::Link,QColor(127,188,245));
+  palette.setColor(QPalette::Highlight,QColor(31,111,184));
   palette.setColor(QPalette::Disabled,QPalette::Highlight,QColor(80,80,80));
   palette.setColor(QPalette::HighlightedText,Qt::white);
   palette.setColor(QPalette::Disabled,QPalette::HighlightedText,QColor(127,127,127));

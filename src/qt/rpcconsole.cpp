@@ -13,6 +13,7 @@
 
 #include "bantablemodel.h"
 #include "clientmodel.h"
+#include "guiconstants.h"
 #include "guiutil.h"
 #include "platformstyle.h"
 #include "chainparams.h"
@@ -802,13 +803,14 @@ void RPCConsole::clear(bool clearHistory)
     ui->messagesWidget->document()->setDefaultStyleSheet(
         QString(
                 "table { }"
-                "td.time { color: #808080; font-size: %2; padding-top: 3px; } "
+                "td.time { color: %3; font-size: %2; padding-top: 3px; } "
                 "td.message { font-family: %1; font-size: %2; white-space:pre-wrap; } "
-                "td.cmd-request { color: #006060; } "
-                "td.cmd-error { color: red; } "
-                ".secwarning { color: red; }"
-                "b { color: #006060; } "
-            ).arg(fixedFontInfo.family(), QString("%1pt").arg(consoleFontSize))
+                "td.cmd-request { color: %4; } "
+                "td.cmd-error { color: %5; } "
+                ".secwarning { color: %5; }"
+                "b { color: %4; } "
+            ).arg(fixedFontInfo.family(), QString("%1pt").arg(consoleFontSize), COLOR_UNCONFIRMED.name(),
+                  darkModeEnabled ? "#6fd0d0" : "#006060", COLOR_NEGATIVE.name())
         );
 
 #ifdef Q_OS_MAC

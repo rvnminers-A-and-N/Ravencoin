@@ -67,7 +67,7 @@ public:
         QRect addressRect(mainRect.left() + xspace, mainRect.top()+ypad+halfheight, mainRect.width() - xspace, halfheight);
 
         if (darkModeEnabled)
-            icon = platformStyle->SingleColorIcon(icon, COLOR_TOOLBAR_NOT_SELECTED_TEXT);
+            icon = platformStyle->SingleColorIcon(icon, COLOR_TOOLBAR_NOT_SELECTED_TEXT_DARK_MODE);
         else
             icon = platformStyle->SingleColorIcon(icon, COLOR_LABELS);
         icon.paint(painter, decorationRect);
@@ -255,7 +255,7 @@ public:
         QString amountText = index.data(AssetTableModel::FormattedAmountRole).toString();
 
         // Setup the pens
-        QColor textColor = COLOR_WHITE;
+        QColor textColor = admin ? COLOR_ADMIN_CARD_TEXT : COLOR_WHITE;
         if (darkModeEnabled)
             textColor = COLOR_TOOLBAR_SELECTED_TEXT_DARK_MODE;
 

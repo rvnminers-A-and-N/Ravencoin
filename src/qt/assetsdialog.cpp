@@ -228,6 +228,7 @@ AssetsDialog::~AssetsDialog()
 
 void AssetsDialog::setupAssetControlFrame(const PlatformStyle *platformStyle)
 {
+    ui->labelAssetControlInsuffFunds->setStyleSheet(QString("color: %1; font-weight: bold;").arg(COLOR_NEGATIVE.name()));
     /** Update the assetcontrol frame */
     ui->frameAssetControl->setStyleSheet(QString(".QFrame {background-color: %1; padding-top: 10px; padding-right: 5px; border: none;}").arg(platformStyle->WidgetBackGroundColor().name()));
     ui->widgetAssetControl->setStyleSheet(".QWidget {background-color: transparent;}");
@@ -441,7 +442,7 @@ void AssetsDialog::on_sendButton_clicked()
     if(nFeeRequired > 0)
     {
         // append fee string if a fee is required
-        questionString.append("<hr /><span style='color:#e82121;'>");
+        questionString.append(QString("<hr /><span style='color:%1;'>").arg(COLOR_NEGATIVE.name()));
         questionString.append(RavenUnits::formatHtmlWithUnit(model->getOptionsModel()->getDisplayUnit(), nFeeRequired));
         questionString.append("</span> ");
         questionString.append(tr("added as transaction fee"));

@@ -91,7 +91,7 @@ void AssetTableView::paintEvent(QPaintEvent* event)
         return;
 
     QPainter painter(viewport());
-    painter.setPen(palette().color(QPalette::Disabled, QPalette::Text));
+    painter.setPen(COLOR_UNCONFIRMED);
     const int nMargin = fontMetrics().height();
     painter.drawText(viewport()->rect().adjusted(nMargin, nMargin, -nMargin, -nMargin), Qt::AlignCenter | Qt::TextWordWrap, text);
 }
@@ -127,8 +127,7 @@ AssetPage::AssetPage(const PlatformStyle* _platformStyle, const QString& title, 
     else
         titleFont.setPixelSize(titleFont.pixelSize() * 1.4);
     labelTitle->setFont(titleFont);
-    // The colour of the labels is too dark for the dark mode
-    labelTitle->setStyleSheet(darkModeEnabled ? QString("color: %1").arg(platformStyle->TextColor().name()) : QString(STRING_LABEL_COLOR));
+    labelTitle->setStyleSheet(STRING_LABEL_COLOR);
 
     QLabel* labelExplanation = new QLabel(explanation, frame);
     labelExplanation->setWordWrap(true);

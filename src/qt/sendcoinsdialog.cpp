@@ -262,6 +262,7 @@ void SendCoinsDialog::setupCoinControl(const PlatformStyle *platformStyle)
     ui->labelCoinControlChange->setFont(GUIUtil::getSubLabelFont());
     ui->checkBoxCoinControlChange->setFont(GUIUtil::getSubLabelFont());
     ui->lineEditCoinControlChange->setFont(GUIUtil::getSubLabelFont());
+    ui->labelCoinControlInsuffFunds->setStyleSheet(QString("color: %1; font-weight: bold;").arg(COLOR_NEGATIVE.name()));
     ui->labelCoinControlInsuffFunds->setFont(GUIUtil::getSubLabelFont());
     ui->labelCoinControlAutomaticallySelected->setFont(GUIUtil::getSubLabelFont());
     ui->labelCoinControlChangeLabel->setFont(GUIUtil::getSubLabelFontBolded());
@@ -428,7 +429,7 @@ void SendCoinsDialog::on_sendButton_clicked()
     if(txFee > 0)
     {
         // append fee string if a fee is required
-        questionString.append("<hr /><span style='color:#e82121;'>");
+        questionString.append(QString("<hr /><span style='color:%1;'>").arg(COLOR_NEGATIVE.name()));
         questionString.append(RavenUnits::formatHtmlWithUnit(model->getOptionsModel()->getDisplayUnit(), txFee));
         questionString.append("</span> ");
         questionString.append(tr("added as transaction fee"));

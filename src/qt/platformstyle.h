@@ -27,6 +27,7 @@ public:
     QColor TextColor() const;
     QColor ToolBarSelectedTextColor() const;
     QColor ToolBarNotSelectedTextColor() const;
+    QColor ToolBarHoverTextColor() const;
     QColor SingleColor() const;
     QColor MainBackGroundColor() const;
     QColor TopWidgetBackGroundColor() const;

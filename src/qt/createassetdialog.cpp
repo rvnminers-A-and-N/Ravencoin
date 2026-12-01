@@ -301,6 +301,7 @@ void CreateAssetDialog::setUpValues()
 
 void CreateAssetDialog::setupCoinControlFrame(const PlatformStyle *platformStyle)
 {
+    ui->labelCoinControlInsuffFunds->setStyleSheet(QString("color: %1; font-weight: bold;").arg(COLOR_NEGATIVE.name()));
     /** Update the assetcontrol frame */
     ui->frameCoinControl->setStyleSheet(QString(".QFrame {background-color: %1; padding-top: 10px; padding-right: 5px; border: none;}").arg(platformStyle->WidgetBackGroundColor().name()));
     ui->widgetCoinControl->setStyleSheet(".QWidget {background-color: transparent;}");
@@ -447,14 +448,14 @@ void CreateAssetDialog::toggleIPFSText()
 
 void CreateAssetDialog::showMessage(QString string)
 {
-    ui->messageLabel->setStyleSheet("color: red; font-size: 15pt;font-weight: bold;");
+    ui->messageLabel->setStyleSheet(QString("color: %1; font-size: 15pt;font-weight: bold;").arg(COLOR_NEGATIVE.name()));
     ui->messageLabel->setText(string);
     ui->messageLabel->show();
 }
 
 void CreateAssetDialog::showValidMessage(QString string)
 {
-    ui->messageLabel->setStyleSheet("color: green; font-size: 15pt;font-weight: bold;");
+    ui->messageLabel->setStyleSheet(QString("color: %1; font-size: 15pt;font-weight: bold;").arg(COLOR_POSITIVE.name()));
     ui->messageLabel->setText(string);
     ui->messageLabel->show();
 }
@@ -472,7 +473,7 @@ void CreateAssetDialog::hideMessage()
 void CreateAssetDialog::showInvalidVerifierStringMessage(QString string)
 {
     ui->lineEditVerifierString->setStyleSheet(STYLE_INVALID);
-    ui->labelVerifierStringErrorMessage->setStyleSheet("color: red; font-size: 15pt;font-weight: bold;");
+    ui->labelVerifierStringErrorMessage->setStyleSheet(QString("color: %1; font-size: 15pt;font-weight: bold;").arg(COLOR_NEGATIVE.name()));
     ui->labelVerifierStringErrorMessage->setText(string);
     ui->labelVerifierStringErrorMessage->show();
 }
@@ -868,7 +869,7 @@ void CreateAssetDialog::onCreateAssetClicked()
     if(nFeeRequired > 0)
     {
         // append fee string if a fee is required
-        questionString.append("<hr /><span style='color:#e82121;'>");
+        questionString.append(QString("<hr /><span style='color:%1;'>").arg(COLOR_NEGATIVE.name()));
         questionString.append(RavenUnits::formatHtmlWithUnit(model->getOptionsModel()->getDisplayUnit(), nFeeRequired));
         questionString.append("</span> ");
         questionString.append(tr("added as transaction fee"));

@@ -185,6 +185,14 @@ QColor PlatformStyle::ToolBarNotSelectedTextColor() const
     return COLOR_TOOLBAR_NOT_SELECTED_TEXT;
 }
 
+QColor PlatformStyle::ToolBarHoverTextColor() const
+{
+    if (darkModeEnabled)
+        return COLOR_TOOLBAR_HOVER_TEXT_DARK_MODE;
+
+    return COLOR_TOOLBAR_HOVER_TEXT;
+}
+
 QColor PlatformStyle::MainBackGroundColor() const
 {
     if (darkModeEnabled)
@@ -264,7 +272,7 @@ QColor PlatformStyle::SingleColor() const
 QColor PlatformStyle::AssetTxColor() const
 {
     if (darkModeEnabled)
-        return COLOR_LIGHT_BLUE;
+        return COLOR_LABELS;
 
     return COLOR_DARK_BLUE;
 }
