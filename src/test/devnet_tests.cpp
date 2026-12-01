@@ -26,7 +26,7 @@
 namespace
 {
 
-const std::vector<std::string> OTHER_CHAINS = {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::REGTEST};
+const std::vector<std::string> OTHER_CHAINS = {"main", "test", "regtest"};
 
 const std::vector<CChainParams::Base58Type> BASE58_TYPES = {
     CChainParams::PUBKEY_ADDRESS, CChainParams::SCRIPT_ADDRESS, CChainParams::SECRET_KEY,

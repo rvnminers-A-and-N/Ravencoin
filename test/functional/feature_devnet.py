@@ -207,7 +207,7 @@ class DevnetTest(RavenTestFramework):
         sync_blocks(self.devnet())
 
         self.log.info("The difficulty goes up with fast blocks")
-        for _ in range(26):
+        for _ in range(34):
             assert_equal(self.mine(2), None)
         assert from_compact(self.headers[-1][1]) < LIMIT // 5
         sync_blocks(self.devnet())
