@@ -192,6 +192,8 @@ RAVEN_CORE_H = \
   rpc/client.h \
   rpc/mining.h \
   rpc/protocol.h \
+  rpc/rpcpsbt.h \
+  rpc/rawtransaction.h \
   rpc/safemode.h \
   rpc/server.h \
   rpc/register.h \
@@ -289,6 +291,7 @@ libraven_server_a_SOURCES = \
   rpc/mining.cpp \
   rpc/misc.cpp \
   rpc/net.cpp \
+  rpc/rpcpsbt.cpp \
   rpc/rawtransaction.cpp \
   rpc/rewards.cpp \
   rpc/safemode.cpp \
