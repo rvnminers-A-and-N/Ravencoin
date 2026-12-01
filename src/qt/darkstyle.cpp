@@ -23,13 +23,13 @@ DarkStyle::DarkStyle(QStyle *style):
 { }
 
 QStyle *DarkStyle::styleBase(QStyle *style) const {
-  static QStyle *base = !style ? QStyleFactory::create(QStringLiteral("Fusion")) : style;
-  return base;
+  // A QProxyStyle owns its base, so every one needs its own
+  return !style ? QStyleFactory::create(QStringLiteral("Fusion")) : style;
 }
 
 QStyle *DarkStyle::baseStyle() const
 {
-  return styleBase();
+  return QProxyStyle::baseStyle();
 }
 
 void DarkStyle::polish(QPalette &palette)
