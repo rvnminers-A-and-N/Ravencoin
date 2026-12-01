@@ -182,6 +182,7 @@ RAVEN_CORE_H = \
   policy/rbf.h \
   pow.h \
   protocol.h \
+  psbt.h \
   random.h \
   reverse_iterator.h \
   reverselock.h \
@@ -431,6 +432,7 @@ libraven_common_a_SOURCES = \
   netbase.cpp \
   policy/feerate.cpp \
   protocol.cpp \
+  psbt.cpp \
   scheduler.cpp \
   script/sign.cpp \
   script/standard.cpp \
