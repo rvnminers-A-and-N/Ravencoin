@@ -43,6 +43,8 @@ struct BIP9Deployment {
     uint32_t nOverrideMinerConfirmationWindow;
     /** Use to override the the activation threshold on a specific BIP */
     uint32_t nOverrideRuleChangeActivationThreshold;
+    /** How many windows the deployment stays LOCKED_IN before it is ACTIVE. 1 is BIP9 */
+    uint32_t nLockedInPeriods = 1;
 };
 
 /**

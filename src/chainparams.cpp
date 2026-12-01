@@ -59,8 +59,9 @@ static CBlock CreateGenesisBlock(uint32_t nTime, uint32_t nNonce, uint32_t nBits
     return CreateGenesisBlock(pszTimestamp, genesisOutputScript, nTime, nNonce, nBits, nVersion, genesisReward);
 }
 
-void CChainParams::UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)
+void CChainParams::UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods)
 {
+    consensus.vDeployments[d].nLockedInPeriods = nLockedInPeriods;
     consensus.vDeployments[d].nStartTime = nStartTime;
     consensus.vDeployments[d].nTimeout = nTimeout;
 }
@@ -174,6 +175,7 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
 
 
@@ -362,6 +364,7 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
@@ -798,9 +801,9 @@ void UpdateAssetAuthEarlyCoins(bool fEarlyCoins)
     globalChainParams->UpdateAssetAuthEarlyCoins(fEarlyCoins);
 }
 
-void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)
+void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods)
 {
-    globalChainParams->UpdateVersionBitsParameters(d, nStartTime, nTimeout);
+    globalChainParams->UpdateVersionBitsParameters(d, nStartTime, nTimeout, nLockedInPeriods);
 }
 
 void TurnOffSegwit(){

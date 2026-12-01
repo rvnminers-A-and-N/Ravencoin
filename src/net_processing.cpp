@@ -859,6 +859,16 @@ void PeerLogicValidation::UpdatedBlockTip(const CBlockIndex *pindexNew, const CB
     const int nNewHeight = pindexNew->nHeight;
     connman->SetBestHeight(nNewHeight);
 
+    // assets_v2: peers without it can't follow the chain from here (A-8). New ones are refused in their version message.
+    if (GetAssetsV2Height(pindexNew) >= 0) {
+        connman->ForEachNode([](CNode* pnode) {
+            if (pnode->nVersion != 0 && pnode->nVersion < ASSETS_V2_VERSION && !pnode->fDisconnect) {
+                LogPrintf("peer=%d using obsolete version %i; disconnecting because assets_v2 is active\n", pnode->GetId(), pnode->nVersion);
+                pnode->fDisconnect = true;
+            }
+        });
+    }
+
     if (!fInitialDownload) {
         // Find the hashes of all blocks that weren't previously in the best chain.
         std::vector<uint256> vHashes;
@@ -1621,6 +1631,14 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             LogPrintf("peer=%d using obsolete version %i; disconnecting because peer isn't signalling protocol version for kawpow support\n", pfrom->GetId(), nVersion);
             connman->PushMessage(pfrom, CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::REJECT, strCommand, REJECT_OBSOLETE,
                                                                               strprintf("Version must be %d or greater or equal to", KAWPOW_VERSION)));
+            pfrom->fDisconnect = true;
+            return false;
+        }
+
+        if (AreAssetsV2Deployed() && nVersion < ASSETS_V2_VERSION) {
+            LogPrintf("peer=%d using obsolete version %i; disconnecting because peer isn't signalling protocol version for assets_v2\n", pfrom->GetId(), nVersion);
+            connman->PushMessage(pfrom, CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::REJECT, strCommand, REJECT_OBSOLETE,
+                                                                              strprintf("Version must be %d or greater", ASSETS_V2_VERSION)));
             pfrom->fDisconnect = true;
             return false;
         }
