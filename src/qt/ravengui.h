@@ -135,6 +135,7 @@ private:
     QAction *messagingAction = nullptr;
     QAction *rewardsAction = nullptr;
     QAction *assetDetailsAction = nullptr;
+    QAction *networkActiveAction = nullptr;
     QAction *votingAction = nullptr;
     QAction *restrictedAssetAction = nullptr;
     QWidget *headerWidget = nullptr;

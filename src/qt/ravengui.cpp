@@ -489,6 +489,13 @@ void RavenGUI::createActions()
     verifyMessageAction = new QAction(platformStyle->TextColorIcon(":/icons/verify"), tr("&Verify message..."), this);
     verifyMessageAction->setStatusTip(tr("Verify messages to ensure they were signed with specified Raven addresses"));
 
+    networkActiveAction = new QAction(tr("&Network activity"), this);
+    networkActiveAction->setStatusTip(tr("Connect to the network, or stop all network activity"));
+    networkActiveAction->setCheckable(true);
+    networkActiveAction->setChecked(true);
+    networkActiveAction->setEnabled(false); // until the node is there
+    connect(networkActiveAction, SIGNAL(triggered()), this, SLOT(toggleNetworkActive()));
+
     assetDetailsAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Asset &details..."), this);
     assetDetailsAction->setStatusTip(tr("Show what is known about an asset"));
 
@@ -582,6 +589,7 @@ void RavenGUI::createMenuBar()
     settings->addAction(optionsAction);
 
     QMenu *help = appMenuBar->addMenu(tr("&Help"));
+    help->addAction(networkActiveAction);
     if(walletFrame)
     {
         help->addAction(openRPCConsoleAction);
@@ -919,6 +927,7 @@ void RavenGUI::setClientModel(ClientModel *_clientModel)
         createTrayIconMenu();
 
         // Keep up to date with client
+        networkActiveAction->setEnabled(true);
         updateNetworkState();
         connect(_clientModel, SIGNAL(numConnectionsChanged(int)), this, SLOT(setNumConnections(int)));
         connect(_clientModel, SIGNAL(networkActiveChanged(bool)), this, SLOT(setNetworkActive(bool)));
@@ -970,6 +979,7 @@ void RavenGUI::setClientModel(ClientModel *_clientModel)
     } else {
         // Disable possibility to show main window via action
         toggleHideAction->setEnabled(false);
+        networkActiveAction->setEnabled(false);
         if(trayIconMenu)
         {
             // Disable context menu on tray icon
@@ -1251,11 +1261,13 @@ void RavenGUI::updateNetworkState()
     QString tooltip;
 
     if (clientModel->getNetworkActive()) {
-        tooltip = tr("%n active connection(s) to Raven network", "", count) + QString(".<br>") + tr("Click to show network activity.");
+        tooltip = tr("%n active connection(s) to Raven network", "", count) + QString(".<br>") + tr("Click to show the peers.");
     } else {
-        tooltip = tr("Network activity disabled.") + QString("<br>") + tr("Click to enable network activity again.");
+        tooltip = tr("Network activity disabled.") + QString("<br>") + tr("Switch it on in the Help menu. Click to show the peers.");
         icon = ":/icons/network_disabled";
     }
+
+    networkActiveAction->setChecked(clientModel->getNetworkActive());
 
     // Don't word-wrap this (fixed-width) tooltip
     tooltip = QString("<nobr>") + tooltip + QString("</nobr>");
