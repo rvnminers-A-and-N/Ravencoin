@@ -705,7 +705,7 @@ public:
     //! Does the output carry letter Q or R right after a P2PKH, P2SH or P2AH base, well formed or not?
     bool HasAssetV2Letter() const;
     //! Is the output one that is read differently with assets_v2 than before: letter Q or R, the asset opcode after a
-    //! P2SH base, or a verifier that isn't a direct push? Well formed or not.
+    //! P2SH base, or after a P2AH base and no asset of before, or a verifier that isn't a direct push? Well formed or not.
     bool HasAssetV2Form() const;
     //! An asset script on a P2SH base (by its form; only coins created with assets_v2 are spent as P2SH)
     bool IsP2SHAssetScript() const;

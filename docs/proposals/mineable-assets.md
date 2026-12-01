@@ -282,7 +282,7 @@ rpc/assets.cpp and rpc/mining.cpp.
 | Dedicated burn address | See "Burn address". |
 | Per-block cap | 16 assets per coinbase (`bad-cb-mineable-too-many-claims`). |
 | Minted supply in the asset DB | Each schedule record carries the payouts claimed, updated per block with undo data; the supply is that times `per_block`. `getmineableinfo` shows minted, backlog, claimable and remaining; `getassetdata` reports the minted supply as the amount. Never above the total. |
-| `getblocktemplate` support | A `mineable` object: `claim_limit` and one entry per claimable asset with `units`, `selected`, `payouts`, `backlog`, `miner_amount`, `miner_script_suffix` (append to the pool's script), `bases` (P2PKH and P2SH), `fund_amount`, `fund_address` and the complete `fund_script`. |
+| `getblocktemplate` support | A `mineable` object: `claim_limit` and one entry per claimable asset with `units`, `selected`, `payouts`, `backlog`, `miner_amount`, `miner_script_suffix` (append to the pool's script), `bases` (P2PKH, P2SH, P2AH), `fund_amount`, `fund_address` and the complete `fund_script`. |
 | Cost | 1 RVN per scheduled payout, at least 500 RVN, burned to the mineable burn address. |
 | Reissue | Not reissuable; the units exist only through the schedule. |
 
@@ -311,11 +311,11 @@ rpc/assets.cpp and rpc/mining.cpp.
   parent block). At most one claim per asset and 16 assets per coinbase. Any
   other amount, any other mineable output, or any non-mineable asset in the
   coinbase is invalid. Claiming nothing is always valid.
-- **Destinations:** miner and fund outputs are P2PKH or P2SH, exactly the
+- **Destinations:** miner and fund outputs are P2PKH, P2SH or P2AH, exactly the
   script and the transfer data (`bad-cb-mineable-destination`). P2SH assets
   are in the same deployment (assets-on-p2sh.md, merged here). The allowed
   forms are in one function, `MineableDestination`, with their names for
-  `getblocktemplate` next to it, so that pay-to-asset-hash can be added in
+  `getblocktemplate` next to it, where pay-to-asset-hash was added in
   one place.
 - **Completion:** when every payout is claimed. The supply then equals the
   registered total.
@@ -329,7 +329,7 @@ rpc/assets.cpp and rpc/mining.cpp.
 The registry (`CMineableRegistry`) holds the schedules for the active
 tip. It is applied in `ConnectTip` and undone in `DisconnectTip`; each
 block's changes are written to the asset database in one batch: the
-schedules (key `G`), the block's undo record (key `g`, kept for 1440
+schedules (key `G`), the block's undo record (key `g`, kept for all
 blocks) and the registry's best block (key `h`). `ConnectBlock` checks
 a block against the registry as of its parent: the node's own when the
 block extends the tip, or one rebuilt from undo records for
@@ -346,7 +346,7 @@ itself, so replay is exact.
 
 - `CreateNewBlock` claims everything claimable, up to the cap, paying the
   miner part to the coinbase script (a bare pay-to-pubkey script is
-  converted to P2PKH, since asset data only follows P2PKH or P2SH; any other
+  converted to P2PKH, since asset data only follows P2PKH, P2SH or P2AH; any other
   script claims nothing).
 - Pools building their own coinbase use the `getblocktemplate` field.
   The miner output is `pool script || miner_script_suffix`, value 0;
@@ -571,7 +571,7 @@ The owner approved the joint specification's defaults on 2026-11-30:
   expire (O-16). Both are visible in `getmineableinfo`.
 - 16 assets per coinbase, a fixed number, not by weight (O-17).
 - No extension of a schedule in this version (O-18).
-- Claims to P2PKH and P2SH, and to P2AH once it is a valid base (O-19).
+- Claims to P2PKH, P2SH and P2AH (O-19).
 - Magic `MNBL`, version 1, on both chains (O-20), CIDv0 and txid only (O-5).
 - One "not active" reason, `assets-v2-not-active` (O-26).
 

@@ -254,47 +254,6 @@ BOOST_AUTO_TEST_CASE(vectors_remint)
     }
 }
 
-//! P2PKH vectors. S and A bases with any letter are the business of the branches that add those outputs
-BOOST_AUTO_TEST_CASE(vectors_envelope)
-{
-    const UniValue vectors = Group("ENV");
-    BOOST_CHECK_EQUAL(vectors.size(), 32U);
-    int nChecked = 0, nRefused = 0;
-    for (unsigned int i = 0; i < vectors.size(); i++) {
-        const UniValue& v = vectors[i].get_obj();
-        const std::string id = find_value(v, "id").get_str();
-        const std::vector<unsigned char> bytes = ParseHex(find_value(find_value(v, "input").get_obj(), "script").get_str());
-        const CScript script(bytes.begin(), bytes.end());
-        const UniValue& expect = find_value(v, "expect").get_obj();
-        const std::string cls = find_value(expect, "class").get_str();
-        const std::string letter = cls == "asset" ? find_value(expect, "letter").get_str() : "";
-        const bool fV2 = letter == "Q" || letter == "R";
-        std::string reject;
-        if (cls == "asset" && find_value(expect, "base").get_str() != "K") {
-            if (fV2) {
-                // Not enabled on this branch: refused when active, never read as an asset
-                BOOST_CHECK_MESSAGE(script.HasAssetV2Letter() && !script.IsAssetV2Script(), id);
-                BOOST_CHECK_MESSAGE(!CheckAssetV2Output(CTxOut(0, script), reject) && reject == "bad-asset-v2-envelope", id);
-                nRefused++;
-            }
-            continue;
-        }
-        if (cls != "asset")
-            continue;
-        int nType = 0, nStart = 0;
-        bool fOwner = false;
-        BOOST_CHECK_MESSAGE(script.HasAssetV2Letter() == fV2, id);
-        BOOST_CHECK_MESSAGE(script.IsAssetScript(nType, fOwner, nStart) == !fV2, id); // legacy parser
-        BOOST_CHECK_MESSAGE(script.IsAssetScript(nType, fOwner, nStart, true), id);
-        BOOST_CHECK_MESSAGE(nStart == find_value(expect, "data_offset").get_int(), id);
-        BOOST_CHECK_MESSAGE(CheckAssetV2Output(CTxOut(0, script), reject), id);
-        BOOST_CHECK_MESSAGE(script.IsAnyAssetScript(), id);
-        nChecked++;
-    }
-    BOOST_CHECK_EQUAL(nChecked, 8);
-    BOOST_CHECK_EQUAL(nRefused, 4);
-}
-
 BOOST_AUTO_TEST_CASE(vectors_burn_addresses)
 {
     const UniValue vectors = Group("BURN");
@@ -431,10 +390,6 @@ BOOST_AUTO_TEST_CASE(envelope_bytes)
     }
     script = good;
     script[26] += 1; // push over the end
-    bad.push_back(script);
-    script = good;
-    script[23] = OP_EQUAL; // P2AH base
-    script[24] = OP_NIP;
     bad.push_back(script);
     for (const CScript& s : bad) {
         std::string reject;

@@ -206,10 +206,10 @@ public:
 
 
 /**
- * Was the coin created in a block in which assets_v2 is active? Only then do the letters Q and R make it an asset coin;
- * older coins of the same bytes stay what they were. nAssetsV2Height is GetAssetsV2Height() of the block the coin is
- * spent in (its parent), -1 when assets_v2 is not active there. Mempool coins have MEMPOOL_HEIGHT, which counts as the
- * next block.
+ * Was the coin created in a block in which assets_v2 is active? Only then is it what assets_v2 makes of its script: a P2AH
+ * coin, an asset on P2SH, an asset with letter Q or R. Older coins of the same bytes stay what they were. nAssetsV2Height
+ * is GetAssetsV2Height() of the block the coin is spent in (its parent), -1 when assets_v2 is not active there. Mempool
+ * coins have MEMPOOL_HEIGHT, which counts as the next block.
  */
 inline bool IsAssetsV2Coin(int64_t nCoinHeight, int nAssetsV2Height)
 {
@@ -217,17 +217,6 @@ inline bool IsAssetsV2Coin(int64_t nCoinHeight, int nAssetsV2Height)
 }
 
 /** CCoinsView that adds a memory cache for transactions to another CCoinsView */
-/**
- * Is a coin that has the P2AH form (CScript::IsAssetAuthScript) P2AH? Only when its block had assets_v2 active.
- * Older coins of the same bytes stay the hash locks they were. nAssetsV2Height is GetAssetsV2Height() of the
- * block the coin is spent in (its parent), -1 when assets_v2 is not active there. Mempool coins have
- * MEMPOOL_HEIGHT, which counts as the next block.
- */
-inline bool IsAssetsV2Coin(int64_t nCoinHeight, int nAssetsV2Height)
-{
-    return nAssetsV2Height >= 0 && nCoinHeight >= nAssetsV2Height;
-}
-
 class CCoinsViewCache : public CCoinsViewBacked
 {
 protected:

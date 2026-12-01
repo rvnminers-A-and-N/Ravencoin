@@ -124,6 +124,10 @@ An output script is an asset script in one of two forms:
 - **Legacy form (unchanged):** `OP_RVN_ASSET` at byte 25 and `rvn` at
   byte 27 or 28, after any 25 bytes.
 
+The P2SH form exists only in blocks with `assets_v2`, and only in the one
+encoding ([assets-v2.md](assets-v2.md)); an output of that shape in an
+earlier block is a coin without meaning, as for v4.8.0.
+
 The P2SH form is tried first. If it does not parse, the legacy form is
 tried. The two cannot both parse for the same script (the `rvn` marker
 positions contradict), so every script that v4.8.0 treats as an asset is
@@ -144,13 +148,9 @@ meaning.
    `CheckTxAssets`, which runs in `ConnectBlock`.
 2. **All asset operations.** Transfer, new asset, ownership token and
    reissue scripts may use the P2SH form, as on Evrmore.
-3. **No restricted assets on P2SH.** An output in the P2SH form that
-   carries a restricted asset (`$NAME`) is invalid
-   (`bad-txns-p2sh-restricted-asset`). Qualifier tags and freezes are
-   written against a 20-byte key hash (null asset data `OP_RVN_ASSET
-   <20 bytes> ...`, src/script/script.cpp line 331), so a P2SH holder
-   could be neither tagged nor frozen. Qualifier assets (`#TAG`) are
-   allowed.
+3. **Restricted assets may be on P2SH.** Script hash holders have a tag and
+   freeze form of their own (typed null asset data, [p2ah.md](p2ah.md)), and
+   verifiers see them by their own address.
 4. **Script evaluation.** For a P2SH-form output, `VerifyScript` performs
    the BIP16 step exactly as for a plain P2SH output: the scriptSig must
    be push-only, the output script (evaluated up to `OP_RVN_ASSET`, i.e.
@@ -248,13 +248,13 @@ the choice is open.
 | Prefix `OP_HASH160 <20> OP_EQUAL` + 2 bytes + asset at byte 25 | treated as P2SH (redeem script runs) | legacy form, unchanged | must not change the meaning of scripts valid under v4.8.0 |
 | P2SH form whose `rvn` marker does not parse at byte 25/26 | not an asset (the byte-25 form is not tried) | byte-25 form is tried | same reason |
 | Redeem-script sigops | not counted for P2SH asset inputs | counted | block sigop limit should cover them |
-| Restricted assets on P2SH | allowed | refused | no way to tag or freeze a P2SH holder |
-| Nonstandard 25-byte prefixes | standard, credited to bytes 3-22 | valid, non-standard, not indexed, reported with no address | misattribution |
+| Restricted assets on P2SH | allowed | allowed, with typed tags | |
+| Nonstandard 25-byte prefixes | standard, credited to bytes 3-22 | refused in new outputs (S-5); older ones valid, not indexed, reported with no address | misattribution |
 | Mempool address-index delta for P2SH asset outputs | n/a | positive (PR #873 had the sign inverted) | bug fix |
 
 Swap and wallet software that builds P2SH asset outputs for Evrmore
 produces outputs that are valid on Ravencoin under this proposal, and
-the other way round, except for restricted assets.
+the other way round.
 
 ## Test plan
 
@@ -265,7 +265,7 @@ On the implementation branch:
   prefixes; `Solver`, `IsStandard`, `ExtractDestination`,
   `ParseAssetScript`; `VerifyScript` running the redeem script (right
   secret, wrong secret, wrong redeem script, non-push scriptSig); sigop
-  counting; the activation gate and the restricted-asset refusal in
+  counting; the activation gate in
   `CheckTxAssets`; the location rule still refusing other forms.
 - Functional test test/functional/feature_assets_p2sh.py, three nodes
   (one with main-net relay policy and the address index, one with
@@ -276,9 +276,8 @@ On the implementation branch:
   non-final, refund after the locktime); a 2-of-3 multisig holding an
   asset, signed by two wallets; attribution in `decoderawtransaction`,
   `listassetbalancesbyaddress`, `getaddressbalance` and
-  `getaddressutxos`; restricted assets refused; nonstandard prefix
-  refused by policy, accepted by consensus, not credited by the address
-  index.
+  `getaddressutxos`; restricted assets; nonstandard prefix refused by
+  policy, accepted before activation, refused after it.
 - test/functional/feature_assets_p2sh_wallet.py: the PR #873 functional
   test (wallet issue to P2SH, 1-of-2 and 2-of-3 transfers, RPC console
   path, mutated signature).

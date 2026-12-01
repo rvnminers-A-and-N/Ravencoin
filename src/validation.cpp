@@ -2007,7 +2007,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
             } else {
                 if(AreRestrictedAssetsDeployed()) {
                     if (assetsCache) {
-                        if (tx.vout[o].scriptPubKey.IsNullAsset() || (fAssetsV2 && tx.vout[o].scriptPubKey.IsTypedNullAssetForm())) {
+                        if (tx.vout[o].scriptPubKey.IsNullAsset()) {
                             if (tx.vout[o].scriptPubKey.IsNullAssetVerifierTxDataScript()) {
                                 indexOfRestrictedAssetVerifierString = o;
                             } else {
@@ -2044,16 +2044,43 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         }
 
         if (fAssetsV2 && assetsCache) {
-            // Burns came after the update of the same transaction
+            // What the outputs changed, in the reverse order of AddCoins. The update of the same transaction came first.
             for (size_t o = tx.vout.size(); o-- > 0;) {
+                const CScript& script = tx.vout[o].scriptPubKey;
+                CAssetRecordUndo recordUndo;
                 std::string strBurnName;
                 CAmount nBurnAmount;
-                if (!AssetBurnFromOutput(tx.vout[o], strBurnName, nBurnAmount))
-                    continue;
-                CAssetRecordUndo recordUndo;
-                if (!TakeRecordUndo(CAssetRecordUndo::BURN, i, strBurnName, recordUndo) || !assetsCache->RemoveAssetBurn(recordUndo)) {
-                    error("%s : Failed to undo a burn of %s", __func__, strBurnName);
-                    return DISCONNECT_FAILED;
+                CNullAssetTxData data;
+                std::string address;
+                if (script.IsNullAssetTxDataScript() || script.IsTypedNullAssetForm()) {
+                    if (!AnyAssetNullDataFromScript(script, data, address, true)) {
+                        error("%s : Failed to get null asset data from transaction. CTxOut : %s", __func__, tx.vout[o].ToString());
+                        return DISCONNECT_FAILED;
+                    }
+                    const bool fFreeze = IsAssetNameAnRestricted(data.asset_name);
+                    if (!TakeRecordUndo(fFreeze ? CAssetRecordUndo::FREEZE : CAssetRecordUndo::TAG, i, data.asset_name, recordUndo) ||
+                        recordUndo.strAddress != address)
+                        return DISCONNECT_FAILED;
+                    if (recordUndo.fPriorSet == (data.flag != 0))
+                        continue; // it changed nothing
+                    if (fFreeze ? !assetsCache->RemoveRestrictedAddress(data.asset_name, address, data.flag ? RestrictedType::FREEZE_ADDRESS : RestrictedType::UNFREEZE_ADDRESS)
+                                : !assetsCache->RemoveQualifierAddress(data.asset_name, address, data.flag ? QualifierType::ADD_QUALIFIER : QualifierType::REMOVE_QUALIFIER)) {
+                        error("%s : Failed to undo a tag or freeze, asset : %s, address : %s", __func__, data.asset_name, address);
+                        return DISCONNECT_FAILED;
+                    }
+                } else if (script.IsNullGlobalRestrictionAssetTxDataScript()) {
+                    if (!GlobalAssetNullDataFromScript(script, data) || !TakeRecordUndo(CAssetRecordUndo::GLOBAL, i, data.asset_name, recordUndo))
+                        return DISCONNECT_FAILED;
+                    if (recordUndo.fPriorSet != (data.flag != 0) &&
+                        !assetsCache->RemoveGlobalRestricted(data.asset_name, data.flag ? RestrictedType::GLOBAL_FREEZE : RestrictedType::GLOBAL_UNFREEZE)) {
+                        error("%s : Failed to undo a global restriction of %s", __func__, data.asset_name);
+                        return DISCONNECT_FAILED;
+                    }
+                } else if (AssetBurnFromOutput(tx.vout[o], strBurnName, nBurnAmount)) {
+                    if (!TakeRecordUndo(CAssetRecordUndo::BURN, i, strBurnName, recordUndo) || !assetsCache->RemoveAssetBurn(recordUndo)) {
+                        error("%s : Failed to undo a burn of %s", __func__, strBurnName);
+                        return DISCONNECT_FAILED;
+                    }
                 }
             }
         }
@@ -2227,16 +2254,16 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                     }
                 }
 
-                if (AreRestrictedAssetsDeployed()) {
+                if (AreRestrictedAssetsDeployed() && !fAssetsV2) { // with assets_v2 they have undo records, see above
                     // Because of the strict rules for allowing the null asset tx types into a transaction.
                     // We know that if these are in a transaction, that they are valid null asset tx, and can be reversed
                     for (auto index: vNullAssetTxIndex) {
                         CScript script = tx.vout[index].scriptPubKey;
 
-                        if (script.IsNullAssetTxDataScript() || (fAssetsV2 && script.IsTypedNullAssetForm())) {
+                        if (script.IsNullAssetTxDataScript()) {
                             CNullAssetTxData data;
                             std::string address;
-                            if (!AnyAssetNullDataFromScript(script, data, address, fAssetsV2)) {
+                            if (!AssetNullDataFromScript(script, data, address)) {
                                 error("%s : Failed to get null asset data from transaction. CTxOut : %s", __func__,
                                       tx.vout[index].ToString());
                                 return DISCONNECT_FAILED;
@@ -2952,6 +2979,9 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         setDirtyBlockIndex.insert(pindex);
     }
 
+    if (fAssetsV2 && nAssetsV2Height == pindex->nHeight && !passetsdb->WriteAssetsV2Start(block.GetHash()))
+        return AbortNode(state, "Failed to write the start of assets_v2");
+
     // assets_v2: also when the block was connected before. -reindex-chainstate starts with empty asset databases
     if (vRecordUndo.size()) {
         if (!passetsdb->WriteBlockRecordUndo(block.GetHash(), vRecordUndo))
@@ -3547,6 +3577,8 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
     disconnectpool.removeForBlock(blockConnecting.vtx);
     // Update chainActive & related variables.
     UpdateTip(pindexNew, chainparams);
+    if (GetAssetsV2Height(pindexNew) >= 0 && GetAssetsV2Height(pindexNew->pprev) < 0)
+        mempool.removeForAssetsV2();
 
     int64_t nTime6 = GetTimeMicros(); nTimePostConnect += nTime6 - nTime5; nTimeTotal += nTime6 - nTime1;
     LogPrint(BCLog::BENCH, "  - Connect postprocess: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime6 - nTime5) * MILLI, nTimePostConnect * MICRO, nTimePostConnect * MILLI / nBlocksTotal);
@@ -6105,6 +6137,15 @@ int GetAssetsV2Height(const CBlockIndex* pindexPrev)
     const int nHeight = VersionBitsStateSinceHeight(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache);
     pindexBeforeAssetsV2 = nHeight > 0 ? pindexPrev->GetAncestor(nHeight - 1) : nullptr;
     return nHeight;
+}
+
+bool AssetsV2BlocksConnectedWithRules()
+{
+    LOCK(cs_main);
+    const CBlockIndex* ptip = chainActive.Tip();
+    const int nHeight = GetAssetsV2Height(ptip);
+    uint256 hash;
+    return nHeight < 0 || ptip->nHeight < nHeight || (passetsdb && passetsdb->ReadAssetsV2Start(hash) && hash == chainActive[nHeight]->GetBlockHash());
 }
 
 bool IsDGWActive(unsigned int nBlockNumber) {

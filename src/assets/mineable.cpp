@@ -9,6 +9,7 @@
 
 #include <assets/assetdb.h>
 #include <assets/assets.h>
+#include <assets/assetsv2.h>
 #include <base58.h>
 #include <chain.h>
 #include <chainparams.h>
@@ -24,6 +25,7 @@
 #include <univalue.h>
 #include <util.h>
 #include <utilmoneystr.h>
+#include <utilstrencodings.h>
 #include <validation.h>
 #include <version.h>
 #include <versionbits.h>
@@ -648,6 +650,14 @@ void CMineableRegistry::ApplyUndo(const CMineableBlockUndo& undo, const uint256&
     hashBestBlock = hashPrev;
 }
 
+std::string MineableDigestLine(const CMineableSchedule& schedule)
+{
+    const CMineableAsset& asset = schedule.asset;
+    return strprintf("M|%s|%d|%d|%d|%d|%d|%s|%d|%d|%s", asset.strName, asset.nTotal, asset.nPerBlock, asset.nInterval, (int)asset.nUnits,
+                     asset.nFundAmount, HexStr(EncodeAssetHashField(asset.strHash)), schedule.nStartHeight, schedule.nClaimed,
+                     HexStr(schedule.fundScript.begin(), schedule.fundScript.end()));
+}
+
 static void WriteUndoneEntries(CDBBatch& batch, const CMineableBlockUndo& undo)
 {
     for (const auto& entry : undo.vEntries) {
@@ -678,11 +688,6 @@ bool MineableConnectBlock(const CBlock& block, const CBlockIndex* pindex)
     if (!undo.vEntries.empty())
         batch.Write(std::make_pair(MINEABLE_UNDO_FLAG, pindex->GetBlockHash()), undo);
     batch.Write(MINEABLE_BEST_BLOCK_FLAG, pindex->GetBlockHash());
-    if (pindex->nHeight > MINEABLE_UNDO_DEPTH) {
-        const CBlockIndex* pold = pindex->GetAncestor(pindex->nHeight - MINEABLE_UNDO_DEPTH);
-        if (pold)
-            batch.Erase(std::make_pair(MINEABLE_UNDO_FLAG, pold->GetBlockHash()));
-    }
     return passetsdb->WriteBatch(batch);
 }
 
@@ -733,8 +738,7 @@ bool MineableRegistryAt(const CBlockIndex* pindex, CMineableRegistry& registry)
     if (it == mapBlockIndex.end() || !pindex)
         return false;
     const CBlockIndex* p = it->second;
-    if (p->nHeight < pindex->nHeight || p->GetAncestor(pindex->nHeight) != pindex ||
-        p->nHeight - pindex->nHeight >= MINEABLE_UNDO_DEPTH)
+    if (p->nHeight < pindex->nHeight || p->GetAncestor(pindex->nHeight) != pindex)
         return false;
     while (p != pindex) {
         CMineableBlockUndo undo;

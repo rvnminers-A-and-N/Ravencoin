@@ -89,6 +89,46 @@ class P2SHAssetsTest(RavenTestFramework):
                 return out["n"], hex_str_to_bytes(spk["hex"]), spk
         raise AssertionError("asset output to %s not found" % address)
 
+    def odd_prefix_tx(self):
+        """A signed transfer whose asset output has NOPs where a P2PKH script has OP_DUP and OP_CHECKSIG"""
+        n0 = self.nodes[0]
+        dummy = ECKey()
+        dummy.generate()
+        dummy_addr = key_to_p2pkh(dummy.get_pubkey().get_bytes())
+        asset_utxo = [u for u in n0.listmyassets(ASSET, True)[ASSET]["outpoints"]][0]
+        rvn = n0.listunspent()[0]
+        raw = n0.createrawtransaction([{"txid": asset_utxo["txid"], "vout": asset_utxo["vout"]}, {"txid": rvn["txid"], "vout": rvn["vout"]}],
+                                      {dummy_addr: {"transfer": {ASSET: 10}}, n0.getnewaddress(): rvn["amount"] - 1,
+                                       n0.getnewaddress(): {"transfer": {ASSET: asset_utxo["amount"] - 10}}})
+        tx = from_hex(CTransaction(), raw)
+        for out in tx.vout:
+            spk = bytearray(out.scriptPubKey)
+            if len(spk) > 25 and spk[25] == 0xc0 and spk[3:23] == hash160(dummy.get_pubkey().get_bytes()):
+                spk[0] = int(OP_NOP)
+                spk[24] = int(OP_NOP)
+                out.scriptPubKey = bytes(spk)
+        signed = n0.signrawtransaction(to_hex(tx))
+        assert_equal(signed["complete"], True)
+        return signed["hex"], dummy_addr
+
+    def odd_prefix_before(self):
+        n0, n1, n2 = self.nodes
+        self.log.info("Asset after a 25 byte prefix that is not P2PKH: non-standard, valid, credited to nobody")
+        signed, dummy_addr = self.odd_prefix_tx()
+        assert_raises_rpc_error(-26, "scriptpubkey", n0.sendrawtransaction, signed)
+        odd_txid = n1.sendrawtransaction(signed)
+        n1.generate(1)
+        self.sync_all()
+        decoded = n0.decoderawtransaction(n0.getrawtransaction(odd_txid))
+        odd = [o for o in decoded["vout"] if o["scriptPubKey"].get("asset_script_type") == "nonstandard"]
+        assert_equal(len(odd), 1)
+        assert_equal(odd[0]["scriptPubKey"]["addresses"], [])
+        assert_equal(odd[0]["scriptPubKey"]["asset"]["amount"], 10)
+        # The address index does not credit the key hash in bytes 3-22 with an output that key cannot spend
+        assert_equal(n0.getaddressutxos({"addresses": [dummy_addr], "assetName": ASSET}), [])
+        # Consensus bookkeeping is unchanged: the asset database still credits that key hash
+        assert_equal(n0.listassetbalancesbyaddress(dummy_addr), {ASSET: 10})
+
     def run_test(self):
         n0, n1, n2 = self.nodes
         secret = b"sisyphus-p2sh-asset-secret"
@@ -114,6 +154,8 @@ class P2SHAssetsTest(RavenTestFramework):
 
         self.log.info("Before activation: a transfer to a P2SH address is refused")
         assert_raises_rpc_error(None, "assets-v2-not-active", n0.transfer, ASSET, 100, htlc1_addr)
+
+        self.odd_prefix_before()
 
         self.log.info("Signal and activate DEPLOYMENT_ASSETS_V2")
         mocktime = self.p2sh_start + 60
@@ -227,44 +269,19 @@ class P2SHAssetsTest(RavenTestFramework):
         assert_equal(n1.listmyassets(ASSET), {ASSET: 200})
         assert_equal(n0.listassetbalancesbyaddress(ms), {})
 
-        self.log.info("Restricted assets are refused on P2SH")
+        self.log.info("Restricted assets can be held by P2SH")
         n0.issue("RESTR", 1000)
         n0.generate(1)
         n0.issuerestrictedasset("$RESTR", 1000, "true", n0.getnewaddress())
         n0.generate(1)
-        assert_raises_rpc_error(None, "bad-txns-p2sh-restricted-asset", n0.transfer, "$RESTR", 1, htlc1_addr)
+        n0.transfer("$RESTR", 1, htlc1_addr)
+        n0.generate(1)
+        assert_equal(n0.listassetbalancesbyaddress(htlc1_addr)["$RESTR"], 1)
 
-        self.log.info("Asset after a 25 byte prefix that is not P2PKH: non-standard, valid, credited to nobody")
-        dummy = ECKey()
-        dummy.generate()
-        dummy_addr = key_to_p2pkh(dummy.get_pubkey().get_bytes())
-        asset_utxo = [u for u in n0.listmyassets(ASSET, True)[ASSET]["outpoints"]][0]
-        rvn = n0.listunspent()[0]
-        raw = n0.createrawtransaction([{"txid": asset_utxo["txid"], "vout": asset_utxo["vout"]}, {"txid": rvn["txid"], "vout": rvn["vout"]}],
-                                      {dummy_addr: {"transfer": {ASSET: 10}}, n0.getnewaddress(): rvn["amount"] - 1,
-                                       n0.getnewaddress(): {"transfer": {ASSET: asset_utxo["amount"] - 10}}})
-        tx = from_hex(CTransaction(), raw)
-        for out in tx.vout:
-            spk = bytearray(out.scriptPubKey)
-            if len(spk) > 25 and spk[25] == 0xc0 and spk[3:23] == hash160(dummy.get_pubkey().get_bytes()):
-                spk[0] = int(OP_NOP)
-                spk[24] = int(OP_NOP)
-                out.scriptPubKey = bytes(spk)
-        signed = n0.signrawtransaction(to_hex(tx))
-        assert_equal(signed["complete"], True)
-        assert_raises_rpc_error(-26, "scriptpubkey", n0.sendrawtransaction, signed["hex"])
-        odd_txid = n1.sendrawtransaction(signed["hex"])
-        n1.generate(1)
-        self.sync_all([self.nodes[0:2]])
-        decoded = n0.decoderawtransaction(n0.getrawtransaction(odd_txid))
-        odd = [o for o in decoded["vout"] if o["scriptPubKey"].get("asset_script_type") == "nonstandard"]
-        assert_equal(len(odd), 1)
-        assert_equal(odd[0]["scriptPubKey"]["addresses"], [])
-        assert_equal(odd[0]["scriptPubKey"]["asset"]["amount"], 10)
-        # The address index does not credit the key hash in bytes 3-22 with an output that key cannot spend
-        assert_equal(n0.getaddressutxos({"addresses": [dummy_addr], "assetName": ASSET}), [])
-        # Consensus bookkeeping is unchanged: the asset database still credits that key hash
-        assert_equal(n0.listassetbalancesbyaddress(dummy_addr), {ASSET: 10})
+        self.log.info("Asset after another prefix: refused since activation (S-5)")
+        signed = self.odd_prefix_tx()[0]
+        for node in (n0, n1):
+            assert_raises_rpc_error(-26, "bad-txns-asset-base", node.sendrawtransaction, signed)
 
 
 if __name__ == '__main__':

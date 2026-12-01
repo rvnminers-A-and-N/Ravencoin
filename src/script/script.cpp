@@ -417,8 +417,13 @@ bool CScript::HasAssetV2Form() const
 {
     int nBaseType;
     size_t nBaseSize;
-    if (GetAssetBase(nBaseType, nBaseSize) && nBaseType == TX_SCRIPTHASH)
-        return true;
+    if (GetAssetBase(nBaseType, nBaseSize)) {
+        if (nBaseType == TX_SCRIPTHASH)
+            return true;
+        // An asset on the P2AH form is one in both readings. What isn't is refused for another reason.
+        if (nBaseType == TX_ASSET_AUTH && !IsAssetScript())
+            return true;
+    }
     if (IsNullAssetVerifierTxDataScript() && (*this)[2] >= OP_PUSHDATA1)
         return true;
     return HasAssetV2Letter();

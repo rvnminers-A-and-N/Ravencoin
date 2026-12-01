@@ -478,6 +478,25 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
             "             }\n"
             "         }\n"
             "           or\n"
+            "         {                                 (object) A json object describing an update (assets_v2; burns 100, 1 or 0.1 RVN)\n"
+            "           \"update\":\n"
+            "             {\n"
+            "               \"asset_name\":\"asset-name\", (string, required) root, sub, unique or restricted asset\n"
+            "               \"operation\":\"text\",       (string, required) reissue, metadata or remint\n"
+            "               \"asset_quantity\":n,          (number, optional, default=0) units to issue or to mint again\n"
+            "               \"units\":[0-8],              (number, optional) default is unchanged\n"
+            "               \"reissuable\":[0-1],          (number, optional) default is unchanged\n"
+            "               \"ipfs_hash\":\"hash\",        (string, optional) new metadata\n"
+            "               \"permanent_ipfs_hash\":\"hash\", (string, optional) can be set once\n"
+            "               \"verifier_string\":\"text\",  (string, optional) restricted assets, operation reissue\n"
+            "               \"options\":{},               (object, optional) metadata_mutable, remintable (default: unchanged)\n"
+            "               \"owner_change_address\"       (string, optional) the address where the owner token will be sent to. \n"
+            "                                                If not given, it will be sent to the output address\n"
+            "             }\n"
+            "         }\n"
+            "           or\n"
+            "           (issue, issue_unique and issue_restricted also take \"options\" (version, metadata_mutable, remintable) and\n"
+            "           \"permanent_ipfs_hash\", issue_unique \"permanent_ipfs_hashes\", see help issue; assets_v2)\n"
             "         {                                 (object) A json object describing how restricted asset to issue\n"
             "           \"issue_restricted\":\n"
             "             {\n"
@@ -753,6 +772,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
 
                     // Create a new asset
                     CNewAsset asset(asset_name.get_str(), nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), DecodeAssetData(ipfs_hash.get_str()));
+                    ApplyRawIssueOptions(asset, find_value(assetData, "options"), find_value(assetData, "permanent_ipfs_hash"), ipfs_hash);
 
                     // Verify that data
                     std::string strError = "";
@@ -829,6 +849,12 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                                               UNIQUE_ASSET_AMOUNT, UNIQUE_ASSET_UNITS, UNIQUE_ASSETS_REISSUABLE,
                                               1, DecodeAssetData(ipfs_hashes[i].get_str()));
                         }
+                        const UniValue& permanent_hashes = find_value(assetData, "permanent_ipfs_hashes");
+                        if (!permanent_hashes.isNull() && (!permanent_hashes.isArray() || permanent_hashes.size() != asset_tags.size()))
+                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, permanent_ipfs_hashes needs one entry per tag (\"\" for none)");
+                        ApplyRawIssueOptions(asset, find_value(assetData, "options"),
+                                             permanent_hashes.isNull() ? NullUniValue : permanent_hashes[i],
+                                             ipfs_hashes.isNull() ? NullUniValue : ipfs_hashes[i]);
 
                         // Verify that data
                         std::string strError = "";
@@ -931,6 +957,12 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     // Create the CTxOut for the reissue asset
                     CTxOut out2(0, scriptReissueAsset);
                     rawTx.vout.push_back(out2);
+
+                } else if (assetKey_ == "update") {
+                    if (asset_[0].type() != UniValue::VOBJ)
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameter, the format must follow { \"update\": {\"key\": value}, ...}"));
+                    for (const CTxOut& out : RawAssetUpdateOutputs(asset_[0].get_obj(), EncodeDestination(destination)))
+                        rawTx.vout.push_back(out);
 
                 } else if (assetKey_ == "transfer") {
                     if (asset_[0].type() != UniValue::VOBJ)
@@ -1090,6 +1122,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
 
                     // Create a new asset
                     CNewAsset asset(strAssetName, nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), DecodeAssetData(ipfs_hash.get_str()));
+                    ApplyRawIssueOptions(asset, find_value(assetData, "options"), find_value(assetData, "permanent_ipfs_hash"), ipfs_hash);
 
                     // Verify the new asset data
                     if (!ContextualCheckNewAsset(currentActiveAssetCache, asset, strError)) {

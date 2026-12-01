@@ -58,34 +58,42 @@ struct CBlockAssetUndo
 
 /**
  * assets_v2: what one transaction changed, to undo it. The complete record as it was, never a difference. A block has
- * one entry per changed record and event, in the order of the events; they are undone from the back.
+ * one entry per changed record and event, in the order of the events; they are undone from the back. (The schedules of
+ * mineable assets are complete prior entries too, see CMineableBlockUndo.)
  */
 struct CAssetRecordUndo
 {
     enum Event : int8_t {
         UPDATE = 1, //!< version 2 update, or a legacy reissue while assets_v2 is active
-        BURN = 2    //!< output to the burn-mint address
+        BURN = 2,   //!< output to the burn-mint address
+        TAG = 3,    //!< qualifier added to or removed from an address, in either form
+        FREEZE = 4, //!< address frozen or unfrozen, in either form
+        GLOBAL = 5  //!< global freeze or unfreeze
     };
 
     int8_t nEvent = 0;
     uint32_t nTx = 0; //!< index of the transaction in the block
-    CNewAsset prior;
+    CNewAsset prior;             //!< for TAG, FREEZE and GLOBAL only the name
     bool fVerifierChanged = false;
     std::string strPriorVerifier;
+    std::string strAddress;      //!< TAG, FREEZE: the holder
+    bool fPriorSet = false;      //!< TAG, FREEZE, GLOBAL: was it tagged or frozen before?
 
     ADD_SERIALIZE_METHODS;
 
     template <typename Stream, typename Operation>
     inline void SerializationOp(Stream& s, Operation ser_action) {
-        int8_t nFormat = 1;
+        int8_t nFormat = 2;
         READWRITE(nFormat);
-        if (nFormat != 1)
+        if (nFormat != 2)
             throw std::ios_base::failure("asset record undo: unknown format");
         READWRITE(nEvent);
         READWRITE(nTx);
         ReadWriteFullAssetRecord(s, ser_action, prior);
         READWRITE(fVerifierChanged);
         READWRITE(strPriorVerifier);
+        READWRITE(strAddress);
+        READWRITE(fPriorSet);
     }
 };
 
@@ -109,6 +117,9 @@ public:
     //! interrupted, and then they may not belong to the same block.
     bool WriteFlushMarker(const uint256& blockhash);
     bool EraseFlushMarker();
+    //! assets_v2: the first block that was connected with its rules. Not there if a release without them connected it
+    bool WriteAssetsV2Start(const uint256& blockhash);
+    bool ReadAssetsV2Start(uint256& blockhash);
 
     // Read from database functions
     bool ReadAssetData(const std::string& strName, CNewAsset& asset, int& nHeight, uint256& blockHash);

@@ -70,8 +70,6 @@ static const unsigned int MINEABLE_MAX_CLAIMS_PER_BLOCK = 16;
  * payouts matured minus the payouts claimed. The rule itself is CMineableSchedule::ClaimablePayouts.
  */
 static const int64_t MINEABLE_MAX_PAYOUTS_PER_CLAIM = 10;
-/** Registry undo data is kept for this many blocks below the tip */
-static const int MINEABLE_UNDO_DEPTH = 1440;
 
 /** The parameters an issuer registers. Amounts are in base units (like every asset amount). */
 class CMineableAsset
@@ -247,6 +245,9 @@ public:
 };
 
 extern CMineableRegistry mineableRegistry;
+
+/** The line of a schedule in the state digest of the tests (U-6) */
+std::string MineableDigestLine(const CMineableSchedule& schedule);
 
 /**
  * Is this output script a registration? "Attempt" means OP_RETURN followed by a push that starts with the

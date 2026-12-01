@@ -20,6 +20,7 @@ static const char BLOCK_ASSET_UNDO_DATA = 'U';
 static const char MEMPOOL_REISSUED_TX = 'Z';
 static const char BLOCK_RECORD_UNDO = 'W';
 static const char FLUSH_MARKER = 'F';
+static const char ASSETS_V2_START = 'S';
 
 static size_t MAX_DATABASE_RESULTS = 50000;
 
@@ -120,6 +121,16 @@ bool CAssetsDB::WriteFlushMarker(const uint256& blockhash)
 bool CAssetsDB::EraseFlushMarker()
 {
     return Erase(FLUSH_MARKER, true);
+}
+
+bool CAssetsDB::WriteAssetsV2Start(const uint256& blockhash)
+{
+    return Write(ASSETS_V2_START, blockhash);
+}
+
+bool CAssetsDB::ReadAssetsV2Start(uint256& blockhash)
+{
+    return Read(ASSETS_V2_START, blockhash);
 }
 
 bool CAssetsDB::HasFlushMarker()

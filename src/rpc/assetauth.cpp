@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "assets/assets.h"
+#include "assets/assetsv2.h"
 #include "assets/assettypes.h"
 
 #include "amount.h"
@@ -1482,9 +1483,14 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. \"from_address\"   (string, required) The P2AH address that holds the token\n"
             "2. \"operation\"      (string, required) and 3. args (object, required):\n"
-            "   issue          {\"asset_name\",\"qty\",\"to_address\",\"units\"=0,\"reissuable\"=true,\"ipfs_hash\"}  a sub-asset\n"
-            "   issueunique    {\"root_name\",\"asset_tags\":[...],\"to_address\",\"ipfs_hashes\":[...]}\n"
+            "   issue          {\"asset_name\",\"qty\",\"to_address\",\"units\"=0,\"reissuable\"=true,\"ipfs_hash\",\n"
+            "                   \"permanent_ipfs_hash\",\"options\"}  a sub-asset\n"
+            "   issueunique    {\"root_name\",\"asset_tags\":[...],\"to_address\",\"ipfs_hashes\":[...],\n"
+            "                   \"permanent_ipfs_hashes\":[...],\"options\"}\n"
             "   reissue        {\"asset_name\",\"qty\",\"to_address\",\"reissuable\"=true,\"new_units\"=-1,\"new_ipfs\"}\n"
+            "                  (of an asset with a version 2 record: the version 2 form, reissuable unchanged if not given)\n"
+            "   update         {\"asset_name\",\"operation\",\"to_address\",\"asset_quantity\"=0,\"units\",\"reissuable\"=0 or 1,\"ipfs_hash\",\n"
+            "                   \"permanent_ipfs_hash\",\"verifier_string\",\"options\"}  as in createrawtransaction\n"
             "   tag, untag     {\"tag_name\",\"address\"}\n"
             "   freeze, unfreeze        {\"asset_name\",\"address\"}\n"
             "   freezeall, unfreezeall  {\"asset_name\"}\n"
@@ -1514,9 +1520,10 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
     const AssetAuthOptions options = ParseAssetAuthOptions(request.params[3]);
 
     std::set<std::string> setAllowed;
-    if (op == "issue") setAllowed = {"asset_name", "qty", "to_address", "units", "reissuable", "ipfs_hash"};
-    else if (op == "issueunique") setAllowed = {"root_name", "asset_tags", "to_address", "ipfs_hashes"};
+    if (op == "issue") setAllowed = {"asset_name", "qty", "to_address", "units", "reissuable", "ipfs_hash", "permanent_ipfs_hash", "options"};
+    else if (op == "issueunique") setAllowed = {"root_name", "asset_tags", "to_address", "ipfs_hashes", "permanent_ipfs_hashes", "options"};
     else if (op == "reissue") setAllowed = {"asset_name", "qty", "to_address", "reissuable", "new_units", "new_ipfs"};
+    else if (op == "update") setAllowed = {"asset_name", "operation", "to_address", "asset_quantity", "units", "reissuable", "ipfs_hash", "permanent_ipfs_hash", "verifier_string", "options"};
     else if (op == "tag" || op == "untag") setAllowed = {"tag_name", "address"};
     else if (op == "freeze" || op == "unfreeze") setAllowed = {"asset_name", "address"};
     else if (op == "freezeall" || op == "unfreezeall") setAllowed = {"asset_name"};
@@ -1536,7 +1543,42 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
     int64_t nExpireTime = 0;
     std::string strError;
 
-    if (op == "issue" || op == "reissue" || op == "issueunique") {
+    // A reissue of an asset whose record is version 2 is an update
+    UniValue update(UniValue::VOBJ);
+    if (op == "update") {
+        for (const std::string& key : args.getKeys())
+            if (key != "to_address")
+                update.push_back(Pair(key, args[key]));
+    } else if (op == "reissue") {
+        CNewAsset record;
+        if (GetCurrentAssetCache() && GetCurrentAssetCache()->GetAssetMetaDataIfExists(ArgString(args, "asset_name"), record) && record.nRecordVersion == 2) {
+            update.push_back(Pair("asset_name", args["asset_name"]));
+            update.push_back(Pair("operation", "reissue"));
+            update.push_back(Pair("asset_quantity", args["qty"]));
+            if (args.exists("reissuable"))
+                update.push_back(Pair("reissuable", args["reissuable"].get_bool() ? 1 : 0));
+            if (args.exists("new_units"))
+                update.push_back(Pair("units", args["new_units"]));
+            if (args.exists("new_ipfs"))
+                update.push_back(Pair("ipfs_hash", args["new_ipfs"]));
+        }
+    }
+
+    if (!update.empty()) {
+        const CTxDestination dest = ParseAssetAuthDestination(ArgString(args, "to_address"));
+        if (!pwallet->CheckAssetAuthDeposit(GetScriptForDestination(dest), strError, options.fAllowUnissued, true))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
+        // A verifier if there is one, the owner token (which goes back to the vault instead), the update
+        std::vector<CTxOut> outs = RawAssetUpdateOutputs(update, EncodeDestination(dest));
+        requested.vLastOuts = {outs.back()};
+        if (outs.size() == 3)
+            requested.vOuts.push_back(outs.front());
+        CReissueAsset data;
+        std::string strAddress;
+        ReissueAssetFromScript(outs.back().scriptPubKey, data, strAddress, true);
+        token = AssetUpdateOwnerToken(data.strName);
+        requested.vOuts.push_back(CTxOut(AssetUpdateBurnAmount(data.nOperation), GetScriptForDestination(DecodeDestination(GetParams().ReissueAssetBurnAddress()))));
+    } else if (op == "issue" || op == "reissue" || op == "issueunique") {
         const CScript toScript = GetScriptForDestination(ParseAssetAuthDestination(ArgString(args, "to_address")));
         if (!pwallet->CheckAssetAuthDeposit(toScript, strError, options.fAllowUnissued, true))
             throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
@@ -1548,6 +1590,7 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
             const std::string strHash = ArgHash(args, "ipfs_hash");
             CNewAsset asset(name, AmountFromValue(args["qty"]), args.exists("units") ? args["units"].get_int() : 0,
                             !args.exists("reissuable") || args["reissuable"].get_bool() ? 1 : 0, strHash.empty() ? 0 : 1, strHash);
+            ApplyRawIssueOptions(asset, args["options"], args["permanent_ipfs_hash"], NullUniValue);
             token = GetParentName(name) + OWNER_TAG;
             AddBurn(requested, AssetType::SUB);
             CScript ownerScript = toScript, assetScript = toScript;
@@ -1570,6 +1613,8 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
                     strHash = ArgHash(one, "ipfs_hash");
                 }
                 CNewAsset asset(name, UNIQUE_ASSET_AMOUNT, UNIQUE_ASSET_UNITS, UNIQUE_ASSETS_REISSUABLE, strHash.empty() ? 0 : 1, strHash);
+                const UniValue& permanent = args["permanent_ipfs_hashes"];
+                ApplyRawIssueOptions(asset, args["options"], permanent.isArray() ? permanent[i] : NullUniValue, NullUniValue);
                 CScript assetScript = toScript;
                 asset.ConstructTransaction(assetScript);
                 requested.vLastOuts.push_back(CTxOut(0, assetScript));

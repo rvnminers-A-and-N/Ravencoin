@@ -43,6 +43,8 @@ public:
  * +2 for the pushdata opcodes.
  */
 static const unsigned int MAX_OP_RETURN_RELAY = 83;
+//! The longest verifier output once assets_v2 is active: 80 characters (L-4)
+static const unsigned int MAX_VERIFIER_RELAY = 85;
 
 /**
  * A data carrying output is an unspendable output containing data. The script

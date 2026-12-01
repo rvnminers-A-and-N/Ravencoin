@@ -107,7 +107,6 @@ static void PushAssetHash(UniValue& out, const char* keyHash, const char* keyTxi
         out.push_back(Pair(keyHash, hash.size() == ASSET_HASH_CIDV1_SIZE ? EncodeAssetHashText(hash) : EncodeAssetData(hash)));
 }
 
-#ifdef ENABLE_WALLET
 /** The options object of the issue and update calls (assets_v2) */
 struct AssetV2Options
 {
@@ -226,6 +225,87 @@ static CNewAsset GetAssetRecord(const std::string& name)
     return record;
 }
 
+void ApplyRawIssueOptions(CNewAsset& asset, const UniValue& options, const UniValue& permanent, const UniValue& ipfs_hash)
+{
+    const AssetV2Options opts(options);
+    // The older code reads a CIDv1 as no hash
+    if (ipfs_hash.isStr() && ipfs_hash.get_str().size() == 59) {
+        asset.strIPFSHash = ParseAssetHashParam(ipfs_hash, "ipfs_hash");
+        asset.nHasIPFS = 1;
+    }
+    ApplyIssueOptions(asset, opts, ParseAssetHashParam(permanent, "permanent_ipfs_hash"));
+}
+
+std::vector<CTxOut> RawAssetUpdateOutputs(const UniValue& data, const std::string& address)
+{
+    static const std::set<std::string> KEYS{"asset_name", "operation", "asset_quantity", "units", "reissuable", "ipfs_hash",
+                                            "permanent_ipfs_hash", "verifier_string", "owner_change_address", "options"};
+    for (const std::string& key : data.getKeys())
+        if (!KEYS.count(key))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "unknown key: " + key);
+    EnsureAssetsV2Active();
+
+    const UniValue& name = find_value(data, "asset_name");
+    const UniValue& operation = find_value(data, "operation");
+    if (!name.isStr() || !operation.isStr())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, asset_name and operation must be strings");
+    AssetUpdateOperation op;
+    if (operation.get_str() == "reissue")
+        op = AssetUpdateOperation::REISSUE;
+    else if (operation.get_str() == "metadata")
+        op = AssetUpdateOperation::METADATA;
+    else if (operation.get_str() == "remint")
+        op = AssetUpdateOperation::REMINT;
+    else
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, operation must be reissue, metadata or remint");
+
+    const CNewAsset record = GetAssetRecord(name.get_str());
+    const UniValue& reissuable = find_value(data, "reissuable");
+    CReissueAsset update = MakeAssetUpdate(record, op, reissuable.isNull() ? record.IsReissuable() : reissuable.get_int() != 0,
+                                           AssetV2Options(find_value(data, "options")));
+    const UniValue& quantity = find_value(data, "asset_quantity");
+    if (!quantity.isNull())
+        update.nAmount = AmountFromValue(quantity);
+    const UniValue& units = find_value(data, "units");
+    if (!units.isNull())
+        update.nUnits = (int8_t)units.get_int();
+    update.strIPFSHash = ParseAssetHashParam(find_value(data, "ipfs_hash"), "ipfs_hash");
+    update.strPermanentIPFSHash = ParseAssetHashParam(find_value(data, "permanent_ipfs_hash"), "permanent_ipfs_hash");
+
+    CReissueAsset decoded;
+    CNewAsset result;
+    std::string strReject;
+    if (!DecodeUpdateV2(EncodeUpdateV2(update), decoded, strReject) || !ApplyAssetUpdate(record, update, result, strReject))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strReject);
+
+    std::vector<CTxOut> outputs;
+    const UniValue& verifier = find_value(data, "verifier_string");
+    if (!verifier.isNull()) {
+        const std::string stripped = GetStrippedVerifierString(verifier.get_str());
+        if (!IsAssetNameAnRestricted(update.strName) || op != AssetUpdateOperation::REISSUE)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "bad-asset-v2-operation");
+        if (!ContextualCheckVerifierString(GetCurrentAssetCache(), stripped, address, strReject))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, strReject);
+        CScript script;
+        CNullAssetTxVerifierString(stripped).ConstructTransaction(script);
+        outputs.emplace_back(0, script);
+    }
+
+    const UniValue& owner = find_value(data, "owner_change_address");
+    const CTxDestination ownerDest = DecodeDestination(owner.isNull() ? address : owner.get_str());
+    if (!IsValidDestination(ownerDest))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, owner_change_address is not a valid Ravencoin address");
+    CScript script = GetScriptForDestination(ownerDest);
+    CAssetTransfer(AssetUpdateOwnerToken(update.strName), OWNER_ASSET_AMOUNT).ConstructTransaction(script);
+    outputs.emplace_back(0, script);
+
+    script = GetScriptForDestination(DecodeDestination(address));
+    update.ConstructTransaction(script);
+    outputs.emplace_back(0, script);
+    return outputs;
+}
+
+#ifdef ENABLE_WALLET
 //! The reissue calls: the version 2 form if the asset or the call needs it, else false
 static bool MakeReissueV2(CReissueAsset& reissue, const AssetV2Options& options, const std::string& permanent)
 {
@@ -2079,7 +2159,7 @@ UniValue getassetstatedigest(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() > 1)
         throw std::runtime_error(
                 "getassetstatedigest ( verbose )\n"
-                "\nFor tests: SHA256 over the sorted lines of the asset state (assets, owner tokens, tags, freezes, verifiers).\n"
+                "\nFor tests: SHA256 over the sorted lines of the asset state (assets, owner tokens, tags, freezes, verifiers, mineable schedules).\n"
 
                 "\nArguments:\n"
                 "1. verbose    (boolean, optional, default=false) also return the lines\n"
@@ -2125,7 +2205,11 @@ UniValue getassetstatedigest(const JSONRPCRequest& request)
     for (const std::string& name : globals)
         lines.push_back("G|" + name);
 
+    for (const auto& item : mineableRegistry.mapSchedules)
+        lines.push_back(MineableDigestLine(item.second));
+
     // Owner tokens: the base of the output that holds each of them
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     std::unique_ptr<CCoinsViewCursor> pcursor(pcoinsdbview->Cursor());
     for (; pcursor->Valid(); pcursor->Next()) {
         COutPoint outpoint;
@@ -2135,11 +2219,13 @@ UniValue getassetstatedigest(const JSONRPCRequest& request)
         std::string name;
         CAmount nAmount;
         const CScript& script = coin.out.scriptPubKey;
-        if (!coin.IsAsset() || !GetAssetInfoFromScript(script, name, nAmount) || !IsAssetNameAnOwner(name))
+        const bool fCoinAssetsV2 = IsAssetsV2Coin(coin.nHeight, nAssetsV2Height);
+        if (!coin.IsAsset(fCoinAssetsV2) || !GetAssetInfoFromScript(script, name, nAmount, fCoinAssetsV2) || !IsAssetNameAnOwner(name))
             continue;
         size_t nBase = 25;
-        if (script.size() > 23 && script[0] == OP_HASH160 && script[22] == OP_EQUAL && script[23] == OP_RVN_ASSET)
-            nBase = 23;
+        int nBaseType;
+        if (!script.GetAssetBase(nBaseType, nBase))
+            nBase = 25; // the reading before assets_v2 credits any 25 bytes
         lines.push_back("O|" + name + "|" + HexStr(script.begin(), script.begin() + nBase));
     }
 

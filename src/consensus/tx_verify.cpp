@@ -601,8 +601,9 @@ bool ContextualCheckAssetForm(const CTransaction& tx, CValidationState& state, b
             std::string strReject;
             if (!CheckAssetV2Output(out, strReject))
                 return state.DoS(100, false, REJECT_INVALID, strReject);
-            // N-5, as for the key hash form
-            if (tx.IsCoinBase() && out.scriptPubKey.IsTypedNullAssetForm())
+            // N-5 and C-12: in a coinbase only claims, which ConnectBlock checks against the schedules
+            if (tx.IsCoinBase() && (out.scriptPubKey.IsTypedNullAssetForm() ||
+                                    (out.scriptPubKey.IsAnyAssetScript() && !IsMineableTransferScript(out.scriptPubKey, true))))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
         }
     }
@@ -733,6 +734,13 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         std::string strAssetAuthError;
         if (!CheckTxAssetAuthInputs(tx, inputs, nAssetsV2Height, strAssetAuthError))
             return state.DoS(100, false, REJECT_INVALID, strAssetAuthError, false, "", tx.GetHash());
+    } else if (fCheckMempool && GetParams().GetConsensus().fAssetAuthEarlyCoins) {
+        // Where the rules will cover coins from before activation, a spend that doesn't follow them would be invalid
+        // in the first block with the rules: keep such spends out of the mempool (L-1). Blocks are not affected.
+        for (const CTxIn& txin : tx.vin) {
+            if (inputs.AccessCoin(txin.prevout).out.scriptPubKey.IsAssetAuthScript())
+                return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active", false, "", tx.GetHash());
+        }
     }
     /** RVN END */
 
@@ -934,7 +942,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                     return state.DoS(100, false, REJECT_INVALID, "bad-txns-owner-address-mismatch", false, "", tx.GetHash());
             }
 
-        } else if (tx.IsReissueAsset()) {
+        } else if (tx.IsReissueAsset(fAssetsV2)) {
             CReissueAsset reissue_asset;
             std::string address;
             if (!ReissueAssetFromScript(tx.vout[tx.vout.size() - 1].scriptPubKey, reissue_asset, address, fAssetsV2)) {

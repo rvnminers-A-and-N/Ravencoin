@@ -98,6 +98,7 @@ BASE_SCRIPTS= [
     'feature_messaging.py',
     'feature_assets_reorg.py',
     'feature_assets_mempool.py',
+    'feature_assets_v2.py',
     'feature_assets_v2_metadata.py',
     'feature_restricted_assets.py',
     'feature_raw_restricted_assets.py',

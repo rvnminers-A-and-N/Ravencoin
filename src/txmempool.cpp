@@ -8,6 +8,7 @@
 
 #include "assets/mineable.h"
 #include "assets/assetsv2.h"
+#include "chainparams.h"
 #include "consensus/consensus.h"
 #include "consensus/tx_verify.h"
 #include "consensus/validation.h"
@@ -423,7 +424,6 @@ bool CTxMemPool::addUnchecked(const uint256& hash, const CTxMemPoolEntry &entry,
 
 void CTxMemPool::addAddressIndex(const CTxMemPoolEntry &entry, const CCoinsViewCache &view)
 {
-    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     LOCK(cs);
     const CTransaction& tx = entry.GetTx();
     std::vector<CMempoolAddressDeltaKey> inserted;
@@ -813,6 +813,11 @@ static bool CheckAssetAuthForReorg(const CTransaction& tx, const CTxMemPool& poo
     if (nAssetsV2Height < 0) {
         if (TransactionNeedsAssetsV2(tx))
             return false;
+        if (GetParams().GetConsensus().fAssetAuthEarlyCoins) {
+            for (const CTxIn& txin : tx.vin)
+                if (coins.AccessCoin(txin.prevout).out.scriptPubKey.IsAssetAuthScript())
+                    return false; // see CheckTxAssets
+        }
         return true; // spending an old hash lock is as it was; spends of P2AH mempool outputs go with their parents
     }
 
@@ -862,6 +867,21 @@ static bool CheckAssetsV2ForReorg(const CTransaction& tx, int nAssetsV2Height)
     if (!passets || !passets->GetAssetMetaDataIfExists(update.strName, record))
         return true; // issued by another mempool transaction? It stays or goes with its inputs
     return ContextualCheckAssetUpdate(passets, update, tx, strReject);
+}
+
+void CTxMemPool::removeForAssetsV2()
+{
+    LOCK(cs);
+    setEntries setRemove;
+    for (txiter it = mapTx.begin(); it != mapTx.end(); ++it) {
+        const CTransaction& tx = it->GetTx();
+        CValidationState state;
+        // Relay refuses the new forms before, so this finds next to nothing: what -acceptnonstdtxn let in, and verifiers
+        // that mean something else now
+        if (tx.HasAssetV2Form() || !ContextualCheckAssetForm(tx, state, true, false, false))
+            CalculateDescendants(it, setRemove);
+    }
+    RemoveStaged(setRemove, false, MemPoolRemovalReason::REORG);
 }
 
 void CTxMemPool::removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMemPoolHeight, int flags)

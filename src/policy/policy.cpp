@@ -82,7 +82,8 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, txnouttype& 
         if (!MineableRegistrationFromScript(scriptPubKey, asset))
             return false;
     }
-    else if (whichType == TX_RESTRICTED_ASSET_DATA && scriptPubKey.size() > MAX_OP_RETURN_RELAY)
+    else if (whichType == TX_RESTRICTED_ASSET_DATA &&
+             scriptPubKey.size() > (scriptPubKey.IsNullAssetVerifierTxDataScript() && AreAssetsV2Deployed() ? MAX_VERIFIER_RELAY : MAX_OP_RETURN_RELAY))
         return false;
     else if (!witnessEnabled && (whichType == TX_WITNESS_V0_KEYHASH || whichType == TX_WITNESS_V0_SCRIPTHASH))
         return false;

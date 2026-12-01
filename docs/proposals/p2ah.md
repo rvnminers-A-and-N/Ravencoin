@@ -214,7 +214,7 @@ A token that is itself in a vault still works:
 ```
 $ raven-cli walletassetauthop Haddr reissue '{"asset_name":"ACME","qty":10,"to_address":"R..."}'
 ```
-(`issue`, `issueunique`, `reissue`, `tag`, `untag`, `freeze`, `unfreeze`,
+(`issue`, `issueunique`, `reissue`, `update`, `tag`, `untag`, `freeze`, `unfreeze`,
 `freezeall`, `unfreezeall`, `message`)
 
 Limits: a lost token is a lost vault, so put a cold token in the set. A
@@ -267,7 +267,7 @@ is active.
 | 14 | Mineable claims and fund shares to P2AH, with the mineable branch | small | yes | 4 |
 | 15 | Fuzz targets (preimage, envelope, typed data), differential run, testnet | medium | no | all |
 
-13 to 15 are not in this branch.
+14 and the deployment are in feat/assets-v2 ([assets-v2.md](assets-v2.md)); 13 and 15 are open.
 
 ## Open questions
 

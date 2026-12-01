@@ -62,9 +62,8 @@ turned into units after it.
 ```
 
 Minimal push, nothing after `75`, data that decodes and re-encodes to the
-same bytes; otherwise `bad-asset-v2-envelope`. Only the P2PKH base is enabled
-on this branch. `Q` and `R` behind a P2SH or P2AH base are refused with the
-same reason until the branches that add those outputs are merged. Value 0.
+same bytes; otherwise `bad-asset-v2-envelope`. The base may be P2PKH,
+P2SH or P2AH ([assets-v2.md](assets-v2.md)). Value 0.
 
 ### Hash fields (H-1)
 
@@ -209,8 +208,6 @@ version 2. `decodescript` and `decoderawtransaction` show every field.
 
 ## Not here
 
-- The delay after lock-in (A-2, 22 windows) and the peer version (A-8) belong
-  to the deployment, not to this part.
 - S-5 (other 25 byte prefixes), P2SH and P2AH bases, typed tags, mineable
   assets: the other branches of assets_v2.
 - GUI: the reissue dialog still makes legacy reissues and shows the refusal

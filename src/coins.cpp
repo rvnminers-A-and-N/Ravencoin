@@ -368,6 +368,20 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                         AssetType type;
                         IsAssetNameValid(data.asset_name, type);
 
+                        if (fAssetsV2 && vRecordUndo) {
+                            CAssetRecordUndo undo;
+                            undo.prior.strName = data.asset_name;
+                            undo.strAddress = address;
+                            if (type == AssetType::RESTRICTED) {
+                                undo.nEvent = CAssetRecordUndo::FREEZE;
+                                undo.fPriorSet = assetsCache->CheckForAddressRestriction(data.asset_name, address);
+                            } else {
+                                undo.nEvent = CAssetRecordUndo::TAG;
+                                undo.fPriorSet = assetsCache->CheckForAddressQualifier(data.asset_name, address);
+                            }
+                            vRecordUndo->push_back(undo);
+                        }
+
                         if (type == AssetType::RESTRICTED) {
                             assetsCache->AddRestrictedAddress(data.asset_name, address, data.flag ? RestrictedType::FREEZE_ADDRESS : RestrictedType::UNFREEZE_ADDRESS);
                         } else if (type == AssetType::QUALIFIER || type == AssetType::SUB_QUALIFIER) {
@@ -376,6 +390,14 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                     } else if (script.IsNullGlobalRestrictionAssetTxDataScript()) {
                         CNullAssetTxData data;
                         GlobalAssetNullDataFromScript(script, data);
+
+                        if (fAssetsV2 && vRecordUndo) {
+                            CAssetRecordUndo undo;
+                            undo.nEvent = CAssetRecordUndo::GLOBAL;
+                            undo.prior.strName = data.asset_name;
+                            undo.fPriorSet = assetsCache->CheckForGlobalRestriction(data.asset_name);
+                            vRecordUndo->push_back(undo);
+                        }
 
                         assetsCache->AddGlobalRestricted(data.asset_name, data.flag ? RestrictedType::GLOBAL_FREEZE : RestrictedType::GLOBAL_UNFREEZE);
                     }

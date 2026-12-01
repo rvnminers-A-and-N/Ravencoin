@@ -1756,6 +1756,11 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     assert(chainActive.Tip() != nullptr);
                 }
 
+                if (!AssetsV2BlocksConnectedWithRules()) {
+                    strLoadError = _("The chain contains blocks with assets_v2 that were connected by a version without it. You need to rebuild the database using -reindex");
+                    break;
+                }
+
                 // Mineable asset registry (assets_v2); brought to the chain tip, so it needs the tip loaded
                 if (!MineableLoad()) {
                     strLoadError = _("Failed to load mineable asset schedules");

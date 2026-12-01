@@ -269,7 +269,7 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
             CCoinsViewCache view(&dummy);
             CMineableSchedule schedule;
             std::string strError;
-            BOOST_CHECK_MESSAGE(!CheckMineableRegistration(CTransaction(mtx), view, CMineableRegistry(), nullptr, schedule, strError), comment);
+            BOOST_CHECK_MESSAGE(!CheckMineableRegistration(CTransaction(mtx), view, 0, CMineableRegistry(), nullptr, schedule, strError), comment);
             BOOST_CHECK_MESSAGE(strError == tests[i][2].get_str(), comment + ": " + strError);
         }
 
@@ -434,9 +434,7 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
                             CMineableRegistry registry;
                             registry.mapSchedules[schedule.asset.strName] = schedule;
                             std::string strError;
-                            // Pay-to-asset-hash is refused until it exists (MineableDestination)
-                            const bool fAllowed = minerType != "p2ah" && fundType != "p2ah";
-                            BOOST_CHECK_MESSAGE(CheckCoinbaseMineableOutputs(CTransaction(cb), nHeight, true, registry, strError) == fAllowed, id + " " + minerType + " " + fundType + " " + strError);
+                            BOOST_CHECK_MESSAGE(CheckCoinbaseMineableOutputs(CTransaction(cb), nHeight, true, registry, strError), id + " " + minerType + " " + fundType + " " + strError);
                         }
                     }
                 }
@@ -478,7 +476,7 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
         std::string strError;
         auto check = [&](const CMutableTransaction& mtx) {
             strError = "";
-            return CheckMineableRegistration(CTransaction(mtx), view, registry, nullptr, schedule, strError);
+            return CheckMineableRegistration(CTransaction(mtx), view, 0, registry, nullptr, schedule, strError);
         };
 
         // Root asset
@@ -538,7 +536,7 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
         BOOST_CHECK_EQUAL(strError, "bad-mineable-already-exists");
         BOOST_CHECK(check(mtx));
         const std::set<std::string> inBlock{"&MYCOIN/SUB"};
-        BOOST_CHECK(!CheckMineableRegistration(CTransaction(mtx), view, registry, &inBlock, schedule, strError));
+        BOOST_CHECK(!CheckMineableRegistration(CTransaction(mtx), view, 0, registry, &inBlock, schedule, strError));
         BOOST_CHECK_EQUAL(strError, "bad-mineable-already-exists");
     }
 
@@ -931,9 +929,11 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
         const CScript p2sh = GetScriptForDestination(CScriptID(p2pkh));
         BOOST_CHECK(MineableDestination(p2sh) == p2sh);
         BOOST_CHECK(MineableDestination(MineableOutput(p2sh, "&MYCOIN", COIN)) == p2sh);
-        // Pay-to-asset-hash is not an allowed form yet
-        const std::vector<unsigned char> p2ah = ParseHex("76a91411111111111111111111111111111111111111118777");
-        BOOST_CHECK(MineableDestination(CScript(p2ah.begin(), p2ah.end())).empty());
+        const std::vector<unsigned char> bytes = ParseHex("76a91411111111111111111111111111111111111111118777");
+        const CScript p2ah(bytes.begin(), bytes.end());
+        BOOST_CHECK(MineableDestination(p2ah) == p2ah);
+        BOOST_CHECK(MineableDestination(MineableOutput(p2ah, "&MYCOIN", COIN)) == p2ah);
+        BOOST_CHECK(MineableDestination(CScript(p2ah) << OP_NOP).empty());
         BOOST_CHECK(MineableDestination(GetScriptForRawPubKey(key.GetPubKey())).empty());
         BOOST_CHECK(MineableDestination(CScript(p2pkh) << OP_DROP).empty());
         // The assembler claims nothing for a script that can't carry assets
@@ -943,6 +943,7 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
         const std::vector<CTxOut> outs = MineableClaimOutputs(registry, p2sh, 5);
         BOOST_CHECK_EQUAL(outs.size(), 2U);
         BOOST_CHECK(outs[0].scriptPubKey == MineableOutput(p2sh, "&MYCOIN", 90 * COIN));
+        BOOST_CHECK(MineableClaimOutputs(registry, p2ah, 5)[0].scriptPubKey == MineableOutput(p2ah, "&MYCOIN", 90 * COIN));
         BOOST_CHECK(MineableClaimOutputs(registry, CScript() << OP_TRUE, 5).empty());
     }
 

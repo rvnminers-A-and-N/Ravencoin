@@ -626,6 +626,11 @@ bool AreTransferScriptsSizeDeployed();
 //! Is pay-to-asset-hash (P2AH, part of assets_v2) active for the next block? For policy, wallet and RPC code.
 bool AreAssetsV2Deployed();
 /**
+ * Were the blocks of the active chain that have assets_v2 connected by a release that has it? If not (the node was upgraded
+ * after the activation) their asset state is missing and their form wasn't checked: -reindex.
+ */
+bool AssetsV2BlocksConnectedWithRules();
+/**
  * Height of the first block with assets_v2 active on the chain that ends in pindexPrev, or -1 if a block on top
  * of pindexPrev would not have it active. Together with a coin's height this says whether the coin is P2AH
  * (IsAssetsV2Coin in coins.h). Depends on pindexPrev only.
