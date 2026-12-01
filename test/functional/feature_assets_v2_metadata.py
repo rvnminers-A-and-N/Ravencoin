@@ -398,10 +398,13 @@ class AssetsV2MetadataTest(RavenTestFramework):
             self.refused(self.build([burn, owner, (0, asset_script(base, data))], coin=coin), reason)
         good = issue_data("BADONE", COIN, 0, "rmb")
         for script in (base + b"\xc0" + push(b"rvn" + good), base + b"\xc0\x4c" + push(b"rvn" + good) + b"\x75",
-                       base + b"\xc0" + push(b"rvn" + good) + b"\x75\x75", b"\xa9\x14" + bytes(20) + b"\x87\xc0" + push(b"rvn" + good) + b"\x75"):
+                       base + b"\xc0" + push(b"rvn" + good) + b"\x75\x75", b"\xa9\x14" + bytes(20) + b"\x87\xc0" + push(b"rvn" + good) + b"\x75\x75"):
             coin = self.coin()
             self.used.discard(coin["txid"])
             self.refused(self.build([burn, owner, (0, script)], coin=coin), "bad-asset-v2-envelope")
+        # well formed on P2SH, where the owner token isn't
+        p2sh = b"\xa9\x14" + bytes(20) + b"\x87"
+        self.refused(self.build([burn, owner, (0, asset_script(p2sh, good))], coin=coin), "bad-txns-owner-address-mismatch")
         # the name is taken; two issuances of a name in one block
         hextx = self.issue_tx("VTWO", COIN, 0, "rmb")
         assert_raises_rpc_error(-26, "has already been used", n0.sendrawtransaction, hextx)
@@ -648,9 +651,9 @@ class AssetsV2MetadataTest(RavenTestFramework):
         tx.vout = [CTxOut(int(coin["amount"] * COIN) - COIN, CScript(self.base())), CTxOut(BURN[REMINT], CScript(self.base(self.burn_addresses["reissue_or_remint_asset"]))),
                    CTxOut(0, CScript(asset_script(self.base(), transfer_data("CYCLE!", COIN)))),
                    CTxOut(0, CScript(asset_script(self.base(), update_data(REMINT, "CYCLE", 3 * COIN, ""))))]  # the last one
-        remint2 = n0.signrawtransaction(to_hex(tx), prev)["hex"]
+        remint2 = n0.signrawtransaction(to_hex(tx), prev, None, "ALL", True)["hex"]
         tx.vout[3] = CTxOut(0, CScript(asset_script(self.base(), update_data(REMINT, "CYCLE", 4 * COIN, "b"))))
-        too_much = n0.signrawtransaction(to_hex(tx), prev)["hex"]
+        too_much = n0.signrawtransaction(to_hex(tx), prev, None, "ALL", True)["hex"]
         assert_equal(self.submit([burn1, remint1, too_much]), "bad-asset-v2-remint-amount")
         assert_equal(self.submit([burn1, remint1, remint2]), None)
         sync_blocks(self.live)
@@ -714,7 +717,7 @@ class AssetsV2MetadataTest(RavenTestFramework):
                            CTxOut(0, CScript(asset_script(self.base(), transfer_data(name + "!", COIN)))),
                            CTxOut(0, CScript(asset_script(self.base(), data)))]
                 prev = [{"txid": tx1.hash, "vout": 2, "scriptPubKey": bytes_to_hex_str(tx1.vout[2].scriptPubKey), "amount": 0}]
-                second = n0.signrawtransaction(to_hex(tx), prev)["hex"]
+                second = n0.signrawtransaction(to_hex(tx), prev, None, "ALL", True)["hex"]
                 if op == METADATA:
                     n0.sendrawtransaction(first)
                 assert_raises_rpc_error(-26, "asset-update-already-in-mempool", n0.sendrawtransaction, second)
@@ -829,7 +832,7 @@ class AssetsV2MetadataTest(RavenTestFramework):
                    CTxOut(0, CScript(b"\xc0\x50" + push(name_bytes("KYC")))),
                    CTxOut(0, CScript(asset_script(self.base(), update_data(REISSUE, "$RSTR", 0, "rmb"))))]
         prev = [{"txid": tx1.hash, "vout": 2, "scriptPubKey": bytes_to_hex_str(tx1.vout[2].scriptPubKey), "amount": 0}]
-        second = n0.signrawtransaction(to_hex(tx), prev)["hex"]
+        second = n0.signrawtransaction(to_hex(tx), prev, None, "ALL", True)["hex"]
         assert_equal(self.submit([first, second]), None)
         sync_blocks(self.live)
         self.check("$RSTR", verifier_string="KYC")

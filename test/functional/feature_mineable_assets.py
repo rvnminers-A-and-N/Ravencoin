@@ -119,7 +119,7 @@ class MineableAssetsTest(RavenTestFramework):
         self.sync_all()
         assert_equal(self.status(n0), "active")
         assert_equal(self.status(n1), "defined")
-        assert_equal(n0.getblocktemplate()["mineable"], {"claim_limit": 16, "bases": ["pubkeyhash", "scripthash"], "claims": []})
+        assert_equal(n0.getblocktemplate()["mineable"], {"claim_limit": 16, "bases": ["pubkeyhash", "scripthash", "assetauth"], "claims": []})
 
         self.log.info("Refusals")
         assert_raises_rpc_error(-8, "bad-mineable-total-not-multiple-of-per-block", n0.mineableregistrationscript, NAME, 1000, 300, 5)
