@@ -1711,6 +1711,15 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     break;
                 }
 
+                // assets_v2: the last write of the chain state and the asset databases was interrupted. They may belong
+                // to different blocks, and counters can't be applied twice: rebuild both.
+                if (passetsdb->HasFlushMarker()) {
+                    LogPrintf("The asset databases were not written completely, rebuilding chainstate\n");
+                    fRetryWithChainStateRebuild = !fHavePruned;
+                    strLoadError = _("The asset databases were not written completely");
+                    break;
+                }
+
                 // ReplayBlocks is a no-op if we cleared the coinsviewdb with -reindex or -reindex-chainstate
                 if (!ReplayBlocks(chainparams, pcoinsdbview)) {
                     strLoadError = _("Unable to replay blocks. You will need to rebuild the database using -reindex-chainstate.");

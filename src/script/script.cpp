@@ -329,6 +329,113 @@ bool CScript::IsP2SHAssetScript() const
     return IsAssetScript(nType, nScriptType, isOwner) && nScriptType == TX_SCRIPTHASH;
 }
 
+bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const
+{
+    if (fAssetsV2 && IsAssetV2Script(nType, nStartingIndex)) {
+        nScriptType = TX_PUBKEYHASH;
+        fIsOwner = false;
+        return true;
+    }
+    return IsAssetScript(nType, nScriptType, fIsOwner, nStartingIndex);
+}
+
+bool CScript::IsAssetScript(int& nType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const
+{
+    int nScriptType = 0;
+    return IsAssetScript(nType, nScriptType, fIsOwner, nStartingIndex, fAssetsV2);
+}
+
+bool CScript::IsAssetV2Script(int& nType, int& nStartingIndex) const
+{
+    // K base: OP_DUP OP_HASH160 <20> OP_EQUALVERIFY OP_CHECKSIG, then OP_RVN_ASSET
+    if (this->size() < 33 || (*this)[0] != OP_DUP || (*this)[1] != OP_HASH160 || (*this)[2] != 20 ||
+        (*this)[23] != OP_EQUALVERIFY || (*this)[24] != OP_CHECKSIG || (*this)[25] != OP_RVN_ASSET)
+        return false;
+
+    // One minimal push. GetOp() can't be used: it takes everything after OP_RVN_ASSET as data
+    size_t nSize, nData;
+    if ((*this)[26] < OP_PUSHDATA1) {
+        nSize = (*this)[26];
+        nData = 27;
+    } else if ((*this)[26] == OP_PUSHDATA1) {
+        nSize = (*this)[27];
+        nData = 28;
+        if (nSize < OP_PUSHDATA1)
+            return false;
+    } else {
+        return false; // the longest valid data has 124 bytes
+    }
+
+    // "rvn", letter, data, OP_DROP, end
+    if (nSize < 5 || this->size() != nData + nSize + 1 || this->back() != OP_DROP)
+        return false;
+    if ((*this)[nData] != RVN_ASSET_MARKER[0] || (*this)[nData + 1] != RVN_ASSET_MARKER[1] || (*this)[nData + 2] != RVN_ASSET_MARKER[2])
+        return false;
+
+    if ((*this)[nData + 3] == RVN_ISSUE_V2)
+        nType = TX_NEW_ASSET;
+    else if ((*this)[nData + 3] == RVN_UPDATE_V2)
+        nType = TX_REISSUE_ASSET;
+    else
+        return false;
+
+    nStartingIndex = nData + 4;
+    return true;
+}
+
+bool CScript::IsAssetV2Script() const
+{
+    int nType, nStart;
+    return IsAssetV2Script(nType, nStart);
+}
+
+bool CScript::HasAssetV2Letter() const
+{
+    // The asset opcode follows the base; the marker follows a push of any encoding
+    for (const size_t nBase : {size_t(23), size_t(25)}) {
+        if (this->size() <= nBase || (*this)[nBase] != OP_RVN_ASSET)
+            continue;
+        const bool fBase = nBase == 23 ?
+            (*this)[0] == OP_HASH160 && (*this)[1] == 20 && (*this)[22] == OP_EQUAL : // P2SH
+            (*this)[0] == OP_DUP && (*this)[1] == OP_HASH160 && (*this)[2] == 20 &&
+                (((*this)[23] == OP_EQUALVERIFY && (*this)[24] == OP_CHECKSIG) || // P2PKH
+                 ((*this)[23] == OP_EQUAL && (*this)[24] == OP_NIP));             // P2AH
+        if (!fBase)
+            continue;
+        for (const size_t nPush : {size_t(1), size_t(2), size_t(3), size_t(5)}) { // direct, OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4
+            const size_t nData = nBase + 1 + nPush;
+            if (this->size() < nData + 4)
+                break;
+            const unsigned char op = (*this)[nBase + 1];
+            if ((nPush == 1 && op >= OP_PUSHDATA1) || (nPush == 2 && op != OP_PUSHDATA1) ||
+                (nPush == 3 && op != OP_PUSHDATA2) || (nPush == 5 && op != OP_PUSHDATA4))
+                continue;
+            if ((*this)[nData] == RVN_ASSET_MARKER[0] && (*this)[nData + 1] == RVN_ASSET_MARKER[1] && (*this)[nData + 2] == RVN_ASSET_MARKER[2] &&
+                ((*this)[nData + 3] == RVN_ISSUE_V2 || (*this)[nData + 3] == RVN_UPDATE_V2))
+                return true;
+        }
+    }
+    return false;
+}
+
+bool CScript::IsAnyAssetScript(int& nType, int& nScriptType, bool& fIsOwner) const
+{
+    int nStart;
+    return IsAssetScript(nType, nScriptType, fIsOwner, nStart, true);
+}
+
+bool CScript::IsAnyAssetScript(int& nType, bool& fIsOwner) const
+{
+    int nScriptType;
+    return IsAnyAssetScript(nType, nScriptType, fIsOwner);
+}
+
+bool CScript::IsAnyAssetScript() const
+{
+    int nType;
+    bool fIsOwner;
+    return IsAnyAssetScript(nType, fIsOwner);
+}
 
 bool CScript::IsNewAsset() const
 {

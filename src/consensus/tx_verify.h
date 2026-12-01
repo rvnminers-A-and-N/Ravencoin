@@ -28,6 +28,15 @@ class CNullAssetTxData;
 /** Context-independent validity checks */
 bool CheckTransaction(const CTransaction& tx, CValidationState& state, bool fCheckDuplicateInputs=true, bool fMempoolCheck = false, bool fBlockCheck = false);
 
+/** RVN START */
+/**
+ * A transaction with an output of letter Q or R is read differently before and after assets_v2. CheckTransaction() has
+ * no context (its result is cached), so it leaves the asset form of such a transaction to this function, which gets the
+ * state for the block the transaction is in (or is to be in). Without the letters it has nothing to check.
+ */
+bool ContextualCheckAssetForm(const CTransaction& tx, CValidationState& state, bool fAssetsV2, bool fMempoolCheck, bool fBlockCheck);
+/** RVN END */
+
 namespace Consensus {
 /**
  * Check whether all inputs of this transaction are valid (no double spends and amounts)

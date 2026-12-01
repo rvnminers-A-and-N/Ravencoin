@@ -12,12 +12,12 @@
 #include <map>
 #include <dbwrapper.h>
 
+#include "assettypes.h"
+
 const int8_t ASSET_UNDO_INCLUDES_VERIFIER_STRING = -1;
 
-class CNewAsset;
 class uint256;
 class COutPoint;
-class CDatabasedAssetData;
 
 struct CBlockAssetUndo
 {
@@ -56,6 +56,39 @@ struct CBlockAssetUndo
     }
 };
 
+/**
+ * assets_v2: what one transaction changed, to undo it. The complete record as it was, never a difference. A block has
+ * one entry per changed record and event, in the order of the events; they are undone from the back.
+ */
+struct CAssetRecordUndo
+{
+    enum Event : int8_t {
+        UPDATE = 1, //!< version 2 update, or a legacy reissue while assets_v2 is active
+        BURN = 2    //!< output to the burn-mint address
+    };
+
+    int8_t nEvent = 0;
+    uint32_t nTx = 0; //!< index of the transaction in the block
+    CNewAsset prior;
+    bool fVerifierChanged = false;
+    std::string strPriorVerifier;
+
+    ADD_SERIALIZE_METHODS;
+
+    template <typename Stream, typename Operation>
+    inline void SerializationOp(Stream& s, Operation ser_action) {
+        int8_t nFormat = 1;
+        READWRITE(nFormat);
+        if (nFormat != 1)
+            throw std::ios_base::failure("asset record undo: unknown format");
+        READWRITE(nEvent);
+        READWRITE(nTx);
+        ReadWriteFullAssetRecord(s, ser_action, prior);
+        READWRITE(fVerifierChanged);
+        READWRITE(strPriorVerifier);
+    }
+};
+
 /** Access to the block database (blocks/index/) */
 class CAssetsDB : public CDBWrapper
 {
@@ -71,6 +104,11 @@ public:
     bool WriteAddressAssetQuantity( const std::string& address, const std::string& assetName, const CAmount& quantity);
     bool WriteBlockUndoAssetData(const uint256& blockhash, const std::vector<std::pair<std::string, CBlockAssetUndo> >& assetUndoData);
     bool WriteReissuedMempoolState();
+    bool WriteBlockRecordUndo(const uint256& blockhash, const std::vector<CAssetRecordUndo>& vUndo);
+    //! assets_v2: set while the chain state and the asset databases are being written. It stays behind when that is
+    //! interrupted, and then they may not belong to the same block.
+    bool WriteFlushMarker(const uint256& blockhash);
+    bool EraseFlushMarker();
 
     // Read from database functions
     bool ReadAssetData(const std::string& strName, CNewAsset& asset, int& nHeight, uint256& blockHash);
@@ -78,6 +116,9 @@ public:
     bool ReadAddressAssetQuantity(const std::string& address, const std::string& assetName, CAmount& quantity);
     bool ReadBlockUndoAssetData(const uint256& blockhash, std::vector<std::pair<std::string, CBlockAssetUndo> >& assetUndoData);
     bool ReadReissuedMempoolState();
+    //! False only if there is an entry that can't be read; vUndo is empty if there is none
+    bool ReadBlockRecordUndo(const uint256& blockhash, std::vector<CAssetRecordUndo>& vUndo);
+    bool HasFlushMarker();
 
     // Erase from database functions
     bool EraseAssetData(const std::string& assetName);

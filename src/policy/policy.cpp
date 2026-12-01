@@ -54,7 +54,7 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
 bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
 {
 
-    if (txout.scriptPubKey.IsAssetScript())
+    if (txout.scriptPubKey.IsAnyAssetScript())
         return false;
     else
         return (txout.nValue < GetDustThreshold(txout, dustRelayFeeIn));

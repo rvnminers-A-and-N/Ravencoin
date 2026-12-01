@@ -88,7 +88,7 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, txnouttype& script
     int nType = 0;
     int nScriptType = 0;
     bool fIsOwner = false;
-    if (scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner)) {
+    if (scriptPubKey.IsAnyAssetScript(nType, nScriptType, fIsOwner)) { // for wallet and policy; validation decides by height what it is
         typeRet = (txnouttype)nType;
         scriptTypeRet = (txnouttype)nScriptType;
 

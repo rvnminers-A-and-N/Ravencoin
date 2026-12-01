@@ -56,6 +56,7 @@
 #include "assets/assets.h"
 #include "assets/mineable.h"
 #include "assets/assetdb.h"
+#include "assets/assetsv2.h"
 #include "base58.h"
 
 #include "assets/snapshotrequestdb.h"
@@ -532,6 +533,13 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
     bool fCheckMempool = true;
     if (!CheckTransaction(tx, state, fCheckDuplicates, fCheckMempool))
         return false; // state filled in by CheckTransaction
+
+    // assets_v2: the letters Q and R
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
+    if (tx.HasAssetV2Letter() && nAssetsV2Height < 0)
+        return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active");
+    if (!ContextualCheckAssetForm(tx, state, nAssetsV2Height >= 0, fCheckMempool, false))
+        return false; // state filled in by ContextualCheckAssetForm
 
     // Coinbase is only valid in a block, not as a loose transaction
     if (tx.IsCoinBase())
@@ -1010,9 +1018,19 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             pool.mapHashToAsset[hash] = mineableReg.strName;
         }
 
+        {
+            CReissueAsset update;
+            std::string strAddress;
+            if (nAssetsV2Height >= 0 && ReissueAssetFromTransaction(tx, update, strAddress, true) && update.nVersion == 2) {
+                LOCK(pool.cs);
+                pool.mapAssetToUpdate[update.strName] = hash;
+                pool.mapUpdateToAsset[hash] = update.strName;
+            }
+        }
+
         if (AreAssetsDeployed()) {
             for (auto out : tx.vout) {
-                if (out.scriptPubKey.IsAssetScript()) {
+                if (out.scriptPubKey.IsAssetScript() || (nAssetsV2Height >= 0 && out.scriptPubKey.IsAssetV2Script())) {
                     CAssetOutputEntry data;
                     if (!GetAssetData(out.scriptPubKey, data, nAssetsV2Height >= 0))
                         continue;
@@ -1086,11 +1104,12 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             for (auto in : tx.vin) {
                 const Coin coin = pcoinsTip->AccessCoin(in.prevout);
 
-                if (!coin.IsAsset())
+                const bool fCoinAssetsV2 = IsAssetsV2Coin(coin.nHeight, nAssetsV2Height);
+                if (!coin.IsAsset(fCoinAssetsV2))
                     continue;
 
                 CAssetOutputEntry data;
-                if (GetAssetData(coin.out.scriptPubKey, data, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height))) {
+                if (GetAssetData(coin.out.scriptPubKey, data, fCoinAssetsV2)) {
 
                     if (IsAssetNameAnRestricted(data.assetName)) {
                         pool.mapAssetMarkedGlobalFrozen[data.assetName].insert(hash);
@@ -1552,7 +1571,7 @@ void static InvalidBlockFound(CBlockIndex *pindex, const CValidationState &state
     }
 }
 
-void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo &txundo, int nHeight, uint256 blockHash, CAssetsCache* assetCache, std::pair<std::string, CBlockAssetUndo>* undoAssetData, int nAssetsV2Height)
+void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo &txundo, int nHeight, uint256 blockHash, CAssetsCache* assetCache, std::pair<std::string, CBlockAssetUndo>* undoAssetData, int nAssetsV2Height, std::vector<CAssetRecordUndo>* vRecordUndo)
 {
     // mark inputs spent
     if (!tx.IsCoinBase()) {
@@ -1564,7 +1583,7 @@ void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo &txund
         }
     }
     // add outputs
-    AddCoins(inputs, tx, nHeight, blockHash, false, assetCache, undoAssetData, nAssetsV2Height); /** RVN START */ /* Pass assetCache into function */ /** RVN END */
+    AddCoins(inputs, tx, nHeight, blockHash, false, assetCache, undoAssetData, nAssetsV2Height, vRecordUndo); /** RVN START */ /* Pass assetCache into function */ /** RVN END */
 }
 
 void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, int nHeight)
@@ -1805,7 +1824,7 @@ int ApplyTxInUndo(Coin&& undo, CCoinsViewCache& view, const COutPoint& out, CAss
     // This is needed because undo, is going to be cleared and moved when AddCoin is called. We need this for undo assets
     Coin tempCoin;
     bool fIsAsset = false;
-    if (undo.IsAsset()) {
+    if (undo.IsAsset(nAssetsV2Height >= 0)) {
         fIsAsset = true;
         tempCoin = undo;
     }
@@ -1825,7 +1844,7 @@ int ApplyTxInUndo(Coin&& undo, CCoinsViewCache& view, const COutPoint& out, CAss
             return DISCONNECT_FAILED; // adding output for transaction without known metadata
         }
     }
-    tempCoin.nHeight = undo.nHeight; /** RVN START */ /* known now in every case */ /** RVN END */
+    const unsigned int undoHeight = undo.nHeight; /** RVN START */ /** RVN END */
     // The potential_overwrite parameter to AddCoin is only allowed to be false if we know for
     // sure that the coin did not already exist in the cache. As we have queried for that above
     // using HaveCoin, we don't need to guess. When fClean is false, a coin already existed and
@@ -1834,8 +1853,11 @@ int ApplyTxInUndo(Coin&& undo, CCoinsViewCache& view, const COutPoint& out, CAss
 
     /** RVN START */
     if (AreAssetsDeployed()) {
-        if (assetCache && fIsAsset) {
-            if (!assetCache->UndoAssetCoin(tempCoin, out, IsAssetsV2Coin(tempCoin.nHeight, nAssetsV2Height)))
+        // Decided by the height of the coin, which is known now in every case
+        tempCoin.nHeight = undoHeight;
+        const bool fCoinAssetsV2 = IsAssetsV2Coin(tempCoin.nHeight, nAssetsV2Height);
+        if (assetCache && fIsAsset && tempCoin.IsAsset(fCoinAssetsV2)) {
+            if (!assetCache->UndoAssetCoin(tempCoin, out, fCoinAssetsV2))
                 fClean = false;
         }
     }
@@ -1850,9 +1872,11 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
 {
     bool fClean = true;
 
-    // P2AH: the outputs of this block, and the coins it spent, keep the reading they had when it was connected
+    /** RVN START */
+    // The outputs of this block, and the coins it spent, keep the reading they had when it was connected
     const int nAssetsV2Height = GetAssetsV2Height(pindex->pprev);
     const bool fAssetsV2 = IsAssetsV2Coin(pindex->nHeight, nAssetsV2Height);
+    /** RVN END */
 
     CBlockUndo blockUndo;
     CDiskBlockPos pos = pindex->GetUndoPos();
@@ -1875,6 +1899,20 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         error("DisconnectBlock(): block asset undo data inconsistent");
         return DISCONNECT_FAILED;
     }
+
+    // assets_v2: the records as they were, used from the back
+    std::vector<CAssetRecordUndo> vRecordUndo;
+    if (fAssetsV2 && !passetsdb->ReadBlockRecordUndo(block.GetHash(), vRecordUndo)) {
+        error("DisconnectBlock(): asset record undo data unreadable, restart with -reindex-chainstate");
+        return DISCONNECT_FAILED;
+    }
+    const auto TakeRecordUndo = [&vRecordUndo](int8_t nEvent, int nTx, const std::string& name, CAssetRecordUndo& undo) {
+        if (vRecordUndo.empty() || vRecordUndo.back().nEvent != nEvent || vRecordUndo.back().nTx != (uint32_t)nTx || vRecordUndo.back().prior.strName != name)
+            return error("DisconnectBlock(): no asset record undo data for %s, restart with -reindex-chainstate", name);
+        undo = vRecordUndo.back();
+        vRecordUndo.pop_back();
+        return true;
+    };
     
     std::vector<std::pair<CAddressIndexKey, CAmount> > addressIndex;
     std::vector<std::pair<CAddressUnspentKey, CAddressUnspentValue> > addressUnspentIndex;
@@ -1942,7 +1980,9 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         // exactly.
         int indexOfRestrictedAssetVerifierString = -1;
         for (size_t o = 0; o < tx.vout.size(); o++) {
-            if (!tx.vout[o].scriptPubKey.IsUnspendable()) {
+            if (fAssetsV2 && IsUnspendableAssetUpdate(tx.vout[o].scriptPubKey)) {
+                // was never a coin (F-6)
+            } else if (!tx.vout[o].scriptPubKey.IsUnspendable()) {
                 COutPoint out(hash, o);
                 Coin coin;
                 bool is_spent = view.SpendCoin(out, &coin, &tempCache, nAssetsV2Height); /** RVN START */ /* Pass assetsCache into the SpendCoin function */ /** RVN END */
@@ -1977,7 +2017,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         // Undo a mineable asset registration in the asset cache (the registry is undone in DisconnectTip)
         {
             CMineableAsset mineableReg;
-            if (assetsCache && !is_coinbase && MineableRegistrationFromTx(tx, mineableReg) && !mineableReg.strName.empty() && IsAssetsV2ActiveAfter(pindex->pprev)) {
+            if (assetsCache && !is_coinbase && fAssetsV2 && MineableRegistrationFromTx(tx, mineableReg) && !mineableReg.strName.empty()) {
                 const CNewAsset asset = mineableReg.ToNewAsset();
                 // The address the registration recorded: where the owner token went in this transaction
                 std::string strFundAddress;
@@ -1985,7 +2025,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                 for (const CTxOut& out : tx.vout) {
                     CAssetTransfer transfer;
                     std::string strAddress;
-                    if (TransferAssetFromScript(out.scriptPubKey, transfer, strAddress) && transfer.strName == strOwner) {
+                    if (TransferAssetFromScript(out.scriptPubKey, transfer, strAddress, fAssetsV2) && transfer.strName == strOwner) {
                         strFundAddress = strAddress;
                         break;
                     }
@@ -1997,9 +2037,24 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
             }
         }
 
+        if (fAssetsV2 && assetsCache) {
+            // Burns came after the update of the same transaction
+            for (size_t o = tx.vout.size(); o-- > 0;) {
+                std::string strBurnName;
+                CAmount nBurnAmount;
+                if (!AssetBurnFromOutput(tx.vout[o], strBurnName, nBurnAmount))
+                    continue;
+                CAssetRecordUndo recordUndo;
+                if (!TakeRecordUndo(CAssetRecordUndo::BURN, i, strBurnName, recordUndo) || !assetsCache->RemoveAssetBurn(recordUndo)) {
+                    error("%s : Failed to undo a burn of %s", __func__, strBurnName);
+                    return DISCONNECT_FAILED;
+                }
+            }
+        }
+
         if (AreAssetsDeployed()) {
             if (assetsCache) {
-                if (tx.IsNewAsset()) {
+                if (tx.IsNewAsset(fAssetsV2)) {
                     // Remove the newly created asset
                     CNewAsset asset;
                     std::string strAddress;
@@ -2026,7 +2081,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                         error("%s : Failed to Remove Owner from transaction. TXID : %s", __func__, tx.GetHash().GetHex());
                         return DISCONNECT_FAILED;
                     }
-                } else if (tx.IsReissueAsset()) {
+                } else if (tx.IsReissueAsset(fAssetsV2)) {
                     CReissueAsset reissue;
                     std::string strAddress;
 
@@ -2036,7 +2091,14 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                         return DISCONNECT_FAILED;
                     }
 
-                    if (assetsCache->ContainsAsset(reissue.strName)) {
+                    if (fAssetsV2) {
+                        CAssetRecordUndo recordUndo;
+                        if (!TakeRecordUndo(CAssetRecordUndo::UPDATE, i, reissue.strName, recordUndo) ||
+                            !assetsCache->RemoveAssetUpdate(reissue, strAddress, COutPoint(tx.GetHash(), tx.vout.size() - 1), recordUndo)) {
+                            error("%s : Failed to undo the update of %s", __func__, reissue.strName);
+                            return DISCONNECT_FAILED;
+                        }
+                    } else if (assetsCache->ContainsAsset(reissue.strName)) {
                         if (!assetsCache->RemoveReissueAsset(reissue, strAddress,
                                                              COutPoint(tx.GetHash(), tx.vout.size() - 1),
                                                              vUndoData)) {
@@ -2044,13 +2106,13 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                             return DISCONNECT_FAILED;
                         }
                     }
-                } else if (tx.IsNewUniqueAsset()) {
+                } else if (tx.IsNewUniqueAsset(fAssetsV2)) {
                     for (int n = 0; n < (int)tx.vout.size(); n++) {
                         auto out = tx.vout[n];
                         CNewAsset asset;
                         std::string strAddress;
 
-                        if (IsScriptNewUniqueAsset(out.scriptPubKey)) {
+                        if (IsScriptNewUniqueAsset(out.scriptPubKey, fAssetsV2)) {
                             if (!AssetFromScript(out.scriptPubKey, asset, strAddress, fAssetsV2)) {
                                 error("%s : Failed to get unique asset from transaction. TXID : %s, vout: %s", __func__,
                                       tx.GetHash().GetHex(), n);
@@ -2097,7 +2159,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                             return DISCONNECT_FAILED;
                         }
                     }
-                } else if (tx.IsNewRestrictedAsset()) {
+                } else if (tx.IsNewRestrictedAsset(fAssetsV2)) {
                     CNewAsset asset;
                     std::string strAddress;
 
@@ -2287,6 +2349,11 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         }
     }
 
+
+    if (!vRecordUndo.empty()) {
+        error("DisconnectBlock(): asset record undo data doesn't belong to the block, restart with -reindex-chainstate");
+        return DISCONNECT_FAILED;
+    }
 
     // move best block pointer to prevout block
     view.SetBestBlock(pindex->pprev->GetBlockHash());
@@ -2547,6 +2614,13 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     CBlockUndo blockundo;
     std::vector<std::pair<std::string, CBlockAssetUndo> > vUndoAssetData;
 
+    /** RVN START */
+    // assets_v2: from the parent only
+    const int nAssetsV2Height = GetAssetsV2Height(pindex->pprev);
+    const bool fAssetsV2 = nAssetsV2Height >= 0;
+    std::vector<CAssetRecordUndo> vRecordUndo;
+    /** RVN END */
+
     CCheckQueueControl<CScriptCheck> control(fScriptChecks && nScriptCheckThreads ? &scriptcheckqueue : nullptr);
 
     std::vector<int> prevheights;
@@ -2567,9 +2641,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     std::set<CMessage> setMessages;
     std::vector<std::pair<std::string, CNullAssetTxData>> myNullAssetData;
 
-    // P2AH (assets_v2): decided by the block's parent only
-    const int nAssetsV2Height = GetAssetsV2Height(pindex->pprev);
-    if (nAssetsV2Height >= 0) {
+    if (fAssetsV2) {
         // CheckTxAssets is not run on the coinbase
         for (const CTxOut& out : block.vtx[0]->vout) {
             if (out.scriptPubKey.IsTypedNullAssetForm())
@@ -2580,11 +2652,10 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     }
     // Mineable assets (assets_v2, docs/proposals/mineable-assets.md). The registry is the state before this
     // block: the node's own when the block extends its tip, otherwise (-checklevel=4) rebuilt from undo data.
-    const bool fMineableActive = IsAssetsV2ActiveAfter(pindex->pprev);
     CMineableRegistry mineableRegistryBefore;
     const CMineableRegistry* pMineableRegistry = &mineableRegistry;
     std::set<std::string> setMineableRegistered;
-    if (fMineableActive) {
+    if (fAssetsV2) {
         if (pindex->pprev && mineableRegistry.hashBestBlock != pindex->pprev->GetBlockHash() &&
             !mineableRegistry.mapSchedules.empty()) {
             if (!MineableRegistryAt(pindex->pprev, mineableRegistryBefore))
@@ -2643,7 +2714,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
             // Mineable asset registration (assets_v2)
             CMineableAsset mineableReg;
-            if (fMineableActive && MineableRegistrationFromTx(tx, mineableReg)) {
+            if (fAssetsV2 && MineableRegistrationFromTx(tx, mineableReg)) {
                 CMineableSchedule schedule;
                 std::string strMineableError;
                 if (!CheckMineableRegistration(tx, view, *pMineableRegistry, &setMineableRegistered, schedule, strMineableError)) {
@@ -2828,12 +2899,15 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         std::pair<std::string, CBlockAssetUndo>* undoAssetData = &undoPair;
         /** RVN END */
 
-        UpdateCoins(tx, view, i == 0 ? undoDummy : blockundo.vtxundo.back(), pindex->nHeight, block.GetHash(), assetsCache, undoAssetData, nAssetsV2Height);
+        UpdateCoins(tx, view, i == 0 ? undoDummy : blockundo.vtxundo.back(), pindex->nHeight, block.GetHash(), assetsCache, undoAssetData, nAssetsV2Height, &vRecordUndo);
 
         /** RVN START */
         if (!undoAssetData->first.empty()) {
             vUndoAssetData.emplace_back(*undoAssetData);
         }
+        // The entries of this transaction are the last ones
+        for (auto itUndo = vRecordUndo.rbegin(); itUndo != vRecordUndo.rend() && itUndo->nTx == 0; ++itUndo)
+            itUndo->nTx = i;
         /** RVN END */
 
         vPos.push_back(std::make_pair(tx.GetHash(), pos));
@@ -2879,6 +2953,12 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
         pindex->RaiseValidity(BLOCK_VALID_SCRIPTS);
         setDirtyBlockIndex.insert(pindex);
+    }
+
+    // assets_v2: also when the block was connected before. -reindex-chainstate starts with empty asset databases
+    if (vRecordUndo.size()) {
+        if (!passetsdb->WriteBlockRecordUndo(block.GetHash(), vRecordUndo))
+            return AbortNode(state, "Failed to write asset record undo data");
     }
 
     if (fTxIndex)
@@ -3095,6 +3175,11 @@ bool static FlushStateToDisk(const CChainParams& chainparams, CValidationState &
             if (!CheckDiskSpace((48 * 2 * 2 * pcoinsTip->GetCacheSize()) + assetDirtyCacheSize * 2)) /** RVN START */ /** RVN END */
                 return state.Error("out of disk space");
 
+            // assets_v2: if this is interrupted, the next start has to rebuild (init.cpp)
+            const bool fFlushMarker = passetsdb && chainActive.Tip() && IsAssetsV2ActiveAfter(chainActive.Tip());
+            if (fFlushMarker && !passetsdb->WriteFlushMarker(pcoinsTip->GetBestBlock()))
+                return AbortNode(state, "Failed to write to asset database");
+
             // Flush the chainstate (which may refer to block index entries).
             if (!pcoinsTip->Flush())
                 return AbortNode(state, "Failed to write to coin database");
@@ -3109,6 +3194,9 @@ bool static FlushStateToDisk(const CChainParams& chainparams, CValidationState &
                         return AbortNode(state, "Failed to write to asset database");
                 }
             }
+
+            if (fFlushMarker && !passetsdb->EraseFlushMarker())
+                return AbortNode(state, "Failed to write to asset database");
 
             // Write the reissue mempool data to database
             if (passetsdb)
@@ -4328,6 +4416,16 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
         }
     }
 
+    /** RVN START */
+    // assets_v2: the form of transactions with the letters Q and R depends on the state of the parent
+    const bool fAssetsV2 = pindexPrev != nullptr && IsAssetsV2ActiveAfter(pindexPrev);
+    for (const auto& tx : block.vtx) {
+        if (!ContextualCheckAssetForm(*tx, state, fAssetsV2, false, true))
+            return state.Invalid(false, state.GetRejectCode(), state.GetRejectReason(),
+                                 strprintf("Transaction check failed (tx hash %s) %s", tx->GetHash().ToString(), state.GetDebugMessage()));
+    }
+    /** RVN END */
+
     // Enforce rule that the coinbase starts with serialized block height
     CScript expect = CScript() << nHeight;
 
@@ -5336,6 +5434,7 @@ void UnloadBlockIndex()
         delete entry.second;
     }
     mapBlockIndex.clear();
+    pindexBeforeAssetsV2 = nullptr;
     fHavePruned = false;
 }
 

@@ -199,7 +199,7 @@ struct CAssetOutputEntry
     CTxDestination destination;
     CAmount nAmount = 0;
     std::string message;
-    int64_t expireTime;
+    int64_t expireTime = 0;
     int vout;
 };
 /** RVN END */

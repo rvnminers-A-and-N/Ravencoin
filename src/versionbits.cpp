@@ -38,10 +38,6 @@ const struct VBDeploymentInfo VersionBitsDeploymentInfo[Consensus::MAX_VERSION_B
     {
         /*.name =*/ "transfer_overflow",
         /*.gbt_force =*/ true,
-     },
-    {
-        /*.name =*/ "assets_v2",
-        /*.gbt_force =*/ true,
     },
     {
         /*.name =*/ "assets_v2",

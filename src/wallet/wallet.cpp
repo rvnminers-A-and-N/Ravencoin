@@ -42,6 +42,7 @@
 #include <tinyformat.h>
 
 #include "assets/assets.h"
+#include "assets/assetsv2.h"
 
 std::vector<CWalletRef> vpwallets;
 /** Transaction fee set by the user */
@@ -1567,7 +1568,7 @@ CAmount CWallet::GetDebit(const CTxIn &txin, const isminefilter& filter, CAssetO
             if (txin.prevout.n < prev.tx->vout.size())
                 if (IsMine(prev.tx->vout[txin.prevout.n]) & filter) {
                     // if asset get that assets data from the scriptPubKey
-                    if (prev.tx->vout[txin.prevout.n].scriptPubKey.IsAssetScript())
+                    if (prev.tx->vout[txin.prevout.n].scriptPubKey.IsAnyAssetScript())
                         GetAssetData(prev.tx->vout[txin.prevout.n].scriptPubKey, assetData, true);
 
                     return prev.tx->vout[txin.prevout.n].nValue;
@@ -1867,7 +1868,7 @@ void CWalletTx::GetAmounts(std::list<COutputEntry>& listReceived,
             address = CNoDestination();
         }
 
-        if (!txout.scriptPubKey.IsAssetScript()) {
+        if (!txout.scriptPubKey.IsAnyAssetScript()) {
             COutputEntry output = {address, txout.nValue, (int) i};
 
             // If we are debited by the transaction, add the output as a "sent" entry
@@ -1881,7 +1882,7 @@ void CWalletTx::GetAmounts(std::list<COutputEntry>& listReceived,
 
         /** RVN START */
         if (AreAssetsDeployed()) {
-            if (txout.scriptPubKey.IsAssetScript()) {
+            if (txout.scriptPubKey.IsAnyAssetScript()) {
                 CAssetOutputEntry assetoutput;
                 assetoutput.vout = i;
                 GetAssetData(txout.scriptPubKey, assetoutput, true);
@@ -2498,6 +2499,15 @@ void CWallet::AvailableCoinsWithAssets(std::vector<COutput> &vCoins, std::map<st
     AvailableCoinsAll(vCoins, mapAssetCoins, true, AreAssetsDeployed(), fOnlySafe, coinControl, nMinimumAmount, nMaximumAmount, nMinimumSumAmount, nMaximumCount, nMinDepth, nMaxDepth);
 }
 
+//! Is the transaction in a block with assets_v2, or in none (then the mempool saw to it)?
+static bool IsAssetsV2Output(const CWalletTx& wtx)
+{
+    if (wtx.hashUnset())
+        return true;
+    const auto it = mapBlockIndex.find(wtx.hashBlock);
+    return it == mapBlockIndex.end() || IsAssetsV2Coin(it->second->nHeight, GetAssetsV2Height(chainActive.Tip()));
+}
+
 void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::string, std::vector<COutput> >& mapAssetCoins, bool fGetRVN, bool fGetAssets, bool fOnlySafe, const CCoinControl *coinControl, const CAmount& nMinimumAmount, const CAmount& nMaximumAmount, const CAmount& nMinimumSumAmount, const uint64_t& nMaximumCount, const int& nMinDepth, const int& nMaxDepth) const {
     vCoins.clear();
 
@@ -2576,10 +2586,14 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
 
             for (unsigned int i = 0; i < pcoin->tx->vout.size(); i++) {
 
+                // Letters Q and R in a block before assets_v2: no asset, and no script this wallet spends
+                if (pcoin->tx->vout[i].scriptPubKey.HasAssetV2Letter() && !IsAssetsV2Output(*pcoin))
+                    continue;
+
                 int nType;
                 int nScriptType;
                 bool fIsOwner;
-                bool isAssetScript = pcoin->tx->vout[i].scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner);
+                bool isAssetScript = pcoin->tx->vout[i].scriptPubKey.IsAnyAssetScript(nType, nScriptType, fIsOwner);
                 if (coinControl && !isAssetScript && coinControl->HasSelected() && !coinControl->fAllowOtherInputs && !coinControl->IsSelected(COutPoint((*it).first, i)))
                     continue;
 
@@ -2609,7 +2623,11 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
                 if (fGetAssets && AreAssetsDeployed() && isAssetScript) {
 
                     CAssetOutputEntry output_data;
-                    if (!GetAssetData(pcoin->tx->vout[i].scriptPubKey, output_data, AreAssetsV2Deployed()))
+                    if (!GetAssetData(pcoin->tx->vout[i].scriptPubKey, output_data, true))
+                        continue;
+
+                    // An update with amount 0 (assets_v2) is not a coin
+                    if (IsUnspendableAssetUpdate(pcoin->tx->vout[i].scriptPubKey))
                         continue;
 
                     address = EncodeDestination(output_data.destination);
@@ -2719,7 +2737,7 @@ std::map<CTxDestination, std::vector<COutput>> CWallet::ListAssets() const
     for (const auto& output : lockedCoins) {
         auto it = mapWallet.find(output.hash);
         if (it != mapWallet.end()) {
-            if (!it->second.tx->vout[output.n].scriptPubKey.IsAssetScript()) // If not an asset script skip it
+            if (!it->second.tx->vout[output.n].scriptPubKey.IsAnyAssetScript()) // If not an asset script skip it
                 continue;
             int depth = it->second.GetDepthInMainChain();
             if (depth >= 0 && output.n < it->second.tx->vout.size() &&
@@ -3131,7 +3149,7 @@ bool CWallet::SelectAssetsMinConf(const CAmount& nTargetValue, const int nConfMi
         int nType = 0;
         int nScriptType = 0;
         bool fIsOwner = false;
-        if (!coin.txout.scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner)) {
+        if (!coin.txout.scriptPubKey.IsAnyAssetScript(nType, nScriptType, fIsOwner)) {
             continue;
         }
 
@@ -3139,7 +3157,7 @@ bool CWallet::SelectAssetsMinConf(const CAmount& nTargetValue, const int nConfMi
         if (nType == TX_NEW_ASSET && !fIsOwner) { // Root/Sub Asset
             CNewAsset assetTemp;
             std::string address;
-            if (!AssetFromScript(coin.txout.scriptPubKey, assetTemp, address))
+            if (!AssetFromScript(coin.txout.scriptPubKey, assetTemp, address, true))
                 continue;
             nTempAmount = assetTemp.nAmount;
         } else if (nType == TX_TRANSFER_ASSET) { // Transfer Asset
@@ -3157,7 +3175,7 @@ bool CWallet::SelectAssetsMinConf(const CAmount& nTargetValue, const int nConfMi
         } else if (nType == TX_REISSUE_ASSET) { // Reissue Asset
             CReissueAsset reissueTemp;
             std::string address;
-            if (!ReissueAssetFromScript(coin.txout.scriptPubKey, reissueTemp, address))
+            if (!ReissueAssetFromScript(coin.txout.scriptPubKey, reissueTemp, address, true))
                 continue;
             nTempAmount = reissueTemp.nAmount;
         } else {
@@ -3720,7 +3738,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                                 if (!ContextualCheckVerifierString(passets, verifier.verifier_string, change_address, strFailReason)) {
                                     // Loop through all assets that are inputs into the transaction
                                     for (auto asset: setAssets) {
-                                        if (asset.txout.scriptPubKey.IsAssetScript()) {
+                                        if (asset.txout.scriptPubKey.IsAnyAssetScript()) {
                                             CAssetOutputEntry outputData;
                                             if (!GetAssetData(asset.txout.scriptPubKey, outputData, true)) {
                                                 strFailReason = _("Failed to get asset data from script");

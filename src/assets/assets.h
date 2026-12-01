@@ -62,6 +62,7 @@ class CWalletTx;
 struct CAssetOutputEntry;
 class CCoinControl;
 struct CBlockAssetUndo;
+struct CAssetRecordUndo;
 class COutput;
 
 // 2500 * 82 Bytes == 205 KB (kilobytes) of memory
@@ -273,21 +274,28 @@ public :
     bool RemoveTransfer(const CAssetTransfer& transfer, const std::string& address, const COutPoint& out);
     bool RemoveOwnerAsset(const std::string& assetsName, const std::string address);
     bool RemoveReissueAsset(const CReissueAsset& reissue, const std::string address, const COutPoint& out, const std::vector<std::pair<std::string, CBlockAssetUndo> >& vUndoIPFS);
+    //! Undo a version 2 update, or a legacy reissue that has an undo record: the asset is undo.prior again
+    bool RemoveAssetUpdate(const CReissueAsset& reissue, const std::string address, const COutPoint& out, const CAssetRecordUndo& undo);
+    //! Undo a burn (assets_v2)
+    bool RemoveAssetBurn(const CAssetRecordUndo& undo);
     bool UndoAssetCoin(const Coin& coin, const COutPoint& out, bool fAssetsV2 = false);
     bool RemoveQualifierAddress(const std::string& assetName, const std::string& address, const QualifierType type);
     bool RemoveRestrictedAddress(const std::string& assetName, const std::string& address, const RestrictedType type);
     bool RemoveGlobalRestricted(const std::string& assetName, const RestrictedType type);
-    bool RemoveRestrictedVerifier(const std::string& assetName, const std::string& verifier, const bool fUndoingReissue = false);
+    bool RemoveRestrictedVerifier(const std::string& assetName, const std::string& verifier, const bool fUndoingReissue = false, const bool fReplace = false);
 
     //! Cache only add asset functions
     bool AddNewAsset(const CNewAsset& asset, const std::string address, const int& nHeight, const uint256& blockHash);
     bool AddTransferAsset(const CAssetTransfer& transferAsset, const std::string& address, const COutPoint& out, const CTxOut& txOut);
+    //! Count units sent to the burn-mint address (assets_v2). undo.prior becomes the record before
+    bool AddAssetBurn(const std::string& assetName, const CAmount& nAmount, CAssetRecordUndo& undo);
     bool AddOwnerAsset(const std::string& assetsName, const std::string address);
     bool AddReissueAsset(const CReissueAsset& reissue, const std::string address, const COutPoint& out);
     bool AddQualifierAddress(const std::string& assetName, const std::string& address, const QualifierType type);
     bool AddRestrictedAddress(const std::string& assetName, const std::string& address, const RestrictedType type);
     bool AddGlobalRestricted(const std::string& assetName, const RestrictedType type);
-    bool AddRestrictedVerifier(const std::string& assetName, const std::string& verifier);
+    //! fReplace (assets_v2): the last change in a block counts, not the first
+    bool AddRestrictedVerifier(const std::string& assetName, const std::string& verifier, const bool fReplace = false);
 
     //! Cache only validation functions
     bool TrySpendCoin(const COutPoint& out, const CTxOut& coin, bool fAssetsV2 = false);
@@ -302,6 +310,10 @@ public :
     //! Returns true if an asset with the name exists, and it was able to get the asset metadata from database
     bool GetAssetMetaDataIfExists(const std::string &name, CNewAsset &asset);
     bool GetAssetMetaDataIfExists(const std::string &name, CNewAsset &asset, int& nHeight, uint256& blockHash);
+
+    //! One cache layer of the metadata lookup: 1 found, 0 removed here, -1 not known to this layer. nHeight and blockHash
+    //! are set if the asset was issued in this layer
+    int FindAssetInLayer(const std::string& name, CNewAsset& asset, int& nHeight, uint256& blockHash) const;
 
     //! Returns true if the Asset Verifier String was found for an asset_name, if fSkipTempCache is true, it will only search passets pointer and databases
     bool GetAssetVerifierStringIfExists(const std::string &name, CNullAssetTxVerifierString& verifier, bool fSkipTempCache = false);
@@ -394,7 +406,7 @@ CAmount GetBurnAmount(const int nType);
 std::string GetBurnAddress(const AssetType type);
 std::string GetBurnAddress(const int nType);
 
-void GetTxOutAssetTypes(const std::vector<CTxOut>& vout, int& issues, int& reissues, int& transfers, int& owners);
+void GetTxOutAssetTypes(const std::vector<CTxOut>& vout, int& issues, int& reissues, int& transfers, int& owners, bool fAssetsV2 = false);
 
 //! Check is an asset name is valid, and being able to return the asset type if needed
 bool IsAssetNameValid(const std::string& name);
@@ -507,11 +519,12 @@ bool CheckIssueBurnTx(const CTxOut& txOut, const AssetType& type);
 // TODO, maybe remove this function and input that check into the CheckIssueBurnTx.
 //! Check to make sure the script contains the reissue burn data
 bool CheckReissueBurnTx(const CTxOut& txOut);
+bool CheckReissueBurnTx(const CTxOut& txOut, CAmount nBurnAmount);
 
 //! issue asset scripts to make sure script meets the standards
-bool CheckIssueDataTx(const CTxOut& txOut); // OP_RAVEN_ASSET RVNQ (That is a Q as in Que not an O)
+bool CheckIssueDataTx(const CTxOut& txOut, bool fAssetsV2 = false); // OP_RAVEN_ASSET RVNQ (That is a Q as in Que not an O)
 bool CheckOwnerDataTx(const CTxOut& txOut);// OP_RAVEN_ASSET RVNO
-bool CheckReissueDataTx(const CTxOut& txOut);// OP_RAVEN_ASSET RVNR
+bool CheckReissueDataTx(const CTxOut& txOut, bool fAssetsV2 = false);// OP_RAVEN_ASSET RVNR
 bool CheckTransferOwnerTx(const CTxOut& txOut);// OP_RAVEN_ASSET RVNT
 
 //! Check the Encoded hash and make sure it is either an IPFS hash or a OIP hash
@@ -521,20 +534,20 @@ bool CheckEncoded(const std::string& hash, std::string& strError);
 bool CheckAmountWithUnits(const CAmount& nAmount, const int8_t nUnits);
 
 //! Check script and see if it matches the asset issuance template
-bool IsScriptNewAsset(const CScript& scriptPubKey);
-bool IsScriptNewAsset(const CScript& scriptPubKey, int& nStartingIndex);
+bool IsScriptNewAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
+bool IsScriptNewAsset(const CScript& scriptPubKey, int& nStartingIndex, bool fAssetsV2 = false);
 
 //! Check script and see if it matches the unquie issuance template
-bool IsScriptNewUniqueAsset(const CScript& scriptPubKey);
-bool IsScriptNewUniqueAsset(const CScript &scriptPubKey, int &nStartingIndex);
+bool IsScriptNewUniqueAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
+bool IsScriptNewUniqueAsset(const CScript &scriptPubKey, int &nStartingIndex, bool fAssetsV2 = false);
 
 //! Check script and see if it matches the owner issuance template
 bool IsScriptOwnerAsset(const CScript& scriptPubKey);
 bool IsScriptOwnerAsset(const CScript& scriptPubKey, int& nStartingIndex);
 
 //! Check script and see if it matches the reissue template
-bool IsScriptReissueAsset(const CScript& scriptPubKey);
-bool IsScriptReissueAsset(const CScript& scriptPubKey, int& nStartingIndex);
+bool IsScriptReissueAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
+bool IsScriptReissueAsset(const CScript& scriptPubKey, int& nStartingIndex, bool fAssetsV2 = false);
 
 //! Check script and see if it matches the transfer asset template
 bool IsScriptTransferAsset(const CScript& scriptPubKey);
@@ -549,10 +562,10 @@ bool IsScriptNewQualifierAsset(const CScript& scriptPubKey);
 bool IsScriptNewQualifierAsset(const CScript &scriptPubKey, int &nStartingIndex);
 
 //! Check script and see if it matches the restricted issueance template
-bool IsScriptNewRestrictedAsset(const CScript& scriptPubKey);
-bool IsScriptNewRestrictedAsset(const CScript &scriptPubKey, int &nStartingIndex);
+bool IsScriptNewRestrictedAsset(const CScript& scriptPubKey, bool fAssetsV2 = false);
+bool IsScriptNewRestrictedAsset(const CScript &scriptPubKey, int &nStartingIndex, bool fAssetsV2 = false);
 
-bool IsNewOwnerTxValid(const CTransaction& tx, const std::string& assetName, const std::string& address, std::string& errorMsg);
+bool IsNewOwnerTxValid(const CTransaction& tx, const std::string& assetName, const std::string& address, std::string& errorMsg, bool fAssetsV2 = false);
 
 void GetAllAdministrativeAssets(CWallet *pwallet, std::vector<std::string> &names, int nMinConf = 1);
 void GetAllMyAssets(CWallet* pwallet, std::vector<std::string>& names, int nMinConf = 1, bool fIncludeAdministrator = false, bool fOnlyAdministrator = false);
@@ -629,7 +642,7 @@ bool ContextualCheckNewAsset(CAssetsCache* assetCache, const CNewAsset& asset, s
 bool ContextualCheckTransferAsset(CAssetsCache* assetCache, const CAssetTransfer& transfer, const std::string& address, std::string& strError);
 bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError, const CTransaction& tx, bool fAssetsV2);
 bool ContextualCheckReissueAsset(CAssetsCache* assetCache, const CReissueAsset& reissue_asset, std::string& strError);
-bool ContextualCheckUniqueAssetTx(CAssetsCache* assetCache, std::string& strError, const CTransaction& tx);
+bool ContextualCheckUniqueAssetTx(CAssetsCache* assetCache, std::string& strError, const CTransaction& tx, bool fAssetsV2 = false);
 bool ContextualCheckUniqueAsset(CAssetsCache* assetCache, const CNewAsset& unique_asset, std::string& strError);
 
 #endif //RAVENCOIN_ASSET_PROTOCOL_H

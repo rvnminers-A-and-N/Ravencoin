@@ -15,6 +15,8 @@
 
 #include <assert.h>
 #include <assets/assets.h>
+#include <assets/assetdb.h>
+#include <assets/assetsv2.h>
 #include <wallet/wallet.h>
 
 bool CCoinsView::GetCoin(const COutPoint &outpoint, Coin &coin) const { return false; }
@@ -94,8 +96,8 @@ void CCoinsViewCache::AddCoin(const COutPoint &outpoint, Coin&& coin, bool possi
     cachedCoinsUsage += it->second.coin.DynamicMemoryUsage();
 }
 
-void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint256 blockHash, bool check, CAssetsCache* assetsCache, std::pair<std::string, CBlockAssetUndo>* undoAssetData, int nAssetsV2Height) {
-    // Are the outputs of this block P2AH when they have its form?
+void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint256 blockHash, bool check, CAssetsCache* assetsCache, std::pair<std::string, CBlockAssetUndo>* undoAssetData, int nAssetsV2Height, std::vector<CAssetRecordUndo>* vRecordUndo) {
+    // Does this block have assets_v2?
     const bool fAssetsV2 = IsAssetsV2Coin(nHeight, nAssetsV2Height);
     bool fCoinbase = tx.IsCoinBase();
     const uint256& txid = tx.GetHash();
@@ -103,7 +105,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
     /** RVN START */
     if (AreAssetsDeployed()) {
         if (assetsCache) {
-            if (tx.IsNewAsset()) { // This works are all new root assets, sub asset, and restricted assets
+            if (tx.IsNewAsset(fAssetsV2)) { // This works are all new root assets, sub asset, and restricted assets
                 CNewAsset asset;
                 std::string strAddress;
                 AssetFromTransaction(tx, asset, strAddress, fAssetsV2);
@@ -122,7 +124,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                     error("%s : Failed at adding a new asset to our cache. asset: %s", __func__,
                           asset.strName);
 
-            } else if (tx.IsReissueAsset()) {
+            } else if (tx.IsReissueAsset(fAssetsV2)) {
                 CReissueAsset reissue;
                 std::string strAddress;
                 ReissueAssetFromTransaction(tx, reissue, strAddress, fAssetsV2);
@@ -178,24 +180,34 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                     }
 
                     // Add the verifier to the cache if there was one found
-                    if (fVerifierChanged && !assetsCache->AddRestrictedVerifier(asset.strName, verifier.verifier_string))
+                    if (fVerifierChanged && !assetsCache->AddRestrictedVerifier(asset.strName, verifier.verifier_string, fAssetsV2))
                         error("%s : Failed at adding a restricted verifier to our cache: asset: %s, verifier : %s",
                               asset.strName, verifier.verifier_string);
                 }
 
                 // If any of the following items were changed by reissuing, we need to database the old values so it can be undone correctly
-                if (fIPFSChanged || fUnitsChanged || fVerifierChanged) {
+                if (fAssetsV2) {
+                    // The whole record, also for a legacy reissue
+                    if (vRecordUndo) {
+                        CAssetRecordUndo undo;
+                        undo.nEvent = CAssetRecordUndo::UPDATE;
+                        undo.prior = asset;
+                        undo.fVerifierChanged = fVerifierChanged;
+                        undo.strPriorVerifier = strOldVerifier;
+                        vRecordUndo->push_back(undo);
+                    }
+                } else if (undoAssetData && (fIPFSChanged || fUnitsChanged || fVerifierChanged)) {
                     undoAssetData->first = reissue.strName; // Asset Name
                     undoAssetData->second = CBlockAssetUndo {fIPFSChanged, fUnitsChanged, asset.strIPFSHash, asset.units, ASSET_UNDO_INCLUDES_VERIFIER_STRING, fVerifierChanged, strOldVerifier}; // ipfschanged, unitchanged, Old Assets IPFSHash, old units
                 }
-            } else if (tx.IsNewUniqueAsset()) {
+            } else if (tx.IsNewUniqueAsset(fAssetsV2)) {
                 for (int n = 0; n < (int)tx.vout.size(); n++) {
                     auto out = tx.vout[n];
 
                     CNewAsset asset;
                     std::string strAddress;
 
-                    if (IsScriptNewUniqueAsset(out.scriptPubKey)) {
+                    if (IsScriptNewUniqueAsset(out.scriptPubKey, fAssetsV2)) {
                         AssetFromScript(out.scriptPubKey, asset, strAddress, fAssetsV2);
 
                         // Add the new asset to cache
@@ -222,7 +234,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                 if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
                     error("%s : Failed at adding a new qualifier asset to our cache. asset: %s", __func__,
                           asset.strName);
-            }  else if (tx.IsNewRestrictedAsset()) {
+            }  else if (tx.IsNewRestrictedAsset(fAssetsV2)) {
                 CNewAsset asset;
                 std::string strAddress;
                 RestrictedAssetFromTransaction(tx, asset, strAddress, fAssetsV2);
@@ -256,6 +268,10 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
     /** RVN END */
 
     for (size_t i = 0; i < tx.vout.size(); ++i) {
+        // F-6: an update with amount 0 never enters the UTXO set
+        if (fAssetsV2 && IsUnspendableAssetUpdate(tx.vout[i].scriptPubKey))
+            continue;
+
         bool overwrite = check ? cache.HaveCoin(COutPoint(txid, i)) : fCoinbase;
         // Always set the possible_overwrite flag to AddCoin for coinbase txn, in order to correctly
         // deal with the pre-BIP30 occurrences of duplicate coinbase transactions.
@@ -278,6 +294,17 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                         if (!assetsCache->AddTransferAsset(assetTransfer, address, COutPoint(txid, i), tx.vout[i]))
                             LogPrintf("%s : ERROR - Failed to add transfer asset CTxOut: %s\n", __func__,
                                       tx.vout[i].ToString());
+
+                        // R-1: units sent to the burn-mint address
+                        std::string strBurnName;
+                        CAmount nBurnAmount;
+                        if (fAssetsV2 && AssetBurnFromOutput(tx.vout[i], strBurnName, nBurnAmount)) {
+                            CAssetRecordUndo undo;
+                            if (!assetsCache->AddAssetBurn(strBurnName, nBurnAmount, undo))
+                                error("%s : Failed to count a burn of %s", __func__, strBurnName);
+                            else if (vRecordUndo)
+                                vRecordUndo->push_back(undo);
+                        }
 
                         /** Subscribe to new message channels if they are sent to a new address, or they are the owner token or message channel */
 #ifdef ENABLE_WALLET

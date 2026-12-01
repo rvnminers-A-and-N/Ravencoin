@@ -102,6 +102,9 @@ public:
     const CAmount& IssueSubQualifierAssetBurnAmount() const { return nIssueSubQualifierAssetBurnAmount; }
     const CAmount& IssueRestrictedAssetBurnAmount() const { return nIssueRestrictedAssetBurnAmount; }
     const CAmount& AddNullQualifierTagBurnAmount() const { return nAddNullQualifierTagBurnAmount; }
+    // assets_v2: burned to the reissue burn address
+    const CAmount& UpdateMetadataBurnAmount() const { return nUpdateMetadataBurnAmount; }
+    const CAmount& RemintAssetBurnAmount() const { return nRemintAssetBurnAmount; }
 
     const std::string& IssueAssetBurnAddress() const { return strIssueAssetBurnAddress; }
     const std::string& ReissueAssetBurnAddress() const { return strReissueAssetBurnAddress; }
@@ -114,6 +117,7 @@ public:
     const std::string& AddNullQualifierTagBurnAddress() const { return strAddNullQualifierTagBurnAddress; }
     const std::string& IssueMineableAssetBurnAddress() const { return strIssueMineableAssetBurnAddress; }
     const std::string& GlobalBurnAddress() const { return strGlobalBurnAddress; }
+    const std::string& BurnMintAddress() const { return strBurnMintAddress; }
 
     //  Indicates whether or not the provided address is a burn address
     bool IsBurnAddress(const std::string & p_address) const
@@ -130,6 +134,7 @@ public:
             || p_address == strAddNullQualifierTagBurnAddress
             || p_address == strIssueMineableAssetBurnAddress
             || p_address == strGlobalBurnAddress
+            || p_address == strBurnMintAddress
         ) {
             return true;
         }
@@ -179,6 +184,8 @@ protected:
     CAmount nIssueSubQualifierAssetBurnAmount;
     CAmount nIssueRestrictedAssetBurnAmount;
     CAmount nAddNullQualifierTagBurnAmount;
+    CAmount nUpdateMetadataBurnAmount = 1 * COIN;
+    CAmount nRemintAssetBurnAmount = COIN / 10;
 
     // Burn Addresses
     std::string strIssueAssetBurnAddress;
@@ -194,6 +201,9 @@ protected:
 
     // Global Burn Address
     std::string strGlobalBurnAddress;
+
+    // Burn-mint address (assets_v2): assets sent here can be minted again by the holder of the owner token
+    std::string strBurnMintAddress;
 
     unsigned int nDGWActivationBlock;
     unsigned int nMessagingActivationBlock;

@@ -34,6 +34,13 @@ static const int MAX_PUBKEYS_PER_MULTISIG = 20;
 // Maximum script length in bytes
 static const int MAX_SCRIPT_SIZE = 10000;
 
+/** RVN START */
+// assets_v2: the marker of this chain, and the letters of the version 2 issue and update data
+static const unsigned char RVN_ASSET_MARKER[3] = {0x72, 0x76, 0x6e}; // "rvn"
+static const unsigned char RVN_ISSUE_V2 = 0x51;  // "Q"
+static const unsigned char RVN_UPDATE_V2 = 0x52; // "R"
+/** RVN END */
+
 // Maximum number of values on script interpreter stack
 static const int MAX_STACK_SIZE = 1000;
 
@@ -664,6 +671,20 @@ public:
 
     /** RVN START */
     enum class txnouttype;
+    //! As IsAssetScript(nType, nScriptType, fIsOwner, nStartingIndex), and with fAssetsV2 also the assets_v2 letters Q and R (IsAssetV2Script). fAssetsV2 says whether the
+    //! output belongs to a block in which assets_v2 is active; without it those letters have no meaning.
+    bool IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const;
+    bool IsAssetScript(int& nType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const;
+    //! assets_v2 issue (Q, TX_NEW_ASSET) or update (R, TX_REISSUE_ASSET) in the one valid envelope behind P2PKH:
+    //! OP_RVN_ASSET, one minimal push of "rvn" + letter + data, OP_DROP, nothing else
+    bool IsAssetV2Script(int& nType, int& nStartingIndex) const;
+    bool IsAssetV2Script() const;
+    //! Does the output carry letter Q or R right after a P2PKH, P2SH or P2AH base, well formed or not?
+    bool HasAssetV2Letter() const;
+    //! Any asset script, legacy or assets_v2, whatever the chain state. For wallet and display code, not for validation
+    bool IsAnyAssetScript(int& nType, int& nScriptType, bool& fIsOwner) const;
+    bool IsAnyAssetScript(int& nType, bool& fIsOwner) const;
+    bool IsAnyAssetScript() const;
     bool IsAssetScript() const;
     bool IsAssetScript(int& nType, bool& fIsOwner) const;
     bool IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner) const;

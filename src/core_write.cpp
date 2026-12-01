@@ -20,6 +20,7 @@
 #include "utilstrencodings.h"
 #include "assets/assets.h"
 #include "assets/mineable.h"
+#include "assets/assetsv2.h"
 
 std::string ValueFromAmountString(const CAmount& amount, const int8_t units)
 {
@@ -156,6 +157,39 @@ std::string EncodeHexTx(const CTransaction& tx, const int serializeFlags)
     return HexStr(ssTx.begin(), ssTx.end());
 }
 
+/** RVN START */
+static void AddAssetHashToUniv(const std::string& hash, const char* keyHash, const char* keyTxid, UniValue& out)
+{
+    if (!hash.empty())
+        out.pushKV(hash.size() == 32 ? keyTxid : keyHash, EncodeAssetHashText(hash));
+}
+
+void AddIssueV2ToUniv(const CNewAsset& asset, UniValue& out)
+{
+    out.pushKV("version", (int)asset.nIssueVersion);
+    out.pushKV("units", (int)asset.units);
+    out.pushKV("reissuable", UniValue(asset.IsReissuable()));
+    out.pushKV("metadata_mutable", UniValue(asset.IsMetadataMutable()));
+    out.pushKV("remintable", UniValue(asset.IsRemintable()));
+    AddAssetHashToUniv(asset.GetMetadataHash(), "ipfs_hash", "txid", out);
+    AddAssetHashToUniv(asset.strPermanentIPFSHash, "permanent_ipfs_hash", "permanent_txid", out);
+}
+
+void AddUpdateV2ToUniv(const CReissueAsset& update, UniValue& out)
+{
+    static const char* const operations[] = {"", "reissue", "metadata", "remint"};
+    out.pushKV("version", (int)update.nVersion);
+    out.pushKV("operation", operations[update.nOperation]);
+    if (update.nUnits >= 0)
+        out.pushKV("units", (int)update.nUnits);
+    out.pushKV("reissuable", UniValue(update.nReissuable != 0));
+    out.pushKV("metadata_mutable", UniValue(update.nMetadataMutable != 0));
+    out.pushKV("remintable", UniValue(update.nRemintable != 0));
+    AddAssetHashToUniv(update.strIPFSHash, "ipfs_hash", "txid", out);
+    AddAssetHashToUniv(update.strPermanentIPFSHash, "permanent_ipfs_hash", "permanent_txid", out);
+}
+/** RVN END */
+
 void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                         UniValue& out, bool fIncludeHex)
 {
@@ -186,7 +220,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         std::string _assetAddress;
 
         CAssetOutputEntry data;
-        if (GetAssetData(scriptPubKey, data)) {
+        if (GetAssetData(scriptPubKey, data, true)) {
             assetInfo.pushKV("name", data.assetName);
             assetInfo.pushKV("amount", ValueFromAmount(data.nAmount));
             if (!data.message.empty())
@@ -211,7 +245,9 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                         // pwnd n00b
                     } else {
                         CNewAsset asset;
-                        if (AssetFromScript(scriptPubKey, asset, _assetAddress)) {
+                        if (AssetFromScript(scriptPubKey, asset, _assetAddress, true) && asset.nIssueVersion == 2) {
+                            AddIssueV2ToUniv(asset, assetInfo);
+                        } else if (AssetFromScript(scriptPubKey, asset, _assetAddress)) {
                             assetInfo.pushKV("units", asset.units);
                             assetInfo.pushKV("reissuable", asset.nReissuable > 0 ? true : false);
                             if (asset.nHasIPFS > 0) {
@@ -224,7 +260,9 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                     break;
                 case TX_REISSUE_ASSET:
                     CReissueAsset asset;
-                    if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress)) {
+                    if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress, true) && asset.nVersion == 2) {
+                        AddUpdateV2ToUniv(asset, assetInfo);
+                    } else if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress)) {
                         if (asset.nUnits >= 0) {
                             assetInfo.pushKV("units", asset.nUnits);
                         }

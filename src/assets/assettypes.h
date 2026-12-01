@@ -5,6 +5,8 @@
 #ifndef RAVENCOIN_NEWASSET_H
 #define RAVENCOIN_NEWASSET_H
 
+#include <cstring>
+#include <ios>
 #include <string>
 #include <sstream>
 #include <list>
@@ -51,6 +53,14 @@ enum class RestrictedType
 
 int IntFromAssetType(AssetType type);
 AssetType AssetTypeFromInt(int nType);
+
+//! What an assets_v2 update does
+enum class AssetUpdateOperation : int8_t
+{
+    REISSUE = 1,
+    METADATA = 2,
+    REMINT = 3
+};
 
 const char IPFS_SHA2_256 = 0x12;
 const char TXID_NOTIFIER = 0x54;
@@ -105,6 +115,16 @@ public:
     int8_t nHasIPFS;     // 1 Byte
     std::string strIPFSHash; // MAX 40 Bytes
 
+    // assets_v2 (docs/proposals/assets-v2-metadata.md). The legacy issue data and the legacy database record don't
+    // have these fields; an asset that only ever saw legacy forms keeps the values of SetNull().
+    int8_t nIssueVersion;    // 1 or 2, never changes
+    int8_t nRecordVersion;   // 1 until the first version 2 form (issue or update), then 2
+    int8_t nMetadataMutable; // only with nRecordVersion 2, see IsMetadataMutable()
+    int8_t nRemintable;      // only with nRecordVersion 2, see IsRemintable()
+    std::string strPermanentIPFSHash;
+    CAmount nBurnedTotal;     // sent to the burn-mint address, ever
+    CAmount nCurrentlyBurned; // of that, not reminted
+
     CNewAsset()
     {
         SetNull();
@@ -113,8 +133,8 @@ public:
     CNewAsset(const std::string& strName, const CAmount& nAmount, const int& units, const int& nReissuable, const int& nHasIPFS, const std::string& strIPFSHash);
     CNewAsset(const std::string& strName, const CAmount& nAmount);
 
-    CNewAsset(const CNewAsset& asset);
-    CNewAsset& operator=(const CNewAsset& asset);
+    CNewAsset(const CNewAsset& asset) = default;
+    CNewAsset& operator=(const CNewAsset& asset) = default;
 
     void SetNull()
     {
@@ -124,7 +144,23 @@ public:
         nReissuable = int8_t(0);
         nHasIPFS = int8_t(0);
         strIPFSHash = "";
+        nIssueVersion = int8_t(1);
+        nRecordVersion = int8_t(1);
+        nMetadataMutable = int8_t(0);
+        nRemintable = int8_t(0);
+        strPermanentIPFSHash = "";
+        nBurnedTotal = 0;
+        nCurrentlyBurned = 0;
     }
+
+    //! The effective flags: a version 1 record has them only through reissuable, nothing is stored for them
+    bool IsReissuable() const { return nReissuable != 0; }
+    bool IsMetadataMutable() const { return nRecordVersion == 1 ? IsReissuable() : nMetadataMutable != 0; }
+    bool IsRemintable() const { return nRecordVersion == 1 ? IsReissuable() : nRemintable != 0; }
+    //! The metadata hash, empty if there is none
+    std::string GetMetadataHash() const { return nHasIPFS ? strIPFSHash : std::string(); }
+    //! Is there anything the legacy record has no room for?
+    bool HasV2Data() const { return nIssueVersion != 1 || nRecordVersion != 1 || nBurnedTotal != 0; }
 
     bool IsNull() const;
     std::string ToString();
@@ -132,6 +168,7 @@ public:
     void ConstructTransaction(CScript& script) const;
     void ConstructOwnerTransaction(CScript& script) const;
 
+    // The legacy form (letter q). The version 2 issue data (letter Q) is EncodeIssueV2() in assetsv2.h
     ADD_SERIALIZE_METHODS;
 
     template <typename Stream, typename Operation>
@@ -147,6 +184,91 @@ public:
         }
     }
 };
+
+/**
+ * The database form of an asset. An asset without assets_v2 data has the legacy form, byte for byte. Otherwise it is
+ * the bytes below, then every field. The first nine read as a string length above MAX_SIZE, so that a release that
+ * doesn't know this form refuses the record instead of reading part of it. The last one is the version.
+ */
+static const unsigned char ASSET_RECORD_V2[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02};
+
+template <typename Stream>
+void WriteFullAssetRecord(Stream& s, const CNewAsset& asset)
+{
+    s.write((const char*)ASSET_RECORD_V2, sizeof(ASSET_RECORD_V2));
+    ::Serialize(s, asset.strName);
+    ::Serialize(s, asset.nAmount);
+    ::Serialize(s, asset.units);
+    ::Serialize(s, asset.nReissuable);
+    ::Serialize(s, asset.nHasIPFS);
+    ::Serialize(s, asset.strIPFSHash);
+    ::Serialize(s, asset.nIssueVersion);
+    ::Serialize(s, asset.nRecordVersion);
+    ::Serialize(s, asset.nMetadataMutable);
+    ::Serialize(s, asset.nRemintable);
+    ::Serialize(s, asset.strPermanentIPFSHash);
+    ::Serialize(s, asset.nBurnedTotal);
+    ::Serialize(s, asset.nCurrentlyBurned);
+}
+
+template <typename Stream>
+void WriteAssetRecord(Stream& s, const CNewAsset& asset)
+{
+    if (asset.HasV2Data())
+        WriteFullAssetRecord(s, asset);
+    else
+        ::Serialize(s, asset);
+}
+
+template <typename Stream>
+void ReadAssetRecord(Stream& s, CNewAsset& asset)
+{
+    asset.SetNull();
+    unsigned char first;
+    ::Unserialize(s, first);
+    if (first != ASSET_RECORD_V2[0]) {
+        // Legacy: first is the length of the name
+        if (first >= 253)
+            throw std::ios_base::failure("asset record: name too long");
+        asset.strName.resize(first);
+        if (first > 0)
+            s.read(&asset.strName[0], first);
+        ::Unserialize(s, asset.nAmount);
+        ::Unserialize(s, asset.units);
+        ::Unserialize(s, asset.nReissuable);
+        ::Unserialize(s, asset.nHasIPFS);
+        if (asset.nHasIPFS == 1)
+            ReadWriteAssetHash(s, CSerActionUnserialize(), asset.strIPFSHash);
+        return;
+    }
+    unsigned char rest[sizeof(ASSET_RECORD_V2) - 1];
+    s.read((char*)rest, sizeof(rest));
+    if (memcmp(rest, ASSET_RECORD_V2 + 1, sizeof(rest)) != 0)
+        throw std::ios_base::failure("asset record: unknown version");
+    ::Unserialize(s, asset.strName);
+    ::Unserialize(s, asset.nAmount);
+    ::Unserialize(s, asset.units);
+    ::Unserialize(s, asset.nReissuable);
+    ::Unserialize(s, asset.nHasIPFS);
+    ::Unserialize(s, asset.strIPFSHash);
+    ::Unserialize(s, asset.nIssueVersion);
+    ::Unserialize(s, asset.nRecordVersion);
+    ::Unserialize(s, asset.nMetadataMutable);
+    ::Unserialize(s, asset.nRemintable);
+    ::Unserialize(s, asset.strPermanentIPFSHash);
+    ::Unserialize(s, asset.nBurnedTotal);
+    ::Unserialize(s, asset.nCurrentlyBurned);
+}
+
+template <typename Stream>
+inline void ReadWriteAssetRecord(Stream& s, CSerActionSerialize, const CNewAsset& asset) { WriteAssetRecord(s, asset); }
+template <typename Stream>
+inline void ReadWriteAssetRecord(Stream& s, CSerActionUnserialize, CNewAsset& asset) { ReadAssetRecord(s, asset); }
+//! The same with the full form for every asset
+template <typename Stream>
+inline void ReadWriteFullAssetRecord(Stream& s, CSerActionSerialize, const CNewAsset& asset) { WriteFullAssetRecord(s, asset); }
+template <typename Stream>
+inline void ReadWriteFullAssetRecord(Stream& s, CSerActionUnserialize, CNewAsset& asset) { ReadAssetRecord(s, asset); }
 
 class AssetComparator
 {
@@ -179,7 +301,7 @@ public:
     template <typename Stream, typename Operation>
     inline void SerializationOp(Stream& s, Operation ser_action)
     {
-        READWRITE(asset);
+        ReadWriteAssetRecord(s, ser_action, asset);
         READWRITE(nHeight);
         READWRITE(blockHash);
     }
@@ -243,6 +365,13 @@ public:
     int8_t nReissuable;
     std::string strIPFSHash;
 
+    // assets_v2 update (letter R). nVersion 1 is the legacy reissue, which has none of the fields below
+    int8_t nVersion;
+    int8_t nOperation; // AssetUpdateOperation
+    int8_t nMetadataMutable;
+    int8_t nRemintable;
+    std::string strPermanentIPFSHash;
+
     CReissueAsset()
     {
         SetNull();
@@ -255,8 +384,14 @@ public:
         nUnits = 0;
         nReissuable = 1;
         strIPFSHash = "";
+        nVersion = 1;
+        nOperation = 0;
+        nMetadataMutable = 0;
+        nRemintable = 0;
+        strPermanentIPFSHash = "";
     }
 
+    // The legacy form (letter r). The version 2 update data (letter R) is EncodeUpdateV2() in assetsv2.h
     ADD_SERIALIZE_METHODS;
 
     template <typename Stream, typename Operation>
