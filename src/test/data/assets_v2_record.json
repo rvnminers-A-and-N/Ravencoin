@@ -1,0 +1,1837 @@
+{
+ "spec": "assets_v2",
+ "spec_file": "assets-v2-spec.md",
+ "layout": 1,
+ "checked_by_node": false,
+ "status": "not checked by a node",
+ "note": "Derived by gen_assets_v2_vectors.py from the specification text. No node has run any of these.",
+ "groups": [
+  {
+   "group": "BURN",
+   "title": "Burn address construction",
+   "rules": [
+    "B-1",
+    "AD-4"
+   ],
+   "vectors": [
+    {
+     "id": "BURN-001",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueAssetXXXXXXXXXXXXXXXXXhhZGt"
+     }
+    },
+    {
+     "id": "BURN-002",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXReissueAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXReissueAssetXXXXXXXXXXXXXXVEFAWu"
+     }
+    },
+    {
+     "id": "BURN-003",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueSubAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueSubAssetXXXXXXXXXXXXXWcwhwL"
+     }
+    },
+    {
+     "id": "BURN-004",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueUniqueAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueUniqueAssetXXXXXXXXXXWEAe58"
+     }
+    },
+    {
+     "id": "BURN-005",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueMsgChanneLAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueMsgChanneLAssetXXXXXXSjHvAY"
+     }
+    },
+    {
+     "id": "BURN-006",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueQuaLifier",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueQuaLifierXXXXXXXXXXXXUgEDbC"
+     }
+    },
+    {
+     "id": "BURN-007",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueSubQuaLifier",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueSubQuaLifierXXXXXXXXXVTzvv5"
+     }
+    },
+    {
+     "id": "BURN-008",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueRestricted",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueRestrictedXXXXXXXXXXXXzJZ1q"
+     }
+    },
+    {
+     "id": "BURN-009",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXaddTagBurn",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXaddTagBurnXXXXXXXXXXXXXXXXZQm5ya"
+     }
+    },
+    {
+     "id": "BURN-010",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXBurn",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXBurnXXXXXXXXXXXXXXXXXXXXXXWUo9FV"
+     }
+    },
+    {
+     "id": "BURN-021",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueAssetXXXXXXXXXXXXXXXXWdnemQ"
+     }
+    },
+    {
+     "id": "BURN-022",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1ReissueAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1ReissueAssetXXXXXXXXXXXXXXWG9NLd"
+     }
+    },
+    {
+     "id": "BURN-023",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueSubAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueSubAssetXXXXXXXXXXXXXbNiH6v"
+     }
+    },
+    {
+     "id": "BURN-024",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueUniqueAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueUniqueAssetXXXXXXXXXXS4695i"
+     }
+    },
+    {
+     "id": "BURN-025",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueMsgChanneLAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueMsgChanneLAssetXXXXXXT2PBdD"
+     }
+    },
+    {
+     "id": "BURN-026",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueQuaLifier",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueQuaLifierXXXXXXXXXXXXUysLTj"
+     }
+    },
+    {
+     "id": "BURN-027",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueSubQuaLifier",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueSubQuaLifierXXXXXXXXXYffPLh"
+     }
+    },
+    {
+     "id": "BURN-028",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueRestricted",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueRestrictedXXXXXXXXXXXXZVT9V"
+     }
+    },
+    {
+     "id": "BURN-029",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1addTagBurn",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1addTagBurnXXXXXXXXXXXXXXXXX5oLMH"
+     }
+    },
+    {
+     "id": "BURN-030",
+     "status": "not checked by a node",
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1Burn",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP"
+     }
+    },
+    {
+     "id": "BURN-031",
+     "status": "not checked by a node",
+     "comment": "new: mineable registration",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueMineabLeAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueMineabLeAssetXXXXXXXXaxx3ut",
+      "version": 60,
+      "hash": "f62e63b941009514004afae377f6c16511702344",
+      "script": "76a914f62e63b941009514004afae377f6c1651170234488ac"
+     }
+    },
+    {
+     "id": "BURN-032",
+     "status": "not checked by a node",
+     "comment": "new: burn-mint",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXBurnMint",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXBurnMintXXXXXXXXXXXXXXXXXXYqLr8T",
+      "version": 60,
+      "hash": "f05325e64d791e4dfc8e3296f26e8bebb79e2ea8",
+      "script": "76a914f05325e64d791e4dfc8e3296f26e8bebb79e2ea888ac"
+     }
+    },
+    {
+     "id": "BURN-035",
+     "status": "not checked by a node",
+     "comment": "new: mineable registration",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueMineabLeAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueMineabLeAssetXXXXXXXXYecPzM",
+      "version": 111,
+      "hash": "dda3d217a56a81777bf867ea037406302c4b01e8",
+      "script": "76a914dda3d217a56a81777bf867ea037406302c4b01e888ac"
+     }
+    },
+    {
+     "id": "BURN-036",
+     "status": "not checked by a node",
+     "comment": "new: burn-mint",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1BurnMint",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY",
+      "version": 111,
+      "hash": "d7c89444b1e30ab1783b9f9d7debd0b6d2790d4c",
+      "script": "76a914d7c89444b1e30ab1783b9f9d7debd0b6d2790d4c88ac"
+     }
+    }
+   ]
+  },
+  {
+   "group": "ENV",
+   "title": "Output classes and the strict envelope",
+   "rules": [
+    "S-1",
+    "S-2",
+    "S-3",
+    "S-4",
+    "S-5",
+    "S-6"
+   ],
+   "vectors": [
+    {
+     "id": "ENV-001",
+     "status": "not checked by a node",
+     "comment": "transfer on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc01172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-002",
+     "status": "not checked by a node",
+     "comment": "transfer with IPFS message on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc03372766e740441434d4500e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-003",
+     "status": "not checked by a node",
+     "comment": "transfer with message and expiry on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc03c72766e740541434d452100e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31100b33f710000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-004",
+     "status": "not checked by a node",
+     "comment": "owner on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc00a72766e6f0541434d452175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "o",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-005",
+     "status": "not checked by a node",
+     "comment": "issue v1 on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc01472766e710441434d4500e876481700000000010075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "q",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-006",
+     "status": "not checked by a node",
+     "comment": "reissue v1 on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc01372766e720441434d4500e1f50500000000ff0175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "r",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-007",
+     "status": "not checked by a node",
+     "comment": "issue v2 on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc04c5872766e51021f0441434d4500e876481700000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f75"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "Q",
+      "data_offset": 32
+     }
+    },
+    {
+     "id": "ENV-008",
+     "status": "not checked by a node",
+     "comment": "update v2, metadata on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc03b72766e5202020f0441434d450000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "R",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-009",
+     "status": "not checked by a node",
+     "comment": "transfer on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "t",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-010",
+     "status": "not checked by a node",
+     "comment": "transfer with IPFS message on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c03372766e740441434d4500e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "t",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-011",
+     "status": "not checked by a node",
+     "comment": "transfer with message and expiry on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c03c72766e740541434d452100e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31100b33f710000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "t",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-012",
+     "status": "not checked by a node",
+     "comment": "owner on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c00a72766e6f0541434d452175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "o",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-013",
+     "status": "not checked by a node",
+     "comment": "issue v1 on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01472766e710441434d4500e876481700000000010075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "q",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-014",
+     "status": "not checked by a node",
+     "comment": "reissue v1 on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01372766e720441434d4500e1f50500000000ff0175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "r",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-015",
+     "status": "not checked by a node",
+     "comment": "issue v2 on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c04c5872766e51021f0441434d4500e876481700000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f75"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "Q",
+      "data_offset": 30
+     }
+    },
+    {
+     "id": "ENV-016",
+     "status": "not checked by a node",
+     "comment": "update v2, metadata on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c03b72766e5202020f0441434d450000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "R",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-017",
+     "status": "not checked by a node",
+     "comment": "transfer on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c01172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-018",
+     "status": "not checked by a node",
+     "comment": "transfer with IPFS message on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c03372766e740441434d4500e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-019",
+     "status": "not checked by a node",
+     "comment": "transfer with message and expiry on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c03c72766e740541434d452100e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31100b33f710000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-020",
+     "status": "not checked by a node",
+     "comment": "owner on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c00a72766e6f0541434d452175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "o",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-021",
+     "status": "not checked by a node",
+     "comment": "issue v1 on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c01472766e710441434d4500e876481700000000010075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "q",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-022",
+     "status": "not checked by a node",
+     "comment": "reissue v1 on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c01372766e720441434d4500e1f50500000000ff0175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "r",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-023",
+     "status": "not checked by a node",
+     "comment": "issue v2 on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c04c5872766e51021f0441434d4500e876481700000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f75"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "Q",
+      "data_offset": 32
+     }
+    },
+    {
+     "id": "ENV-024",
+     "status": "not checked by a node",
+     "comment": "update v2, metadata on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c03b72766e5202020f0441434d450000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "R",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-025",
+     "status": "not checked by a node",
+     "comment": "no OP_DROP",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01172766e740441434d450065cd1d00000000"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-026",
+     "status": "not checked by a node",
+     "comment": "byte after OP_DROP",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01172766e740441434d450065cd1d000000007575"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-027",
+     "status": "not checked by a node",
+     "comment": "PUSHDATA1 for a short push",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c04c1172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-028",
+     "status": "not checked by a node",
+     "comment": "other chain's marker",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c011657672740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-029",
+     "status": "not checked by a node",
+     "comment": "unknown letter",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01172766e7a0441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-030",
+     "status": "not checked by a node",
+     "comment": "trailing byte in a transfer",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01272766e740441434d450065cd1d000000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-031",
+     "status": "not checked by a node",
+     "comment": "P2AH base, trailing opcode, no asset",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a9141111111111111111111111111111111111111111877761"
+     },
+     "expect": {
+      "class": "other"
+     }
+    },
+    {
+     "id": "ENV-032",
+     "status": "not checked by a node",
+     "comment": "P2SH-like base with two NOPs, asset at byte 25",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a9141111111111111111111111111111111111111111876161c01172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-txns-asset-base"
+     }
+    }
+   ]
+  },
+  {
+   "group": "ISSUE",
+   "title": "Issue v2 payload (letter Q)",
+   "rules": [
+    "F-1",
+    "F-2",
+    "F-3"
+   ],
+   "vectors": [
+    {
+     "id": "ISSUE-001",
+     "status": "not checked by a node",
+     "comment": "root, all flags, both hashes",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "021f0441434d4500e876481700000002122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-002",
+     "status": "not checked by a node",
+     "comment": "root, no flags",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d45010000000000000008"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-003",
+     "status": "not checked by a node",
+     "comment": "sub, CIDv1 raw",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "020a0641434d452f5300e1f505000000000001240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-004",
+     "status": "not checked by a node",
+     "comment": "restricted, permanent only",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0211052441434d4500e1f5050000000000012401701e2051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-005",
+     "status": "not checked by a node",
+     "comment": "unique, mutable metadata",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "020a0641434d45233100e1f5050000000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-006",
+     "status": "not checked by a node",
+     "comment": "unique, reissuable flag",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02010641434d45233100e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-unique"
+     }
+    },
+    {
+     "id": "ISSUE-007",
+     "status": "not checked by a node",
+     "comment": "unique, amount 2",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000641434d45233100c2eb0b0000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-unique"
+     }
+    },
+    {
+     "id": "ISSUE-008",
+     "status": "not checked by a node",
+     "comment": "qualifier",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "020004234b594300e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-name"
+     }
+    },
+    {
+     "id": "ISSUE-009",
+     "status": "not checked by a node",
+     "comment": "channel",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000641434d457e4e00e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-name"
+     }
+    },
+    {
+     "id": "ISSUE-010",
+     "status": "not checked by a node",
+     "comment": "mineable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0200052641434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-name"
+     }
+    },
+    {
+     "id": "ISSUE-011",
+     "status": "not checked by a node",
+     "comment": "version 1",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "01000441434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-012",
+     "status": "not checked by a node",
+     "comment": "version 3 (tolls, reserved)",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "03000441434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-013",
+     "status": "not checked by a node",
+     "comment": "reserved flag bit 5",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02200441434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-014",
+     "status": "not checked by a node",
+     "comment": "units 9",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d4500e1f5050000000009"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-015",
+     "status": "not checked by a node",
+     "comment": "amount 0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d45000000000000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-amount"
+     }
+    },
+    {
+     "id": "ISSUE-016",
+     "status": "not checked by a node",
+     "comment": "amount negative",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d45ffffffffffffffff08"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-amount"
+     }
+    },
+    {
+     "id": "ISSUE-017",
+     "status": "not checked by a node",
+     "comment": "amount above 21 billion",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d45010052acdfb2241d08"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-amount"
+     }
+    },
+    {
+     "id": "ISSUE-018",
+     "status": "not checked by a node",
+     "comment": "amount not a multiple of units",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d4501e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-amount"
+     }
+    },
+    {
+     "id": "ISSUE-019",
+     "status": "not checked by a node",
+     "comment": "flag without hash",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02080441434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-020",
+     "status": "not checked by a node",
+     "comment": "hash without flag",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d4500e1f5050000000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-021",
+     "status": "not checked by a node",
+     "comment": "hash type 0x13",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02080441434d4500e1f5050000000000132051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-022",
+     "status": "not checked by a node",
+     "comment": "CIDv1 codec 0x71",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02080441434d4500e1f505000000000001240171122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-023",
+     "status": "not checked by a node",
+     "comment": "hash length 31",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02080441434d4500e1f5050000000000121f51c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f3"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-024",
+     "status": "not checked by a node",
+     "comment": "truncated",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d4500e1f50500000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    }
+   ]
+  },
+  {
+   "group": "UPDATE",
+   "title": "Update v2 payload (letter R)",
+   "rules": [
+    "F-4",
+    "F-5",
+    "F-6"
+   ],
+   "vectors": [
+    {
+     "id": "UPDATE-001",
+     "status": "not checked by a node",
+     "comment": "reissue 10, units to 4",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201070441434d4500ca9a3b0000000004"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-002",
+     "status": "not checked by a node",
+     "comment": "reissue 0, units unchanged",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201000441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-003",
+     "status": "not checked by a node",
+     "comment": "metadata",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02020a0441434d450000000000000000ff122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-004",
+     "status": "not checked by a node",
+     "comment": "metadata, permanent",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0202120441434d450000000000000000ff542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-005",
+     "status": "not checked by a node",
+     "comment": "metadata with an amount",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02020a0441434d450100000000000000ff122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-operation"
+     }
+    },
+    {
+     "id": "UPDATE-006",
+     "status": "not checked by a node",
+     "comment": "metadata with units",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02020a0441434d45000000000000000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-operation"
+     }
+    },
+    {
+     "id": "UPDATE-007",
+     "status": "not checked by a node",
+     "comment": "remint 5",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0203050441434d450065cd1d00000000ff"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-008",
+     "status": "not checked by a node",
+     "comment": "remint 0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0203050441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-operation"
+     }
+    },
+    {
+     "id": "UPDATE-009",
+     "status": "not checked by a node",
+     "comment": "remint with a hash",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02030d0441434d4500e1f50500000000ff122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-operation"
+     }
+    },
+    {
+     "id": "UPDATE-010",
+     "status": "not checked by a node",
+     "comment": "unique, metadata",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02020a0641434d4523310000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-011",
+     "status": "not checked by a node",
+     "comment": "unique, reissue",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201020641434d4523310000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-unique"
+     }
+    },
+    {
+     "id": "UPDATE-012",
+     "status": "not checked by a node",
+     "comment": "unique, remint",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0203020641434d45233100e1f50500000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-unique"
+     }
+    },
+    {
+     "id": "UPDATE-013",
+     "status": "not checked by a node",
+     "comment": "operation 0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0200000441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "UPDATE-014",
+     "status": "not checked by a node",
+     "comment": "operation 4",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0204000441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "UPDATE-015",
+     "status": "not checked by a node",
+     "comment": "units 9",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201000441434d45000000000000000009"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "UPDATE-016",
+     "status": "not checked by a node",
+     "comment": "version 3",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0302000441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "UPDATE-017",
+     "status": "not checked by a node",
+     "comment": "trailing byte",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201000441434d450000000000000000ff00"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    }
+   ]
+  },
+  {
+   "group": "FLAGS",
+   "title": "One-way flags",
+   "rules": [
+    "M-1",
+    "M-2",
+    "M-3"
+   ],
+   "vectors": [
+    {
+     "id": "FLAGS-001",
+     "status": "not checked by a node",
+     "comment": "v2: clear all",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 2,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 0,
+       "metadata_mutable": 0,
+       "remintable": 0
+      }
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "FLAGS-002",
+     "status": "not checked by a node",
+     "comment": "v2: set metadata_mutable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 2,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 0,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    },
+    {
+     "id": "FLAGS-003",
+     "status": "not checked by a node",
+     "comment": "v2: set reissuable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 2,
+      "before": {
+       "reissuable": 0,
+       "metadata_mutable": 1,
+       "remintable": 0
+      },
+      "update_flags": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 0
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    },
+    {
+     "id": "FLAGS-004",
+     "status": "not checked by a node",
+     "comment": "v2: set remintable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 2,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 0
+      },
+      "update_flags": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    },
+    {
+     "id": "FLAGS-005",
+     "status": "not checked by a node",
+     "comment": "v1 asset, reissuable: effective 1,1,1",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 1,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "FLAGS-006",
+     "status": "not checked by a node",
+     "comment": "v1 asset: lock supply, keep metadata_mutable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 1,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 0,
+       "metadata_mutable": 1,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    },
+    {
+     "id": "FLAGS-007",
+     "status": "not checked by a node",
+     "comment": "v1 asset: lock supply and metadata, keep remintable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 1,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 0,
+       "metadata_mutable": 0,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "FLAGS-008",
+     "status": "not checked by a node",
+     "comment": "v1 asset, not reissuable: effective 0,0,0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 1,
+      "before": {
+       "reissuable": 0,
+       "metadata_mutable": 0,
+       "remintable": 0
+      },
+      "update_flags": {
+       "reissuable": 0,
+       "metadata_mutable": 1,
+       "remintable": 0
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    }
+   ]
+  },
+  {
+   "group": "REMINT",
+   "title": "Burn and remint counters, one asset, applied in order",
+   "rules": [
+    "R-1",
+    "R-2",
+    "R-3",
+    "R-4"
+   ],
+   "vectors": [
+    {
+     "id": "REMINT-001",
+     "status": "not checked by a node",
+     "comment": "issue 100",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "issue",
+      "amount": 10000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 0,
+      "currently_burned": 0,
+      "reminted_total": 0,
+      "circulating": 10000000000
+     }
+    },
+    {
+     "id": "REMINT-002",
+     "status": "not checked by a node",
+     "comment": "burn 30",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "burn",
+      "amount": 3000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 3000000000,
+      "currently_burned": 3000000000,
+      "reminted_total": 0,
+      "circulating": 7000000000
+     }
+    },
+    {
+     "id": "REMINT-003",
+     "status": "not checked by a node",
+     "comment": "burn 20",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "burn",
+      "amount": 2000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 5000000000,
+      "currently_burned": 5000000000,
+      "reminted_total": 0,
+      "circulating": 5000000000
+     }
+    },
+    {
+     "id": "REMINT-004",
+     "status": "not checked by a node",
+     "comment": "remint 40",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "remint",
+      "amount": 4000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 5000000000,
+      "currently_burned": 1000000000,
+      "reminted_total": 4000000000,
+      "circulating": 9000000000
+     }
+    },
+    {
+     "id": "REMINT-005",
+     "status": "not checked by a node",
+     "comment": "remint 11",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "remint",
+      "amount": 1100000000
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-remint-amount",
+      "total": 10000000000,
+      "burned_total": 5000000000,
+      "currently_burned": 1000000000,
+      "reminted_total": 4000000000,
+      "circulating": 9000000000
+     }
+    },
+    {
+     "id": "REMINT-006",
+     "status": "not checked by a node",
+     "comment": "remint 10",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "remint",
+      "amount": 1000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 5000000000,
+      "currently_burned": 0,
+      "reminted_total": 5000000000,
+      "circulating": 10000000000
+     }
+    },
+    {
+     "id": "REMINT-007",
+     "status": "not checked by a node",
+     "comment": "burn 5",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "burn",
+      "amount": 500000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 5500000000,
+      "currently_burned": 500000000,
+      "reminted_total": 5000000000,
+      "circulating": 9500000000
+     }
+    }
+   ]
+  },
+  {
+   "group": "DIGEST",
+   "title": "Asset state digest for tests",
+   "rules": [
+    "U-6"
+   ],
+   "vectors": [
+    {
+     "id": "DIGEST-001",
+     "status": "not checked by a node",
+     "comment": "five records",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "lines": [
+       "A|ACME|100000000000|0|1|2|1|1|122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311||5000000000|1000000000",
+       "T|#KYC|a914111111111111111111111111111111111111111187",
+       "F|$ACME|76a91422222222222222222222222222222222222222228777",
+       "V|$ACME|KYC&!AML",
+       "O|ACME!|76a91433333333333333333333333333333333333333338777"
+      ]
+     },
+     "expect": {
+      "sha256": "c87501d7e87f135157c8b2d3c85c0043e4e9ffd16a48cf2d8fe629b4b1658286"
+     }
+    }
+   ]
+  }
+ ],
+ "source_sha256": "9d1c304a067c2d48dd4d80dda3bed938173969079cf113191a3c6b51bb6be4e5"
+}

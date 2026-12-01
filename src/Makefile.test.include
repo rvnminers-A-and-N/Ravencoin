@@ -17,6 +17,7 @@ JSON_TEST_FILES = \
   test/data/base58_keys_invalid.json \
   test/data/tx_invalid.json \
   test/data/tx_valid.json \
+  test/data/assets_v2_record.json \
   test/data/sighash.json
 
 RAW_TEST_FILES =
@@ -30,6 +31,7 @@ RAVEN_TESTS =\
   test/assets/asset_tx_tests.cpp \
   test/assets/cache_tests.cpp \
   test/assets/asset_reissue_tests.cpp \
+  test/assets/assets_v2_record_tests.cpp \
   test/assets/messaging_tests.cpp \
   test/assets/null_asset_data_tests.cpp \
   test/assets/restricted_tests.cpp \
