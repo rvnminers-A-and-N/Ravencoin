@@ -297,7 +297,7 @@ bool parseRavenURI(QString uri, SendCoinsRecipient *out)
     //    which will lower-case it (and thus invalidate the address).
     if(uri.startsWith("raven://", Qt::CaseInsensitive))
     {
-        uri.replace(0, 10, "raven:");
+        uri.replace(0, 8, "raven:");
     }
     QUrl uriInstance(uri);
     return parseRavenURI(uriInstance, out);
