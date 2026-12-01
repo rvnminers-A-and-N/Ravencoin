@@ -1550,6 +1550,7 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
             if (key != "to_address")
                 update.push_back(Pair(key, args[key]));
     } else if (op == "reissue") {
+        ArgString(args, "to_address");
         CNewAsset record;
         if (GetCurrentAssetCache() && GetCurrentAssetCache()->GetAssetMetaDataIfExists(ArgString(args, "asset_name"), record) && record.nRecordVersion == 2) {
             update.push_back(Pair("asset_name", args["asset_name"]));

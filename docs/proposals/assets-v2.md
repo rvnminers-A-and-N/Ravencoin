@@ -47,7 +47,7 @@ P2AH, its preimage, chains and most of its RPCs: **Tyler Hess (Tylerlhess)**, #1
   the chain of `pprev`, or -1. Everything gets that number, and a coin is read by its own height (`IsAssetsV2Coin`). No rule
   reads the tip.
 - **Before activation a block is valid if and only if v4.8.0 takes it** (A-6), see "Before activation".
-- **Peers** below 70031 are disconnected when it becomes active, and refused from then on (A-8).
+- **Peers** below 70031 are disconnected after the first block with assets_v2, and refused from then on (A-8).
 - One reason, `assets-v2-not-active`, from the mempool. Blocks get v4.8.0's reasons.
 
 ## Output forms

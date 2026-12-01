@@ -60,7 +60,7 @@ static const int ASSETDATA_VERSION_UPDATED = 70020;
 //! In this version, 'rip5 (messaging and restricted assets)' was introduced
 static const int MESSAGING_RESTRICTED_ASSETS_VERSION = 70026;
 
-//! assets_v2: from its activation on, peers below this version are on another chain and are disconnected
+//! assets_v2: from its first block on, peers below this version are on another chain and are disconnected
 static const int ASSETS_V2_VERSION = 70031;
 
 #endif // RAVEN_VERSION_H

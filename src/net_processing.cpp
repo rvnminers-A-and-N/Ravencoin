@@ -859,8 +859,9 @@ void PeerLogicValidation::UpdatedBlockTip(const CBlockIndex *pindexNew, const CB
     const int nNewHeight = pindexNew->nHeight;
     connman->SetBestHeight(nNewHeight);
 
-    // assets_v2: peers without it can't follow the chain from here (A-8). New ones are refused in their version message.
-    if (GetAssetsV2Height(pindexNew) >= 0) {
+    // assets_v2: peers without it can't follow the chain from its first block on (A-8). Not from the block before: they
+    // still need that one. New ones are refused in their version message.
+    if (GetAssetsV2Height(pindexNew->pprev) >= 0) {
         connman->ForEachNode([](CNode* pnode) {
             if (pnode->nVersion != 0 && pnode->nVersion < ASSETS_V2_VERSION && !pnode->fDisconnect) {
                 LogPrintf("peer=%d using obsolete version %i; disconnecting because assets_v2 is active\n", pnode->GetId(), pnode->nVersion);
@@ -1635,7 +1636,12 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             return false;
         }
 
-        if (AreAssetsV2Deployed() && nVersion < ASSETS_V2_VERSION) {
+        bool fAssetsV2Tip;
+        {
+            LOCK(cs_main);
+            fAssetsV2Tip = chainActive.Tip() != nullptr && GetAssetsV2Height(chainActive.Tip()->pprev) >= 0;
+        }
+        if (fAssetsV2Tip && nVersion < ASSETS_V2_VERSION) {
             LogPrintf("peer=%d using obsolete version %i; disconnecting because peer isn't signalling protocol version for assets_v2\n", pfrom->GetId(), nVersion);
             connman->PushMessage(pfrom, CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::REJECT, strCommand, REJECT_OBSOLETE,
                                                                               strprintf("Version must be %d or greater", ASSETS_V2_VERSION)));
