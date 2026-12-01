@@ -90,6 +90,7 @@ std::string AssetTypeToString(AssetType& assetType)
         case AssetType::SUB_QUALIFIER:      return "SUB_QUALIFIER";
         case AssetType::RESTRICTED:         return "RESTRICTED";
         case AssetType::INVALID:            return "INVALID";
+        case AssetType::MINEABLE:           return "MINEABLE";
         default:                            return "UNKNOWN";
     }
 }
@@ -479,6 +480,11 @@ UniValue issue(const JSONRPCRequest& request)
         throw (JSONRPCError(RPC_INVALID_PARAMETER, std::string("Use the rpc call issuequalifierasset to issue a qualifier asset")));
     }
 
+    // Mineable assets are created by a registration
+    if (assetType == AssetType::MINEABLE) {
+        throw (JSONRPCError(RPC_INVALID_PARAMETER, std::string("Use the rpc call issuemineable to issue a mineable asset")));
+    }
+
     // Check for unsupported asset types
     if (assetType == AssetType::VOTE || assetType == AssetType::REISSUE || assetType == AssetType::OWNER || assetType == AssetType::INVALID) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Unsupported asset type: ") + AssetTypeToString(assetType));
@@ -858,7 +864,7 @@ UniValue getassetdata(const JSONRPCRequest& request)
         // A mineable asset's supply is what its schedule has minted (tracked by the mineable registry)
         CMineableSchedule mineable;
         if (mineableRegistry.Get(asset.strName, mineable))
-            asset.nAmount = mineable.nMinted;
+            asset.nAmount = mineable.Minted();
 
         result.push_back(Pair("name", asset.strName));
         result.push_back(Pair("amount", UnitValueFromAmount(asset.nAmount, asset.strName)));
@@ -3039,39 +3045,201 @@ UniValue purgesnapshot(const JSONRPCRequest& request)
 }
 
 /** Mineable assets (assets_v2, docs/proposals/mineable-assets.md) */
+
+/** "&NAME" from "NAME" or "&NAME" (issue #1120's asset_name is the root asset's name) */
+static std::string MineableNameFromParam(const std::string& name)
+{
+    return name.empty() || name[0] == '&' ? name : "&" + name;
+}
+
+/** The decoded hash of an ipfs_hash argument */
+static std::string MineableHashFromParam(const std::string& hash)
+{
+    CheckIPFSTxidMessage(hash, 0);
+    const std::string decoded = DecodeAssetData(hash);
+    if (decoded.empty())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid IPFS/Txid hash");
+    return decoded;
+}
+
+/** The leading arguments issuemineable and issuemineabletestrun share (issue #1120's order and defaults) */
+static CMineableAsset MineableAssetFromParams(const UniValue& params)
+{
+    CMineableAsset asset;
+    asset.strName = MineableNameFromParam(params[0].get_str());
+    asset.nTotal = AmountFromValue(params[1]);
+    asset.nPerBlock = AmountFromValue(params[2]);
+    asset.nInterval = params.size() > 3 && !params[3].isNull() ? params[3].get_int() : MINEABLE_DEFAULT_INTERVAL;
+    const int nUnits = params.size() > 4 && !params[4].isNull() ? params[4].get_int() : 0;
+    if (nUnits < 0 || nUnits > MAX_UNIT)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "bad-mineable-units");
+    asset.nUnits = nUnits;
+    asset.nFundAmount = params.size() > 5 && !params[5].isNull() ? AmountFromValue(params[5]) : 0;
+    return asset;
+}
+
+static const std::string MINEABLE_ARGUMENTS_HELP =
+    "1. \"asset_name\"       (string, required) the root or sub-asset name, with or without the leading \"&\". You must hold its\n"
+    "                       ownership token and, for a sub-asset, the root's as well\n"
+    "2. qty                (numeric, required) total number of assets to be mined, min=1, max=21000000000\n"
+    "3. per_block          (numeric, required) number of assets in one payout; qty must be divisible by it\n"
+    "4. nth_block          (integer, optional, default=10, min=1, max=10080) number of blocks between payouts\n"
+    "5. units              (integer, optional, default=0, min=0, max=8) number of decimals\n"
+    "6. fund_amt           (numeric, optional, default=0) part of per_block sent to the address holding the ownership token;\n"
+    "                       less than per_block\n";
+
+UniValue issuemineabletestrun(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() < 3 || request.params.size() > 6)
+        throw std::runtime_error(
+            "issuemineabletestrun \"asset_name\" qty per_block ( nth_block ) ( units ) ( fund_amt )\n"
+            "\nCalculates the cost and the distribution time of a mineable asset. Creates nothing.\n"
+            "\nArguments:\n" + MINEABLE_ARGUMENTS_HELP +
+            "\nResult:\n"
+            "{\n"
+            "  \"asset_name\": \"&NAME\",\n"
+            "  \"cost\": x,                (numeric) RVN burned: 1 per payout, at least 500\n"
+            "  \"payouts\": n,\n"
+            "  \"duration_blocks\": n,     (numeric) payouts * nth_block: the shortest time it can take\n"
+            "  \"days\": x, \"months\": x, \"years\": x,  (numeric) at one block per minute\n"
+            "  \"total_mined\": x,         (numeric) qty\n"
+            "  \"total_funded\": x,        (numeric) the part of it that goes to the ownership token's address\n"
+            "  \"total_to_miners\": x,     (numeric) the rest\n"
+            "  \"summary\": \"text\"       (string) the same in words\n"
+            "}\n"
+            "\nExamples:\n"
+            + HelpExampleCli("issuemineabletestrun", "\"MYCORPCOIN\" 21000000 6000 60")
+            + HelpExampleCli("issuemineabletestrun", "\"MYCORPCOIN\" 21000000 1000 60 0 50"));
+
+    const CMineableAsset asset = MineableAssetFromParams(request.params);
+    std::string strError;
+    if (!asset.IsValid(strError))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
+
+    const int64_t nBlocks = asset.Payouts();
+    const int64_t nDuration = nBlocks * asset.nInterval;
+    // One block per minute; a month is a twelfth of a 365-day year
+    const double dDays = nDuration / 1440.0;
+    const CAmount nFunded = nBlocks * asset.nFundAmount;
+
+    UniValue result(UniValue::VOBJ);
+    result.push_back(Pair("asset_name", asset.strName));
+    result.push_back(Pair("cost", ValueFromAmount(asset.RegistrationCost())));
+    result.push_back(Pair("payouts", nBlocks));
+    result.push_back(Pair("duration_blocks", nDuration));
+    result.push_back(Pair("days", dDays));
+    result.push_back(Pair("months", dDays * 12 / 365));
+    result.push_back(Pair("years", dDays / 365));
+    result.push_back(Pair("total_mined", ValueFromAmount(asset.nTotal, asset.nUnits)));
+    result.push_back(Pair("total_funded", ValueFromAmount(nFunded, asset.nUnits)));
+    result.push_back(Pair("total_to_miners", ValueFromAmount(asset.nTotal - nFunded, asset.nUnits)));
+    result.push_back(Pair("summary", strprintf("Cost: %s RVN\nIssued over %.2f days, %.2f months, or %.2f years\nTotal Mined: %s\nTotal Funded: %s",
+                                               ValueFromAmountString(asset.RegistrationCost(), 8), dDays, dDays * 12 / 365, dDays / 365,
+                                               ValueFromAmountString(asset.nTotal, asset.nUnits), ValueFromAmountString(nFunded, asset.nUnits))));
+    return result;
+}
+
+#ifdef ENABLE_WALLET
+UniValue issuemineable(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() < 3 || request.params.size() > 9)
+        throw std::runtime_error(
+            "issuemineable \"asset_name\" qty per_block ( nth_block ) ( units ) ( fund_amt ) \"( change_address )\" ( has_ipfs ) \"( ipfs_hash )\"\n"
+            "\nIssues a mineable asset: qty units, per_block of them every nth_block blocks, claimed in coinbases.\n"
+            "Burns 1 RVN per payout, at least 500 RVN (see issuemineabletestrun). Payouts that miners do not claim stay\n"
+            "claimable. The asset can't be reissued.\n"
+            "The fund share goes to wherever the ownership token is when a claim is mined.\n"
+            "\nArguments:\n" + MINEABLE_ARGUMENTS_HELP +
+            "7. \"change_address\"   (string, optional, default=\"\") address the RVN change is sent to; a new one if empty\n"
+            "8. has_ipfs           (boolean, optional, default=false) whether an ipfs hash is added to the asset\n"
+            "9. \"ipfs_hash\"        (string, optional but required if has_ipfs is true) an ipfs hash or a txid hash\n"
+            "\nResult:\n"
+            "\"txid\"               (string) The transaction id\n"
+            "\nExamples:\n"
+            + HelpExampleCli("issuemineable", "\"MYCORPCOIN\" 21000000 6000 60")
+            + HelpExampleCli("issuemineable", "\"MYCORPCOIN/GAME\" 21000000 6000 60 0 100 \"\" true QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E"));
+
+    CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(pwallet, request.fHelp))
+        return NullUniValue;
+
+    ObserveSafeMode();
+    LOCK2(cs_main, pwallet->cs_wallet);
+    EnsureWalletIsUnlocked(pwallet);
+
+    if (!IsAssetsV2ActiveAfter(chainActive.Tip()))
+        throw JSONRPCError(RPC_INVALID_REQUEST, "Mineable assets are not active yet (assets_v2)");
+
+    CMineableAsset asset = MineableAssetFromParams(request.params);
+
+    CCoinControl coinControl;
+    if (request.params.size() > 6 && !request.params[6].isNull() && !request.params[6].get_str().empty()) {
+        coinControl.destChange = DecodeDestination(request.params[6].get_str());
+        if (!IsValidDestination(coinControl.destChange))
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid Change Address: Invalid Raven address: " + request.params[6].get_str());
+    }
+
+    const bool fHasIpfs = request.params.size() > 7 && !request.params[7].isNull() && request.params[7].get_bool();
+    const bool fHash = request.params.size() > 8 && !request.params[8].isNull() && !request.params[8].get_str().empty();
+    if (fHasIpfs != fHash)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, fHasIpfs ? "ipfs_hash is required when has_ipfs is true" : "ipfs_hash is given but has_ipfs is false");
+    if (fHasIpfs)
+        asset.strHash = MineableHashFromParam(request.params[8].get_str());
+
+    CReserveKey reservekey(pwallet);
+    CWalletTx transaction;
+    CAmount nRequiredFee;
+    std::pair<int, std::string> error;
+    if (!CreateMineableTransaction(pwallet, coinControl, asset, error, transaction, reservekey, nRequiredFee))
+        throw JSONRPCError(error.first, error.second);
+
+    std::string txid;
+    if (!SendAssetTransaction(pwallet, transaction, reservekey, error, txid))
+        throw JSONRPCError(error.first, error.second);
+    return txid;
+}
+#endif
+
 UniValue mineableregistrationscript(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size() < 4 || request.params.size() > 6)
+    if (request.fHelp || request.params.size() < 4 || request.params.size() > 7)
         throw std::runtime_error(
-            "mineableregistrationscript \"asset_name\" total per_block interval ( units fund_amount )\n"
-            "\nReturns the OP_RETURN script of a mineable asset registration, what it costs and how many issuance\n"
-            "blocks it has (issue #1120's issuemineabletestrun). A registration transaction must also spend the\n"
-            "root's owner token and send it on, and burn the cost to the issue burn address. The fund share of\n"
-            "each issuance goes to wherever the owner token is when the issuance block is mined.\n"
+            "mineableregistrationscript \"asset_name\" total per_block interval ( units fund_amount \"ipfs_hash\" )\n"
+            "\nReturns the OP_RETURN script of a mineable asset registration, what it costs and how many payouts\n"
+            "it has. A registration transaction must also spend the owner tokens listed and send them on, and\n"
+            "burn the cost to the burn address. The fund share of each payout goes to wherever the owner token\n"
+            "named like the asset is when the payout is claimed. issuemineable does all of this.\n"
             "\nArguments:\n"
-            "1. \"asset_name\"   (string, required) \"&\" + an existing root asset name\n"
+            "1. \"asset_name\"   (string, required) \"&\" + an existing root or sub-asset name\n"
             "2. total          (numeric, required) total that will ever be mined\n"
-            "3. per_block      (numeric, required) amount created in each issuance block; total must be a multiple\n"
-            "4. interval       (numeric, required) an issuance block every interval blocks, 1-10080\n"
+            "3. per_block      (numeric, required) amount of one payout; total must be a multiple\n"
+            "4. interval       (numeric, required) a payout matures every interval blocks, 1-10080\n"
             "5. units          (numeric, optional, default=0) decimals, 0-8\n"
             "6. fund_amount    (numeric, optional, default=0) part of per_block that goes to the fund address\n"
+            "7. \"ipfs_hash\"    (string, optional) an ipfs hash or a txid hash\n"
             "\nResult:\n"
             "{\n"
             "  \"script\": \"hex\",          (string) the OP_RETURN script\n"
             "  \"data\": \"hex\",            (string) the pushed payload, for createrawtransaction's \"data\" key\n"
             "  \"cost\": x.xxx,            (numeric) RVN to burn\n"
             "  \"burn_address\": \"addr\",   (string)\n"
-            "  \"issuance_blocks\": n      (numeric)\n"
+            "  \"payouts\": n,     (numeric)\n"
+            "  \"owner_tokens\": [\"NAME!\"]  (array) the owner tokens to spend and send on; the first receives the fund share\n"
             "}\n"
             + HelpExampleCli("mineableregistrationscript", "\"&MYCOIN\" 21000000 100 10 0 10"));
 
     CMineableAsset asset;
     asset.strName = request.params[0].get_str();
-    asset.nUnits = request.params.size() > 4 ? request.params[4].get_int() : 0;
+    const int nUnits = request.params.size() > 4 ? request.params[4].get_int() : 0;
+    if (nUnits < 0 || nUnits > MAX_UNIT)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "bad-mineable-units");
+    asset.nUnits = nUnits;
     asset.nTotal = AmountFromValue(request.params[1]);
     asset.nPerBlock = AmountFromValue(request.params[2]);
     asset.nInterval = request.params[3].get_int();
     asset.nFundAmount = request.params.size() > 5 ? AmountFromValue(request.params[5]) : 0;
+    if (request.params.size() > 6 && !request.params[6].get_str().empty())
+        asset.strHash = MineableHashFromParam(request.params[6].get_str());
     std::string strError;
     if (!asset.IsValid(strError))
         throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
@@ -3086,8 +3254,12 @@ UniValue mineableregistrationscript(const JSONRPCRequest& request)
     result.push_back(Pair("script", HexStr(script.begin(), script.end())));
     result.push_back(Pair("data", HexStr(data.begin(), data.end())));
     result.push_back(Pair("cost", ValueFromAmount(asset.RegistrationCost())));
-    result.push_back(Pair("burn_address", GetParams().IssueAssetBurnAddress()));
-    result.push_back(Pair("issuance_blocks", asset.IssuanceBlocks()));
+    result.push_back(Pair("burn_address", GetParams().IssueMineableAssetBurnAddress()));
+    result.push_back(Pair("payouts", asset.Payouts()));
+    UniValue tokens(UniValue::VARR);
+    for (const std::string& strToken : MineableRequiredTokens(asset.strName))
+        tokens.push_back(strToken);
+    result.push_back(Pair("owner_tokens", tokens));
     return result;
 }
 
@@ -3098,27 +3270,34 @@ UniValue getmineableinfo(const JSONRPCRequest& request)
             "getmineableinfo \"asset_name\"\n"
             "\nReturns the schedule and the supply of a mineable asset.\n"
             "\nArguments:\n"
-            "1. \"asset_name\"   (string, required) the mineable asset (\"&\" + root name)\n"
+            "1. \"asset_name\"   (string, required) the mineable asset (\"&\" + root or sub-asset name)\n"
             "\nResult:\n"
             "{\n"
             "  \"name\": \"&NAME\",\n"
             "  \"total\": x,                 (numeric) most that will ever exist\n"
-            "  \"per_block\": x,             (numeric) created by each claimed issuance block\n"
-            "  \"interval\": n,              (numeric) an issuance block every n blocks\n"
+            "  \"per_block\": x,             (numeric) one payout\n"
+            "  \"interval\": n,              (numeric) a payout matures every n blocks\n"
             "  \"units\": n,\n"
             "  \"fund_amount\": x,           (numeric) part of per_block paid to the owner token's address\n"
+            "  \"has_ipfs\": true|false,\n"
+            "  \"ipfs_hash\": \"hash\",       (string) only if has_ipfs\n"
+            "  \"fund_token\": \"NAME!\",     (string) the owner token whose address receives the fund share\n"
             "  \"fund_address\": \"addr\",    (string) where the owner token is now (receives the next fund share)\n"
             "  \"owner_outpoint\": \"txid:n\", (string) the output holding the owner token\n"
             "  \"start_height\": n,          (numeric) the registration block\n"
-            "  \"last_height\": n,           (numeric) the last issuance block\n"
-            "  \"issuance_blocks\": n,\n"
+            "  \"last_height\": n,           (numeric) when the last payout matures\n"
+            "  \"payouts\": n,\n"
             "  \"registration_cost\": x,     (numeric) RVN burned at registration\n"
-            "  \"minted\": x,                (numeric) supply: units created by claimed issuance blocks\n"
-            "  \"claimed_blocks\": n,        (numeric) issuance blocks claimed so far\n"
-            "  \"scheduled_so_far\": x,      (numeric) units due up to the tip, claimed or not\n"
-            "  \"skipped\": x,               (numeric) due but not claimed: never issued\n"
-            "  \"remaining\": x,             (numeric) units still to come after the tip\n"
-            "  \"next_issuance_height\": n   (numeric) -1 if none\n"
+            "  \"payouts_matured\": n,       (numeric) payouts scheduled up to the tip\n"
+            "  \"payouts_claimed\": n,       (numeric) payouts claimed so far\n"
+            "  \"minted\": x,                (numeric) supply: units created by claims\n"
+            "  \"remaining\": x,             (numeric) units not created yet, matured or not\n"
+            "  \"backlog\": n,               (numeric) payouts the next block could draw on: matured and not claimed. Never expires\n"
+            "  \"backlog_amount\": x,        (numeric) the same in units\n"
+            "  \"claimable\": n,             (numeric) payouts a claim in the next block pays: the backlog, at most 10\n"
+            "  \"claimable_amount\": x,      (numeric) the same in units\n"
+            "  \"complete\": true|false,     (boolean) every payout claimed\n"
+            "  \"next_payout_height\": n     (numeric) when the next payout matures, -1 if none\n"
             "}\n"
             + HelpExampleCli("getmineableinfo", "\"&MYCOIN\""));
 
@@ -3187,7 +3366,11 @@ static const CRPCCommand commands[] =
 
     { "assets",   "getsnapshot",                &getsnapshot,                {"asset_name", "block_height"}},
     { "assets",   "purgesnapshot",              &purgesnapshot,              {"asset_name", "block_height"}},
-    { "assets",   "mineableregistrationscript", &mineableregistrationscript, {"asset_name", "total", "per_block", "interval", "units", "fund_amount"}},
+    { "assets",   "mineableregistrationscript", &mineableregistrationscript, {"asset_name", "total", "per_block", "interval", "units", "fund_amount", "ipfs_hash"}},
+    { "assets",   "issuemineabletestrun",       &issuemineabletestrun,       {"asset_name", "qty", "per_block", "nth_block", "units", "fund_amt"}},
+#ifdef ENABLE_WALLET
+    { "assets",   "issuemineable",              &issuemineable,              {"asset_name", "qty", "per_block", "nth_block", "units", "fund_amt", "change_address", "has_ipfs", "ipfs_hash"}},
+#endif
     { "assets",   "getmineableinfo",            &getmineableinfo,            {"asset_name"}},
     { "assets",   "listmineableassets",         &listmineableassets,         {}},
 };

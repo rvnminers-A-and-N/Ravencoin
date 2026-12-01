@@ -110,6 +110,7 @@ public:
     const std::string& IssueSubQualifierAssetBurnAddress() const { return strIssueSubQualifierAssetBurnAddress; }
     const std::string& IssueRestrictedAssetBurnAddress() const { return strIssueRestrictedAssetBurnAddress; }
     const std::string& AddNullQualifierTagBurnAddress() const { return strAddNullQualifierTagBurnAddress; }
+    const std::string& IssueMineableAssetBurnAddress() const { return strIssueMineableAssetBurnAddress; }
     const std::string& GlobalBurnAddress() const { return strGlobalBurnAddress; }
 
     //  Indicates whether or not the provided address is a burn address
@@ -125,6 +126,7 @@ public:
             || p_address == strIssueSubQualifierAssetBurnAddress
             || p_address == strIssueRestrictedAssetBurnAddress
             || p_address == strAddNullQualifierTagBurnAddress
+            || p_address == strIssueMineableAssetBurnAddress
             || p_address == strGlobalBurnAddress
         ) {
             return true;
@@ -186,6 +188,7 @@ protected:
     std::string strIssueSubQualifierAssetBurnAddress;
     std::string strIssueRestrictedAssetBurnAddress;
     std::string strAddNullQualifierTagBurnAddress;
+    std::string strIssueMineableAssetBurnAddress;
 
     // Global Burn Address
     std::string strGlobalBurnAddress;

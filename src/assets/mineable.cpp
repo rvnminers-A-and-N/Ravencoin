@@ -14,15 +14,23 @@
 #include <chainparams.h>
 #include <coins.h>
 #include <core_io.h>
+#include <crypto/common.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <rpc/protocol.h>
 #include <script/standard.h>
 #include <streams.h>
+#include <txmempool.h>
 #include <univalue.h>
 #include <util.h>
+#include <utilmoneystr.h>
 #include <validation.h>
 #include <version.h>
 #include <versionbits.h>
+#ifdef ENABLE_WALLET
+#include <wallet/coincontrol.h>
+#include <wallet/wallet.h>
+#endif
 
 CMineableRegistry mineableRegistry;
 
@@ -42,7 +50,8 @@ bool CMineableAsset::IsValid(std::string& strError) const
         strError = "bad-mineable-units";
         return false;
     }
-    if (nPerBlock <= 0 || nTotal <= 0 || nTotal > MAX_MONEY || nPerBlock > nTotal) {
+    // Issue #1120: min 1 (whole unit), max 21 billion, which is also the most any asset may have (MAX_MONEY)
+    if (nPerBlock <= 0 || nTotal < MINEABLE_MIN_TOTAL || nTotal > MINEABLE_MAX_TOTAL || nPerBlock > nTotal) {
         strError = "bad-mineable-amounts";
         return false;
     }
@@ -63,47 +72,126 @@ bool CMineableAsset::IsValid(std::string& strError) const
         strError = "bad-mineable-interval";
         return false;
     }
+    // None, an IPFS CIDv0 multihash (sha2-256) or a txid, as for other assets
+    const bool fIpfs = strHash.size() == 34 && strHash[0] == IPFS_SHA2_256 && strHash[1] == IPFS_SHA2_256_LEN;
+    if (!strHash.empty() && !fIpfs && strHash.size() != 32) {
+        strError = "bad-mineable-hash";
+        return false;
+    }
     return true;
+}
+
+static void PushLE64(std::vector<unsigned char>& data, uint64_t n)
+{
+    unsigned char buf[8];
+    WriteLE64(buf, n);
+    data.insert(data.end(), buf, buf + 8);
+}
+
+std::vector<unsigned char> CMineableAsset::EncodePayload() const
+{
+    std::vector<unsigned char> data(MINEABLE_REGISTRATION_MAGIC.begin(), MINEABLE_REGISTRATION_MAGIC.end());
+    data.push_back(MINEABLE_PAYLOAD_VERSION);
+    data.push_back(strHash.empty() ? 0 : MINEABLE_FLAG_HASH);
+    PushLE64(data, nTotal);
+    PushLE64(data, nPerBlock);
+    PushLE64(data, nFundAmount);
+    data.push_back(nInterval & 0xff);
+    data.push_back((nInterval >> 8) & 0xff);
+    data.push_back((unsigned char)nUnits);
+    data.push_back((unsigned char)strName.size());
+    data.insert(data.end(), strName.begin(), strName.end());
+    if (!strHash.empty()) {
+        // The memory form of an IPFS hash has its 0x12 0x20 prefix; a txid is the bare 32 bytes
+        const bool fIpfs = strHash.size() == 34;
+        data.push_back((unsigned char)(fIpfs ? IPFS_SHA2_256 : TXID_NOTIFIER));
+        data.push_back((unsigned char)IPFS_SHA2_256_LEN);
+        data.insert(data.end(), strHash.begin() + (fIpfs ? 2 : 0), strHash.end());
+    }
+    return data;
+}
+
+bool CMineableAsset::DecodePayload(const std::vector<unsigned char>& data)
+{
+    SetNull();
+    if (data.size() < MINEABLE_PAYLOAD_FIXED_SIZE ||
+        !std::equal(MINEABLE_REGISTRATION_MAGIC.begin(), MINEABLE_REGISTRATION_MAGIC.end(), data.begin()))
+        return false;
+    const uint8_t nFlags = data[5];
+    if (data[4] != MINEABLE_PAYLOAD_VERSION || (nFlags & ~MINEABLE_FLAG_HASH) != 0)
+        return false;
+    const size_t nNameSize = data[33];
+    const bool fHash = nFlags & MINEABLE_FLAG_HASH;
+    if (data.size() != MINEABLE_PAYLOAD_FIXED_SIZE + nNameSize + (fHash ? MINEABLE_PAYLOAD_HASH_SIZE : 0))
+        return false;
+    const uint64_t nTotalIn = ReadLE64(&data[6]), nPerBlockIn = ReadLE64(&data[14]), nFundIn = ReadLE64(&data[22]);
+    if (nTotalIn > (uint64_t)MAX_MONEY || nPerBlockIn > (uint64_t)MAX_MONEY || nFundIn > (uint64_t)MAX_MONEY || data[32] > MAX_UNIT)
+        return false;
+    std::string strHashIn;
+    if (fHash) {
+        auto it = data.begin() + MINEABLE_PAYLOAD_FIXED_SIZE + nNameSize;
+        if ((it[0] != (unsigned char)IPFS_SHA2_256 && it[0] != (unsigned char)TXID_NOTIFIER) ||
+            it[1] != (unsigned char)IPFS_SHA2_256_LEN)
+            return false;
+        strHashIn.assign(it + (it[0] == (unsigned char)IPFS_SHA2_256 ? 0 : 2), data.end());
+    }
+    strName.assign(data.begin() + MINEABLE_PAYLOAD_FIXED_SIZE, data.begin() + MINEABLE_PAYLOAD_FIXED_SIZE + nNameSize);
+    nTotal = nTotalIn;
+    nPerBlock = nPerBlockIn;
+    nFundAmount = nFundIn;
+    nInterval = ReadLE16(&data[30]);
+    nUnits = data[32];
+    strHash = strHashIn;
+    return true;
+}
+
+CNewAsset CMineableAsset::ToNewAsset() const
+{
+    return CNewAsset(strName, 0, nUnits, 0, strHash.empty() ? 0 : 1, strHash);
 }
 
 CAmount CMineableAsset::RegistrationCost() const
 {
-    // 1 RVN per issuance block, at least 500 RVN; above MAX_MONEY the caller refuses it
-    int64_t nBlocks = IssuanceBlocks();
-    if (nBlocks > MAX_MONEY / MINEABLE_COST_PER_ISSUANCE_BLOCK)
+    // 1 RVN per scheduled payout, at least 500 RVN; above MAX_MONEY the caller refuses it
+    int64_t nBlocks = Payouts();
+    if (nBlocks > MAX_MONEY / MINEABLE_COST_PER_PAYOUT)
         return MAX_MONEY + 1;
-    return std::max(MINEABLE_MIN_COST, nBlocks * MINEABLE_COST_PER_ISSUANCE_BLOCK);
+    return std::max(MINEABLE_MIN_COST, nBlocks * MINEABLE_COST_PER_PAYOUT);
 }
 
 CScript CMineableAsset::RegistrationScript() const
 {
-    CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
-    ss << *this;
-    std::vector<unsigned char> data(MINEABLE_REGISTRATION_MAGIC.begin(), MINEABLE_REGISTRATION_MAGIC.end());
-    data.insert(data.end(), ss.begin(), ss.end());
-    return CScript() << OP_RETURN << data;
+    return CScript() << OP_RETURN << EncodePayload();
 }
 
-bool CMineableSchedule::IsDue(int nHeight) const
+int64_t CMineableSchedule::LastHeight() const
 {
-    int64_t k = (int64_t)nHeight - nStartHeight;
-    if (k <= 0 || asset.nInterval <= 0 || k % asset.nInterval != 0)
-        return false;
-    return k / asset.nInterval <= asset.IssuanceBlocks();
+    return nStartHeight + asset.Payouts() * asset.nInterval;
 }
 
-int CMineableSchedule::LastHeight() const
+int64_t CMineableSchedule::NextHeight(int nHeight) const
 {
-    return nStartHeight + (int)(asset.IssuanceBlocks() * asset.nInterval);
+    if (asset.nInterval <= 0)
+        return -1;
+    const int64_t nElapsed = std::max<int64_t>(0, (int64_t)nHeight - nStartHeight);
+    const int64_t nNext = nStartHeight + (nElapsed / asset.nInterval + 1) * asset.nInterval;
+    return nNext <= LastHeight() ? nNext : -1;
 }
 
-CAmount CMineableSchedule::MaxMinedAt(int nHeight) const
+int64_t CMineableSchedule::MaturedPayouts(int nHeight) const
 {
     int64_t k = (int64_t)nHeight - nStartHeight;
     if (k <= 0 || asset.nInterval <= 0)
         return 0;
-    int64_t n = std::min<int64_t>(k / asset.nInterval, asset.IssuanceBlocks());
-    return n * asset.nPerBlock;
+    return std::min<int64_t>(k / asset.nInterval, asset.Payouts());
+}
+
+CScript MineableDestination(const CScript& script)
+{
+    const CScript base(script.begin(), script.begin() + std::min<size_t>(script.size(), 25));
+    if (!base.IsPayToPublicKeyHash() || (script.size() > 25 && script[25] != OP_RVN_ASSET))
+        return CScript();
+    return base;
 }
 
 CScript MineableTransferSuffix(const std::string& strName, CAmount nAmount)
@@ -120,31 +208,46 @@ static CScript MineableTransferScript(const CScript& base, const std::string& st
     return script;
 }
 
+bool IsMineableRegistrationAttempt(const CScript& script)
+{
+    if (script.size() < 2 || script[0] != OP_RETURN)
+        return false;
+    CScript::const_iterator pc = script.begin() + 1;
+    opcodetype opcode;
+    std::vector<unsigned char> data;
+    return script.GetOp(pc, opcode, data) && data.size() >= MINEABLE_REGISTRATION_MAGIC.size() &&
+           std::equal(MINEABLE_REGISTRATION_MAGIC.begin(), MINEABLE_REGISTRATION_MAGIC.end(), data.begin());
+}
+
+bool MineableRegistrationFromScript(const CScript& script, CMineableAsset& asset)
+{
+    asset.SetNull();
+    if (!IsMineableRegistrationAttempt(script))
+        return false;
+    CScript::const_iterator pc = script.begin() + 1;
+    opcodetype opcode;
+    std::vector<unsigned char> data;
+    script.GetOp(pc, opcode, data);
+    // Exactly one, minimally pushed payload: there is one script per registration
+    if (asset.DecodePayload(data) && asset.RegistrationScript() == script)
+        return true;
+    asset.SetNull();
+    return false;
+}
+
 bool MineableRegistrationFromTx(const CTransaction& tx, CMineableAsset& asset)
 {
+    asset.SetNull();
+    int nAttempts = 0;
     for (const CTxOut& out : tx.vout) {
-        const CScript& script = out.scriptPubKey;
-        if (script.size() < 2 || script[0] != OP_RETURN)
+        if (!IsMineableRegistrationAttempt(out.scriptPubKey))
             continue;
-        CScript::const_iterator pc = script.begin() + 1;
-        opcodetype opcode;
-        std::vector<unsigned char> data;
-        if (!script.GetOp(pc, opcode, data) || pc != script.end())
-            continue;
-        if (data.size() < MINEABLE_REGISTRATION_MAGIC.size() ||
-            !std::equal(MINEABLE_REGISTRATION_MAGIC.begin(), MINEABLE_REGISTRATION_MAGIC.end(), data.begin()))
-            continue;
-        try {
-            CDataStream ss(std::vector<unsigned char>(data.begin() + MINEABLE_REGISTRATION_MAGIC.size(), data.end()), SER_NETWORK, PROTOCOL_VERSION);
-            ss >> asset;
-            if (!ss.empty())
-                asset.SetNull(); // trailing bytes: malformed, reported by IsValid
-        } catch (const std::exception&) {
-            asset.SetNull();
-        }
-        return true;
+        nAttempts++;
+        MineableRegistrationFromScript(out.scriptPubKey, asset);
     }
-    return false;
+    if (nAttempts > 1)
+        asset.SetNull();
+    return nAttempts > 0;
 }
 
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev)
@@ -171,17 +274,26 @@ static int FindOwnerOutput(const CTransaction& tx, const std::string& strOwner, 
         CAssetTransfer transfer;
         std::string strAddress;
         if (TransferAssetFromScript(tx.vout[i].scriptPubKey, transfer, strAddress) && transfer.strName == strOwner) {
-            CTxDestination dest = DecodeDestination(strAddress);
-            baseScript = IsValidDestination(dest) ? GetScriptForDestination(dest) : CScript();
+            baseScript = MineableDestination(tx.vout[i].scriptPubKey);
             return (int)i;
         }
     }
     return -1;
 }
 
-static std::string OwnerTokenOf(const std::string& strMineable)
+std::string MineableFundToken(const std::string& strName)
 {
-    return strMineable.substr(1) + OWNER_TAG;
+    return strName.substr(1) + OWNER_TAG;
+}
+
+std::vector<std::string> MineableRequiredTokens(const std::string& strName)
+{
+    // Issue #1120, requirement 2: the root's ownership token, and for a sub-asset that token as well
+    std::vector<std::string> vTokens{MineableFundToken(strName)};
+    const size_t nSlash = strName.find('/');
+    if (nSlash != std::string::npos)
+        vTokens.push_back(strName.substr(1, nSlash - 1) + OWNER_TAG);
+    return vTokens;
 }
 
 bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& inputs, const CMineableRegistry& registry,
@@ -196,11 +308,17 @@ bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& in
 
     int nRegistrations = 0;
     for (const CTxOut& out : tx.vout) {
-        CMineableAsset other;
-        CMutableTransaction single;
-        single.vout.push_back(out);
-        if (MineableRegistrationFromTx(CTransaction(single), other))
-            nRegistrations++;
+        if (!IsMineableRegistrationAttempt(out.scriptPubKey))
+            continue;
+        nRegistrations++;
+        if (!MineableRegistrationFromScript(out.scriptPubKey, asset)) {
+            strError = "bad-mineable-payload";
+            return false;
+        }
+        if (out.nValue != 0) {
+            strError = "bad-mineable-payload-value";
+            return false;
+        }
     }
     if (nRegistrations != 1) {
         strError = "bad-mineable-multiple-registrations";
@@ -216,26 +334,26 @@ bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& in
     if (!asset.IsValid(strError))
         return false;
 
-    const std::string strOwner = OwnerTokenOf(asset.strName);
+    const std::string strOwner = MineableFundToken(asset.strName);
 
-    // The issuer must hold the root's owner token: it must be spent here (and, by the asset balance
-    // rules, sent on in an output)
-    bool fOwnerIn = false;
+    // The issuer must hold the owner tokens: each must be spent here (and, by the asset balance rules, sent
+    // on in an output)
+    std::set<std::string> setSpent;
     for (const CTxIn& in : tx.vin) {
         const Coin& coin = inputs.AccessCoin(in.prevout);
         std::string strName;
         CAmount nAmount;
-        if (!coin.IsSpent() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount) && strName == strOwner) {
-            fOwnerIn = true;
-            break;
+        if (!coin.IsSpent() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount))
+            setSpent.insert(strName);
+    }
+    for (const std::string& strToken : MineableRequiredTokens(asset.strName)) {
+        if (!setSpent.count(strToken)) {
+            strError = "bad-mineable-missing-owner-token";
+            return false;
         }
     }
-    if (!fOwnerIn) {
-        strError = "bad-mineable-missing-owner-token";
-        return false;
-    }
 
-    // The fund share follows the owner token; it starts where the token goes in this transaction
+    // The fund share follows the owner token named like the asset; it starts where it goes in this transaction
     CScript fundScript;
     int nOwnerOut = FindOwnerOutput(tx, strOwner, fundScript);
     if (nOwnerOut < 0) {
@@ -247,9 +365,9 @@ bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& in
         return false;
     }
 
-    // Burn: 1 RVN per issuance block, at least 500 RVN
+    // Burn: 1 RVN per scheduled payout, at least 500 RVN
     CAmount nCost = asset.RegistrationCost();
-    CScript burnScript = GetScriptForDestination(DecodeDestination(GetParams().IssueAssetBurnAddress()));
+    CScript burnScript = GetScriptForDestination(DecodeDestination(GetParams().IssueMineableAssetBurnAddress()));
     CAmount nBurned = 0;
     for (const CTxOut& out : tx.vout) {
         if (out.scriptPubKey == burnScript)
@@ -298,6 +416,10 @@ bool CheckCoinbaseMineableOutputs(const CTransaction& coinbase, int nHeight, boo
             strError = "bad-cb-mineable-output";
             return false;
         }
+        if (MineableDestination(out.scriptPubKey).empty()) {
+            strError = "bad-cb-mineable-destination";
+            return false;
+        }
         mapOutputs[transfer.strName].push_back(&out);
     }
 
@@ -308,15 +430,16 @@ bool CheckCoinbaseMineableOutputs(const CTransaction& coinbase, int nHeight, boo
 
     for (const auto& item : mapOutputs) {
         CMineableSchedule schedule;
-        if (!registry.Get(item.first, schedule) || !schedule.IsDue(nHeight)) {
-            strError = "bad-cb-mineable-not-due";
+        const int64_t nPayouts = registry.Get(item.first, schedule) ? schedule.ClaimablePayouts(nHeight) : 0;
+        if (nPayouts <= 0) {
+            strError = "bad-cb-mineable-no-backlog";
             return false;
         }
 
-        const CAmount nMinerAmount = schedule.asset.nPerBlock - schedule.asset.nFundAmount;
+        const CAmount nMinerAmount = nPayouts * (schedule.asset.nPerBlock - schedule.asset.nFundAmount);
         CScript fundOutput;
         if (schedule.asset.nFundAmount > 0)
-            fundOutput = MineableTransferScript(schedule.fundScript, item.first, schedule.asset.nFundAmount);
+            fundOutput = MineableTransferScript(schedule.fundScript, item.first, nPayouts * schedule.asset.nFundAmount);
 
         // Exactly one output to the owner token's address (if any fund amount) and exactly one to the miner
         bool fFundSeen = schedule.asset.nFundAmount == 0;
@@ -347,41 +470,69 @@ std::vector<CMineableClaim> CMineableRegistry::DueClaims(int nHeight) const
     std::vector<CMineableClaim> vClaims;
     for (const auto& item : mapSchedules) {
         const CMineableSchedule& schedule = item.second;
-        if (!schedule.IsDue(nHeight))
+        const int64_t nPayouts = schedule.ClaimablePayouts(nHeight);
+        if (nPayouts <= 0)
             continue;
         CMineableClaim claim;
         claim.strName = item.first;
-        claim.nMinerAmount = schedule.asset.nPerBlock - schedule.asset.nFundAmount;
-        claim.nFundAmount = schedule.asset.nFundAmount;
+        claim.nPayouts = nPayouts;
+        claim.nBacklog = schedule.Backlog(nHeight);
+        claim.nMinerAmount = nPayouts * (schedule.asset.nPerBlock - schedule.asset.nFundAmount);
+        claim.nFundAmount = nPayouts * schedule.asset.nFundAmount;
         claim.fundScript = schedule.fundScript;
+        claim.nUnits = schedule.asset.nUnits;
         vClaims.push_back(claim);
     }
     return vClaims;
 }
 
+std::vector<CMineableClaim> SelectMineableClaims(const CMineableRegistry& registry, int nHeight)
+{
+    std::vector<CMineableClaim> vDue = registry.DueClaims(nHeight);
+    const size_t nDue = vDue.size();
+    if (nDue <= MINEABLE_MAX_CLAIMS_PER_BLOCK)
+        return vDue;
+    std::vector<CMineableClaim> vSelected;
+    for (size_t i = 0; i < MINEABLE_MAX_CLAIMS_PER_BLOCK; i++)
+        vSelected.push_back(vDue[((size_t)nHeight + i) % nDue]);
+    return vSelected;
+}
+
+void MineableClaimReserve(const CMineableRegistry& registry, int nHeight, size_t& nBytes, unsigned int& nSigOps)
+{
+    // A pool may pick any claims up to the cap, so reserve for the largest ones
+    const CScript base = GetScriptForDestination(CKeyID());
+    std::vector<size_t> vSizes;
+    unsigned int nOutputs = 0;
+    for (const CMineableClaim& claim : registry.DueClaims(nHeight)) {
+        size_t n = ::GetSerializeSize(CTxOut(0, MineableTransferScript(base, claim.strName, claim.nMinerAmount)), SER_NETWORK, PROTOCOL_VERSION);
+        if (claim.nFundAmount > 0)
+            n += ::GetSerializeSize(CTxOut(0, MineableTransferScript(claim.fundScript, claim.strName, claim.nFundAmount)), SER_NETWORK, PROTOCOL_VERSION);
+        nOutputs += claim.nFundAmount > 0 ? 2 : 1;
+        vSizes.push_back(n);
+    }
+    std::sort(vSizes.rbegin(), vSizes.rend());
+    if (vSizes.size() > MINEABLE_MAX_CLAIMS_PER_BLOCK)
+        vSizes.resize(MINEABLE_MAX_CLAIMS_PER_BLOCK);
+    nBytes = 0;
+    for (size_t n : vSizes)
+        nBytes += n;
+    nSigOps = std::min(nOutputs, 2 * MINEABLE_MAX_CLAIMS_PER_BLOCK);
+}
+
 std::vector<CTxOut> MineableClaimOutputs(const CMineableRegistry& registry, const CScript& minerScript, int nHeight)
 {
     std::vector<CTxOut> vOut;
-    // Asset data can only follow a P2PKH (or, with assets on P2SH, a P2SH) script. Turn a bare
-    // pay-to-pubkey miner script into P2PKH for the asset part; skip anything else.
-    CScript minerBase;
+    // Turn a bare pay-to-pubkey miner script into P2PKH for the asset part; skip what can't carry asset data
+    CScript minerBase = MineableDestination(minerScript);
     txnouttype type;
     std::vector<std::vector<unsigned char>> vSolutions;
-    if (!Solver(minerScript, type, vSolutions))
-        return vOut;
-    if (type == TX_PUBKEYHASH)
-        minerBase = minerScript;
-    else if (type == TX_PUBKEY)
-        minerBase = GetScriptForDestination(CPubKey(vSolutions[0]).GetID());
-    else
+    if (minerBase.empty() && Solver(minerScript, type, vSolutions) && type == TX_PUBKEY)
+        minerBase = MineableDestination(GetScriptForDestination(CPubKey(vSolutions[0]).GetID()));
+    if (minerBase.empty())
         return vOut;
 
-    std::vector<CMineableClaim> vDue = registry.DueClaims(nHeight);
-    const size_t nDue = vDue.size();
-    const size_t nTake = std::min<size_t>(nDue, MINEABLE_MAX_CLAIMS_PER_BLOCK);
-    const size_t nFirst = nDue > MINEABLE_MAX_CLAIMS_PER_BLOCK ? (size_t)nHeight % nDue : 0;
-    for (size_t i = 0; i < nTake; i++) {
-        const CMineableClaim& claim = vDue[(nFirst + i) % nDue];
+    for (const CMineableClaim& claim : SelectMineableClaims(registry, nHeight)) {
         vOut.emplace_back(0, MineableTransferScript(minerBase, claim.strName, claim.nMinerAmount));
         if (claim.nFundAmount > 0)
             vOut.emplace_back(0, MineableTransferScript(claim.fundScript, claim.strName, claim.nFundAmount));
@@ -414,7 +565,7 @@ void CMineableRegistry::ApplyBlock(const CBlock& block, int nHeight, const uint2
         undo.vEntries.push_back(entry);
     };
 
-    // Coinbase claims (validated: each claim is a whole issuance)
+    // Coinbase claims (validated: each pays exactly ClaimablePayouts)
     if (!block.vtx.empty()) {
         std::set<std::string> setClaimed;
         for (const CTxOut& out : block.vtx[0]->vout) {
@@ -428,9 +579,8 @@ void CMineableRegistry::ApplyBlock(const CBlock& block, int nHeight, const uint2
             if (it == mapSchedules.end())
                 continue;
             touch(strName);
-            it->second.nMinted += it->second.asset.nPerBlock;
-            it->second.nClaimedBlocks++;
-            assert(it->second.nMinted <= it->second.asset.nTotal);
+            it->second.nClaimed += it->second.ClaimablePayouts(nHeight);
+            assert(it->second.nClaimed <= it->second.asset.Payouts());
         }
     }
 
@@ -452,7 +602,7 @@ void CMineableRegistry::ApplyBlock(const CBlock& block, int nHeight, const uint2
                 touch(strName);
                 CMineableSchedule& schedule = mapSchedules[strName];
                 CScript baseScript;
-                int n = FindOwnerOutput(tx, OwnerTokenOf(strName), baseScript);
+                int n = FindOwnerOutput(tx, MineableFundToken(strName), baseScript);
                 if (n >= 0 && !baseScript.empty()) {
                     schedule.ownerOutpoint = COutPoint(tx.GetHash(), n);
                     schedule.fundScript = baseScript;
@@ -465,11 +615,11 @@ void CMineableRegistry::ApplyBlock(const CBlock& block, int nHeight, const uint2
         }
 
         CMineableAsset asset;
-        if (MineableRegistrationFromTx(tx, asset)) {
+        if (MineableRegistrationFromTx(tx, asset) && !asset.strName.empty()) {
             // Validated by CheckMineableRegistration in ConnectBlock
             CMineableSchedule schedule;
             schedule.asset = asset;
-            int n = FindOwnerOutput(tx, OwnerTokenOf(asset.strName), schedule.fundScript);
+            int n = FindOwnerOutput(tx, MineableFundToken(asset.strName), schedule.fundScript);
             if (n >= 0)
                 schedule.ownerOutpoint = COutPoint(tx.GetHash(), n);
             schedule.nStartHeight = nHeight;
@@ -706,9 +856,8 @@ bool MineableLoad()
     return fOk;
 }
 
-UniValue MineableScheduleToJSON(const CMineableSchedule& schedule, int nTipHeight)
+UniValue MineableAssetToJSON(const CMineableAsset& asset)
 {
-    const CMineableAsset& asset = schedule.asset;
     UniValue obj(UniValue::VOBJ);
     obj.push_back(Pair("name", asset.strName));
     obj.push_back(Pair("total", ValueFromAmount(asset.nTotal)));
@@ -716,26 +865,107 @@ UniValue MineableScheduleToJSON(const CMineableSchedule& schedule, int nTipHeigh
     obj.push_back(Pair("interval", asset.nInterval));
     obj.push_back(Pair("units", asset.nUnits));
     obj.push_back(Pair("fund_amount", ValueFromAmount(asset.nFundAmount)));
+    obj.push_back(Pair("has_ipfs", !asset.strHash.empty()));
+    if (!asset.strHash.empty())
+        obj.push_back(Pair("ipfs_hash", EncodeAssetData(asset.strHash)));
+    return obj;
+}
+
+UniValue MineableScheduleToJSON(const CMineableSchedule& schedule, int nTipHeight)
+{
+    const CMineableAsset& asset = schedule.asset;
+    UniValue obj = MineableAssetToJSON(asset);
+    obj.push_back(Pair("fund_token", MineableFundToken(asset.strName)));
     CTxDestination dest;
     obj.push_back(Pair("fund_address", ExtractDestination(schedule.fundScript, dest) ? EncodeDestination(dest) : ""));
     obj.push_back(Pair("owner_outpoint", schedule.ownerOutpoint.IsNull() ? "" :
                        strprintf("%s:%u", schedule.ownerOutpoint.hash.GetHex(), schedule.ownerOutpoint.n)));
     obj.push_back(Pair("start_height", schedule.nStartHeight));
     obj.push_back(Pair("last_height", schedule.LastHeight()));
-    obj.push_back(Pair("issuance_blocks", asset.IssuanceBlocks()));
+    obj.push_back(Pair("payouts", asset.Payouts()));
     obj.push_back(Pair("registration_cost", ValueFromAmount(asset.RegistrationCost())));
-    obj.push_back(Pair("minted", ValueFromAmount(schedule.nMinted)));
-    obj.push_back(Pair("claimed_blocks", schedule.nClaimedBlocks));
-    obj.push_back(Pair("scheduled_so_far", ValueFromAmount(schedule.MaxMinedAt(nTipHeight))));
-    obj.push_back(Pair("skipped", ValueFromAmount(schedule.SkippedAt(nTipHeight))));
-    obj.push_back(Pair("remaining", ValueFromAmount(schedule.RemainingAt(nTipHeight))));
-    int nNext = -1;
-    for (int h = nTipHeight + 1; h <= schedule.LastHeight() && h <= nTipHeight + 1 + asset.nInterval; h++) {
-        if (schedule.IsDue(h)) {
-            nNext = h;
-            break;
-        }
-    }
-    obj.push_back(Pair("next_issuance_height", nNext));
+    obj.push_back(Pair("payouts_matured", schedule.MaturedPayouts(nTipHeight)));
+    obj.push_back(Pair("payouts_claimed", schedule.nClaimed));
+    obj.push_back(Pair("minted", ValueFromAmount(schedule.Minted())));
+    obj.push_back(Pair("remaining", ValueFromAmount(schedule.Remaining())));
+    // Backlog and claim of the next block, as in its getblocktemplate
+    const int64_t nBacklog = schedule.Backlog(nTipHeight + 1), nClaimable = schedule.ClaimablePayouts(nTipHeight + 1);
+    obj.push_back(Pair("backlog", nBacklog));
+    obj.push_back(Pair("backlog_amount", ValueFromAmount(nBacklog * asset.nPerBlock)));
+    obj.push_back(Pair("claimable", nClaimable));
+    obj.push_back(Pair("claimable_amount", ValueFromAmount(nClaimable * asset.nPerBlock)));
+    obj.push_back(Pair("complete", schedule.IsComplete()));
+    obj.push_back(Pair("next_payout_height", schedule.NextHeight(nTipHeight)));
     return obj;
 }
+
+#ifdef ENABLE_WALLET
+bool CreateMineableTransaction(CWallet* pwallet, const CCoinControl& coinControl, const CMineableAsset& asset,
+                               std::pair<int, std::string>& error, CWalletTx& wtxNew, CReserveKey& reservekey,
+                               CAmount& nFeeRequired)
+{
+    AssertLockHeld(cs_main);
+    std::string strError;
+    if (!asset.IsValid(strError)) {
+        error = std::make_pair(RPC_INVALID_PARAMETER, strError);
+        return false;
+    }
+    CMineableSchedule schedule;
+    if (mineableRegistry.Get(asset.strName, schedule)) {
+        error = std::make_pair(RPC_INVALID_PARAMETER, asset.strName + " is already registered");
+        return false;
+    }
+    {
+        LOCK(mempool.cs);
+        if (mempool.mapAssetToHash.count(asset.strName)) {
+            error = std::make_pair(RPC_INVALID_PARAMETER, asset.strName + " has a registration in the mempool");
+            return false;
+        }
+    }
+    const CAmount nCost = asset.RegistrationCost();
+    if (nCost > pwallet->GetBalance()) {
+        error = std::make_pair(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("Insufficient funds: the registration burns %s RVN", FormatMoney(nCost)));
+        return false;
+    }
+
+    // Each owner token goes back to the address it is at, so the fund address does not change by registering
+    std::map<std::string, std::vector<COutput>> mapAssetCoins;
+    pwallet->AvailableAssets(mapAssetCoins);
+    std::vector<CRecipient> vecSend;
+    for (const std::string& strToken : MineableRequiredTokens(asset.strName)) {
+        CAssetOutputEntry data;
+        auto it = mapAssetCoins.find(strToken);
+        if (it == mapAssetCoins.end() || it->second.empty() ||
+            !GetAssetData(it->second.front().tx->tx->vout[it->second.front().i].scriptPubKey, data)) {
+            error = std::make_pair(RPC_INVALID_REQUEST, "Wallet doesn't have asset: " + strToken);
+            return false;
+        }
+        vecSend.push_back({MineableTransferScript(GetScriptForDestination(data.destination), strToken, OWNER_ASSET_AMOUNT), 0, false});
+    }
+    vecSend.push_back({GetScriptForDestination(DecodeDestination(GetParams().IssueMineableAssetBurnAddress())), nCost, false});
+    vecSend.push_back({asset.RegistrationScript(), 0, false});
+
+    int nChangePosRet = -1;
+    if (!pwallet->CreateTransactionWithTransferAsset(vecSend, wtxNew, reservekey, nFeeRequired, nChangePosRet, strError, coinControl)) {
+        error = std::make_pair(RPC_TRANSACTION_ERROR, strError);
+        return false;
+    }
+
+    // What the mempool will check, before the wallet keeps the transaction
+    CCoinsView viewDummy;
+    CCoinsViewCache view(&viewDummy);
+    {
+        LOCK(mempool.cs);
+        CCoinsViewMemPool viewMempool(pcoinsTip, mempool);
+        view.SetBackend(viewMempool);
+        for (const CTxIn& in : wtxNew.tx->vin)
+            view.AccessCoin(in.prevout);
+        view.SetBackend(viewDummy);
+    }
+    if (!CheckMineableRegistration(*wtxNew.tx, view, mineableRegistry, nullptr, schedule, strError)) {
+        error = std::make_pair(RPC_TRANSACTION_ERROR, strError);
+        return false;
+    }
+    return true;
+}
+#endif

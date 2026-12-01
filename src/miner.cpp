@@ -162,15 +162,17 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     // transaction (which in most cases can be a no-op).
     fIncludeWitness = IsWitnessEnabled(pindexPrev, chainparams.GetConsensus()) && fMineWitnessTx;
 
-    // Mineable assets (assets_v2): claim the issuances due in this block, up to the per-block cap. Reserve
+    // Mineable assets (assets_v2): claim what can be claimed in this block, up to the per-block cap. Reserve
     // their room in the block before selecting transactions.
     std::vector<CTxOut> vMineableOutputs;
     if (IsAssetsV2ActiveAfter(pindexPrev)) {
         vMineableOutputs = MineableClaimOutputs(mineableRegistry, scriptPubKeyIn, nHeight);
-        for (const CTxOut& out : vMineableOutputs) {
-            nBlockWeight += ::GetSerializeSize(out, SER_NETWORK, PROTOCOL_VERSION) * WITNESS_SCALE_FACTOR;
-            nBlockSigOpsCost += out.scriptPubKey.GetSigOpCount(false) * WITNESS_SCALE_FACTOR;
-        }
+        // Also when this template's own coinbase claims nothing (getblocktemplate): the pool may claim
+        size_t nBytes;
+        unsigned int nSigOps;
+        MineableClaimReserve(mineableRegistry, nHeight, nBytes, nSigOps);
+        nBlockWeight += nBytes * WITNESS_SCALE_FACTOR;
+        nBlockSigOpsCost += nSigOps * WITNESS_SCALE_FACTOR;
     }
 
     int nPackagesSelected = 0;

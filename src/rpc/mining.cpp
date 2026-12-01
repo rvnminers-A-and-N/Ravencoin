@@ -385,12 +385,16 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
             "  \"curtime\" : ttt,                  (numeric) current timestamp in seconds since epoch (Jan 1 1970 GMT)\n"
             "  \"bits\" : \"xxxxxxxx\",              (string) compressed target of next block\n"
             "  \"height\" : n,                     (numeric) The height of the next block\n"
-            "  \"mineable\" : {                    (object, once assets_v2 is active) mineable asset issuances due in the next block.\n"
-            "                                      Claims are optional, but a claim must be complete; a skipped issuance is lost\n"
+            "  \"mineable\" : {                    (object, once assets_v2 is active) mineable asset payouts the next block can claim.\n"
+            "                                      Claims are optional, but a claim is for exactly the payouts listed; the rest stays claimable\n"
             "     \"claim_limit\" : n,              (numeric) most assets one coinbase may claim\n"
-            "     \"claims\" : [                    (array) every issuance due, by asset name\n"
+            "     \"claims\" : [                    (array) every claim possible, by asset name\n"
             "       {\n"
             "         \"asset\" : \"&NAME\",\n"
+            "         \"units\" : n,                (numeric) decimals of the asset\n"
+            "         \"selected\" : true|false,    (boolean) one of the claims this node would make; at most claim_limit are\n"
+            "         \"payouts\" : n,              (numeric) payouts this claim is for\n"
+            "         \"backlog\" : n,              (numeric) payouts matured and not claimed, payouts or more\n"
             "         \"miner_amount\" : n,         (numeric) base units for the miner's output\n"
             "         \"miner_script_suffix\" : \"xx\", (string) append to the miner's P2PKH script to make that output (value 0)\n"
             "         \"fund_amount\" : n,          (numeric) base units for the fund output (0: no fund output)\n"
@@ -726,13 +730,20 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     result.push_back(Pair("bits", strprintf("%08x", pblock->nBits)));
     result.push_back(Pair("height", (int64_t)(pindexPrev->nHeight+1)));
 
-    // Mineable assets (assets_v2): what a pool needs to claim the due issuances in its own coinbase
+    // Mineable assets (assets_v2): what a pool needs to make claims in its own coinbase
     if (IsAssetsV2ActiveAfter(pindexPrev)) {
         UniValue mineable(UniValue::VOBJ);
         UniValue claims(UniValue::VARR);
+        std::set<std::string> setSelected;
+        for (const CMineableClaim& claim : SelectMineableClaims(mineableRegistry, pindexPrev->nHeight + 1))
+            setSelected.insert(claim.strName);
         for (const CMineableClaim& claim : mineableRegistry.DueClaims(pindexPrev->nHeight + 1)) {
             UniValue entry(UniValue::VOBJ);
             entry.push_back(Pair("asset", claim.strName));
+            entry.push_back(Pair("units", claim.nUnits));
+            entry.push_back(Pair("selected", setSelected.count(claim.strName) > 0));
+            entry.push_back(Pair("payouts", claim.nPayouts));
+            entry.push_back(Pair("backlog", claim.nBacklog));
             entry.push_back(Pair("miner_amount", claim.nMinerAmount));
             CScript suffix = MineableTransferSuffix(claim.strName, claim.nMinerAmount);
             entry.push_back(Pair("miner_script_suffix", HexStr(suffix.begin(), suffix.end())));

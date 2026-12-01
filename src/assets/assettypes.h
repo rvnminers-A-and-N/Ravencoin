@@ -32,7 +32,7 @@ enum class AssetType
     OWNER = 9,
     NULL_ADD_QUALIFIER = 10,
     INVALID = 11,
-    MINEABLE = 12 // "&" + root name, created by a mineable registration (assets_v2, issue #1120)
+    MINEABLE = 12 // "&" + root or sub-asset name, created by a mineable registration (assets_v2, issue #1120)
 };
 
 enum class QualifierType
