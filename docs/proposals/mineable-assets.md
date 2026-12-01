@@ -626,3 +626,9 @@ The owner approved the joint specification's defaults on 2026-11-30:
    separate change.
 5. **Restricted assets on P2SH** stay refused here; the joint specification
    allows them with typed tags and freezes, another change.
+6. **An issue transaction with an output shaped like an asset on P2SH**,
+   before activation: valid for 4.8.0 (the location rule leaves out issuances),
+   refused here (`assets-v2-not-active`). Against A-6 of the joint
+   specification, so this branch must not be released alone. The combined
+   branch (feat/assets-v2) reads outputs by the state of the block's parent
+   and agrees with 4.8.0; both were tried next to a real 4.8.0 node.
