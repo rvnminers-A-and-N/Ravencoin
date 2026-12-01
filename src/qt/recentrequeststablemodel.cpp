@@ -26,9 +26,11 @@ RecentRequestsTableModel::RecentRequestsTableModel(CWallet *wallet, WalletModel 
         addNewRequest(request);
 
     /* These columns must match the indices in the ColumnIndex enumeration */
-    columns << tr("Date") << tr("Label") << tr("Message") << getAmountTitle();
+    columns << tr("Date") << tr("Label") << tr("Message") << getAmountTitle() << getReceivedTitle();
 
     connect(walletModel->getOptionsModel(), SIGNAL(displayUnitChanged(int)), this, SLOT(updateDisplayUnit()));
+    connect(walletModel, SIGNAL(balanceChanged(CAmount,CAmount,CAmount,CAmount,CAmount,CAmount)), this, SLOT(updateReceived()));
+    updateReceived();
 }
 
 RecentRequestsTableModel::~RecentRequestsTableModel()
@@ -87,11 +89,18 @@ QVariant RecentRequestsTableModel::data(const QModelIndex &index, int role) cons
                 return RavenUnits::format(walletModel->getOptionsModel()->getDisplayUnit(), rec->recipient.amount, false, RavenUnits::separatorNever);
             else
                 return RavenUnits::format(walletModel->getOptionsModel()->getDisplayUnit(), rec->recipient.amount);
+        case Received:
+            return RavenUnits::format(walletModel->getOptionsModel()->getDisplayUnit(), received.value(rec->recipient.address), false,
+                                      role == Qt::EditRole ? RavenUnits::separatorNever : RavenUnits::separatorStandard);
         }
+    }
+    else if (role == Qt::ToolTipRole && index.column() == Received)
+    {
+        return tr("What the address has received, confirmed at least once. Assets aren't counted.");
     }
     else if (role == Qt::TextAlignmentRole)
     {
-        if (index.column() == Amount)
+        if (index.column() == Amount || index.column() == Received)
             return (int)(Qt::AlignRight|Qt::AlignVCenter);
     }
     return QVariant();
@@ -118,7 +127,28 @@ QVariant RecentRequestsTableModel::headerData(int section, Qt::Orientation orien
 void RecentRequestsTableModel::updateAmountColumnTitle()
 {
     columns[Amount] = getAmountTitle();
-    Q_EMIT headerDataChanged(Qt::Horizontal,Amount,Amount);
+    columns[Received] = getReceivedTitle();
+    Q_EMIT headerDataChanged(Qt::Horizontal,Amount,Received);
+}
+
+QString RecentRequestsTableModel::getReceivedTitle()
+{
+    return walletModel->getOptionsModel() ? tr("Received") + " (" + RavenUnits::name(walletModel->getOptionsModel()->getDisplayUnit()) + ")" : "";
+}
+
+void RecentRequestsTableModel::updateReceived()
+{
+    if (list.isEmpty())
+        return;
+
+    QMap<QString, CAmount> map;
+    for (const RecentRequestEntry& entry : list)
+        map[entry.recipient.address] = 0;
+    // If the wallet is busy, the next change of the balance tries again
+    if (!walletModel->getReceivedByAddresses(map) || map == received)
+        return;
+    received = map;
+    Q_EMIT dataChanged(index(0, Received, QModelIndex()), index(list.size() - 1, Received, QModelIndex()));
 }
 
 /** Gets title for amount column including current display unit if optionsModel reference available. */
@@ -203,13 +233,21 @@ void RecentRequestsTableModel::addNewRequest(RecentRequestEntry &recipient)
     beginInsertRows(QModelIndex(), 0, 0);
     list.prepend(recipient);
     endInsertRows();
-
+    if (!columns.isEmpty()) // not while the list is loaded
+        updateReceived();
 
 }
 
 void RecentRequestsTableModel::sort(int column, Qt::SortOrder order)
 {
-    std::sort(list.begin(), list.end(), RecentRequestEntryLessThan(column, order));
+    if (column == Received) {
+        std::sort(list.begin(), list.end(), [this, order](const RecentRequestEntry& left, const RecentRequestEntry& right) {
+            const CAmount a = received.value(left.recipient.address), b = received.value(right.recipient.address);
+            return order == Qt::DescendingOrder ? b < a : a < b;
+        });
+    } else {
+        std::sort(list.begin(), list.end(), RecentRequestEntryLessThan(column, order));
+    }
     Q_EMIT dataChanged(index(0, 0, QModelIndex()), index(list.size() - 1, NUMBER_OF_COLUMNS - 1, QModelIndex()));
 }
 

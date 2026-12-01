@@ -739,6 +739,32 @@ void WalletModel::listLockedCoins(std::vector<COutPoint>& vOutpts)
     wallet->ListLockedCoins(vOutpts);
 }
 
+bool WalletModel::getReceivedByAddresses(QMap<QString, CAmount>& received) const
+{
+    TRY_LOCK(cs_main, lockMain);
+    if (!lockMain)
+        return false;
+    TRY_LOCK(wallet->cs_wallet, lockWallet);
+    if (!lockWallet)
+        return false;
+
+    std::map<CScript, QString> mapScripts;
+    for (const QString& address : received.keys())
+        mapScripts[GetScriptForDestination(DecodeDestination(address.toStdString()))] = address;
+
+    for (const auto& item : wallet->mapWallet) {
+        const CWalletTx& wtx = item.second;
+        if (wtx.IsCoinBase() || !CheckFinalTx(*wtx.tx) || wtx.GetDepthInMainChain() < 1)
+            continue;
+        for (const CTxOut& out : wtx.tx->vout) {
+            auto it = mapScripts.find(out.scriptPubKey);
+            if (it != mapScripts.end())
+                received[it->second] += out.nValue;
+        }
+    }
+    return true;
+}
+
 void WalletModel::loadReceiveRequests(std::vector<std::string>& vReceiveRequests)
 {
     vReceiveRequests = wallet->GetDestValues("rr"); // receive request

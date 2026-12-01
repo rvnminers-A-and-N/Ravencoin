@@ -14,6 +14,7 @@
 #include <map>
 #include <vector>
 
+#include <QMap>
 #include <QObject>
 
 class AddressTableModel;
@@ -276,6 +277,8 @@ public:
     void unlockCoin(COutPoint& output);
     void listLockedCoins(std::vector<COutPoint>& vOutpts);
 
+    /** Add up what the addresses in the map have received, confirmed at least once. False if the wallet is busy. */
+    bool getReceivedByAddresses(QMap<QString, CAmount>& received) const;
     void loadReceiveRequests(std::vector<std::string>& vReceiveRequests);
     bool saveReceiveRequest(const std::string &sAddress, const int64_t nId, const std::string &sRequest);
 

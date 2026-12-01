@@ -11,6 +11,7 @@
 #include <QAbstractTableModel>
 #include <QStringList>
 #include <QDateTime>
+#include <QMap>
 
 class CWallet;
 
@@ -69,6 +70,7 @@ public:
         Label = 1,
         Message = 2,
         Amount = 3,
+        Received = 4,
         NUMBER_OF_COLUMNS
     };
 
@@ -92,17 +94,22 @@ public:
 public Q_SLOTS:
     void sort(int column, Qt::SortOrder order = Qt::AscendingOrder);
     void updateDisplayUnit();
+    /** Work out what the addresses of the requests have received */
+    void updateReceived();
 
 private:
     WalletModel *walletModel;
     QStringList columns;
     QList<RecentRequestEntry> list;
+    /** Coins in the chain, by address */
+    QMap<QString, CAmount> received;
     int64_t nReceiveRequestsMaxId;
 
     /** Updates the column title to "Amount (DisplayUnit)" and emits headerDataChanged() signal for table headers to react. */
     void updateAmountColumnTitle();
     /** Gets title for amount column including current display unit if optionsModel reference available. */
     QString getAmountTitle();
+    QString getReceivedTitle();
 };
 
 #endif // RAVEN_QT_RECENTREQUESTSTABLEMODEL_H
