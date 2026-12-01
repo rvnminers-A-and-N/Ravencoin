@@ -7,17 +7,19 @@
 """
 Test BIP66 (DER SIG).
 
-Test that the DERSIG soft-fork activates at (regtest) height 1251.
+Bitcoin activated it at a height. Here it is active from the genesis block (nBIP66Enabled in chainparams.cpp), and
+the lowest block version is that of the assets.
 """
 
 from io import BytesIO
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import p2p_port, assert_equal, hex_str_to_bytes
 from test_framework.mininode import CTransaction, NodeConnCB, NodeConn, NetworkThread, MsgBlock, wait_until, mininode_lock, MsgTx
-from test_framework.blocktools import create_coinbase, create_block
+from test_framework.blocktools import create_coinbase, create_block, BLOCK_VERSION
 from test_framework.script import CScript
 
-DERSIG_HEIGHT = 1251
+# Assets are active after this height on regtest (three periods of 144 blocks)
+ASSETS_HEIGHT = 432
 
 # Reject codes that we might receive in this test
 REJECT_INVALID = 16
@@ -65,33 +67,15 @@ class BIP66Test(RavenTestFramework):
         # wait_for_verack ensures that the P2P connection is fully up.
         node0.wait_for_verack()
 
-        self.log.info("Mining %d blocks", DERSIG_HEIGHT - 2)
-        self.coinbase_blocks = self.nodes[0].generate(DERSIG_HEIGHT - 2)
+        self.log.info("Mining %d blocks", ASSETS_HEIGHT)
+        self.coinbase_blocks = self.nodes[0].generate(ASSETS_HEIGHT)
         self.nodeaddress = self.nodes[0].getnewaddress()
 
-        self.log.info("Test that a transaction with non-DER signature can still appear in a block")
-
-        spendtx = create_transaction(self.nodes[0], self.coinbase_blocks[0], self.nodeaddress, 1.0)
-        un_der_ify(spendtx)
-        spendtx.rehash()
-
-        tip = self.nodes[0].getbestblockhash()
-        block_time = self.nodes[0].getblockheader(tip)['mediantime'] + 1
-        block = create_block(int(tip, 16), create_coinbase(DERSIG_HEIGHT - 1), block_time)
-        block.nVersion = 2
-        block.vtx.append(spendtx)
-        block.hashMerkleRoot = block.calc_merkle_root()
-        block.rehash()
-        block.solve()
-
-        node0.send_and_ping(MsgBlock(block))
-        assert_equal(self.nodes[0].getbestblockhash(), block.hash)
-
-        self.log.info("Test that blocks must now be at least version 3")
-        tip = block.sha256
-        block_time += 1
-        block = create_block(tip, create_coinbase(DERSIG_HEIGHT), block_time)
-        block.nVersion = 2
+        self.log.info("Test that blocks must have at least the version of the assets")
+        tip = int(self.nodes[0].getbestblockhash(), 16)
+        block_time = self.nodes[0].getblockheader(self.nodes[0].getbestblockhash())['mediantime'] + 1
+        block = create_block(tip, create_coinbase(ASSETS_HEIGHT + 1), block_time)
+        block.nVersion = BLOCK_VERSION - 1
         block.rehash()
         block.solve()
         node0.send_and_ping(MsgBlock(block))
@@ -100,12 +84,12 @@ class BIP66Test(RavenTestFramework):
         wait_until(lambda: "reject" in node0.last_message.keys(), lock=mininode_lock, err_msg="last_message")
         with mininode_lock:
             assert_equal(node0.last_message["reject"].code, REJECT_OBSOLETE)
-            assert_equal(node0.last_message["reject"].reason, b'bad-version(0x00000002)')
-            assert_equal(node0.last_message["reject"].data, block.sha256)
+            assert_equal(node0.last_message["reject"].reason, b'bad-version(0x2fffffff)')
+            assert_equal(node0.last_message["reject"].data, block.x16r)
             del node0.last_message["reject"]
 
         self.log.info("Test that transactions with non-DER signatures cannot appear in a block")
-        block.nVersion = 3
+        block.nVersion = BLOCK_VERSION
 
         spendtx = create_transaction(self.nodes[0], self.coinbase_blocks[1], self.nodeaddress, 1.0)
         un_der_ify(spendtx)
@@ -134,14 +118,14 @@ class BIP66Test(RavenTestFramework):
             # happens sequentially, and ravend produces more specific reject
             # reasons.
             assert node0.last_message["reject"].code in [REJECT_INVALID, REJECT_NONSTANDARD]
-            assert_equal(node0.last_message["reject"].data, block.sha256)
+            assert_equal(node0.last_message["reject"].data, block.x16r)
             if node0.last_message["reject"].code == REJECT_INVALID:
                 # Generic rejection when a block is invalid
                 assert_equal(node0.last_message["reject"].reason, b'block-validation-failed')
             else:
                 assert b'Non-canonical DER signature' in node0.last_message["reject"].reason
 
-        self.log.info("Test that a version 3 block with a DERSIG-compliant transaction is accepted")
+        self.log.info("Test that a block with a DERSIG-compliant transaction is accepted")
         block.vtx[1] = create_transaction(self.nodes[0],
                 self.coinbase_blocks[1], self.nodeaddress, 1.0)
         block.hashMerkleRoot = block.calc_merkle_root()
@@ -149,7 +133,7 @@ class BIP66Test(RavenTestFramework):
         block.solve()
 
         node0.send_and_ping(MsgBlock(block))
-        assert_equal(int(self.nodes[0].getbestblockhash(), 16), block.sha256)
+        assert_equal(int(self.nodes[0].getbestblockhash(), 16), block.x16r)
 
 if __name__ == '__main__':
     BIP66Test().main()

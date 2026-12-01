@@ -13,7 +13,7 @@ the node should pretend that it does not have it to avoid fingerprinting.
 
 import time
 from test_framework.blocktools import create_block, create_coinbase
-from test_framework.mininode import CInv, NetworkThread, NodeConn, NodeConnCB, MsgHeaders, MsgBlock, MsgGetdata, MsgGetHeaders, wait_until
+from test_framework.mininode import CInv, NODE_NETWORK, NODE_WITNESS, NetworkThread, NodeConn, NodeConnCB, MsgHeaders, MsgBlock, MsgGetdata, MsgGetHeaders, wait_until
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import assert_equal, p2p_port
 
@@ -73,14 +73,14 @@ class P2PFingerprintTest(RavenTestFramework):
     def run_test(self):
         node0 = NodeConnCB()
 
-        connections = [NodeConn('127.0.0.1', p2p_port(0), self.nodes[0], node0)]
+        connections = [NodeConn('127.0.0.1', p2p_port(0), self.nodes[0], node0, services=NODE_NETWORK | NODE_WITNESS)]
         node0.add_connection(connections[0])
 
         NetworkThread().start()
         node0.wait_for_verack()
 
         # Set node time to 60 days ago
-        self.nodes[0].setmocktime(int(time.time()) - 60 * 24 * 60 * 6)
+        self.nodes[0].setmocktime(int(time.time()) - 60 * 24 * 60 * 60)
 
         # Generating a chain of 10 blocks
         block_hashes = self.nodes[0].generate(nblocks=10)

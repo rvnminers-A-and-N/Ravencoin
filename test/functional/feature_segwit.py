@@ -84,8 +84,8 @@ class SegWitTest(RavenTestFramework):
         self.setup_clean_chain = True
         self.num_nodes = 3
         self.extra_args = [["-walletprematurewitness", "-rpcserialversion=0"],
-                           ["-blockversion=4", "-promiscuousmempoolflags=517", "-prematurewitness", "-walletprematurewitness", "-rpcserialversion=1"],
-                           ["-blockversion=536870915", "-promiscuousmempoolflags=517", "-prematurewitness", "-walletprematurewitness"]]
+                           ["-blockversion=805306368", "-promiscuousmempoolflags=517", "-prematurewitness", "-walletprematurewitness", "-rpcserialversion=1"],
+                           ["-blockversion=805306371", "-promiscuousmempoolflags=517", "-prematurewitness", "-walletprematurewitness"]]
 
     def setup_network(self):
         super().setup_network()
@@ -96,12 +96,6 @@ class SegWitTest(RavenTestFramework):
         send_to_witness(1, node, getutxo(txid), self.pubkey[0], False, Decimal("4999.8"), sign, redeem_script)
         block = node.generate(1)
         assert_equal(len(node.getblock(block[0])["tx"]), 2)
-        sync_blocks(self.nodes)
-
-    def skip_mine(self, node, txid, sign, redeem_script=""):
-        send_to_witness(1, node, getutxo(txid), self.pubkey[0], False, Decimal("4999.8"), sign, redeem_script)
-        block = node.generate(1)
-        assert_equal(len(node.getblock(block[0])["tx"]), 1)
         sync_blocks(self.nodes)
 
     def fail_accept(self, node, error_msg, txid, sign, redeem_script=""):
@@ -115,20 +109,6 @@ class SegWitTest(RavenTestFramework):
     def run_test(self):
         self.nodes[0].generate(161)  # block 161
 
-        #         self.log.info("Verify sigops are counted in GBT with pre-BIP141 rules before the fork")
-        #         txid = self.nodes[0].sendtoaddress(self.nodes[0].getnewaddress(), 1)
-        #         tmpl = self.nodes[0].getblocktemplate({})
-        #         assert(tmpl['sizelimit'] == 1000000)
-        #         assert('weightlimit' not in tmpl)
-        #         assert(tmpl['sigoplimit'] == 20000)
-        #         assert(tmpl['transactions'][0]['hash'] == txid)
-        #         assert(tmpl['transactions'][0]['sigops'] == 2)
-        #         tmpl = self.nodes[0].getblocktemplate({'rules':['segwit']})
-        #         assert(tmpl['sizelimit'] == 1000000)
-        #         assert('weightlimit' not in tmpl)
-        #         assert(tmpl['sigoplimit'] == 20000)
-        #         assert(tmpl['transactions'][0]['hash'] == txid)
-        #         assert(tmpl['transactions'][0]['sigops'] == 2)
         self.nodes[0].generate(1)  # block 162
 
         balance_presetup = self.nodes[0].getbalance()
@@ -172,35 +152,15 @@ class SegWitTest(RavenTestFramework):
         # unsigned with redeem script
         self.fail_accept(self.nodes[0], "mandatory-script-verify-flag", p2sh_ids[NODE_0][WIT_V0][0], False, witness_script(False, self.pubkey[0]))
         self.fail_accept(self.nodes[0], "mandatory-script-verify-flag", p2sh_ids[NODE_0][WIT_V1][0], False, witness_script(True, self.pubkey[0]))
-        # signed
-        #         self.fail_accept(self.nodes[0], "no-witness-yet", wit_ids[NODE_0][WIT_V0][0], True)
-        #         self.fail_accept(self.nodes[0], "no-witness-yet", wit_ids[NODE_0][WIT_V1][0], True)
-        #         self.fail_accept(self.nodes[0], "no-witness-yet", p2sh_ids[NODE_0][WIT_V0][0], True)
-        #         self.fail_accept(self.nodes[0], "no-witness-yet", p2sh_ids[NODE_0][WIT_V1][0], True)
-
-        #         self.log.info("Verify witness txs are skipped for mining before the fork")
-        #         self.skip_mine(self.nodes[2], wit_ids[NODE_2][WIT_V0][0], True) #block 424
-        #         self.skip_mine(self.nodes[2], wit_ids[NODE_2][WIT_V1][0], True) #block 425
-        #         self.skip_mine(self.nodes[2], p2sh_ids[NODE_2][WIT_V0][0], True) #block 426
-        #         self.skip_mine(self.nodes[2], p2sh_ids[NODE_2][WIT_V1][0], True) #block 427
-
-        # TODO: An old node would see these txs without witnesses and be able to mine them
-
-        self.log.info("Verify unsigned bare witness txs in versionbits-setting blocks are valid before the fork")
-        self.success_mine(self.nodes[2], wit_ids[NODE_2][WIT_V0][1], False)  # block 428
-        self.success_mine(self.nodes[2], wit_ids[NODE_2][WIT_V1][1], False)  # block 429
-
         self.log.info("Verify unsigned p2sh witness txs without a redeem script are invalid")
         self.fail_accept(self.nodes[2], "mandatory-script-verify-flag", p2sh_ids[NODE_2][WIT_V0][1], False)
         self.fail_accept(self.nodes[2], "mandatory-script-verify-flag", p2sh_ids[NODE_2][WIT_V1][1], False)
 
-        self.log.info("Verify unsigned p2sh witness txs with a redeem script in versionbits-settings blocks are valid before the fork")
-        self.success_mine(self.nodes[2], p2sh_ids[NODE_2][WIT_V0][1], False, witness_script(False, self.pubkey[2]))  # block 430
-        self.success_mine(self.nodes[2], p2sh_ids[NODE_2][WIT_V1][1], False, witness_script(True, self.pubkey[2]))  # block 431
-
-        self.log.info("Verify previous witness txs skipped for mining can now be mined")
+        self.log.info("Verify signed witness txs can be mined")
+        for txid in [wit_ids[NODE_2][WIT_V0][0], wit_ids[NODE_2][WIT_V1][0], p2sh_ids[NODE_2][WIT_V0][0], p2sh_ids[NODE_2][WIT_V1][0]]:
+            send_to_witness(1, self.nodes[2], getutxo(txid), self.pubkey[0], False, Decimal("4999.8"), True)
         assert_equal(len(self.nodes[2].getrawmempool()), 4)
-        block = self.nodes[2].generate(1)  # block 432 (first block with new rules: 432 = 144 * 3)
+        block = self.nodes[2].generate(1)  # block 424
         sync_blocks(self.nodes)
         assert_equal(len(self.nodes[2].getrawmempool()), 0)
         segwit_tx_list = self.nodes[2].getblock(block[0])["tx"]
@@ -217,35 +177,37 @@ class SegWitTest(RavenTestFramework):
             assert (self.nodes[1].getrawtransaction(segwit_tx_list[i]) == self.nodes[2].gettransaction(segwit_tx_list[i])["hex"])
             assert (self.nodes[0].getrawtransaction(segwit_tx_list[i]) == tx.serialize_without_witness().hex())
 
-        self.log.info("Verify witness txs without witness data are invalid after the fork")
+        self.log.info("Verify blocks with witness txs without witness data are invalid")
         self.fail_mine(self.nodes[2], wit_ids[NODE_2][WIT_V0][2], False)
         self.fail_mine(self.nodes[2], wit_ids[NODE_2][WIT_V1][2], False)
         self.fail_mine(self.nodes[2], p2sh_ids[NODE_2][WIT_V0][2], False, witness_script(False, self.pubkey[2]))
         self.fail_mine(self.nodes[2], p2sh_ids[NODE_2][WIT_V1][2], False, witness_script(True, self.pubkey[2]))
 
         self.log.info("Verify default node can now use witness txs")
-        self.success_mine(self.nodes[0], wit_ids[NODE_0][WIT_V0][0], True)  # block 432
-        self.success_mine(self.nodes[0], wit_ids[NODE_0][WIT_V1][0], True)  # block 433
-        self.success_mine(self.nodes[0], p2sh_ids[NODE_0][WIT_V0][0], True)  # block 434
-        self.success_mine(self.nodes[0], p2sh_ids[NODE_0][WIT_V1][0], True)  # block 435
+        self.success_mine(self.nodes[0], wit_ids[NODE_0][WIT_V0][0], True)
+        self.success_mine(self.nodes[0], wit_ids[NODE_0][WIT_V1][0], True)
+        self.success_mine(self.nodes[0], p2sh_ids[NODE_0][WIT_V0][0], True)
+        self.success_mine(self.nodes[0], p2sh_ids[NODE_0][WIT_V1][0], True)
 
-        self.log.info("Verify sigops are counted in GBT with BIP141 rules after the fork")
+        self.log.info("Verify sigops are counted in GBT with BIP141 rules")
         txid = self.nodes[0].sendtoaddress(self.nodes[0].getnewaddress(), 1)
         tmpl = self.nodes[0].getblocktemplate({'rules': ['segwit']})
-        assert (tmpl['sizelimit'] >= 3999577)  # actual maximum size is lower due to minimum mandatory non-witness data
-        assert (tmpl['weightlimit'] == 4000000)
+        # Assets are active, so the limits are MAX_BLOCK_SERIALIZED_SIZE_RIP2 and MAX_BLOCK_WEIGHT_RIP2
+        assert_equal(tmpl['sizelimit'], 8000000)
+        assert_equal(tmpl['weightlimit'], 8000000)
         assert (tmpl['sigoplimit'] == 80000)
         assert (tmpl['transactions'][0]['txid'] == txid)
         assert (tmpl['transactions'][0]['sigops'] == 8)
 
         self.nodes[0].generate(1)  # Mine a block to clear the gbt cache
 
-        self.log.info("Non-segwit miners are able to use GBT response after activation.")
+        self.log.info("Verify that GBT has segwit txs, with and without the segwit rule")
         # Create a 3-tx chain: tx1 (non-segwit input, paying to a segwit output) ->
         #                      tx2 (segwit input, paying to a non-segwit output) ->
         #                      tx3 (non-segwit input, paying to a non-segwit output).
-        # tx1 is allowed to appear in the block, but no others.
-        txid1 = send_to_witness(1, self.nodes[0], find_unspent(self.nodes[0], 50), self.pubkey[0], False, Decimal("49.996"))
+        utxo = max((u for u in self.nodes[0].listunspent() if u["spendable"]), key=lambda u: u["amount"])
+        amount = utxo["amount"]
+        txid1 = send_to_witness(1, self.nodes[0], utxo, self.pubkey[0], False, amount - Decimal("0.004"))
         hex_tx = self.nodes[0].gettransaction(txid)['hex']
         tx = from_hex(CTransaction(), hex_tx)
         assert (tx.wit.is_null())  # This should not be a segwit input
@@ -254,7 +216,7 @@ class SegWitTest(RavenTestFramework):
         # Now create tx2, which will spend from txid1.
         tx = CTransaction()
         tx.vin.append(CTxIn(COutPoint(int(txid1, 16), 0), b''))
-        tx.vout.append(CTxOut(int(49.99 * COIN), CScript([OP_TRUE])))
+        tx.vout.append(CTxOut(int((amount - Decimal("0.01")) * COIN), CScript([OP_TRUE])))
         tx2_hex = self.nodes[0].signrawtransaction(to_hex(tx))['hex']
         txid2 = self.nodes[0].sendrawtransaction(tx2_hex)
         tx = from_hex(CTransaction(), tx2_hex)
@@ -263,19 +225,18 @@ class SegWitTest(RavenTestFramework):
         # Now create tx3, which will spend from txid2
         tx = CTransaction()
         tx.vin.append(CTxIn(COutPoint(int(txid2, 16), 0), b""))
-        tx.vout.append(CTxOut(int(49.95 * COIN), CScript([OP_TRUE])))  # Huge fee
+        tx.vout.append(CTxOut(int((amount - Decimal("0.05")) * COIN), CScript([OP_TRUE])))  # Huge fee
         tx.calc_x16r()
         txid3 = self.nodes[0].sendrawtransaction(to_hex(tx))
         assert (tx.wit.is_null())
         assert (txid3 in self.nodes[0].getrawmempool())
 
-        # Now try calling getblocktemplate() without segwit support.
+        # Segwit is always active, so the template is the same without the segwit rule.
         template = self.nodes[0].getblocktemplate()
-
-        # Check that tx1 is the only transaction of the 3 in the template.
         template_txids = [t['txid'] for t in template['transactions']]
-        assert (txid2 not in template_txids and txid3 not in template_txids)
         assert (txid1 in template_txids)
+        assert (txid2 in template_txids)
+        assert (txid3 in template_txids)
 
         # Check that running with segwit support results in all 3 being included.
         template = self.nodes[0].getblocktemplate({"rules": ["segwit"]})

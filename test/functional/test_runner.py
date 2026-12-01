@@ -66,6 +66,7 @@ EXTENDED_SCRIPTS = [
     'feature_fee_estimation.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 5m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_dbcrash.py',
+    'feature_assumevalid.py',
 ]
 
 BASE_SCRIPTS= [
@@ -74,12 +75,18 @@ BASE_SCRIPTS= [
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 2m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'wallet_backup.py',
     'wallet_hd.py',
+    'p2p_segwit.py',
+    'feature_rbf.py',
+    'mempool_packages.py',
     'p2p_timeouts.py',
     'mining_getblocktemplate_longpoll.py',
     'feature_maxuploadtarget.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 45s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'rpc_fundrawtransaction.py',
     'wallet_create_tx.py',
+    'feature_segwit.py',
+    'p2p_compactblocks.py',
+    'p2p_sendheaders.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 30s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_rewards.py',
     'wallet_basic.py',
@@ -115,6 +122,10 @@ BASE_SCRIPTS= [
     'p2p_leak.py',
     'feature_versionbits_warning.py',
     'rpc_spentindex.py',
+    'feature_cltv.py',
+    'feature_dersig.py',
+    'feature_nulldummy.py',
+    'p2p_unrequested_blocks.py',
     'feature_rawassettransactions.py',
     'wallet_importmulti.py',
     'wallet_labels.py',
@@ -165,10 +176,13 @@ BASE_SCRIPTS= [
     'wallet_disable.py',
     'interface_http.py',
     'mempool_spend_coinbase.py',
+    'p2p_fingerprint.py',
     'feature_bip68_sequence.py',
     'p2p_mempool.py',
     'rpc_named_arguments.py',
     'rpc_uptime.py',
+    'mining_basic.py',
+    'example_test.py',
     'rpc_assettransfer.py',
     'feature_loadblock.py',
     'p2p_leak_tx.py'
@@ -177,23 +191,9 @@ BASE_SCRIPTS= [
 ]
 
 SKIPPED_TESTS = [
-    # List of tests that are not going to be run (usually means test is broken)
-    'example_test.py',
-    'feature_assumevalid.py',
-    'feature_cltv.py',              #TODO - fix mininode rehash methods to use X16R
-    'feature_dersig.py',            #TODO - fix mininode rehash methods to use X16R
-    'feature_nulldummy.py',         #TODO - fix mininode rehash methods to use X16R
-    'feature_pruning.py',
-    'feature_rbf.py',
-    'feature_segwit.py',            #TODO - fix mininode rehash methods to use X16R
-    'mempool_packages.py',
-    'mining_basic.py',              #TODO - fix mininode rehash methods to use X16R
-    'p2p_compactblocks.py',         #TODO - refactor to assume segwit is always active
-    'p2p_fingerprint.py',           #TODO - fix mininode rehash methods to use X16R
-    'p2p_segwit.py',                #TODO - refactor to assume segwit is always active
-    'p2p_sendheaders.py',           #TODO - fix mininode rehash methods to use X16R
-    'p2p_unrequested_blocks.py',
-    'wallet_bumpfee.py',            #TODO - Now fails because we removed RBF
+    # List of tests that are not going to be run
+    'feature_pruning.py',           # Needs several GB of disk and a long time
+    'wallet_bumpfee.py',            # The bumpfee RPC always fails ("has been deprecated"), see rpc_deprecated.py
 ]
 
 # Place EXTENDED_SCRIPTS first since it has the 3 longest running tests
