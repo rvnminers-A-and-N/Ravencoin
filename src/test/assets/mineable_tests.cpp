@@ -1068,4 +1068,94 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
         BOOST_CHECK(fresh.mapSchedules.empty());
     }
 
+    BOOST_AUTO_TEST_CASE(mineable_owner_without_destination_test)
+    {
+        // A block can move the owner token to a script that is no destination for payouts: the fund share stays at the
+        // token's last destination, the token is still tracked, and the share follows it when it moves to one again
+        SelectParams(CBaseChainParams::REGTEST);
+        CKey issuer, buyer;
+        issuer.MakeNewKey(true);
+        buyer.MakeNewKey(true);
+        const CScript issuerScript = GetScriptForDestination(issuer.GetPubKey().GetID());
+        const CScript buyerScript = GetScriptForDestination(buyer.GetPubKey().GetID());
+        const CScript p2sh = GetScriptForDestination(CScriptID(issuerScript));
+        CScript odd = CScript() << OP_TRUE;
+        while (odd.size() < 25)
+            odd << OP_NOP;
+        CScript p2shAndTwo = p2sh; // an asset at byte 25 after it is no P2SH destination
+        p2shAndTwo << OP_NOP << OP_NOP;
+        CScript nulldata = CScript() << OP_RETURN;
+        while (nulldata.size() < 25)
+            nulldata << OP_NOP;
+
+        auto block = [](const std::vector<CMutableTransaction>& txs) {
+            CBlock b;
+            b.vtx.push_back(MakeTransactionRef(CMutableTransaction()));
+            for (const CMutableTransaction& tx : txs)
+                b.vtx.push_back(MakeTransactionRef(tx));
+            return b;
+        };
+        auto move = [](const COutPoint& from, const CScript& to) {
+            CMutableTransaction tx;
+            tx.vin.emplace_back(from);
+            tx.vout.emplace_back(0, MineableOutput(to, "MYCOIN!", OWNER_ASSET_AMOUNT));
+            return tx;
+        };
+
+        for (const CScript& base : {odd, p2shAndTwo, nulldata}) {
+            const CScript script = MineableOutput(base, "MYCOIN!", OWNER_ASSET_AMOUNT);
+            BOOST_CHECK(script.IsTransferAsset());
+            BOOST_CHECK(MineableDestination(script).empty());
+
+            CMineableRegistry registry;
+            CMineableBlockUndo undo100, undo101, undo102, undo103;
+            CMutableTransaction reg = move(COutPoint(uint256S("01"), 0), issuerScript);
+            reg.vout.emplace_back(0, ExampleAsset().RegistrationScript());
+            registry.ApplyBlock(block({reg}), 100, uint256S("64"), undo100);
+            const CMineableRegistry at100 = registry;
+
+            // Away
+            const CMutableTransaction away = move(COutPoint(reg.GetHash(), 0), base);
+            registry.ApplyBlock(block({away}), 101, uint256S("65"), undo101);
+            CMineableSchedule s;
+            BOOST_CHECK(registry.Get("&MYCOIN", s));
+            BOOST_CHECK(s.fundScript == issuerScript);
+            BOOST_CHECK(s.ownerOutpoint == COutPoint(away.GetHash(), 0));
+            // A claim still pays the last destination
+            std::vector<CTxOut> claim = MineableClaimOutputs(registry, buyerScript, 105);
+            BOOST_CHECK_EQUAL(claim.size(), 2U);
+            BOOST_CHECK(claim[1].scriptPubKey == MineableOutput(issuerScript, "&MYCOIN", 10 * COIN));
+
+            // Between two such scripts, and back to a destination, in one block
+            const CMutableTransaction again = move(COutPoint(away.GetHash(), 0), odd);
+            const CMutableTransaction back = move(COutPoint(again.GetHash(), 0), buyerScript);
+            const CMineableRegistry at101 = registry;
+            registry.ApplyBlock(block({again, back}), 102, uint256S("66"), undo102);
+            BOOST_CHECK(registry.Get("&MYCOIN", s));
+            BOOST_CHECK(s.fundScript == buyerScript);
+            BOOST_CHECK(s.ownerOutpoint == COutPoint(back.GetHash(), 0));
+            // To P2SH afterwards, as any move
+            const CMutableTransaction onward = move(COutPoint(back.GetHash(), 0), p2sh);
+            const CMineableRegistry at102 = registry;
+            registry.ApplyBlock(block({onward}), 103, uint256S("67"), undo103);
+            BOOST_CHECK(registry.Get("&MYCOIN", s));
+            BOOST_CHECK(s.fundScript == p2sh);
+
+            // Undone block by block
+            auto same = [](const CMineableRegistry& a, const CMineableRegistry& b) {
+                CMineableSchedule x, y;
+                return a.hashBestBlock == b.hashBestBlock && a.Get("&MYCOIN", x) && b.Get("&MYCOIN", y) &&
+                       x.fundScript == y.fundScript && x.ownerOutpoint == y.ownerOutpoint;
+            };
+            registry.ApplyUndo(undo103, uint256S("66"));
+            BOOST_CHECK(same(registry, at102));
+            registry.ApplyUndo(undo102, uint256S("65"));
+            BOOST_CHECK(same(registry, at101));
+            registry.ApplyUndo(undo101, uint256S("64"));
+            BOOST_CHECK(same(registry, at100));
+            registry.ApplyUndo(undo100, uint256());
+            BOOST_CHECK(registry.mapSchedules.empty());
+        }
+    }
+
 BOOST_AUTO_TEST_SUITE_END()

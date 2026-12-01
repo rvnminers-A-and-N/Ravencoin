@@ -613,12 +613,15 @@ void CMineableRegistry::ApplyBlock(const CBlock& block, int nHeight, const uint2
                 CMineableSchedule& schedule = mapSchedules[strName];
                 CScript baseScript;
                 int n = FindOwnerOutput(tx, MineableFundToken(strName), baseScript);
-                if (n >= 0 && !baseScript.empty()) {
+                if (n >= 0) {
                     schedule.ownerOutpoint = COutPoint(tx.GetHash(), n);
-                    schedule.fundScript = baseScript;
                     mapOwners[schedule.ownerOutpoint] = strName;
+                    // A block may move the token to a script that is no destination for payouts. The fund share then
+                    // stays at the token's last destination, until the token moves to one again.
+                    if (!baseScript.empty())
+                        schedule.fundScript = baseScript;
                 } else {
-                    // Not possible under the asset rules (an owner token is always sent on); keep the last script
+                    // Not possible under the asset rules: an owner token that is spent is sent on
                     schedule.ownerOutpoint.SetNull();
                 }
             }

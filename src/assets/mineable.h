@@ -131,8 +131,9 @@ class CMineableSchedule
 {
 public:
     CMineableAsset asset;
-    CScript fundScript;          //!< script (without asset data) of the output holding the owner token now
-    COutPoint ownerOutpoint;     //!< that output
+    CScript fundScript;          //!< where the fund share goes: the destination of the output holding the owner token,
+                                 //!< or of the last one that was a destination (MineableDestination)
+    COutPoint ownerOutpoint;     //!< the output holding the owner token
     int32_t nStartHeight;        //!< height of the block with the registration
     uint256 registrationBlock;   //!< hash of that block
     int64_t nClaimed;            //!< payouts claimed so far; the minted supply is nClaimed * nPerBlock
