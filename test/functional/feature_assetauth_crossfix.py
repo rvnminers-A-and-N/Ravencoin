@@ -310,10 +310,25 @@ class CrossFixTest(RavenTestFramework):
         n0.invalidateblock(below)
         assert n0.ping() is None
 
-        restored_utxos = [u for u in n0.listassetauthutxos(p2ah)
-                          if 'asset' in u and float(u['asset']['amount']) >= 7.0]
-        assert len(restored_utxos) >= 1, \
-            "contextual asset undo failed to restore P2AH holdings"
+        # The chain state is the one from before the deposit and the spend
+        assert_equal(n0.listassetbalancesbyaddress(p2ah).get('DPA', 0), 0)
+        # The wallet gave the deposit the height it was made at as lock time, so it is not final at the lower tip;
+        # it and its spend wait outside the mempool. Vault coins count like other
+        # wallet coins: in a block or in the mempool
+        tip = n0.getblockcount()
+        fund_txid = _t[0] if isinstance(_t, list) else _t
+        assert n0.decoderawtransaction(n0.gettransaction(fund_txid)['hex'])['locktime'] > tip
+        for txid in (fund_txid, spend['txid']):
+            assert n0.gettransaction(txid)['confirmations'] == 0
+            assert txid not in n0.getrawmempool()
+        assert_equal([u for u in n0.listassetauthutxos(p2ah) if 'asset' in u], [])
+
+        # Only the block with the spend away: the deposit is back
+        n0.reconsiderblock(below)
+        n0.invalidateblock(blk_spend)
+        assert_equal(n0.listassetbalancesbyaddress(p2ah)['DPA'], 9)
+        n0.reconsiderblock(blk_spend)
+        below = blk_spend
 
         n0.reconsiderblock(below)
         _u.sync_blocks(self.nodes)
