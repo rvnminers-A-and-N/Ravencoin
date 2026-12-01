@@ -132,6 +132,8 @@ private:
     QAction *createAssetAction = nullptr;
     QAction *manageAssetAction = nullptr;
     QAction *messagingAction = nullptr;
+    QAction *rewardsAction = nullptr;
+    QAction *assetDetailsAction = nullptr;
     QAction *votingAction = nullptr;
     QAction *restrictedAssetAction = nullptr;
     QWidget *headerWidget = nullptr;
@@ -281,6 +283,8 @@ private Q_SLOTS:
 
     /** Switch to the messages and channels page */
     void gotoMessagingPage();
+    /** Switch to the snapshots and rewards page */
+    void gotoRewardsPage();
     /** RVN END */
 
 #endif // ENABLE_WALLET

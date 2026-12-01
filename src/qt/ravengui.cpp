@@ -399,6 +399,14 @@ void RavenGUI::createActions()
     messagingAction->setFont(font);
     tabGroup->addAction(messagingAction);
 
+    rewardsAction = new QAction(platformStyle->SingleColorIconOnOff(":/icons/rewards_selected", ":/icons/rewards"), tr("Re&wards"), this);
+    rewardsAction->setStatusTip(tr("Snapshots of the holders of an asset, and rewards for them"));
+    rewardsAction->setToolTip(rewardsAction->statusTip());
+    rewardsAction->setCheckable(true);
+    rewardsAction->setShortcut(QKeySequence(Qt::ALT + Qt::Key_0));
+    rewardsAction->setFont(font);
+    tabGroup->addAction(rewardsAction);
+
     votingAction = new QAction(platformStyle->SingleColorIcon(":/icons/edit"), tr("&Voting"), this);
     votingAction->setStatusTip(tr("Coming Soon"));
     votingAction->setToolTip(votingAction->statusTip());
@@ -442,6 +450,8 @@ void RavenGUI::createActions()
     connect(restrictedAssetAction, SIGNAL(triggered()), this, SLOT(gotoRestrictedAssetsPage()));
     connect(messagingAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
     connect(messagingAction, SIGNAL(triggered()), this, SLOT(gotoMessagingPage()));
+    connect(rewardsAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
+    connect(rewardsAction, SIGNAL(triggered()), this, SLOT(gotoRewardsPage()));
     // TODO add voting actions to go to voting page when clicked
 #endif // ENABLE_WALLET
 
@@ -478,6 +488,9 @@ void RavenGUI::createActions()
     signMessageAction->setStatusTip(tr("Sign messages with your Raven addresses to prove you own them"));
     verifyMessageAction = new QAction(platformStyle->TextColorIcon(":/icons/verify"), tr("&Verify message..."), this);
     verifyMessageAction->setStatusTip(tr("Verify messages to ensure they were signed with specified Raven addresses"));
+
+    assetDetailsAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Asset &details..."), this);
+    assetDetailsAction->setStatusTip(tr("Show what is known about an asset"));
 
     openRPCConsoleAction = new QAction(platformStyle->TextColorIcon(":/icons/debugwindow"), tr("&Debug Window"), this);
     openRPCConsoleAction->setStatusTip(tr("Open debugging and diagnostic console"));
@@ -519,6 +532,7 @@ void RavenGUI::createActions()
         connect(backupWalletAction, SIGNAL(triggered()), walletFrame, SLOT(backupWallet()));
         connect(changePassphraseAction, SIGNAL(triggered()), walletFrame, SLOT(changePassphrase()));
         connect(getMyWordsAction, SIGNAL(triggered()), walletFrame, SLOT(getMyWords()));
+        connect(assetDetailsAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetDetails()));
         connect(signMessageAction, SIGNAL(triggered()), this, SLOT(gotoSignMessageTab()));
         connect(verifyMessageAction, SIGNAL(triggered()), this, SLOT(gotoVerifyMessageTab()));
         connect(usedSendingAddressesAction, SIGNAL(triggered()), walletFrame, SLOT(usedSendingAddresses()));
@@ -551,6 +565,7 @@ void RavenGUI::createMenuBar()
         file->addSeparator();
         file->addAction(usedSendingAddressesAction);
         file->addAction(usedReceivingAddressesAction);
+        file->addAction(assetDetailsAction);
         file->addSeparator();
     }
     file->addAction(quitAction);
@@ -629,6 +644,7 @@ void RavenGUI::createToolBars()
         m_toolbar->addAction(manageAssetAction);
         m_toolbar->addAction(restrictedAssetAction);
         m_toolbar->addAction(messagingAction);
+        m_toolbar->addAction(rewardsAction);
 //        m_toolbar->addAction(votingAction);
 
         QString openSansFontString = "font: normal 22pt \"Open Sans\";";
@@ -1049,6 +1065,8 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     createAssetAction->setEnabled(false);
     manageAssetAction->setEnabled(false);
     messagingAction->setEnabled(enabled); // the page tells whether messaging can be used
+    rewardsAction->setEnabled(enabled);
+    assetDetailsAction->setEnabled(enabled);
     votingAction->setEnabled(false);
     restrictedAssetAction->setEnabled(false);
     /** RVN END */
@@ -1231,6 +1249,12 @@ void RavenGUI::gotoMessagingPage()
 {
     messagingAction->setChecked(true);
     if (walletFrame) walletFrame->gotoMessagingPage();
+}
+
+void RavenGUI::gotoRewardsPage()
+{
+    rewardsAction->setChecked(true);
+    if (walletFrame) walletFrame->gotoRewardsPage();
 }
 /** RVN END */
 #endif // ENABLE_WALLET

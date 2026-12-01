@@ -388,6 +388,32 @@ bool CAssetsDB::AssetAddressDir(std::vector<std::pair<std::string, CAmount> >& v
     return true;
 }
 
+bool CAssetsDB::GetHolders(const std::string& assetName, size_t nMax, std::vector<std::pair<std::string, CAmount> >& vHolders, size_t& nHolders, CAmount& nTotal)
+{
+    FlushStateToDisk();
+
+    vHolders.clear();
+    nHolders = 0;
+    nTotal = 0;
+    std::unique_ptr<CDBIterator> pcursor(NewIterator());
+    for (pcursor->Seek(std::make_pair(ASSET_ADDRESS_QUANTITY_FLAG, std::make_pair(assetName, std::string()))); pcursor->Valid(); pcursor->Next()) {
+        std::pair<char, std::pair<std::string, std::string> > key;
+        if (!pcursor->GetKey(key) || key.first != ASSET_ADDRESS_QUANTITY_FLAG || key.second.first != assetName)
+            break;
+        CAmount nAmount;
+        if (!pcursor->GetValue(nAmount))
+            return error("%s: failed to read the amount of an address", __func__);
+        // After a reorganisation there may be addresses with nothing left
+        if (nAmount <= 0)
+            continue;
+        nHolders++;
+        nTotal += nAmount;
+        if (vHolders.size() < nMax)
+            vHolders.emplace_back(key.second.second, nAmount);
+    }
+    return true;
+}
+
 bool CAssetsDB::AssetDir(std::vector<CDatabasedAssetData>& assets)
 {
     return CAssetsDB::AssetDir(assets, "*", MAX_SIZE, 0);

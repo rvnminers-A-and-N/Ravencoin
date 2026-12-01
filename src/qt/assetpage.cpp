@@ -141,6 +141,8 @@ AssetPage::AssetPage(const PlatformStyle* _platformStyle, const QString& title, 
     frameLayout->addWidget(labelTitle);
     frameLayout->addWidget(labelExplanation);
     frameLayout->addWidget(statusBanner);
+    headerLayout = new QVBoxLayout();
+    frameLayout->addLayout(headerLayout);
     frameLayout->addWidget(tabWidget, 1);
 
     QVBoxLayout* layout = new QVBoxLayout(this);
@@ -163,6 +165,16 @@ void AssetPage::addTab(QWidget* widget, const QString& title, bool fScrollable)
     } else {
         tabWidget->addTab(widget, title);
     }
+}
+
+void AssetPage::addHeader(QWidget* widget)
+{
+    headerLayout->addWidget(widget);
+}
+
+void AssetPage::addHeader(QLayout* layout)
+{
+    headerLayout->addLayout(layout);
 }
 
 void AssetPage::setFeatureStatus(const AssetFeatureStatus& _status)

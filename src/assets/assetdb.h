@@ -5,6 +5,7 @@
 #ifndef RAVEN_ASSETDB_H
 #define RAVEN_ASSETDB_H
 
+#include "amount.h"
 #include "fs.h"
 #include "serialize.h"
 
@@ -92,6 +93,8 @@ public:
 
     bool AddressDir(std::vector<std::pair<std::string, CAmount> >& vecAssetAmount, int& totalEntries, const bool& fGetTotal, const std::string& address, const size_t count, const long start);
     bool AssetAddressDir(std::vector<std::pair<std::string, CAmount> >& vecAddressAmount, int& totalEntries, const bool& fGetTotal, const std::string& assetName, const size_t count, const long start);
+    //! All holders of an asset that still hold something, the first nMax of them in the list. Needs -assetindex.
+    bool GetHolders(const std::string& assetName, size_t nMax, std::vector<std::pair<std::string, CAmount> >& vHolders, size_t& nHolders, CAmount& nTotal);
 };
 
 

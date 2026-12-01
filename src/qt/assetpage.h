@@ -14,6 +14,7 @@ class PlatformStyle;
 QT_BEGIN_NAMESPACE
 class QLabel;
 class QTabWidget;
+class QVBoxLayout;
 QT_END_NAMESPACE
 
 /** Whether a feature of the asset area can be used, and why not. */
@@ -103,6 +104,9 @@ public:
 protected:
     /** Add a tab; scrollable if it is a form that could be higher than the window */
     void addTab(QWidget* widget, const QString& title, bool fScrollable = false);
+    /** Add something between the state and the tabs */
+    void addHeader(QWidget* widget);
+    void addHeader(QLayout* layout);
 
     const PlatformStyle* platformStyle;
 
@@ -110,6 +114,7 @@ private:
     AssetFeatureStatus status;
     AssetStatusBanner* statusBanner;
     QTabWidget* tabWidget;
+    QVBoxLayout* headerLayout;
 };
 
 #endif // RAVEN_QT_ASSETPAGE_H

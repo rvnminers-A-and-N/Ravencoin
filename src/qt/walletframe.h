@@ -106,6 +106,10 @@ public Q_SLOTS:
 
     /** Switch to the messages and channels page */
     void gotoMessagingPage();
+    /** Switch to the snapshots and rewards page */
+    void gotoRewardsPage();
+    /** Show what is known about an asset */
+    void showAssetDetails();
     /** RVN END */
 };
 

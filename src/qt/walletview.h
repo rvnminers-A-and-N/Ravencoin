@@ -24,8 +24,12 @@ class AssetsDialog;
 class CreateAssetDialog;
 class ReissueAssetDialog;
 class RestrictedAssetsDialog;
+class AssetDetailsDialog;
+class CoreAssetDetailsBackend;
 class CoreMessagingBackend;
+class CoreRewardsBackend;
 class MessagingPage;
+class RewardsPage;
 
 QT_BEGIN_NAMESPACE
 class QModelIndex;
@@ -85,6 +89,10 @@ private:
     RestrictedAssetsDialog *restrictedAssetsPage;
     CoreMessagingBackend *messagingBackend;
     MessagingPage *messagingPage;
+    CoreRewardsBackend *rewardsBackend;
+    RewardsPage *rewardsPage;
+    CoreAssetDetailsBackend *assetDetailsBackend;
+    AssetDetailsDialog *assetDetailsDialog;
     /** RVN END */
 
 public Q_SLOTS:
@@ -144,10 +152,18 @@ public Q_SLOTS:
 
     /** Switch to the messages and channels page */
     void gotoMessagingPage();
+    /** Switch to the snapshots and rewards page */
+    void gotoRewardsPage();
+    /** Show what is known about an asset; the name may be empty */
+    void showAssetDetails(const QString& name = QString());
+    /** Switch to the snapshots and rewards page, with the name of an asset filled in */
+    void requestSnapshot(const QString& name);
 
     /** RVN END */
 
 Q_SIGNALS:
+    /** The snapshots and rewards page is wanted */
+    void rewardsPageRequested();
     /** Number of unread messages on message channels */
     void unreadMessagesChanged(int count);
     /** Signal that we want to show the main window */

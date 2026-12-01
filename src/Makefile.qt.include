@@ -155,11 +155,19 @@ QT_MOC_CPP = \
   qt/moc_assettablemodel.cpp \
   qt/moc_overviewpage.cpp \
   qt/moc_assetpage.cpp \
+  qt/moc_assetdetailsbackend.cpp \
+  qt/moc_assetdetailsdialog.cpp \
+  qt/moc_coreassetdetailsbackend.cpp \
   qt/moc_messagingbackend.cpp \
   qt/moc_coremessagingbackend.cpp \
   qt/moc_messagetablemodel.cpp \
   qt/moc_channeltablemodel.cpp \
   qt/moc_messagingpage.cpp \
+  qt/moc_assetlistmodel.cpp \
+  qt/moc_assetworker.cpp \
+  qt/moc_rewardsbackend.cpp \
+  qt/moc_corerewardsbackend.cpp \
+  qt/moc_rewardspage.cpp \
   qt/moc_myrestrictedassettablemodel.cpp \
   qt/moc_peertablemodel.cpp \
   qt/moc_paymentserver.cpp \
@@ -243,11 +251,20 @@ RAVEN_QT_H = \
   qt/macnotificationhandler.h \
   qt/modaloverlay.h \
   qt/assetpage.h \
+  qt/assetdetailsbackend.h \
+  qt/assetdetailsdialog.h \
+  qt/coreassetdetailsbackend.h \
   qt/messagingbackend.h \
   qt/coremessagingbackend.h \
   qt/messagetablemodel.h \
   qt/channeltablemodel.h \
   qt/messagingpage.h \
+  qt/assetamount.h \
+  qt/assetlistmodel.h \
+  qt/assetworker.h \
+  qt/rewardsbackend.h \
+  qt/corerewardsbackend.h \
+  qt/rewardspage.h \
   qt/myrestrictedassettablemodel.h \
   qt/myrestrictedassetrecord.h \
   qt/networkstyle.h \
@@ -352,6 +369,8 @@ RES_ICONS = \
   qt/res/icons/remove.png \
   qt/res/icons/messaging.png \
   qt/res/icons/messaging_selected.png \
+  qt/res/icons/rewards.png \
+  qt/res/icons/rewards_selected.png \
   qt/res/icons/restricted_asset.png \
   qt/res/icons/restricted_asset_selected.png \
   qt/res/icons/send.png \
@@ -448,10 +467,17 @@ RAVEN_QT_WALLET_CPP = \
   qt/openuridialog.cpp \
   qt/overviewpage.cpp \
   qt/assetpage.cpp \
+  qt/assetdetailsdialog.cpp \
+  qt/coreassetdetailsbackend.cpp \
   qt/coremessagingbackend.cpp \
   qt/messagetablemodel.cpp \
   qt/channeltablemodel.cpp \
   qt/messagingpage.cpp \
+  qt/assetamount.cpp \
+  qt/assetlistmodel.cpp \
+  qt/assetworker.cpp \
+  qt/corerewardsbackend.cpp \
+  qt/rewardspage.cpp \
   qt/myrestrictedassettablemodel.cpp \
   qt/myrestrictedassetrecord.cpp \
   qt/paymentrequestplus.cpp \

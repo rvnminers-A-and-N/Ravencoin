@@ -447,6 +447,9 @@ void TransactionView::showAssets()
         QAction *copyAssetNameAction = new QAction(tr("Copy asset name"), this);
         contextMenu->addAction(copyAssetNameAction);
         connect(copyAssetNameAction, SIGNAL(triggered()), this, SLOT(copyAssetName()));
+        assetDetailsAction = new QAction(tr("Asset details..."), this);
+        contextMenu->addAction(assetDetailsAction);
+        connect(assetDetailsAction, SIGNAL(triggered()), this, SLOT(showAssetDetails()));
 
         showingAssets = true;
     }
@@ -469,6 +472,9 @@ void TransactionView::contextualMenu(const QPoint &point)
     hash.SetHex(selection.at(0).data(TransactionTableModel::TxHashRole).toString().toStdString());
     abandonAction->setEnabled(model->transactionCanBeAbandoned(hash));
 //    bumpFeeAction->setEnabled(model->transactionCanBeBumped(hash));
+
+    if (assetDetailsAction)
+        assetDetailsAction->setEnabled(selection.at(0).data(TransactionTableModel::IsAssetRole).toBool());
 
     if(index.isValid())
     {
@@ -520,6 +526,15 @@ void TransactionView::copyAddress()
 void TransactionView::copyLabel()
 {
     GUIUtil::copyEntryData(transactionView, 0, TransactionTableModel::LabelRole);
+}
+
+void TransactionView::showAssetDetails()
+{
+    if (!transactionView->selectionModel())
+        return;
+    const QModelIndexList selection = transactionView->selectionModel()->selectedRows(0);
+    if (!selection.isEmpty())
+        Q_EMIT assetDetailsClicked(selection.at(0).data(TransactionTableModel::AssetNameRole).toString());
 }
 
 void TransactionView::copyAssetName()

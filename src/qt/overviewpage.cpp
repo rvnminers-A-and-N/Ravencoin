@@ -418,6 +418,7 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
     issueUnique = new QAction(tr("Issue Unique Asset"), this);
     reissue = new QAction(tr("Reissue Asset"), this);
     openURL = new QAction(tr("Open IPFS in Browser"), this);
+    QAction *detailsAction = new QAction(tr("Asset Details..."), this);
 
     sendAction->setObjectName("Send");
     issueSub->setObjectName("Sub");
@@ -427,9 +428,12 @@ OverviewPage::OverviewPage(const PlatformStyle *platformStyle, QWidget *parent) 
     copyAmountAction->setObjectName("Copy Amount");
     copyHashAction->setObjectName("Copy Hash");
     openURL->setObjectName("Browse");
+    detailsAction->setObjectName("Details");
 
     // context menu
     contextMenu = new QMenu(this);
+    contextMenu->addAction(detailsAction);
+    contextMenu->addSeparator();
     contextMenu->addAction(sendAction);
     contextMenu->addAction(issueSub);
     contextMenu->addAction(issueUnique);
@@ -526,6 +530,8 @@ void OverviewPage::handleAssetRightClicked(const QModelIndex &index)
                 Q_EMIT assetIssueUniqueClicked(assetFilter->mapToSource(index));
             else if (action->objectName() == "Reissue")
                 Q_EMIT assetReissueClicked(assetFilter->mapToSource(index));
+            else if (action->objectName() == "Details")
+                Q_EMIT assetDetailsClicked(index.data(AssetTableModel::AssetNameRole).toString());
             else if (action->objectName() == "Copy Name")
                 GUIUtil::setClipboard(index.data(AssetTableModel::AssetNameRole).toString());
             else if (action->objectName() == "Copy Amount")

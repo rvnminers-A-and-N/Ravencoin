@@ -57,6 +57,7 @@ public Q_SLOTS:
     void assetIssueSubClicked(const QModelIndex &index);
     void assetIssueUniqueClicked(const QModelIndex &index);
     void assetReissueClicked(const QModelIndex &index);
+    void assetDetailsClicked(const QString &name);
     void outOfSyncWarningClicked();
 
 private:
