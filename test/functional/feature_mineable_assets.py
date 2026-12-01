@@ -22,10 +22,9 @@ coinbase maturity; a reorg over the registration; the registry surviving a resta
 import time
 
 from test_framework.test_framework import RavenTestFramework
-from test_framework.util import assert_equal, assert_raises_rpc_error, disconnect_nodes, set_node_times, wait_until, Decimal, hex_str_to_bytes, bytes_to_hex_str
-from test_framework.blocktools import create_block, create_coinbase
-from test_framework.messages import CTxOut, COIN
-from test_framework.mineable import burn_address, payload, transfer_suffix
+from test_framework.util import assert_equal, assert_raises_rpc_error, disconnect_nodes, set_node_times, wait_until, Decimal
+from test_framework.messages import COIN
+from test_framework.mineable import burn_address, payload, pool_block, transfer_suffix
 
 NEVER = 4102444800
 NAME = "&MYCOIN"
@@ -91,25 +90,6 @@ class MineableAssetsTest(RavenTestFramework):
             out["fund_script"] = claim["fund_script"][:50] + transfer_suffix(claim["asset"], fund).hex()
         return out
 
-    def pool_block(self, node, claims, pool_address):
-        """Build a block the way a pool does: from getblocktemplate, with its own coinbase and no transactions"""
-        tmpl = node.getblocktemplate()
-        pool_script = node.validateaddress(pool_address)["scriptPubKey"]
-        coinbase = create_coinbase(tmpl["height"])
-        subsidy = tmpl["coinbasevalue"] - sum(t["fee"] for t in tmpl["transactions"])
-        coinbase.vout = [CTxOut(subsidy, hex_str_to_bytes(pool_script))]
-        for claim in claims:
-            coinbase.vout.append(CTxOut(0, hex_str_to_bytes(pool_script + claim["miner_script_suffix"])))
-            if claim["fund_amount"] > 0:
-                coinbase.vout.append(CTxOut(0, hex_str_to_bytes(claim["fund_script"])))
-        coinbase.rehash()
-        block = create_block(int(tmpl["previousblockhash"], 16), coinbase, tmpl["curtime"])
-        block.nVersion = tmpl["version"]
-        block.nBits = int(tmpl["bits"], 16)
-        block.hashMerkleRoot = block.calc_merkle_root()
-        block.solve()
-        return bytes_to_hex_str(block.serialize())
-
     def run_test(self):
         n0, n1 = self.nodes
 
@@ -126,7 +106,7 @@ class MineableAssetsTest(RavenTestFramework):
 
         self.log.info("Before activation a registration is not accepted")
         raw, _ = self.registration(1000, 100, 5, 0, 10)
-        assert_raises_rpc_error(-26, "mineable-assets-not-active", n0.sendrawtransaction, raw)
+        assert_raises_rpc_error(-26, "assets-v2-not-active", n0.sendrawtransaction, raw)
 
         self.log.info("Activate assets_v2")
         mocktime = self.start + 60
@@ -139,7 +119,7 @@ class MineableAssetsTest(RavenTestFramework):
         self.sync_all()
         assert_equal(self.status(n0), "active")
         assert_equal(self.status(n1), "defined")
-        assert_equal(n0.getblocktemplate()["mineable"], {"claim_limit": 16, "claims": []})
+        assert_equal(n0.getblocktemplate()["mineable"], {"claim_limit": 16, "bases": ["pubkeyhash", "scripthash"], "claims": []})
 
         self.log.info("Refusals")
         assert_raises_rpc_error(-8, "bad-mineable-total-not-multiple-of-per-block", n0.mineableregistrationscript, NAME, 1000, 300, 5)
@@ -230,7 +210,7 @@ class MineableAssetsTest(RavenTestFramework):
         assert_equal(claim["selected"], True)
         assert_equal(claim["miner_script_suffix"], transfer_suffix(NAME, 90 * COIN).hex())
         assert_equal(claim["fund_script"], n0.validateaddress(buyer)["scriptPubKey"] + transfer_suffix(NAME, 10 * COIN).hex())
-        assert_equal(n0.submitblock(self.pool_block(n0, [], pool_address)), None)
+        assert_equal(n0.submitblock(pool_block(n0, [], pool_address)), None)
         info = n0.getmineableinfo(NAME)
         assert_equal(info["minted"], 400)
         assert_equal(info["payouts_matured"], 5)
@@ -242,8 +222,8 @@ class MineableAssetsTest(RavenTestFramework):
         claims = self.pool_claims(n0)
         # An incomplete claim (fund output left out) is refused
         incomplete = [dict(claims[0], fund_amount=0)]
-        assert_equal(n0.submitblock(self.pool_block(n0, incomplete, pool_address)), "bad-cb-mineable-incomplete")
-        assert_equal(n0.submitblock(self.pool_block(n0, claims, pool_address)), None)
+        assert_equal(n0.submitblock(pool_block(n0, incomplete, pool_address)), "bad-cb-mineable-incomplete")
+        assert_equal(n0.submitblock(pool_block(n0, claims, pool_address)), None)
         outs = self.coinbase_assets(n0, n0.getblockcount())
         assert (pool_address, NAME, 90) in outs
         assert (buyer, NAME, 10) in outs
@@ -251,11 +231,11 @@ class MineableAssetsTest(RavenTestFramework):
         assert_equal(info["minted"], 500)
         assert_equal(info["backlog"], 0)
         # Claimed once: the same claim again is refused
-        assert_equal(n0.submitblock(self.pool_block(n0, claims, pool_address)), "bad-cb-mineable-no-backlog")
+        assert_equal(n0.submitblock(pool_block(n0, claims, pool_address)), "bad-cb-mineable-no-backlog")
 
         self.log.info("Nobody claims to the end; the backlog does not expire, and the owner token is sold meanwhile")
         while n0.getblockcount() < start + 60:
-            assert_equal(n0.submitblock(self.pool_block(n0, [], pool_address)), None)
+            assert_equal(n0.submitblock(pool_block(n0, [], pool_address)), None)
         info = n0.getmineableinfo(NAME)
         assert_equal(info["next_payout_height"], -1)
         assert_equal(info["backlog"], 5)
@@ -289,16 +269,16 @@ class MineableAssetsTest(RavenTestFramework):
             claims = self.pool_claims(n0)
             assert_equal((claims[0]["backlog"], claims[0]["payouts"]), (backlog, min(backlog, 10)))
             # One payout more or less than the rule is refused, also at the boundary (9, 10, 11)
-            assert_equal(n0.submitblock(self.pool_block(n0, [self.scaled(claims[0], claims[0]["payouts"] + 1)], pool_address)), "bad-cb-mineable-amounts")
+            assert_equal(n0.submitblock(pool_block(n0, [self.scaled(claims[0], claims[0]["payouts"] + 1)], pool_address)), "bad-cb-mineable-amounts")
             if backlog > 1:
-                assert_equal(n0.submitblock(self.pool_block(n0, [self.scaled(claims[0], claims[0]["payouts"] - 1)], pool_address)), "bad-cb-mineable-amounts")
+                assert_equal(n0.submitblock(pool_block(n0, [self.scaled(claims[0], claims[0]["payouts"] - 1)], pool_address)), "bad-cb-mineable-amounts")
             # Two claims of one asset in a block are refused
-            assert_equal(n0.submitblock(self.pool_block(n0, [claims[0], claims[0]], pool_address)), "bad-cb-mineable-amounts")
-            assert_equal(n0.submitblock(self.pool_block(n0, [], pool_address)), None)
+            assert_equal(n0.submitblock(pool_block(n0, [claims[0], claims[0]], pool_address)), "bad-cb-mineable-amounts")
+            assert_equal(n0.submitblock(pool_block(n0, [], pool_address)), None)
         while n0.getmineableinfo("&DRAIN")["backlog"] < 25:
-            assert_equal(n0.submitblock(self.pool_block(n0, [], pool_address)), None)
+            assert_equal(n0.submitblock(pool_block(n0, [], pool_address)), None)
         for _ in range(3):  # past the end
-            assert_equal(n0.submitblock(self.pool_block(n0, [], pool_address)), None)
+            assert_equal(n0.submitblock(pool_block(n0, [], pool_address)), None)
         assert_equal(n0.getmineableinfo("&DRAIN")["backlog"], 25)
         drain_blocks = []
         for minted, backlog, claimable in ((1000, 15, 10), (2000, 5, 5), (2500, 0, 0)):
@@ -324,8 +304,8 @@ class MineableAssetsTest(RavenTestFramework):
         assert_equal(n0.getmineableinfo("&DRAIN")["minted"], 1000)
         assert_equal(n0.getmineableinfo("&DRAIN")["backlog"], 15)
         # The new branch claims later, and ends with the same quantity
-        assert_equal(n0.submitblock(self.pool_block(n0, [], pool_address)), None)
-        assert_equal(n0.submitblock(self.pool_block(n0, [], pool_address)), None)
+        assert_equal(n0.submitblock(pool_block(n0, [], pool_address)), None)
+        assert_equal(n0.submitblock(pool_block(n0, [], pool_address)), None)
         n0.generate(1)
         assert_equal(n0.getmineableinfo("&DRAIN")["minted"], 2000)
         n0.generate(1)
@@ -363,9 +343,9 @@ class MineableAssetsTest(RavenTestFramework):
         claims = n0.getblocktemplate()["mineable"]["claims"]
         left_out = [c for c in claims if c["backlog"] == 2]  # what the node could not fit in the last block
         assert_equal(len(left_out), 1)
-        assert_equal(n0.submitblock(self.pool_block(n0, claims, pool_address)), "bad-cb-mineable-too-many-claims")
+        assert_equal(n0.submitblock(pool_block(n0, claims, pool_address)), "bad-cb-mineable-too-many-claims")
         chosen = [c for c in claims if c["asset"] != left_out[0]["asset"]]
-        assert_equal(n0.submitblock(self.pool_block(n0, chosen, pool_address)), None)
+        assert_equal(n0.submitblock(pool_block(n0, chosen, pool_address)), None)
         claimed = set(o[1] for o in self.coinbase_assets(n0, n0.getblockcount()))
         assert_equal(claimed, set(c["asset"] for c in chosen))
         # Over the cap costs time, not units: the one left out twice now has a claim of 3 payouts, and the node's

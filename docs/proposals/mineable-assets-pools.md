@@ -41,7 +41,7 @@ about the Foundation's bounty, not the software.
 | Pool using the node's coinbase (`generate`, built-in miner) | upgrade the node | nothing else: it claims everything claimable, up to 16 |
 | Pool building its coinbase from `getblocktemplate` | upgrade the node | add the claim outputs, pay them out |
 | Pool that wants nothing to do with it | upgrade the node | ignore the `mineable` field |
-| Solo miner | upgrade the node | use a P2PKH payout address |
+| Solo miner | upgrade the node | use a P2PKH or P2SH payout address (or a bare public key) |
 
 **Upgrading the node before activation is the only obligation.** A 4.8
 node refuses a coinbase with any asset output and would stop at the first
@@ -55,6 +55,7 @@ Once active, the result has a `mineable` object:
 ```
 "mineable": {
   "claim_limit": 16,
+  "bases": ["pubkeyhash", "scripthash"],
   "claims": [
     {
       "asset": "&MYCORPCOIN",
@@ -83,7 +84,10 @@ Once active, the result has a `mineable` object:
   more are claimable it starts at a point that rotates with the height, so every
   asset gets its turn.
 - `miner_amount`, `fund_amount`: base units (divide by 100,000,000).
-- `miner_script_suffix`: bytes to append to your P2PKH script.
+- `miner_script_suffix`: bytes to append to your script, which must
+  be one of `bases`.
+- `bases`: the script types the miner's output may have. P2PKH and P2SH now;
+  pay-to-asset-hash (P2AH) is added here if it is adopted.
 - `fund_script`: the complete script of the fund output. Empty if
   `fund_amount` is 0.
 
@@ -98,8 +102,8 @@ Nothing in `coinbasevalue` changes: claims add outputs of value 0.
 
 For each asset claimed, add after your own outputs:
 
-1. `value 0`, script = your P2PKH script (`76a914 <hash> 88ac`) followed
-   by `miner_script_suffix`;
+1. `value 0`, script = your P2PKH (`76a914 <hash> 88ac`) or P2SH
+   (`a914 <hash> 87`) script followed by `miner_script_suffix`;
 2. if `fund_amount` > 0: `value 0`, script = `fund_script`.
 
 Rules, and the reject reasons for breaking them:
@@ -112,17 +116,18 @@ Rules, and the reject reasons for breaking them:
   (`bad-cb-mineable-too-many-claims`).
 - Value 0, no message, no expiry (`bad-cb-mineable-output`); no other
   asset (`bad-txns-coinbase-contains-asset-txes`).
-- The miner script must be P2PKH for now: asset data cannot follow a bare
-  public key, and P2SH needs the separate "assets on P2SH" change. If your
-  payout address is P2SH, use a P2PKH address for the asset outputs. The
+- The miner script must be P2PKH or P2SH, and the output exactly that script
+  and the suffix (`bad-cb-mineable-destination`). Asset data cannot follow a
+  bare public key. P2SH comes with "assets on P2SH", in the same deployment.
+  The fund output is wherever the owner token is, which may be P2SH too. The
   RVN output may stay as it is, and the two need not match.
 - The order of outputs does not matter to consensus. Keep the witness
   commitment, if any, where it is.
 
-An asset output's script, for parsers: the P2PKH script, then `c0`, a
+An asset output's script, for parsers: the P2PKH or P2SH script, then `c0`, a
 push, `75`. The push is the marker `72766e74` ("rvnt"; "evrt" on Evrmore),
 the name length, the name, and the amount as 8 bytes little-endian. One
-output is 50 + n bytes for a name of n characters: 61 for the example
+output on P2PKH is 50 + n bytes (two fewer on P2SH) for a name of n characters: 61 for the example
 below, 81 at most, so 16 claims with fund shares add at most 2,592 bytes.
 
 ### Example
@@ -216,7 +221,7 @@ RVN, after 100 confirmations.
 - **Consolidation.** One claim is one output. A pool that finds a block an
   hour collects at most one output an hour per asset; spend the
   oldest ones first and the payout transactions consolidate by themselves.
-- **Addresses.** Miners are paid at the same P2PKH address as RVN. Any
+- **Addresses.** Miners are paid at the same P2PKH or P2SH address as RVN. Any
   wallet that knows Ravencoin assets shows `&` names, since they are
   ordinary transfers. Exchange deposit addresses often do **not** credit
   assets: let miners opt in, or set a separate asset address.
@@ -234,8 +239,8 @@ change; `getmineableinfo` gives the chain-wide minted total.
 ## Solo mining
 
 The node's own block assembler claims everything claimable, paying the address
-the block pays (a bare public key is turned into its P2PKH address). With
-a P2SH or other script it claims nothing. Nothing to configure.
+the block pays (P2PKH or P2SH; a bare public key is turned into its P2PKH address). With
+any other script it claims nothing. Nothing to configure.
 
 ## If a pool ignores all this
 

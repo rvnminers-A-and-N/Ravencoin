@@ -189,10 +189,12 @@ std::vector<std::string> MineableRequiredTokens(const std::string& strName);
 
 /**
  * The scripts payouts and fund shares may go to, in one place (consensus): the destination part of an output script
- * (with or without asset data after it), or an empty script if that form is not allowed. P2PKH today, the only form
- * asset data may follow in v4.8.0. P2SH (assets on P2SH) or other forms would be added here.
+ * (with or without asset data after it), or an empty script if that form is not allowed. P2PKH and P2SH (assets on
+ * P2SH, the same deployment). Pay-to-asset-hash, or any other form asset data may follow, would be added here; the
+ * names of the allowed forms, for getblocktemplate, are next to it.
  */
 CScript MineableDestination(const CScript& script);
+static const std::vector<std::string> MINEABLE_DESTINATION_TYPES{"pubkeyhash", "scripthash"};
 
 /** Asset data that makes a base script carry nAmount of strName (append to a P2PKH script) */
 CScript MineableTransferSuffix(const std::string& strName, CAmount nAmount);

@@ -68,7 +68,7 @@ CIDv0 (`Qm...`): its 34 decoded bytes are the field.
    the cost for nothing.
 
 Before activation attempts are plain data in blocks; the mempool refuses
-them (`mineable-assets-not-active`).
+them (`assets-v2-not-active`).
 
 ## Size and standardness
 

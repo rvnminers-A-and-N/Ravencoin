@@ -600,6 +600,9 @@ bool AreEnforcedValuesDeployed();
 bool AreCoinbaseCheckAssetsDeployed();
 
 bool IsTransferOverflowCheckDeployed();
+bool AreP2SHAssetsAllowed();
+// Only used by the unit tests: -1 follows the chain, 0 or 1 forces AreP2SHAssetsAllowed()
+void SetP2SHAssetsForTesting(int value);
 
 // Only used by test framework
 void SetEnforcedValues(bool value);

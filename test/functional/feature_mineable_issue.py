@@ -22,7 +22,7 @@ import time
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, connect_nodes_bi, disconnect_nodes, set_node_times, sync_blocks, wait_until, Decimal
 from test_framework.messages import COIN
-from test_framework.mineable import burn_address, registration_script, transfer_suffix
+from test_framework.mineable import burn_address, pool_block, registration_script, transfer_suffix
 
 NEVER = 4102444800
 IPFS = "QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E"
@@ -91,6 +91,7 @@ class MineableIssueTest(RavenTestFramework):
         self.issue_root()
         self.issue_sub()
         self.hashes()
+        self.script_destinations()
         self.mempool()
         self.reorg_registration()
         self.reorg_competing()
@@ -103,7 +104,7 @@ class MineableIssueTest(RavenTestFramework):
         n0.generate(432)
         while n0.getblockchaininfo()["bip9_softforks"]["coinbase"]["status"] != "active":
             n0.generate(100)
-        for asset in ("MYCOIN", "MYCOIN/SUB", "MYCOIN/SUB/DEEP", "IPFSCOIN", "TXIDCOIN", "POOLCOIN", "RIVAL", "REORG", "LOWCOIN"):
+        for asset in ("MYCOIN", "MYCOIN/SUB", "MYCOIN/SUB/DEEP", "IPFSCOIN", "TXIDCOIN", "POOLCOIN", "RIVAL", "REORG", "LOWCOIN", "SCRIPTCOIN"):
             n0.issue(asset, 1000)
             n0.generate(1)
         self.sync_all()
@@ -119,10 +120,10 @@ class MineableIssueTest(RavenTestFramework):
         small = registration_script("&MYCOIN", 1000 * COIN, 100 * COIN, 10).hex()
         large = registration_script("&MYCOIN/SUB/DEEP", 1000 * COIN, 100 * COIN, 10, 0, 0, IPFS).hex()
         raw = self.raw_registration(n0, small, 500, ["MYCOIN!"])
-        assert_raises_rpc_error(-26, "mineable-assets-not-active", n0.sendrawtransaction, raw)
-        assert_raises_rpc_error(-26, "mineable-assets-not-active", n1.sendrawtransaction, raw)
+        assert_raises_rpc_error(-26, "assets-v2-not-active", n0.sendrawtransaction, raw)
+        assert_raises_rpc_error(-26, "assets-v2-not-active", n1.sendrawtransaction, raw)
         raw = self.raw_registration(n0, large, 500, ["MYCOIN/SUB/DEEP!", "MYCOIN!"])
-        assert_raises_rpc_error(-26, "mineable-assets-not-active", n0.sendrawtransaction, raw)
+        assert_raises_rpc_error(-26, "assets-v2-not-active", n0.sendrawtransaction, raw)
         # An "&" transfer out of nothing is refused as before
         address = n0.getnewaddress()
         rvn = n0.listunspent()[0]
@@ -156,7 +157,7 @@ class MineableIssueTest(RavenTestFramework):
 
         self.log.info("A node without the deployment refuses registrations")
         raw = self.raw_registration(n0, registration_script("&MYCOIN", 1000 * COIN, 100 * COIN, 10).hex(), 500, ["MYCOIN!"])
-        assert_raises_rpc_error(-26, "mineable-assets-not-active", n1.sendrawtransaction, raw)
+        assert_raises_rpc_error(-26, "assets-v2-not-active", n1.sendrawtransaction, raw)
         disconnect_nodes(n0, 1)
 
     def testrun(self):
@@ -329,6 +330,39 @@ class MineableIssueTest(RavenTestFramework):
         raw = n0.createrawtransaction([{"txid": rvn["txid"], "vout": rvn["vout"]}], {n0.getnewaddress(): rvn["amount"] - Decimal("0.01"), "data": "00" * 90})
         assert_raises_rpc_error(-26, "scriptpubkey", n0.sendrawtransaction, n0.signrawtransaction(raw)["hex"])
 
+    def script_destinations(self):
+        n0, n1, n2 = self.nodes
+        self.log.info("Miner and fund outputs on P2SH")
+
+        def multisig():
+            return n0.addmultisigaddress(1, [n0.validateaddress(n0.getnewaddress())["pubkey"]])
+        pool, solo, treasury = multisig(), multisig(), multisig()
+        n0.issuemineable("SCRIPTCOIN", 200, 100, 3, 0, 10)
+        n0.generate(1)
+        n0.transfer("SCRIPTCOIN!", 1, treasury)
+        n0.generate(1)
+        info = n0.getmineableinfo("&SCRIPTCOIN")
+        assert_equal(info["fund_address"], treasury)
+        # A pool with a P2SH address
+        self.mine_until_due(n0, "&SCRIPTCOIN")
+        claims = [c for c in n0.getblocktemplate()["mineable"]["claims"] if c["asset"] == "&SCRIPTCOIN"]
+        assert_equal(claims[0]["fund_address"], treasury)
+        assert_equal(n0.submitblock(pool_block(n0, claims, pool)), None)
+        assert (pool, "&SCRIPTCOIN", 90) in self.coinbase_assets(n0, n0.getblockcount())
+        assert (treasury, "&SCRIPTCOIN", 10) in self.coinbase_assets(n0, n0.getblockcount())
+        # The node's own miner paying a P2SH address
+        self.mine_until_due(n0, "&SCRIPTCOIN")
+        n0.generatetoaddress(1, solo)
+        assert (solo, "&SCRIPTCOIN", 90) in self.coinbase_assets(n0, n0.getblockcount())
+        assert_equal(n0.getmineableinfo("&SCRIPTCOIN")["complete"], True)
+        # The units are spendable after maturity
+        n0.generate(101)
+        dest = n0.getnewaddress()
+        n0.transfer("&SCRIPTCOIN", 200, dest)
+        n0.generate(1)
+        assert_equal(n0.listassetbalancesbyaddress(dest)["&SCRIPTCOIN"], 200)
+        sync_blocks([n0, n2])
+
     def mempool(self):
         n0, n1, n2 = self.nodes
         self.log.info("Mempool conflicts between registrations")
@@ -441,7 +475,7 @@ class MineableIssueTest(RavenTestFramework):
         n0, n1, n2 = self.nodes
         self.log.info("Restart, -reindex-chainstate and -reindex give the same registry and asset data")
         names = [a["name"] for a in n0.listmineableassets()]
-        assert_equal(len(names), 9)
+        assert_equal(len(names), 10)
 
         def state():
             node = self.nodes[0]

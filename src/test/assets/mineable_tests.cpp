@@ -25,6 +25,7 @@
 #include <utilstrencodings.h>
 #include <validation.h>
 
+#include "data/assets_v2_mineable.json.h"
 #include "data/mineable_coinbase.json.h"
 #include "data/mineable_invalid.json.h"
 #include "data/mineable_valid.json.h"
@@ -49,6 +50,14 @@ CScript TransferTo(const CKeyID& key, const std::string& name, CAmount amount)
 {
     CScript script = GetScriptForDestination(key);
     CAssetTransfer(name, amount).ConstructTransaction(script);
+    return script;
+}
+
+CScript MineableOutput(const CScript& base, const std::string& name, CAmount amount)
+{
+    CScript script = base;
+    const CScript suffix = MineableTransferSuffix(name, amount);
+    script.insert(script.end(), suffix.begin(), suffix.end());
     return script;
 }
 
@@ -232,11 +241,11 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
             BOOST_CHECK_EQUAL(EncodeAssetData(parsed.strHash), t["ipfs_hash"].get_str());
 
             // Standard whatever its size, and relayed with -datacarrier=0
-            txnouttype type;
-            BOOST_CHECK_MESSAGE(IsStandard(script, type), comment);
+            txnouttype type, scriptType;
+            BOOST_CHECK_MESSAGE(IsStandard(script, type, scriptType), comment);
             BOOST_CHECK(type == TX_NULL_DATA);
             fAcceptDatacarrier = false;
-            BOOST_CHECK_MESSAGE(IsStandard(script, type), comment);
+            BOOST_CHECK_MESSAGE(IsStandard(script, type, scriptType), comment);
             fAcceptDatacarrier = true;
             BOOST_CHECK(script.size() <= 102);
         }
@@ -265,10 +274,10 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
         }
 
         // Too large for a data carrier and not a registration: not standard
-        txnouttype type;
+        txnouttype type, scriptType;
         std::vector<unsigned char> data = ExampleAsset().EncodePayload();
         data.resize(90);
-        BOOST_CHECK(!IsStandard(CScript() << OP_RETURN << data, type));
+        BOOST_CHECK(!IsStandard(CScript() << OP_RETURN << data, type, scriptType));
     }
 
     BOOST_AUTO_TEST_CASE(mineable_burn_address_test)
@@ -354,6 +363,86 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
             BOOST_CHECK(suffix == script("miner_script_suffix"));
         }
         SelectParams(CBaseChainParams::REGTEST);
+    }
+
+    BOOST_AUTO_TEST_CASE(mineable_spec_vectors_test)
+    {
+        // The groups of the joint assets_v2 specification's vectors that concern mineable assets: names (Ravencoin's),
+        // burn addresses, claims and costs
+        UniValue groups = read_json(std::string(json_tests::assets_v2_mineable, json_tests::assets_v2_mineable + sizeof(json_tests::assets_v2_mineable)));
+        const std::map<std::string, AssetType> types{{"ROOT", AssetType::ROOT}, {"SUB", AssetType::SUB}, {"UNIQUE", AssetType::UNIQUE},
+            {"OWNER", AssetType::OWNER}, {"MSGCHANNEL", AssetType::MSGCHANNEL}, {"VOTE", AssetType::VOTE}, {"QUALIFIER", AssetType::QUALIFIER},
+            {"SUB_QUALIFIER", AssetType::SUB_QUALIFIER}, {"RESTRICTED", AssetType::RESTRICTED}, {"MINEABLE", AssetType::MINEABLE}};
+        unsigned int nRun = 0;
+        for (unsigned int g = 0; g < groups.size(); g++) {
+            const std::string group = groups[g]["group"].get_str();
+            const UniValue& vectors = groups[g]["vectors"];
+            for (unsigned int i = 0; i < vectors.size(); i++, nRun++) {
+                const std::string id = vectors[i]["id"].get_str();
+                const UniValue& input = vectors[i]["input"];
+                const UniValue& expect = vectors[i]["expect"];
+                if (group == "NAME") {
+                    AssetType type = AssetType::INVALID;
+                    const bool fValid = IsAssetNameValid(input["name"].get_str(), type);
+                    const std::string want = expect["type"].get_str();
+                    BOOST_CHECK_MESSAGE(fValid == (want != "INVALID"), id);
+                    if (want != "INVALID") {
+                        BOOST_CHECK_MESSAGE(types.count(want) && types.at(want) == type, id);
+                    }
+                } else if (group == "BURN") {
+                    BOOST_CHECK_EQUAL(BurnAddressFromText(input["text"].get_str()), expect["address"].get_str());
+                } else if (group == "COST") {
+                    CMineableAsset asset;
+                    asset.nTotal = input["total"].get_int64();
+                    asset.nPerBlock = input["per_block"].get_int64();
+                    BOOST_CHECK_MESSAGE(asset.RegistrationCost() == expect["cost"].get_int64(), id);
+                } else if (group == "CLAIM") {
+                    const UniValue& s = input["schedule"];
+                    CMineableSchedule schedule;
+                    schedule.asset.strName = input["asset"].get_str();
+                    schedule.asset.nTotal = s["total"].get_int64();
+                    schedule.asset.nPerBlock = s["per_block"].get_int64();
+                    schedule.asset.nInterval = s["nth_block"].get_int();
+                    schedule.asset.nFundAmount = s["fund"].get_int64();
+                    schedule.nStartHeight = s["start_height"].get_int();
+                    schedule.nClaimed = s["payouts_claimed"].get_int64();
+                    const int nHeight = input["height"].get_int();
+                    BOOST_CHECK_MESSAGE(schedule.MaturedPayouts(nHeight) == expect["matured"].get_int64(), id);
+                    BOOST_CHECK_MESSAGE(schedule.Backlog(nHeight) == expect["backlog"].get_int64(), id);
+                    const int64_t nPayouts = schedule.ClaimablePayouts(nHeight);
+                    BOOST_CHECK_MESSAGE(nPayouts == expect["payouts"].get_int64(), id);
+                    const CAmount nMiner = nPayouts * (schedule.asset.nPerBlock - schedule.asset.nFundAmount);
+                    const CAmount nFund = nPayouts * schedule.asset.nFundAmount;
+                    BOOST_CHECK_MESSAGE(nMiner == expect["miner_amount"].get_int64(), id);
+                    BOOST_CHECK_MESSAGE(nFund == expect["fund_amount"].get_int64(), id);
+                    if (nPayouts == 0 || vectors[i]["chain"].get_str() != "rvn")
+                        continue; // Evrmore's outputs differ in the marker
+                    const CScript suffix = MineableTransferSuffix(schedule.asset.strName, nMiner);
+                    BOOST_CHECK_EQUAL(HexStr(suffix.begin(), suffix.end()), expect["miner_script_suffix"].get_str());
+                    for (const std::string& minerType : {"p2pkh", "p2sh", "p2ah"}) {
+                        const std::vector<std::string> fundTypes = nFund > 0 ? std::vector<std::string>{"p2pkh", "p2sh", "p2ah"} : std::vector<std::string>{""};
+                        for (const std::string& fundType : fundTypes) {
+                            CMutableTransaction cb;
+                            cb.vin.resize(1);
+                            const std::vector<unsigned char> miner = ParseHex(expect["miner_outputs"][minerType].get_str());
+                            cb.vout.emplace_back(0, CScript(miner.begin(), miner.end()));
+                            if (nFund > 0) {
+                                const std::vector<unsigned char> fund = ParseHex(expect["fund_outputs"][fundType].get_str());
+                                cb.vout.emplace_back(0, CScript(fund.begin(), fund.end()));
+                                schedule.fundScript = MineableDestination(cb.vout[1].scriptPubKey);
+                            }
+                            CMineableRegistry registry;
+                            registry.mapSchedules[schedule.asset.strName] = schedule;
+                            std::string strError;
+                            // Pay-to-asset-hash is refused until it exists (MineableDestination)
+                            const bool fAllowed = minerType != "p2ah" && fundType != "p2ah";
+                            BOOST_CHECK_MESSAGE(CheckCoinbaseMineableOutputs(CTransaction(cb), nHeight, true, registry, strError) == fAllowed, id + " " + minerType + " " + fundType + " " + strError);
+                        }
+                    }
+                }
+            }
+        }
+        BOOST_CHECK(nRun >= 120);
     }
 
     BOOST_AUTO_TEST_CASE(mineable_check_registration_test)
@@ -803,10 +892,23 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
         BOOST_CHECK(!CheckCoinbaseMineableOutputs(coinbase({minerOut, fundOut, minerOut}), 105, true, registry, strError));
         // Before activation, none at all
         BOOST_CHECK(!CheckCoinbaseMineableOutputs(coinbase({minerOut, fundOut}), 105, false, registry, strError));
-        BOOST_CHECK_EQUAL(strError, "bad-cb-mineable-not-active");
+        BOOST_CHECK_EQUAL(strError, "assets-v2-not-active");
         // Other assets stay out of the coinbase
         BOOST_CHECK(!CheckCoinbaseMineableOutputs(coinbase({CTxOut(0, TransferTo(miner.GetPubKey().GetID(), "MYCOIN", COIN))}), 105, true, registry, strError));
         BOOST_CHECK_EQUAL(strError, "bad-cb-asset-not-mineable");
+        // Miner and fund outputs on P2SH, in any combination; another script or another encoding is refused
+        const CScript script1 = GetScriptForDestination(CScriptID(CScript() << OP_1)), script2 = GetScriptForDestination(CScriptID(CScript() << OP_2));
+        const CTxOut minerP2SH(0, MineableOutput(script1, "&MYCOIN", 90 * COIN)), fundP2SH(0, MineableOutput(script2, "&MYCOIN", 10 * COIN));
+        BOOST_CHECK_MESSAGE(CheckCoinbaseMineableOutputs(coinbase({minerP2SH, fundOut}), 105, true, registry, strError), strError);
+        BOOST_CHECK(!CheckCoinbaseMineableOutputs(coinbase({minerP2SH, fundP2SH}), 105, true, registry, strError)); // not the holder
+        CMineableRegistry heldByScript = registry;
+        heldByScript.mapSchedules["&MYCOIN"].fundScript = script2;
+        BOOST_CHECK_MESSAGE(CheckCoinbaseMineableOutputs(coinbase({minerP2SH, fundP2SH}), 105, true, heldByScript, strError), strError);
+        BOOST_CHECK_MESSAGE(CheckCoinbaseMineableOutputs(coinbase({minerOut, fundP2SH}), 105, true, heldByScript, strError), strError);
+        CTxOut trailing = minerOut;
+        trailing.scriptPubKey << OP_DROP;
+        BOOST_CHECK(!CheckCoinbaseMineableOutputs(coinbase({trailing, fundOut}), 105, true, registry, strError));
+        BOOST_CHECK_EQUAL(strError, "bad-cb-mineable-destination");
         // Unknown mineable asset
         BOOST_CHECK(!CheckCoinbaseMineableOutputs(coinbase({CTxOut(0, TransferTo(miner.GetPubKey().GetID(), "&OTHER", 90 * COIN))}), 105, true, registry, strError));
         // The fund share goes where the owner token is: after it moves, the old address is refused
@@ -826,14 +928,21 @@ BOOST_FIXTURE_TEST_SUITE(mineable_tests, BasicTestingSetup)
         BOOST_CHECK(MineableDestination(p2pkh) == p2pkh);
         BOOST_CHECK(MineableDestination(TransferTo(id, "&MYCOIN", COIN)) == p2pkh);
         BOOST_CHECK(MineableDestination(CScript()).empty());
-        BOOST_CHECK(MineableDestination(GetScriptForDestination(CScriptID(p2pkh))).empty());
+        const CScript p2sh = GetScriptForDestination(CScriptID(p2pkh));
+        BOOST_CHECK(MineableDestination(p2sh) == p2sh);
+        BOOST_CHECK(MineableDestination(MineableOutput(p2sh, "&MYCOIN", COIN)) == p2sh);
+        // Pay-to-asset-hash is not an allowed form yet
+        const std::vector<unsigned char> p2ah = ParseHex("76a91411111111111111111111111111111111111111118777");
+        BOOST_CHECK(MineableDestination(CScript(p2ah.begin(), p2ah.end())).empty());
         BOOST_CHECK(MineableDestination(GetScriptForRawPubKey(key.GetPubKey())).empty());
         BOOST_CHECK(MineableDestination(CScript(p2pkh) << OP_DROP).empty());
         // The assembler claims nothing for a script that can't carry assets
         CMineableRegistry registry;
         registry.mapSchedules["&MYCOIN"].asset = ExampleAsset();
         BOOST_CHECK_EQUAL(MineableClaimOutputs(registry, p2pkh, 5).size(), 2U);
-        BOOST_CHECK(MineableClaimOutputs(registry, GetScriptForDestination(CScriptID(p2pkh)), 5).empty());
+        const std::vector<CTxOut> outs = MineableClaimOutputs(registry, p2sh, 5);
+        BOOST_CHECK_EQUAL(outs.size(), 2U);
+        BOOST_CHECK(outs[0].scriptPubKey == MineableOutput(p2sh, "&MYCOIN", 90 * COIN));
         BOOST_CHECK(MineableClaimOutputs(registry, CScript() << OP_TRUE, 5).empty());
     }
 

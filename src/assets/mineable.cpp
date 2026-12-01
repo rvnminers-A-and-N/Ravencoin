@@ -188,10 +188,18 @@ int64_t CMineableSchedule::MaturedPayouts(int nHeight) const
 
 CScript MineableDestination(const CScript& script)
 {
-    const CScript base(script.begin(), script.begin() + std::min<size_t>(script.size(), 25));
-    if (!base.IsPayToPublicKeyHash() || (script.size() > 25 && script[25] != OP_RVN_ASSET))
-        return CScript();
-    return base;
+    auto front = [&](size_t nSize) {
+        if (script.size() < nSize || (script.size() > nSize && script[nSize] != OP_RVN_ASSET))
+            return CScript();
+        return CScript(script.begin(), script.begin() + nSize);
+    };
+    const CScript keyHash = front(25);
+    if (keyHash.IsPayToPublicKeyHash())
+        return keyHash;
+    const CScript scriptHash = front(23);
+    if (scriptHash.IsPayToScriptHash())
+        return scriptHash;
+    return CScript();
 }
 
 CScript MineableTransferSuffix(const std::string& strName, CAmount nAmount)
@@ -409,14 +417,16 @@ bool CheckCoinbaseMineableOutputs(const CTransaction& coinbase, int nHeight, boo
             return false;
         }
         if (!fActive) {
-            strError = "bad-cb-mineable-not-active";
+            strError = "assets-v2-not-active";
             return false;
         }
         if (out.nValue != 0 || transfer.nAmount <= 0 || !transfer.message.empty() || transfer.nExpireTime != 0) {
             strError = "bad-cb-mineable-output";
             return false;
         }
-        if (MineableDestination(out.scriptPubKey).empty()) {
+        // Exactly a transfer on an allowed base: no other encoding of the same data, nothing after it
+        const CScript base = MineableDestination(out.scriptPubKey);
+        if (base.empty() || out.scriptPubKey != MineableTransferScript(base, transfer.strName, transfer.nAmount)) {
             strError = "bad-cb-mineable-destination";
             return false;
         }
@@ -525,9 +535,9 @@ std::vector<CTxOut> MineableClaimOutputs(const CMineableRegistry& registry, cons
     std::vector<CTxOut> vOut;
     // Turn a bare pay-to-pubkey miner script into P2PKH for the asset part; skip what can't carry asset data
     CScript minerBase = MineableDestination(minerScript);
-    txnouttype type;
+    txnouttype type, scriptType;
     std::vector<std::vector<unsigned char>> vSolutions;
-    if (minerBase.empty() && Solver(minerScript, type, vSolutions) && type == TX_PUBKEY)
+    if (minerBase.empty() && Solver(minerScript, type, scriptType, vSolutions) && type == TX_PUBKEY)
         minerBase = MineableDestination(GetScriptForDestination(CPubKey(vSolutions[0]).GetID()));
     if (minerBase.empty())
         return vOut;

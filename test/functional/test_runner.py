@@ -87,6 +87,8 @@ BASE_SCRIPTS= [
     'feature_assets.py',
     'feature_mineable_assets.py',
     'feature_mineable_issue.py',
+    'feature_assets_p2sh.py',
+    'feature_assets_p2sh_wallet.py',
     'feature_messaging.py',
     'feature_assets_reorg.py',
     'feature_assets_mempool.py',

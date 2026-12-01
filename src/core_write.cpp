@@ -160,6 +160,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                         UniValue& out, bool fIncludeHex)
 {
     txnouttype type;
+    txnouttype scriptType;
     std::vector<CTxDestination> addresses;
     int nRequired;
 
@@ -167,7 +168,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
     if (fIncludeHex)
         out.pushKV("hex", HexStr(scriptPubKey.begin(), scriptPubKey.end()));
 
-    if (!ExtractDestinations(scriptPubKey, type, addresses, nRequired)) {
+    if (!ExtractDestinations(scriptPubKey, type, scriptType, addresses, nRequired)) {
         out.pushKV("type", GetTxnOutputType(type));
         CMineableAsset mineable;
         if (type == TX_NULL_DATA && MineableRegistrationFromScript(scriptPubKey, mineable))
@@ -237,6 +238,13 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         }
 
         out.pushKV("asset", assetInfo);
+
+        // The script in front of the asset data: "pubkeyhash", "scripthash" (assets on P2SH), or
+        // "nonstandard" for any other 25 bytes. Consensus accepts the last kind, but nothing proves
+        // that bytes 3-22 belong to whoever can spend it, so no address is reported for it.
+        out.pushKV("asset_script_type", GetTxnOutputType(scriptType));
+        if (scriptType != TX_PUBKEYHASH && scriptType != TX_SCRIPTHASH)
+            addresses.clear();
     }
 
     if (type == TX_RESTRICTED_ASSET_DATA) {

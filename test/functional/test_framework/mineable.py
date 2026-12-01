@@ -76,3 +76,26 @@ def transfer_suffix(name, amount, marker=b"rvnt"):
     """What follows a P2PKH script to make it carry amount base units of an asset (Evrmore's marker is evrt)"""
     name = name.encode("ascii")
     return b"\xc0" + push(marker + bytes([len(name)]) + name + struct.pack("<q", amount)) + b"\x75"
+
+
+def pool_block(node, claims, pool_address):
+    """A block the way a pool makes it: from getblocktemplate, with its own coinbase and no transactions. Returns hex."""
+    from .blocktools import create_block, create_coinbase
+    from .messages import CTxOut
+
+    tmpl = node.getblocktemplate()
+    pool_script = node.validateaddress(pool_address)["scriptPubKey"]
+    coinbase = create_coinbase(tmpl["height"])
+    subsidy = tmpl["coinbasevalue"] - sum(t["fee"] for t in tmpl["transactions"])
+    coinbase.vout = [CTxOut(subsidy, bytes.fromhex(pool_script))]
+    for claim in claims:
+        coinbase.vout.append(CTxOut(0, bytes.fromhex(pool_script + claim["miner_script_suffix"])))
+        if claim["fund_amount"] > 0:
+            coinbase.vout.append(CTxOut(0, bytes.fromhex(claim["fund_script"])))
+    coinbase.rehash()
+    block = create_block(int(tmpl["previousblockhash"], 16), coinbase, tmpl["curtime"])
+    block.nVersion = tmpl["version"]
+    block.nBits = int(tmpl["bits"], 16)
+    block.hashMerkleRoot = block.calc_merkle_root()
+    block.solve()
+    return block.serialize().hex()

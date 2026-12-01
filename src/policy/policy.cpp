@@ -60,9 +60,9 @@ bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
         return (txout.nValue < GetDustThreshold(txout, dustRelayFeeIn));
 }
 
-bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, const bool witnessEnabled) {
+bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, txnouttype& scriptType, const bool witnessEnabled) {
     std::vector<std::vector<unsigned char> > vSolutions;
-    if (!Solver(scriptPubKey, whichType, vSolutions))
+    if (!Solver(scriptPubKey, whichType, scriptType, vSolutions))
         return false;
 
 
@@ -77,7 +77,7 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, const bool w
     } else if (whichType == TX_NULL_DATA &&
                (!fAcceptDatacarrier || scriptPubKey.size() > nMaxDatacarrierBytes)) {
         // A well-formed mineable asset registration (assets_v2, at most 102 bytes) is a protocol message, not
-        // free-form data. Before activation the mempool refuses it (mineable-assets-not-active).
+        // free-form data. Before activation the mempool refuses it (assets-v2-not-active).
         CMineableAsset asset;
         if (!MineableRegistrationFromScript(scriptPubKey, asset))
             return false;
@@ -85,6 +85,11 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, const bool w
     else if (whichType == TX_RESTRICTED_ASSET_DATA && scriptPubKey.size() > MAX_OP_RETURN_RELAY)
         return false;
     else if (!witnessEnabled && (whichType == TX_WITNESS_V0_KEYHASH || whichType == TX_WITNESS_V0_SCRIPTHASH))
+        return false;
+    else if ((whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET || whichType == TX_TRANSFER_ASSET) &&
+             scriptType != TX_PUBKEYHASH && scriptType != TX_SCRIPTHASH)
+        // Asset data after 25 bytes that are not a P2PKH script: consensus-valid, but the script that
+        // guards it is not what wallets and explorers show (they credit bytes 3-22 as a key hash)
         return false;
 
     return whichType != TX_NONSTANDARD ;
@@ -129,8 +134,9 @@ bool IsStandardTx(const CTransaction& tx, std::string& reason, const bool witnes
     unsigned int nDataOut = 0;
     unsigned int nAssetDataOut = 0;
     txnouttype whichType;
+    txnouttype scriptType;
     for (const CTxOut& txout : tx.vout) {
-        if (!::IsStandard(txout.scriptPubKey, whichType, witnessEnabled)) {
+        if (!::IsStandard(txout.scriptPubKey, whichType, scriptType, witnessEnabled)) {
             reason = "scriptpubkey";
             return false;
         }
@@ -190,12 +196,13 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
 
         std::vector<std::vector<unsigned char> > vSolutions;
         txnouttype whichType;
+        txnouttype scriptType;
         // get the scriptPubKey corresponding to this input:
         const CScript& prevScript = prev.scriptPubKey;
-        if (!Solver(prevScript, whichType, vSolutions))
+        if (!Solver(prevScript, whichType, scriptType, vSolutions))
             return false;
 
-        if (whichType == TX_SCRIPTHASH)
+        if (whichType == TX_SCRIPTHASH || scriptType == TX_SCRIPTHASH)
         {
             std::vector<std::vector<unsigned char> > stack;
             // convert the scriptSig into a stack, so we can inspect the redeemScript
@@ -230,7 +237,7 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
         // get the scriptPubKey corresponding to this input:
         CScript prevScript = prev.scriptPubKey;
 
-        if (prevScript.IsPayToScriptHash()) {
+        if (prevScript.IsPayToScriptHash() || prevScript.IsP2SHAssetScript()) {
             std::vector <std::vector<unsigned char> > stack;
             // If the scriptPubKey is P2SH, we try to extract the redeemScript casually by converting the scriptSig
             // into a stack. We do not check IsPushOnly nor compare the hash as these will be done later anyway.

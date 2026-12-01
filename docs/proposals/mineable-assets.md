@@ -1,7 +1,7 @@
 # Mineable assets
 
 Status: **implemented for review** on the `feat/mineable-assets-v2` branch
-(from `rip-mineable-assets`), behind the shared `assets_v2` deployment
+(`rip-mineable-assets` with `rip-assets-p2sh` merged in), behind the shared `assets_v2` deployment
 (bit 14), which is not scheduled on main net or testnet.
 
 Companion documents:
@@ -193,7 +193,8 @@ The hash is dictated by readable text, so nobody chose it from a key;
 spending needs a key or script whose HASH160 is that value, about 2^160
 work. `mineable_burn_address_test` runs the construction, checks that it
 reproduces **all ten existing main-net burn addresses**, and then these.
-Evrmore's address follows from its own prefix text (`EX` + the same).
+Evrmore's counterpart, from the same text with its prefix:
+`EXissueMineabLeAssetXXXXXXXXYFtQxy` (joint specification, section 14).
 `IsBurnAddress` includes the new one, so rewards exclude it.
 
 ## Consensus impact
@@ -281,7 +282,7 @@ rpc/assets.cpp and rpc/mining.cpp.
 | Dedicated burn address | See "Burn address". |
 | Per-block cap | 16 assets per coinbase (`bad-cb-mineable-too-many-claims`). |
 | Minted supply in the asset DB | Each schedule record carries the payouts claimed, updated per block with undo data; the supply is that times `per_block`. `getmineableinfo` shows minted, backlog, claimable and remaining; `getassetdata` reports the minted supply as the amount. Never above the total. |
-| `getblocktemplate` support | A `mineable` object: `claim_limit` and one entry per claimable asset with `units`, `selected`, `payouts`, `backlog`, `miner_amount`, `miner_script_suffix` (append to the pool's P2PKH script), `fund_amount`, `fund_address` and the complete `fund_script`. |
+| `getblocktemplate` support | A `mineable` object: `claim_limit` and one entry per claimable asset with `units`, `selected`, `payouts`, `backlog`, `miner_amount`, `miner_script_suffix` (append to the pool's script), `bases` (P2PKH and P2SH), `fund_amount`, `fund_address` and the complete `fund_script`. |
 | Cost | 1 RVN per scheduled payout, at least 500 RVN, burned to the mineable burn address. |
 | Reissue | Not reissuable; the units exist only through the schedule. |
 
@@ -310,10 +311,12 @@ rpc/assets.cpp and rpc/mining.cpp.
   parent block). At most one claim per asset and 16 assets per coinbase. Any
   other amount, any other mineable output, or any non-mineable asset in the
   coinbase is invalid. Claiming nothing is always valid.
-- **Destinations:** miner and fund outputs are P2PKH, the only form asset
-  data may follow today (`bad-cb-mineable-destination`). The allowed forms are
-  in one function, `MineableDestination`, so that P2SH assets or other
-  destinations can be added in one place.
+- **Destinations:** miner and fund outputs are P2PKH or P2SH, exactly the
+  script and the transfer data (`bad-cb-mineable-destination`). P2SH assets
+  are in the same deployment (assets-on-p2sh.md, merged here). The allowed
+  forms are in one function, `MineableDestination`, with their names for
+  `getblocktemplate` next to it, so that pay-to-asset-hash can be added in
+  one place.
 - **Completion:** when every payout is claimed. The supply then equals the
   registered total.
 - **Before activation** every asset output in a coinbase stays invalid,
@@ -343,9 +346,10 @@ itself, so replay is exact.
 
 - `CreateNewBlock` claims everything claimable, up to the cap, paying the
   miner part to the coinbase script (a bare pay-to-pubkey script is
-  converted to P2PKH, since asset data only follows P2PKH or P2SH).
+  converted to P2PKH, since asset data only follows P2PKH or P2SH; any other
+  script claims nothing).
 - Pools building their own coinbase use the `getblocktemplate` field.
-  The miner output is `pool P2PKH script || miner_script_suffix`, value 0;
+  The miner output is `pool script || miner_script_suffix`, value 0;
   the fund output is `fund_script`, value 0. Claiming is all-or-nothing
   per asset: a miner output without its fund output is refused
   (`bad-cb-mineable-incomplete`).
@@ -394,6 +398,10 @@ Out of scope here. It would need:
 - **Vectors:** src/test/data/mineable_valid.json, mineable_invalid.json
   and mineable_coinbase.json, produced by a separate Python
   implementation and checked by the C++ code.
+- The joint specification's vectors for names, burn addresses, claims and
+  costs (src/test/data/assets_v2_mineable.json, 128 of them) run in
+  `mineable_spec_vectors_test`. Pay-to-asset-hash outputs in them are
+  refused until P2AH exists.
 - src/test/assets/mineable_tests.cpp: names (roots, subs, every other
   type), parameters and limits, cost (#1120's examples, overflow), payload
   vectors both ways and malformed ones, standardness, the burn address
@@ -414,7 +422,8 @@ Out of scope here. It would need:
 - test/functional/feature_mineable_issue.py: nodes before and without the
   deployment; `issuemineabletestrun`; `issuemineable` defaults, limits and
   refusals; sub-assets and tokens; IPFS and txid hashes including the
-  102-byte script relayed between nodes with standardness on; mempool
+  102-byte script relayed between nodes with standardness on; miner and
+  fund outputs on P2SH, claimed by a pool and by the node, and spent; mempool
   conflicts; mempool across a restart; a registration reorged out, back in
   the mempool and mined again; two chains with rival registrations; a reorg
   below activation; restart, `-checklevel=4`, `-reindex-chainstate`,
@@ -487,8 +496,8 @@ as decided):
    ranks by its own preference leaves the rest to others, with no loss of
    units.
 
-None of these is a reason not to ship the rule; 2 and 3 are worth an
-explicit yes.
+None of these is a reason not to ship the rule. The owner has accepted 2
+and 3 (O-16).
 
 ## Comparison with #1292
 
@@ -509,6 +518,7 @@ input taken from it are credited here and in the tests.
 | Fund share | follows the owner token's outpoint, tracked per block with undo | paid with the claim; may equal per_block | no: #1120 says *current address* and *less than* |
 | Extension (`reissuemineable`) | none | opt-in at issuance with a hard cap `nMaxTotalQty`, owner-token gated; adds quantity and may shorten the interval; 1 RVN per added period | **interesting, not in #1120**: see below |
 | Burn | dedicated address, at least the cost | the issue burn address | no: a separate address makes registrations countable |
+| Destinations | P2PKH, P2SH | not compared | - |
 | Deployment | `assets_v2`, bit 14, shared with the asset hard fork | `mineable_assets`, bit 12 | to be settled together; three proposals claim bit 12 |
 | Pools | `getblocktemplate` field, document, example coinbase | not in the summary | offered |
 | Tests | unit, vectors, functional with reorgs, restarts and a non-upgraded node | unit and in-process chain tests; a matrix over all asset types; stress with many schedules; restart persistence | **yes**: many schedules at once, delayed claims, mining to completion, the supply identity, and persistence checks are modelled on its matrix (credit: Tylerlhess). Its regression matrix over standard, restricted and mineable types is worth having in the joint test suite |
@@ -551,21 +561,29 @@ RIP.
 5. Main net: set the `assets_v2` start time at release (+ 8 weeks), 90%
    threshold, 12-month window, all nodes upgraded beforehand.
 
-## Open questions for the owner
+## Decisions
 
-1. **Claim rule consequences:** is it fine that a sold owner token takes
-   the backlog's funding with it, and that unwanted assets never expire
-   ("The claim rule", 2 and 3)?
-2. **Sub-assets:** are the root's and the sub-asset's tokens both required
-   (as here, #1120's words), or the sub-asset's alone?
-3. **Sub-asset fund share:** to the sub-asset's token holder (as here), or
-   to the root's (5.6 says "Root Asset Ownership Token")?
-4. **Extension** (#1292's `reissuemineable`): add an opt-in, capped,
-   quantity-only form, or keep totals fixed?
-5. **Magic and version:** `MNBL`, version 1, shared with Evrmore. Agree with
-   Hans and Tylerlhess before anyone builds on it.
-6. **`issuemineabletestrun` result:** JSON with #1120's text in `summary`
-   (as here), or the bare text?
-7. **Activation delay:** the 30-day post-lock-in delay as a parameter of
-   `assets_v2` in this branch, or in the deployment slice?
-8. **Cap:** keep 16, or tie it to block weight?
+The owner approved the joint specification's defaults on 2026-11-30:
+
+- Sub-assets: both owner tokens at registration; the fund share goes to the
+  sub-asset's token (O-15).
+- A sold owner token takes the backlog's fund share with it; payouts never
+  expire (O-16). Both are visible in `getmineableinfo`.
+- 16 assets per coinbase, a fixed number, not by weight (O-17).
+- No extension of a schedule in this version (O-18).
+- Claims to P2PKH and P2SH, and to P2AH once it is a valid base (O-19).
+- Magic `MNBL`, version 1, on both chains (O-20), CIDv0 and txid only (O-5).
+- One "not active" reason, `assets-v2-not-active` (O-26).
+
+## Open questions
+
+1. **Agree `MNBL` version 1 with #1292's author** (O-20) and with
+   Evrmore's developers.
+2. **#1120's wording for sub-assets:** wolfsokta's view of 5.6 ("Root Asset
+   Ownership Token") and requirement 2, which we read as above.
+3. **`issuemineabletestrun` result:** JSON with #1120's text in `summary`
+   (as here), or the bare text.
+4. **Activation delay** after lock-in (joint specification A-2) is a
+   separate change.
+5. **Restricted assets on P2SH** stay refused here; the joint specification
+   allows them with typed tags and freezes, another change.

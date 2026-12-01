@@ -388,6 +388,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
             "  \"mineable\" : {                    (object, once assets_v2 is active) mineable asset payouts the next block can claim.\n"
             "                                      Claims are optional, but a claim is for exactly the payouts listed; the rest stays claimable\n"
             "     \"claim_limit\" : n,              (numeric) most assets one coinbase may claim\n"
+            "     \"bases\" : [\"pubkeyhash\", ...],  (array) script types the miner's output may have\n"
             "     \"claims\" : [                    (array) every claim possible, by asset name\n"
             "       {\n"
             "         \"asset\" : \"&NAME\",\n"
@@ -396,7 +397,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
             "         \"payouts\" : n,              (numeric) payouts this claim is for\n"
             "         \"backlog\" : n,              (numeric) payouts matured and not claimed, payouts or more\n"
             "         \"miner_amount\" : n,         (numeric) base units for the miner's output\n"
-            "         \"miner_script_suffix\" : \"xx\", (string) append to the miner's P2PKH script to make that output (value 0)\n"
+            "         \"miner_script_suffix\" : \"xx\", (string) append to the miner's script (one of bases) to make that output (value 0)\n"
             "         \"fund_amount\" : n,          (numeric) base units for the fund output (0: no fund output)\n"
             "         \"fund_address\" : \"addr\",   (string) where the owner token is\n"
             "         \"fund_script\" : \"xx\"       (string) the complete fund output script (value 0), empty if no fund output\n"
@@ -760,6 +761,10 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
             claims.push_back(entry);
         }
         mineable.push_back(Pair("claim_limit", (int64_t)MINEABLE_MAX_CLAIMS_PER_BLOCK));
+        UniValue bases(UniValue::VARR);
+        for (const std::string& strType : MINEABLE_DESTINATION_TYPES)
+            bases.push_back(strType);
+        mineable.push_back(Pair("bases", bases));
         mineable.push_back(Pair("claims", claims));
         result.push_back(Pair("mineable", mineable));
     }
