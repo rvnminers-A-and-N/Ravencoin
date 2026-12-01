@@ -13,6 +13,7 @@ TEST_BINARY=test/test_raven$(EXEEXT)
 JSON_TEST_FILES = \
   test/data/script_tests.json \
   test/data/base58_keys_valid.json \
+  test/data/asset_vote_vectors.json \
   test/data/base58_encode_decode.json \
   test/data/base58_keys_invalid.json \
   test/data/tx_invalid.json \
@@ -36,6 +37,7 @@ RAVEN_TESTS =\
   test/assets/qualifier_tests.cpp \
   test/assets/unique_tests.cpp \
   test/assets/verifier_string_tests.cpp \
+  test/assets/voting_tests.cpp \
   test/arith_uint256_tests.cpp \
   test/scriptnum10.h \
   test/addrman_tests.cpp \

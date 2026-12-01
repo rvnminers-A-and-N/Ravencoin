@@ -1,0 +1,238 @@
+# Asset holder votes, version 1
+
+Holders of an asset vote on a proposal. How much a holder's vote weighs is what
+the holder had after one block, the snapshot. Everything is made of ordinary
+transactions or signed messages. No consensus rule changes, and old nodes relay
+and mine it.
+
+A result is a function of the block chain (and, for signed ballots, of the list
+of ballots). `contrib/assetvote/assetvote.py` computes it without any code of
+the node; `src/test/data/asset_vote_vectors.json` has test vectors. Ravencoin
+and Evrmore use the same formats, RPCs and vectors. What differs is the asset
+marker (`rvn`, `evr`), the addresses, the burn addresses, the prefix of signed
+messages, and that assets can sit on P2SH on Evrmore only (until `assets_v2`).
+
+A vote decides nothing by itself. It can't change consensus rules, freeze or
+move anything; miners' version bits are a separate thing.
+
+## 1. Payloads
+
+A payload is the data of an output whose script is exactly `OP_RETURN` and one
+minimal push (a direct push up to 75 bytes, `OP_PUSHDATA1` from 76 to 80).
+Integers are little endian.
+
+Proposal, 50 to 80 bytes:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | `41 56` ("AV") |
+| 2 | 1 | version, `01` |
+| 3 | 1 | type, `01` |
+| 4 | 1 | bits 0-3: options minus 1 (1 to 15); bit 4: approval; bit 5: signed ballots; bits 6-7: 0 |
+| 5 | 4 | snapshot height, from 1 |
+| 9 | 4 | end height, above the snapshot height, below 2^31 |
+| 13 | 2 | quorum, 1/10000 of the eligible supply, up to 10000 |
+| 15 | 2 | threshold, 1/10000 of the votes that did not abstain, up to 10000 |
+| 17 | 32 | SHA256 of the document |
+| 49 | 1-31 | asset name: a root, sub, restricted, qualifier or sub-qualifier name, or the name of a root or sub asset and `#` for all its unique assets |
+
+Ballot, 46 bytes:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | `41 56` |
+| 2 | 1 | version, `01` |
+| 3 | 1 | type, `02` |
+| 4 | 32 | txid of the proposal, internal byte order |
+| 36 | 8 | first 8 bytes of the hash of the snapshot block, internal byte order |
+| 44 | 2 | choice |
+
+Choice: the number of the option from 0, or `ffff` to abstain. In an approval
+vote: one bit per option, or 0 to abstain.
+
+Other versions and types are ignored. Types `03` (delegation) and `04`
+(commitment to a set of signed ballots) are reserved.
+
+A transaction makes at most one proposal, the first valid one by output number.
+Its txid is the proposal's name. It is official if one of its inputs spends the
+owner token of the asset (`NAME!` for `NAME`, `$NAME` and `NAME#`) and is signed
+as in section 3. Everybody can make proposals; tools should show which are
+official.
+
+The document is any file. Its SHA256 is taken over its bytes as published.
+Recommended is JSON with `title`, `text`, `options` (a list of labels in the
+order of the numbers) and, if the vote is to lead to a payment, `actions` (see
+section 7). The channel messages of the owner can point to the proposal: the
+message field takes the txid.
+
+## 2. Heights
+
+P is the height of the block with the proposal, S the snapshot height, E the end
+height. Voting opens with block V = max(P, S) + 60. Ballots count in blocks V to
+E. A count is final when the chain has block E + 60. A proposal is invalid if
+E < V, E - V > 525600 or |P - S| > 525600. 60 is the depth past which nodes do
+not reorganise; it is part of the format and does not follow `-maxreorg`.
+
+## 3. Holders and signatures
+
+The holder of an output is the key hash of a P2PKH script or the script hash of
+a P2SH script, with or without asset data behind it. Other scripts have no
+holder.
+
+An input counts as signed by its holder if its scriptSig is push-only and, among
+its pushes and the witness items, there is at least one signature and every
+signature ends in hash type `01` (ALL). A signature is an item that has the DER
+shape of BIP66 with one byte behind it. So an offer signed
+`SINGLE|ANYONECANPAY` can't be completed with a ballot for its maker.
+
+A ballot transaction (not a coinbase) is the ballot of all holders with a signed
+input. It need not spend the asset; any coin of the address will do, so assets
+that moved since the snapshot vote too. Its first ballot output for
+the proposal counts. The last ballot of a holder counts, by height, then by
+position in the block.
+
+## 4. Snapshot
+
+The unspent asset outputs of the asset after block S, added up per holder.
+Outputs made before the activation height of assets are none. The eligible
+supply leaves out burn addresses, outputs without a holder and, for a restricted
+asset, what was frozen after block S (section 4.1); those don't vote.
+For unique assets each one weighs 1.
+
+A node reads them from its chain state and undoes the blocks after S. It needs
+no index, and the blocks after S must not be pruned. The reference counter adds
+up all blocks from the first one with the asset to S instead.
+
+`snapshot_hash` is the SHA256 of one line `address amount\n` per eligible
+holder, sorted by address, the amount in 1/100000000.
+
+### 4.1 Frozen units
+
+Only for a restricted asset `$NAME`. A change is an output of a transaction in a
+block, with data for exactly that name and flag 0 (unfreeze) or 1 (freeze):
+
+    c0 14 <20 byte key hash> <1 byte push> <name length> <name> <flag>    one holder
+    c0 50 50 <1 byte push> <name length> <name> <flag>                    everything
+
+(the data is read from byte 23 or 4 on; bytes behind the flag are ignored, as
+nodes do). The state after block S is the flag of the last change in the blocks
+up to S, in chain order, and not frozen if there is none. A change in block S
+itself counts; one in block S + 1 doesn't.
+
+Frozen units are: all of them after a global freeze, otherwise those of the key
+hashes frozen then. Their holders' ballots have the status `frozen`. What
+happens after S changes nothing, neither an unfreeze nor a freeze. Tags and the
+verifier are not looked at: a holder that lost its tag still votes.
+
+Consensus checks each change against the state after the parent block, so it
+has to differ from that, and all changes of one holder in a block are equal.
+The state before a block is therefore the opposite of the changes in it. A node
+starts from the freezes it keeps for validation (with or without `-assetindex`)
+and goes back from the tip to S. If a change doesn't fit the state, it reports
+an error and no result.
+
+A count of a restricted asset needs one of:
+- a node at the tip, with its asset databases, and the blocks and undo data
+  after S; or
+- all blocks from the issue of `NAME` to S (the reference counter).
+
+## 5. Signed ballots
+
+The signature is that of `signmessage` over the text
+
+    AssetVote1 <proposal txid> <snapshot block hash> <address> <choice> <sequence>
+
+with single spaces, choice and sequence in decimal, sequence below 2^32. A P2SH
+holder shows a standard multisig redeem script and at least m signatures by
+different keys of it; parts by different signers are joined. Signatures that fit
+no needed key are passed over.
+
+The valid ballot with the highest sequence counts. If a holder signed two
+different choices with that sequence, none of the holder's ballots counts.
+
+Nothing proves when a signed ballot was made or that a list is complete. Use
+signed ballots where a collector is trusted to publish all of them, and let
+voters check that theirs is there.
+
+## 6. Count
+
+- cast = weight of all counted ballots, abstentions included;
+- quorum is met if cast > 0 and cast × 10000 >= eligible supply × quorum;
+- an option passed if quorum is met, its weight is above 0 and
+  weight × 10000 >= (cast − abstained) × threshold;
+- the winner is the option with the most weight, none if two share it;
+- the vote passed if its winner passed.
+
+All of it in exact integers. The count as text, lines ending in `\n`:
+
+    assetvote-tally 1
+    genesis <hash of block 0>
+    proposal <txid> <P> <hash of block P>
+    asset <name>
+    snapshot <S> <hash of block S>
+    window <V> <E>
+    supply <total> <eligible> <frozen>
+    holders <number> <snapshot_hash>
+    vote <address> <weight> <choice> <txid or sequence>     (counted ballots, sorted by address)
+    option <number> <weight> passed|not-passed              (each option)
+    abstain <weight>
+    cast <weight> <number of ballots>
+    quorum yes|no
+    winner <number>|none
+    result passed|not-passed
+
+`tally_hash` is the SHA256 of the text. Two counts agree if their hashes do.
+
+## 7. From a vote to a payment
+
+The chain does not act on a vote. Who holds the keys of the treasury (a multisig
+address, or the tokens of a P2AH vault) does:
+
+1. The document has `actions`: for each, the treasury address, the outputs
+   (address, amount) and the option that triggers it.
+2. After block E + 60 each signer runs `auditvote` on an own node and compares
+   the `tally_hash`.
+3. If the vote passed with that option, the signers sign a transaction with
+   these outputs, and with an `OP_RETURN` output with the `tally_hash`. They
+   refuse any other.
+
+The signers can still refuse or ignore a vote; that shows on the chain.
+
+## 8. RPC
+
+| RPC | Arguments | |
+|---|---|---|
+| `getvotesnapshot` | asset_name block_height (verbose) | holders after any block |
+| `createvoteproposal` | asset_name document_hash options (end_height settings) | wallet |
+| `getvoteproposal` | proposal (height) | |
+| `listvoteproposals` | (asset_name from_height to_height) | |
+| `castvote` | proposal choice (addresses height) | wallet, ballots on the chain |
+| `signvoteballot` | proposal choice address (sequence height) | wallet, signed ballots |
+| `createvoteballot` | proposal choice (address sequence height) | data or message for other signers |
+| `verifyvoteballot` | proposal ballot (height) | |
+| `tallyvote` | proposal (ballots height) | |
+| `auditvote` | proposal (ballots expected_hash height) | every ballot and the text |
+| `decodevotedata` | hex | |
+
+`height` is the block of the proposal. A node without `-txindex` needs it once
+all outputs of the proposal transaction are spent.
+
+`createvoteproposal` fills in a quorum of 10% (0 turns it off), a threshold of
+50% and 43200 blocks of voting. These are the wallet's suggestions; the format
+has no defaults.
+
+## 9. Limits
+
+- Holdings, addresses and (on the chain) votes are public. Votes can be bought,
+  and a ballot proves how somebody voted.
+- A custodian votes with what it holds for others. One address has one choice;
+  a custodian can split by holding customers' assets at several addresses
+  before the snapshot.
+- Lost coins count in the eligible supply; set the quorum accordingly.
+- With a snapshot in the past the proposer knows the distribution; with one in
+  the future others can buy or borrow for it.
+- An issuer of a restricted asset can freeze holders before the snapshot and so
+  take their votes. It shows on the chain: compare `frozen_supply`.
+- Tags do not affect a vote: a holder that lost its tag still votes.
+- A miner can leave out ballots; voting should stay open long enough.
+- A light wallet can check its own ballot, but not that a count is complete.
