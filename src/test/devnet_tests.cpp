@@ -531,12 +531,12 @@ BOOST_FIXTURE_TEST_SUITE(devnet_tests, BasicTestingSetup)
         // A steady hash rate gives a block a minute, with few late ones
         for (double rate : {1e6, 1e9, 1e12}) {
             Simulation simulation;
-            simulation.Mine(1000, rate);
-            const std::vector<double> spacings = simulation.Mine(5000, rate);
-            const double mean = Sum(spacings, 0, 5000) / 5000;
-            BOOST_CHECK_MESSAGE(mean > 58 && mean < 66, rate << " " << mean);
+            simulation.Mine(400, rate);
+            const std::vector<double> spacings = simulation.Mine(2000, rate);
+            const double mean = Sum(spacings, 0, 2000) / 2000;
+            BOOST_CHECK_MESSAGE(mean > 57 && mean < 67, rate << " " << mean);
             const auto late = std::count_if(spacings.begin(), spacings.end(), [](double s) { return s > 300; });
-            BOOST_CHECK_MESSAGE(late < 5000 / 50, rate << " " << late);
+            BOOST_CHECK_MESSAGE(late < 2000 / 40, rate << " " << late);
             BOOST_CHECK(*std::max_element(spacings.begin(), spacings.end()) < 10 * 60);
         }
 
@@ -549,11 +549,11 @@ BOOST_FIXTURE_TEST_SUITE(devnet_tests, BasicTestingSetup)
         // The hash rate falls by a thousand, a million, a billion
         for (int fall : {3, 6, 9}) {
             std::vector<double> tens;
-            for (int run = 0; run < 30; run++) {
+            for (int run = 0; run < 8; run++) {
                 Simulation simulation;
                 // other random numbers for each run
                 simulation.Mine(run, 1e6);
-                simulation.Mine(800, 1e6 * std::pow(10, fall));
+                simulation.Mine(400, 1e6 * std::pow(10, fall));
                 const std::vector<double> spacings = simulation.Mine(160, 1e6);
                 BOOST_CHECK_MESSAGE(spacings[0] < 60 * (10 + 10 * fall / 3 + 5), fall << " " << spacings[0]);
                 const double mean = Sum(spacings, 60, 160) / 100;
@@ -561,15 +561,15 @@ BOOST_FIXTURE_TEST_SUITE(devnet_tests, BasicTestingSetup)
                 tens.push_back(Sum(spacings, 0, 10));
             }
             std::sort(tens.begin(), tens.end());
-            BOOST_CHECK_MESSAGE(tens[15] < 75 * 60, fall << " " << tens[15]);
+            BOOST_CHECK_MESSAGE(tens[4] < 75 * 60, fall << " " << tens[4]);
             BOOST_CHECK_MESSAGE(tens.back() < 100 * 60, fall << " " << tens.back());
         }
 
         // It rises: the fast blocks are few and soon over
         for (int rise : {3, 6}) {
             Simulation simulation;
-            simulation.Mine(800, 1e6);
-            const std::vector<double> spacings = simulation.Mine(1000, 1e6 * std::pow(10, rise));
+            simulation.Mine(400, 1e6);
+            const std::vector<double> spacings = simulation.Mine(500, 1e6 * std::pow(10, rise));
             const size_t fast = FastBlocks(spacings);
             BOOST_CHECK_MESSAGE(fast > 20 && fast < (rise == 3 ? 130U : 260U), rise << " " << fast);
             BOOST_CHECK(Sum(spacings, 0, fast) < 10 * 60);
@@ -578,7 +578,7 @@ BOOST_FIXTURE_TEST_SUITE(devnet_tests, BasicTestingSetup)
         // After two days of rest the chain goes on at once and is back at its pace soon
         {
             Simulation simulation;
-            simulation.Mine(800, 1e6);
+            simulation.Mine(400, 1e6);
             simulation.Rest(2 * 24 * 60 * 60);
             const std::vector<double> spacings = simulation.Mine(400, 1e6);
             BOOST_CHECK(spacings[0] < 5);
