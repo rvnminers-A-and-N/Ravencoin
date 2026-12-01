@@ -200,7 +200,7 @@ struct CAssetOutputEntry
     CAmount nAmount = 0;
     std::string message;
     int64_t expireTime = 0;
-    int vout;
+    int vout = 0;
 };
 /** RVN END */
 
