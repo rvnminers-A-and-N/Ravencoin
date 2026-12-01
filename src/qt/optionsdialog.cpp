@@ -13,6 +13,7 @@
 #include "ravenunits.h"
 #include "guiutil.h"
 #include "optionsmodel.h"
+#include "pricefeed.h"
 #include "guiconstants.h" // for DEFAULT_IPFS_VIEWER and DEFAULT_THIRD_PARTY_BROWSERS
 
 #include "validation.h" // for DEFAULT_SCRIPTCHECK_THREADS and MAX_SCRIPTCHECK_THREADS
@@ -115,9 +116,11 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
 
     ui->unit->setModel(new RavenUnits(this));
 
-    ui->fetchPrice->setText(ui->fetchPrice->text().arg(PRICE_HOST));
+    ui->fetchPrice->setText(ui->fetchPrice->text().arg(CoinGeckoSource().host()));
     ui->checkUpdates->setText(ui->checkUpdates->text().arg(RELEASE_HOST));
     ui->webSitesLabel->setText(ui->webSitesLabel->text().arg(tr(PACKAGE_NAME)));
+    // A layout in a tab doesn't give room to lines that wrap
+    ui->webSitesLabel->setMinimumHeight(ui->webSitesLabel->heightForWidth(fontMetrics().averageCharWidth() * 70));
     QStringList currencyList;
     for(int unitNum = 0; unitNum < CurrencyUnits::count() ; unitNum++) {
         ui->currencyUnitIndex->addItem(QString(CurrencyUnits::CurrencyOptions[unitNum].Header), unitNum);

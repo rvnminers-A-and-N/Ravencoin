@@ -27,6 +27,7 @@ class NetworkStyle;
 class Notificator;
 class OptionsModel;
 class PlatformStyle;
+class PriceFeed;
 class RPCConsole;
 class SendCoinsRecipient;
 class UnitDisplayStatusBarControl;
@@ -140,9 +141,9 @@ private:
     QLabel *labelCurrentMarket = nullptr;
     QLabel *labelCurrentPrice = nullptr;
     QComboBox *comboRvnUnit = nullptr;
-    QTimer *pricingTimer = nullptr;
-    QNetworkAccessManager* networkManager = nullptr;
-    QNetworkRequest* request = nullptr;
+    QLabel *labelPriceSource = nullptr;
+    PriceFeed *priceFeed = nullptr;
+    QMap<QString, double> prices;
     QLabel *labelVersionUpdate = nullptr;
     QNetworkAccessManager* networkVersionManager = nullptr;
     QNetworkRequest* versionRequest = nullptr;
@@ -193,6 +194,8 @@ private:
     void updateNetworkState();
 
     void updateHeadersSyncProgressLabel();
+    /** Hide the bar at the top if there is nothing in it */
+    void updateHeader();
 
 Q_SIGNALS:
     /** Signal raised when a URI was entered or dragged to the GUI */
@@ -222,7 +225,8 @@ public Q_SLOTS:
     void currencySelectionChanged(int unitIndex);
     void onCurrencyChange(int newIndex);
 
-    void getPriceInfo();
+    /** Show the market prices by currency, or hide everything about them if there are none */
+    void setPrices(const QMap<QString, double>& prices);
     /** Show the market price and fetch it, or neither */
     void setPriceShown(bool fShown);
     void setUpdatesChecked(bool fChecked);

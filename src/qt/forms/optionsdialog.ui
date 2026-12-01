@@ -500,10 +500,10 @@
           <item>
            <widget class="QCheckBox" name="fetchPrice">
             <property name="toolTip">
-             <string>Show the market price at the top of the window. Without this, it is hidden.</string>
+             <string>Show the market price at the top of the window. It is hidden while there is none.</string>
             </property>
             <property name="text">
-             <string>Show the market &amp;price, from %1 (at the start, then every 10 seconds)</string>
+             <string>Show the market &amp;price, from %1 (at the start, then every 10 minutes)</string>
             </property>
            </widget>
           </item>
@@ -520,7 +520,7 @@
           <item>
            <widget class="QLabel" name="webSitesLabel">
             <property name="text">
-             <string>These sites learn your network address, that you use %1 and when. Nothing about your wallet is sent. The proxy above is not used for them. Both also apply on the test networks, and take effect at once.</string>
+             <string>These sites learn your network address and when %1 runs. Nothing about your wallet is sent. The proxy above is not used for them. Both also apply on the test networks.</string>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -679,7 +679,7 @@
          <item>
           <widget class="QValueComboBox" name="currencyUnitIndex">
            <property name="toolTip">
-            <string>Choose which currency to display the realtime value of RVN in (ie: BTC/RVN).</string>
+            <string>Choose the currency of the market price.</string>
            </property>
           </widget>
          </item>

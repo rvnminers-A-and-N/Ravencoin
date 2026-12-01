@@ -105,8 +105,8 @@ void OptionsModel::Init(bool resetSettings)
 
     // Web sites that the wallet asks
     if (!settings.contains("fFetchPrice"))
-        settings.setValue("fFetchPrice", true);
-    fFetchPrice = settings.value("fFetchPrice", true).toBool();
+        settings.setValue("fFetchPrice", false);
+    fFetchPrice = settings.value("fFetchPrice", false).toBool();
 
     if (!settings.contains("fCheckUpdates"))
         settings.setValue("fCheckUpdates", true);

@@ -10,6 +10,7 @@
 #include "qt/guiconstants.h"
 #include "qt/optionsmodel.h"
 #include "qt/platformstyle.h"
+#include "qt/pricefeed.h"
 #include "qt/transactionrecord.h"
 
 #include "assets/assets.h"
@@ -23,9 +24,12 @@
 
 #include <QAbstractItemModel>
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardItemModel>
+#include <QTcpServer>
+#include <QTcpSocket>
 
 #include <cmath>
 
@@ -132,7 +136,7 @@ void GuiTests::webSitesTest()
     QSettings().clear();
     {
         OptionsModel model;
-        QVERIFY(model.getFetchPrice());
+        QVERIFY(!model.getFetchPrice()); // asked for only if the user wants it
         QVERIFY(model.getCheckUpdates());
 
         QSignalSpy price(&model, SIGNAL(fetchPriceChanged(bool)));
@@ -150,9 +154,115 @@ void GuiTests::webSitesTest()
     }
     // It is remembered
     OptionsModel model;
-    QVERIFY(!model.getFetchPrice());
+    QVERIFY(model.getFetchPrice());
     QVERIFY(!model.getCheckUpdates());
     QSettings().clear();
+}
+
+void GuiTests::priceSourceTest()
+{
+    const CoinGeckoSource source("somecoin");
+    QCOMPARE(source.url().toString(), QString("https://api.coingecko.com/api/v3/simple/price?ids=somecoin&vs_currencies=usd,btc"));
+    QCOMPARE(source.host(), QString("api.coingecko.com"));
+    QVERIFY(source.attributionText().contains("CoinGecko"));
+    QVERIFY(QUrl(source.attributionUrl()).host().endsWith("coingecko.com"));
+    QVERIFY(!CoinGeckoSource::defaultCoin().isEmpty());
+
+    QMap<QString, double> prices;
+    QVERIFY(source.parse("{\"somecoin\":{\"usd\":0.0123,\"btc\":1.5e-07}}", prices));
+    QCOMPARE(prices.size(), 2);
+    QCOMPARE(prices["usd"], 0.0123);
+    QCOMPARE(prices["btc"], 1.5e-07);
+    QVERIFY(source.parse("{\"somecoin\":{\"usd\":1}}", prices));
+    QCOMPARE(prices.size(), 1);
+    for (const QByteArray& bad : {QByteArray(), QByteArray("null"), QByteArray("[]"), QByteArray("{}"), QByteArray("<html>"), QByteArray("{\"other\":{\"usd\":1}}"),
+                                  QByteArray("{\"somecoin\":{\"usd\":\"1\"}}"), QByteArray("{\"somecoin\":{\"usd\":-1,\"btc\":0}}"), QByteArray("{\"somecoin\":5}")}) {
+        QVERIFY(!source.parse(bad, prices));
+        QVERIFY(prices.isEmpty());
+    }
+}
+
+void GuiTests::priceFeedTest()
+{
+    // A server of our own, so that no test asks the real one
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QStringList requests;
+    QByteArray answer;
+    connect(&server, &QTcpServer::newConnection, [&]() {
+        QTcpSocket* socket = server.nextPendingConnection();
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        connect(socket, &QTcpSocket::readyRead, [&requests, &answer, socket]() {
+            requests.append(QString::fromLatin1(socket->readAll()));
+            if (answer.isEmpty())
+                return; // a server that hangs
+            socket->write(answer);
+            socket->disconnectFromHost();
+        });
+    });
+    auto reply = [](const QByteArray& status, const QByteArray& body, const QByteArray& header = QByteArray()) {
+        return "HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\n" + header + "Content-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+    };
+    const QByteArray good = "{\"somecoin\":{\"usd\":0.5,\"btc\":0.00000001}}";
+
+    PriceFeed feed(std::unique_ptr<PriceSource>(new CoinGeckoSource("somecoin", QString("http://127.0.0.1:%1").arg(server.serverPort()))), nullptr);
+    feed.setTimes(50, 400, 300);
+    QList<QMap<QString, double> > results;
+    connect(&feed, &PriceFeed::pricesChanged, [&results](const QMap<QString, double>& prices) { results.append(prices); });
+
+    // Nothing is asked before it is started
+    QTest::qWait(150);
+    QVERIFY(requests.isEmpty());
+
+    answer = reply("200 OK", good, "Set-Cookie: id=1\r\n");
+    feed.start();
+    QTRY_VERIFY(results.size() >= 2); // asked again after a while
+    QCOMPARE(results.first()["usd"], 0.5);
+    // Nothing but the request: no cookie, not even one that was set, no language of the user
+    const QString request = requests.at(1);
+    QVERIFY2(request.startsWith("GET /api/v3/simple/price?ids=somecoin&vs_currencies=usd,btc HTTP/1.1"), qPrintable(request));
+    for (const QString& line : request.split("\r\n").mid(1)) {
+        const QString name = line.section(':', 0, 0).toLower();
+        QVERIFY2(QStringList({"", "host", "connection", "accept", "accept-encoding", "accept-language", "user-agent"}).contains(name), qPrintable(line));
+    }
+    QVERIFY(request.contains("Accept-Language: en\r\n"));
+    QVERIFY(request.contains("User-Agent: Mozilla/5.0\r\n"));
+
+    // Stopped: hidden at once, and nothing is asked any more
+    feed.stop();
+    QVERIFY(results.last().isEmpty());
+    const int count = requests.size();
+    QTest::qWait(200);
+    QCOMPARE(requests.size(), count);
+
+    // Refusals, junk and redirections to another place give no price
+    for (const QByteArray& bad : {reply("451 Unavailable", "{}"), reply("429 Too Many Requests", good), reply("200 OK", "<html>"), reply("302 Found", good, QString("Location: http://127.0.0.1:%1/else\r\n").arg(server.serverPort()).toLatin1())}) {
+        answer = bad;
+        results.clear();
+        requests.clear();
+        feed.start();
+        QTRY_VERIFY(!results.isEmpty());
+        feed.stop();
+        for (const QMap<QString, double>& prices : results)
+            QVERIFY(prices.isEmpty());
+        QVERIFY(!requests.join("").contains("/else"));
+    }
+
+    // A server that doesn't answer is given up, and asked less often
+    answer.clear();
+    results.clear();
+    requests.clear();
+    QElapsedTimer timer;
+    timer.start();
+    feed.start();
+    QTRY_COMPARE(results.size(), 2);
+    QVERIFY(timer.elapsed() >= 300 + 100 + 300 - 50); // the timeout, twice the interval, the timeout
+    QCOMPARE(requests.size(), 2);
+    QVERIFY(results.first().isEmpty());
+    // Back again
+    answer = reply("200 OK", good);
+    QTRY_VERIFY(!results.last().isEmpty());
+    feed.stop();
 }
 
 void GuiTests::assetFeeTest()

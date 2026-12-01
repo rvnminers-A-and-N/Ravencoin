@@ -9,8 +9,8 @@
 #include <QString>
 #include <array>
 
-/** Currency unit definitions. Stores basic title and symbol for a rvn swap asset,
- * as well as how many decimals to format the dispaly with.
+/** Currency unit definitions: the title, the currency of the price feed, how many of the
+ * unit are one of the currency, and how many decimals are shown.
 */
 struct CurrencyUnitDetails
 {

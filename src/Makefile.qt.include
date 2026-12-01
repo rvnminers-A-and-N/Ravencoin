@@ -167,6 +167,7 @@ QT_MOC_CPP = \
   qt/moc_assetworker.cpp \
   qt/moc_rewardsbackend.cpp \
   qt/moc_corerewardsbackend.cpp \
+  qt/moc_pricefeed.cpp \
   qt/moc_rewardspage.cpp \
   qt/moc_myrestrictedassettablemodel.cpp \
   qt/moc_peertablemodel.cpp \
@@ -264,6 +265,7 @@ RAVEN_QT_H = \
   qt/assetworker.h \
   qt/rewardsbackend.h \
   qt/corerewardsbackend.h \
+  qt/pricefeed.h \
   qt/rewardspage.h \
   qt/myrestrictedassettablemodel.h \
   qt/myrestrictedassetrecord.h \
@@ -443,6 +445,7 @@ RAVEN_QT_BASE_CPP = \
   qt/assettablemodel.cpp \
   qt/peertablemodel.cpp \
   qt/platformstyle.cpp \
+  qt/pricefeed.cpp \
   qt/qvalidatedlineedit.cpp \
   qt/qvaluecombobox.cpp \
   qt/rpcconsole.cpp \

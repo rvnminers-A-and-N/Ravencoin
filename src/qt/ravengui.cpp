@@ -20,6 +20,7 @@
 #include "optionsdialog.h"
 #include "optionsmodel.h"
 #include "platformstyle.h"
+#include "pricefeed.h"
 #include "rpcconsole.h"
 #include "utilitydialog.h"
 
@@ -108,11 +109,11 @@ const QString RavenGUI::DEFAULT_WALLET = "~Default";
 /* Bit of a bodge, c++ really doesn't want you to predefine values
  * in only header files, so we do one-time value assignment here. */
 std::array<CurrencyUnitDetails, 5> CurrencyUnits::CurrencyOptions = { {
-    { "BTC",    "RVNBTC"  , 1,          8},
-    { "mBTC",   "RVNBTC"  , 1000,       5},
-    { "µBTC",   "RVNBTC"  , 1000000,    2},
-    { "Satoshi","RVNBTC"  , 100000000,  0},
-    { "USDT",   "RVNUSDT" , 1,          5}
+    { "BTC",    "btc", 1,          8},
+    { "mBTC",   "btc", 1000,       5},
+    { "µBTC",   "btc", 1000000,    2},
+    { "Satoshi","btc", 100000000,  0},
+    { "USD",    "usd", 1,          5}
 } };
 
 static bool ThreadSafeMessageBox(RavenGUI *gui, const std::string& message, const std::string& caption, unsigned int style);
@@ -175,9 +176,8 @@ RavenGUI::RavenGUI(const PlatformStyle *_platformStyle, const NetworkStyle *netw
     labelCurrentMarket = new QLabel();
     labelCurrentPrice = new QLabel();
     headerWidget = new QWidget();
-    pricingTimer = new QTimer();
-    networkManager = new QNetworkAccessManager();
-    request = new QNetworkRequest();
+    labelPriceSource = new QLabel();
+    priceFeed = new PriceFeed(std::unique_ptr<PriceSource>(new CoinGeckoSource), this);
     labelVersionUpdate = new QLabel();
     networkVersionManager = new QNetworkAccessManager();
     versionRequest = new QNetworkRequest();
@@ -722,10 +722,8 @@ void RavenGUI::createToolBars()
         labelCurrentMarket->setFont(currentMarketFont);
         labelCurrentMarket->setText(tr("Ravencoin Market Price"));
 
-        QString currentPriceStyleSheet = ".QLabel{color: %1;}";
         labelCurrentPrice->setContentsMargins(25,0,0,0);
         labelCurrentPrice->setAlignment(Qt::AlignVCenter);
-        labelCurrentPrice->setStyleSheet(currentPriceStyleSheet.arg(COLOR_LABELS.name()));
         labelCurrentPrice->setFont(currentMarketFont);
 
         comboRvnUnit = new QComboBox(headerWidget);
@@ -754,6 +752,17 @@ void RavenGUI::createToolBars()
         priceLayout->addWidget(labelCurrentMarket, 0, Qt::AlignVCenter | Qt::AlignLeft);
         priceLayout->addWidget(labelCurrentPrice, 0,  Qt::AlignVCenter | Qt::AlignLeft);
         priceLayout->addWidget(comboRvnUnit, 0 , Qt::AlignBottom| Qt::AlignLeft);
+
+        // What the terms of the source ask for: its name with a link, legible, next to the price
+        QFont priceSourceFont = currentMarketFont;
+        priceSourceFont.setPixelSize(14);
+        labelPriceSource->setFont(priceSourceFont);
+        labelPriceSource->setContentsMargins(15,0,0,0);
+        labelPriceSource->setText(QString("<a style=\"color: %1\" href=\"%2\">%3</a>").arg(COLOR_LABELS.name(), priceFeed->source().attributionUrl(), priceFeed->source().attributionText()));
+        labelPriceSource->setTextFormat(Qt::RichText);
+        labelPriceSource->setTextInteractionFlags(Qt::TextBrowserInteraction);
+        labelPriceSource->setOpenExternalLinks(true);
+        priceLayout->addWidget(labelPriceSource, 0, Qt::AlignVCenter | Qt::AlignLeft);
         priceLayout->addStretch();
         priceLayout->addWidget(labelVersionUpdate, 0 , Qt::AlignVCenter | Qt::AlignRight);
 
@@ -776,61 +785,14 @@ void RavenGUI::createToolBars()
         containerWidget->setLayout(layout);
         setCentralWidget(containerWidget);
 
-        // Network request code for the header widget
-        QObject::connect(networkManager, &QNetworkAccessManager::finished,
-                         this, [=](QNetworkReply *reply) {
-                    reply->deleteLater();
-                    if (reply->error()) {
-                        labelCurrentPrice->setText("");
-                        qDebug() << reply->errorString();
-                        return;
-                    }
-                    // Get the data from the network request
-                    QString answer = reply->readAll();
-
-                    // Create regex expression to find the value with 8 decimals
-                    QRegExp rx("\\d*.\\d\\d\\d\\d\\d\\d\\d\\d");
-                    rx.indexIn(answer);
-
-                    // List the found values
-                    QStringList list = rx.capturedTexts();
-
-                    QString currentPriceStyleSheet = ".QLabel{color: %1;}";
-                    // Evaluate the current and next numbers and assign a color (green for positive, red for negative)
-                    bool ok;
-                    if (!list.isEmpty()) {
-                        double next = list.first().toDouble(&ok) * this->currentPriceDisplay->Scalar;
-                        if (!ok) {
-                            labelCurrentPrice->setStyleSheet(currentPriceStyleSheet.arg(COLOR_LABELS.name()));
-                            labelCurrentPrice->setText("");
-                        } else {
-                            double current = labelCurrentPrice->text().toDouble(&ok);
-                            if (!ok) {
-                                current = 0.00000000;
-                            } else {
-                                if (next < current && !this->unitChanged)
-                                    labelCurrentPrice->setStyleSheet(currentPriceStyleSheet.arg(COLOR_NEGATIVE.name()));
-                                else if (next > current && !this->unitChanged)
-                                    labelCurrentPrice->setStyleSheet(currentPriceStyleSheet.arg(COLOR_POSITIVE.name()));
-                                else
-                                    labelCurrentPrice->setStyleSheet(currentPriceStyleSheet.arg(COLOR_LABELS.name()));
-                            }
-                            this->unitChanged = false;
-                            labelCurrentPrice->setText(QString("%1").arg(QString().setNum(next, 'f', this->currentPriceDisplay->Decimals)));
-                            labelCurrentPrice->setToolTip(tr("Brought to you by %1").arg(PRICE_HOST));
-                        }
-                    }
-                }
-        );
-
         connect(quitAction, SIGNAL(triggered()), qApp, SLOT(quit()));
 
 
         // Signal change of displayed price units, must get new conversion ratio
         connect(comboRvnUnit, SIGNAL(activated(int)), this, SLOT(currencySelectionChanged(int)));
-        // Create the timer
-        connect(pricingTimer, SIGNAL(timeout()), this, SLOT(getPriceInfo()));
-        setPriceShown(settings.value("fFetchPrice", true).toBool());
+        connect(priceFeed, SIGNAL(pricesChanged(QMap<QString,double>)), this, SLOT(setPrices(QMap<QString,double>)));
+        setPrices(QMap<QString, double>());
+        setPriceShown(settings.value("fFetchPrice", false).toBool());
         /** RVN END */
 
         // Get the latest Ravencoin release and let the user know if they are using the latest version
@@ -905,6 +867,7 @@ void RavenGUI::createToolBars()
                                labelVersionUpdate->setToolTip(QString::fromStdString(strprintf("Currently running: %s\nLatest version: %s", FormatFullVersion(),
                                                                                                latestVersion)));
                                labelVersionUpdate->show();
+                               updateHeader();
 
                                // Only display the message on startup to the user around 1/2 of the time
                                if (GetRandInt(2) == 1) {
@@ -921,6 +884,7 @@ void RavenGUI::createToolBars()
                                }
                            } else {
                                labelVersionUpdate->hide();
+                               updateHeader();
                            }
                        }
                     }
@@ -1917,21 +1881,49 @@ void RavenGUI::onCurrencyChange(int newIndex)
     //Update the main GUI box in case this was changed from the settings screen
     //This will fire the event again, but the options model prevents the infinite loop
     this->comboRvnUnit->setCurrentIndex(newIndex);
-    this->getPriceInfo();
+    setPrices(prices);
 }
 
 void RavenGUI::setPriceShown(bool fShown)
 {
-    labelCurrentMarket->setVisible(fShown);
-    labelCurrentPrice->setVisible(fShown);
-    comboRvnUnit->setVisible(fShown);
-    if (fShown) {
-        pricingTimer->start(10000);
-        getPriceInfo();
-    } else {
-        pricingTimer->stop();
+    if (fShown)
+        priceFeed->start();
+    else
+        priceFeed->stop();
+}
+
+void RavenGUI::setPrices(const QMap<QString, double>& _prices)
+{
+    prices = _prices;
+
+    // Nothing is shown while there is no price
+    const bool fPrice = prices.contains(currentPriceDisplay->Ticker);
+    labelCurrentMarket->setVisible(fPrice);
+    labelCurrentPrice->setVisible(fPrice);
+    labelPriceSource->setVisible(fPrice);
+    comboRvnUnit->setVisible(fPrice || !prices.isEmpty());
+    updateHeader();
+    if (!fPrice) {
         labelCurrentPrice->clear();
+        return;
     }
+
+    const double next = prices[currentPriceDisplay->Ticker] * currentPriceDisplay->Scalar;
+    bool ok;
+    const double current = labelCurrentPrice->text().toDouble(&ok);
+    QColor color = COLOR_LABELS;
+    const QString text = QString::number(next, 'f', currentPriceDisplay->Decimals);
+    if (ok && !unitChanged && text != labelCurrentPrice->text())
+        color = next < current ? COLOR_NEGATIVE : COLOR_POSITIVE;
+    unitChanged = false;
+    labelCurrentPrice->setStyleSheet(QString(".QLabel{color: %1;}").arg(color.name()));
+    labelCurrentPrice->setText(text);
+}
+
+void RavenGUI::updateHeader()
+{
+    // Without a price and a new version the bar would be empty
+    headerWidget->setVisible(!prices.isEmpty() || !labelVersionUpdate->isHidden());
 }
 
 void RavenGUI::setUpdatesChecked(bool fChecked)
@@ -1940,15 +1932,7 @@ void RavenGUI::setUpdatesChecked(bool fChecked)
         getLatestVersion();
     else
         labelVersionUpdate->hide();
-}
-
-void RavenGUI::getPriceInfo()
-{
-    // The timer is stopped while the price isn't wanted
-    if (!pricingTimer->isActive())
-        return;
-    request->setUrl(QUrl(QString("https://" PRICE_HOST "/api/v1/ticker/price?symbol=%1").arg(this->currentPriceDisplay->Ticker)));
-    networkManager->get(*request);
+    updateHeader();
 }
 
 #ifdef ENABLE_WALLET
