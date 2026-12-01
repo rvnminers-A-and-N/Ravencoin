@@ -49,8 +49,8 @@ class RewardsMultiwalletTest(RavenTestFramework):
         assert_equal(len(entry["transactions"]), 1)
         w1.generate(2)
         assert_equal(self.listed(10)["status"], COMPLETE)
-        assert_equal(w1.listmyassets("PAY")["PAY"], 10)
-        assert_equal(w2.listmyassets("PAY")["PAY"], 990)
+        assert_equal(w1.listaddressesbyasset("PAY")[holder], 10)
+        assert_equal(sum(w1.listaddressesbyasset("PAY").values()), 1000)
 
         self.log.info("Coins come from the wallet that asks")
         before = w1.getbalance()

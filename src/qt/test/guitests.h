@@ -21,6 +21,13 @@ private Q_SLOTS:
     void webSitesTest();
     void priceSourceTest();
     void priceFeedTest();
+    void priceKeyTest();
+    void priceStatusTest();
+    void priceOptionsTest();
+    void selectionTest();
+    void receivedTest();
+    void reissueTest();
+    void restrictedPageTest();
     void confirmationsTest();
     void assetFeeTest();
     void sourceAddressTest();

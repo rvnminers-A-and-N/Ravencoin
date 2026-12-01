@@ -631,6 +631,10 @@ void RewardsTests::distributionsTest()
     QString text = test.label("distributionText")->text();
     QVERIFY(text.contains("Under way"));
     QVERIFY(text.contains("2 sent, 1 in a block, 3 in all"));
+    QVERIFY(!text.contains("Paid by the wallet"));
+    test.backend.distributionList[0].wallet = "second.dat";
+    test.backend.changed();
+    QVERIFY(test.label("distributionText")->text().contains("Paid by the wallet second.dat"));
     test.button("buttonCopyTransactions")->click();
     QCOMPARE(QApplication::clipboard()->text().split("\n").size(), 2);
 
