@@ -5,6 +5,9 @@
 
 #include "guiutil.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "ravenaddressvalidator.h"
 #include "ravenunits.h"
 #include "qvalidatedlineedit.h"
@@ -88,6 +91,30 @@ extern double NSAppKitVersionNumber;
 #include "platformstyle.h"
 
 namespace GUIUtil {
+
+double contrast(const QColor& a, const QColor& b)
+{
+    auto part = [](double c) { return c <= 0.03928 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    auto luminance = [&part](const QColor& color) { return 0.2126 * part(color.redF()) + 0.7152 * part(color.greenF()) + 0.0722 * part(color.blueF()); };
+    const double la = luminance(a), lb = luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+QPalette readableSelection(const QPalette& palette)
+{
+    QPalette result = palette;
+    for (QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
+        const QColor text = palette.color(group, QPalette::HighlightedText);
+        QColor color = palette.color(group, QPalette::Highlight);
+        // The same hue, darker below light text and lighter below dark text
+        const bool fDarker = contrast(text, Qt::black) > contrast(text, Qt::white);
+        for (int i = 0; i < 100 && contrast(text, color) < 4.5; i++)
+            color.setHsl(color.hslHue(), color.hslSaturation(), qBound(0, color.lightness() + (fDarker ? -3 : 3), 255));
+        result.setColor(group, QPalette::Highlight, color);
+    }
+    return result;
+}
+
 
 QFont getSubLabelFont()
 {

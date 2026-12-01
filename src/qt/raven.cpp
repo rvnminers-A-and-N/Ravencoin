@@ -745,6 +745,10 @@ int main(int argc, char *argv[])
         darkModeEnabled = true;
     } else {
         app.setStyle("");
+#ifndef Q_OS_MAC
+        // macOS has colours of its own
+        app.setPalette(GUIUtil::readableSelection(QApplication::palette()));
+#endif
     }
 
     // Subscribe to global signals from core

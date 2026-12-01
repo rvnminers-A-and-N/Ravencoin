@@ -14,6 +14,8 @@
 #include <QMessageBox>
 #include <QObject>
 #include <QProgressBar>
+#include <QColor>
+#include <QPalette>
 #include <QString>
 #include <QTableView>
 #include <QLabel>
@@ -35,6 +37,12 @@ QT_END_NAMESPACE
  */
 namespace GUIUtil
 {
+    /** The contrast of two colours after WCAG 2, 1 to 21. Text needs at least 4.5. */
+    double contrast(const QColor& a, const QColor& b);
+
+    /** The palette with a colour of the selection on which its text can be read */
+    QPalette readableSelection(const QPalette& palette);
+
     // Get the font for the sub labels
     QFont getSubLabelFont();
     QFont getSubLabelFontBolded();
