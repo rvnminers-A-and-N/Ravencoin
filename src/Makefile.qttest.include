@@ -14,6 +14,7 @@ TEST_QT_MOC_CPP = \
 if ENABLE_WALLET
 TEST_QT_MOC_CPP += \
   qt/test/moc_messagingtests.cpp \
+  qt/test/moc_votingtests.cpp \
   qt/test/moc_paymentservertests.cpp \
   qt/test/moc_wallettests.cpp
 endif
@@ -21,6 +22,7 @@ endif
 TEST_QT_H = \
   qt/test/compattests.h \
   qt/test/messagingtests.h \
+  qt/test/votingtests.h \
   qt/test/rpcnestedtests.h \
   qt/test/uritests.h \
   qt/test/paymentrequestdata.h \
@@ -47,6 +49,7 @@ qt_test_test_raven_qt_SOURCES = \
 if ENABLE_WALLET
 qt_test_test_raven_qt_SOURCES += \
   qt/test/messagingtests.cpp \
+  qt/test/votingtests.cpp \
   qt/test/paymentservertests.cpp \
   qt/test/wallettests.cpp \
   wallet/test/wallet_test_fixture.cpp
