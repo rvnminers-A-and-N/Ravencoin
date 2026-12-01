@@ -281,6 +281,9 @@ private Q_SLOTS:
 
     /** Switch to the messages and channels page */
     void gotoMessagingPage();
+
+    /** Switch to the page of asset holder votes */
+    void gotoVotingPage();
     /** RVN END */
 
 #endif // ENABLE_WALLET

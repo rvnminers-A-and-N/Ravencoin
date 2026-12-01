@@ -160,6 +160,10 @@ QT_MOC_CPP = \
   qt/moc_messagetablemodel.cpp \
   qt/moc_channeltablemodel.cpp \
   qt/moc_messagingpage.cpp \
+  qt/moc_votingbackend.cpp \
+  qt/moc_corevotingbackend.cpp \
+  qt/moc_voteproposalmodel.cpp \
+  qt/moc_votingpage.cpp \
   qt/moc_myrestrictedassettablemodel.cpp \
   qt/moc_peertablemodel.cpp \
   qt/moc_paymentserver.cpp \
@@ -248,6 +252,10 @@ RAVEN_QT_H = \
   qt/messagetablemodel.h \
   qt/channeltablemodel.h \
   qt/messagingpage.h \
+  qt/votingbackend.h \
+  qt/corevotingbackend.h \
+  qt/voteproposalmodel.h \
+  qt/votingpage.h \
   qt/myrestrictedassettablemodel.h \
   qt/myrestrictedassetrecord.h \
   qt/networkstyle.h \
@@ -352,6 +360,8 @@ RES_ICONS = \
   qt/res/icons/remove.png \
   qt/res/icons/messaging.png \
   qt/res/icons/messaging_selected.png \
+  qt/res/icons/voting.png \
+  qt/res/icons/voting_selected.png \
   qt/res/icons/restricted_asset.png \
   qt/res/icons/restricted_asset_selected.png \
   qt/res/icons/send.png \
@@ -452,6 +462,9 @@ RAVEN_QT_WALLET_CPP = \
   qt/messagetablemodel.cpp \
   qt/channeltablemodel.cpp \
   qt/messagingpage.cpp \
+  qt/corevotingbackend.cpp \
+  qt/voteproposalmodel.cpp \
+  qt/votingpage.cpp \
   qt/myrestrictedassettablemodel.cpp \
   qt/myrestrictedassetrecord.cpp \
   qt/paymentrequestplus.cpp \

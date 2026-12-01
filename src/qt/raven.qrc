@@ -78,6 +78,8 @@
 	<file alias="restricted_asset_selected">res/icons/restricted_asset_selected.png</file>
         <file alias="messaging">res/icons/messaging.png</file>
         <file alias="messaging_selected">res/icons/messaging_selected.png</file>
+        <file alias="voting">res/icons/voting.png</file>
+        <file alias="voting_selected">res/icons/voting_selected.png</file>
     </qresource>
     <qresource prefix="/movies">
         <file alias="spinner-000">res/movies/spinner-000.png</file>
