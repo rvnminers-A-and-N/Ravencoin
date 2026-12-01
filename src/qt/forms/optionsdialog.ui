@@ -503,7 +503,7 @@
              <string>Show the market price at the top of the window. It is hidden while there is none.</string>
             </property>
             <property name="text">
-             <string>Show the market &amp;price, from %1 (at the start, then every 10 minutes)</string>
+             <string>S&amp;how the market price, from %1 (at the start, then every 10 minutes)</string>
             </property>
            </widget>
           </item>
