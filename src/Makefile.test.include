@@ -24,7 +24,8 @@ JSON_TEST_FILES = \
   test/data/assets_v2_vectors.json \
   test/data/mineable_valid.json \
   test/data/mineable_invalid.json \
-  test/data/mineable_coinbase.json
+  test/data/mineable_coinbase.json \
+  test/data/psbt_vectors.json
 
 RAW_TEST_FILES =
 
