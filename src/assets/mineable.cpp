@@ -288,6 +288,15 @@ std::string MineableFundToken(const std::string& strName)
     return strName.substr(1) + OWNER_TAG;
 }
 
+std::string MineableRegistrationAddress(const CTransaction& tx, const std::string& strName)
+{
+    CScript base;
+    CTxDestination dest;
+    FindOwnerOutput(tx, MineableFundToken(strName), base);
+    ExtractDestination(base, dest);
+    return EncodeDestination(dest);
+}
+
 std::vector<std::string> MineableRequiredTokens(const std::string& strName)
 {
     // Issue #1120, requirement 2: the root's ownership token, and for a sub-asset that token as well

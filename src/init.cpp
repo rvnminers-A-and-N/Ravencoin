@@ -1716,9 +1716,16 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     break;
                 }
 
-                // assets_v2: the last write of the chain state and the asset databases was interrupted. They may belong
-                // to different blocks, and counters can't be applied twice: rebuild both.
-                if (passetsdb->HasFlushMarker()) {
+                // assets_v2: the last write of the chain state and the asset databases was interrupted. Within the chain
+                // state: the asset databases are still those of the old tip, ReplayBlocks does both. Before it: nothing
+                // was written. After it, they may belong to different blocks, and counters can't be applied twice: rebuild.
+                uint256 hashFlush;
+                const bool fFlushMarker = passetsdb->ReadFlushMarker(hashFlush);
+                const std::vector<uint256> vFlushHeads = pcoinsdbview->GetHeadBlocks();
+                if (fFlushMarker && vFlushHeads.empty() && pcoinsdbview->GetBestBlock() != hashFlush) {
+                    LogPrintf("The last write of the chain state didn't start\n");
+                    passetsdb->EraseFlushMarker();
+                } else if (fFlushMarker && (vFlushHeads.size() != 2 || vFlushHeads[0] != hashFlush)) {
                     LogPrintf("The asset databases were not written completely, rebuilding chainstate\n");
                     fRetryWithChainStateRebuild = !fHavePruned;
                     strLoadError = _("The asset databases were not written completely");

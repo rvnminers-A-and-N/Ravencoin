@@ -281,6 +281,9 @@ bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& in
 bool CheckCoinbaseMineableOutputs(const CTransaction& coinbase, int nHeight, bool fActive,
                                   const CMineableRegistry& registry, std::string& strError);
 
+/** The address that a (valid) registration records for its asset: where the fund token goes in the transaction */
+std::string MineableRegistrationAddress(const CTransaction& tx, const std::string& strName);
+
 /** Is this a transfer of a mineable ("&") asset? */
 bool IsMineableTransferScript(const CScript& script, bool fAssetsV2);
 

@@ -5264,11 +5264,29 @@ static bool RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& inputs,
     }
 
     const int nAssetsV2Height = GetAssetsV2Height(pindex->pprev);
-    for (const CTransactionRef& tx : block.vtx) {
+    // The coins that the block spent may be gone already, so what they held comes from the undo data
+    CBlockUndo blockUndo;
+    if (assetsCache && (!UndoReadFromDisk(blockUndo, pindex->GetUndoPos(), pindex->pprev->GetBlockHash()) || blockUndo.vtxundo.size() + 1 != block.vtx.size()))
+        return error("ReplayBlock(): no undo data at %d, hash=%s", pindex->nHeight, pindex->GetBlockHash().ToString());
+    for (size_t i = 0; i < block.vtx.size(); i++) {
+        const CTransactionRef& tx = block.vtx[i];
         if (!tx->IsCoinBase()) {
-            for (const CTxIn &txin : tx->vin) {
-                inputs.SpendCoin(txin.prevout, nullptr, assetsCache, nAssetsV2Height);
+            for (size_t j = 0; j < tx->vin.size(); j++) {
+                const COutPoint& prevout = tx->vin[j].prevout;
+                inputs.SpendCoin(prevout);
+                if (assetsCache) {
+                    if (blockUndo.vtxundo[i - 1].vprevout.size() != tx->vin.size())
+                        return error("ReplayBlock(): undo data inconsistent at %d", pindex->nHeight);
+                    const Coin& coin = blockUndo.vtxundo[i - 1].vprevout[j];
+                    if (!assetsCache->TrySpendCoin(prevout, coin.out, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height)))
+                        return error("ReplayBlock(): failed to spend the asset of %s", prevout.ToString());
+                }
             }
+            // As in ConnectBlock
+            CMineableAsset mineable;
+            if (assetsCache && nAssetsV2Height >= 0 && MineableRegistrationFromTx(*tx, mineable) && !mineable.strName.empty() &&
+                !assetsCache->AddNewAsset(mineable.ToNewAsset(), MineableRegistrationAddress(*tx, mineable.strName), pindex->nHeight, pindex->GetBlockHash()))
+                return error("ReplayBlock(): failed to add %s", mineable.strName);
         }
         // Pass check = true as every addition may be an overwrite.
         AddCoins(inputs, *tx, pindex->nHeight, pindex->GetBlockHash(), true, assetsCache, nullptr, nAssetsV2Height);
@@ -5291,6 +5309,10 @@ bool ReplayBlocks(const CChainParams& params, CCoinsView* view)
     uiInterface.ShowProgress(_("Replaying blocks..."), 0, false);
     LogPrintf("Replaying blocks\n");
 
+    // assets_v2: the marker says that the asset databases are those of the old tip, so they are replayed too. (Before the
+    // activation there is no marker, and the replay is the one of v4.8.0: coins only.)
+    const bool fReplayAssets = passetsdb && passetsdb->HasFlushMarker();
+
     const CBlockIndex* pindexOld = nullptr;  // Old tip during the interrupted flush.
     const CBlockIndex* pindexNew;            // New tip during the interrupted flush.
     const CBlockIndex* pindexFork = nullptr; // Latest block common to both the old and the new tip.
@@ -5309,6 +5331,10 @@ bool ReplayBlocks(const CChainParams& params, CCoinsView* view)
         assert(pindexFork != nullptr);
     }
 
+    // The older asset rules look at the tip
+    if (fReplayAssets)
+        chainActive.SetTip(const_cast<CBlockIndex*>(pindexNew));
+
     // Rollback along the old branch.
     while (pindexOld != pindexFork) {
         if (pindexOld->nHeight > 0) { // Never disconnect the genesis block.
@@ -5319,6 +5345,8 @@ bool ReplayBlocks(const CChainParams& params, CCoinsView* view)
             LogPrintf("Rolling back %s (%i)\n", pindexOld->GetBlockHash().ToString(), pindexOld->nHeight);
             DisconnectResult res = DisconnectBlock(block, pindexOld, cache, &assetsCache);
             if (res == DISCONNECT_FAILED) {
+                if (fReplayAssets)
+                    chainActive.SetTip(nullptr);
                 return error("RollbackBlock(): DisconnectBlock failed at %d, hash=%s", pindexOld->nHeight, pindexOld->GetBlockHash().ToString());
             }
             // If DISCONNECT_UNCLEAN is returned, it means a non-existing UTXO was deleted, or an existing UTXO was
@@ -5334,12 +5362,23 @@ bool ReplayBlocks(const CChainParams& params, CCoinsView* view)
     for (int nHeight = nForkHeight + 1; nHeight <= pindexNew->nHeight; ++nHeight) {
         const CBlockIndex* pindex = pindexNew->GetAncestor(nHeight);
         LogPrintf("Rolling forward %s (%i)\n", pindex->GetBlockHash().ToString(), nHeight);
-        if (!RollforwardBlock(pindex, cache, params)) return false;
+        if (!RollforwardBlock(pindex, cache, params, fReplayAssets ? &assetsCache : nullptr)) {
+            if (fReplayAssets)
+                chainActive.SetTip(nullptr);
+            return false;
+        }
     }
 
     cache.SetBestBlock(pindexNew->GetBlockHash());
     cache.Flush();
     assetsCache.Flush();
+    if (fReplayAssets) {
+        // In this order: if it is interrupted here, the next start finds the marker's block and rebuilds
+        const bool fWritten = currentActiveAssetCache->DumpCacheToDatabase() && passetsdb->EraseFlushMarker();
+        chainActive.SetTip(nullptr);
+        if (!fWritten)
+            return error("ReplayBlocks(): failed to write the asset databases");
+    }
     uiInterface.ShowProgress("", 100, false);
     return true;
 }

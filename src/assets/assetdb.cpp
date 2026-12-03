@@ -133,6 +133,11 @@ bool CAssetsDB::ReadAssetsV2Start(uint256& blockhash)
     return Read(ASSETS_V2_START, blockhash);
 }
 
+bool CAssetsDB::ReadFlushMarker(uint256& blockhash)
+{
+    return Read(FLUSH_MARKER, blockhash);
+}
+
 bool CAssetsDB::HasFlushMarker()
 {
     return Exists(FLUSH_MARKER);

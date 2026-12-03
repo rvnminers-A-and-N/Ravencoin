@@ -166,11 +166,15 @@ the entries that match the transactions, otherwise it stops and asks for
 
 **Interrupted writes (U-4).** From activation on, a marker in the asset
 database is set before the chain state is written and erased after the asset
-databases. If it is there at start, the chain state and the asset databases
-are rebuilt, as for a coins database ahead of the block index (v4.8.0). On a
-pruned node the user is asked for `-reindex`. This covers a stopped process;
-for a power failure it depends on the order in which the three databases reach
-the disk.
+databases. If it is there at start, what was interrupted shows in the coins
+database. Within the write of the chain state: the asset databases are still
+those of the old tip, and `ReplayBlocks` brings both to the new one (spent
+assets come from the undo data). After it: the asset databases may be written
+in part, and counters can't be applied twice, so the chain state and the asset
+databases are rebuilt, as for a coins database ahead of the block index
+(v4.8.0). On a pruned node the user is asked for `-reindex`. This covers a
+stopped process; for a power failure it depends on the order in which the three
+databases reach the disk.
 
 **Cache.** Lookups take this cache before `passets`, an issuance that is
 undone takes its changes with it, and a changed record keeps the height and

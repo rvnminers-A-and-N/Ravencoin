@@ -130,6 +130,7 @@ public:
     //! False only if there is an entry that can't be read; vUndo is empty if there is none
     bool ReadBlockRecordUndo(const uint256& blockhash, std::vector<CAssetRecordUndo>& vUndo);
     bool HasFlushMarker();
+    bool ReadFlushMarker(uint256& blockhash);
 
     // Erase from database functions
     bool EraseAssetData(const std::string& assetName);
