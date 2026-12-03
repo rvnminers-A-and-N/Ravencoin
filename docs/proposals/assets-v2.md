@@ -65,7 +65,7 @@ Every letter and every asset type on every base. What is new (S or A base, lette
 | Output | Rule |
 |---|---|
 | `c0` right after S or A, or Q or R after any base, and not exactly the form | `bad-asset-v2-envelope`, or the payload's own reason |
-| opcode at byte 25 and marker at 27 or 28 after anything else (S-5) | `bad-txns-asset-base`; `OP_RETURN` is exempt |
+| opcode at byte 25 and marker at 27 or 28 after anything else (S-5) | `bad-txns-asset-base`; `OP_RETURN` is exempt. Main net has 125 such outputs, none spendable: 101 after 25 zero bytes, 24 after scripts that start with `c0` |
 | `c0 15`, `c0 21` (N-1) | one of the two typed forms, else `bad-txns-null-data-typed`; in a coinbase `bad-txns-coinbase-contains-asset-txes` |
 | `c0 50` (V-1) | the verifier is the first push, and nothing follows it |
 | value on an asset output (S-7) | refused, on `r` and `R` too |
@@ -86,6 +86,13 @@ are coins and data without meaning, and stay that: an S-form coin from before is
 its sigops aren't counted, `SCRIPT_ASSET_P2SH_OLD_COIN`), an A-form asset is credited to the key hash of the same bytes, a
 Q or R is nothing, a typed tag tags nobody. The P2SH branch decided by shape and by the tip instead. A block with such an
 output would have split an upgraded node from the others before activation, so this changed here.
+
+### From the scan of the main net
+
+4,653,023 blocks, 2026-12-03. No output of the P2AH form, so the P2AH rule covers every coin of that form from activation
+(P-8, `fAssetAuthEarlyCoins`; the testnets aren't scanned and stay off). No output starts with `c0 15` or `c0 21`. The longest
+verifier output has 34 bytes, so no stored verifier changes its meaning (V-2). S-5: see the table above; 128 bare public keys
+have `c0` at byte 25 by chance and no marker, and aren't touched.
 
 ## How the parts meet
 
@@ -143,6 +150,9 @@ go: without them it is K only.
 disconnected by upgraded nodes. Upgrade before the end of LOCKED_IN, 30.8 days after lock-in; `getblockchaininfo` shows the
 state. Upgraded too late: start once with `-reindex`. Going back to an older release needs `-reindex` there, and it stays on
 the old chain. Disk formats change only for what uses the new forms.
+
+**Burns.** Sending asset units to 25 zero bytes or another made-up script in front of the asset data is refused from
+activation (S-5). Use the global burn address, or the burn-mint address for units that may be reminted.
 
 **Users.** Old assets keep their terms: nothing that was sold as fixed becomes changeable. Addresses that start with `r` can
 hold assets, those that start with `H` (test: `J`) are vaults opened by a token; a lost token is a lost vault. Back up the
