@@ -531,14 +531,20 @@ raven_tx_SOURCES += raven-tx-res.rc
 endif
 
 raven_tx_LDADD = \
-  $(LIBUNIVALUE) \
+  $(LIBRAVEN_SERVER) \
   $(LIBRAVEN_COMMON) \
+  $(LIBUNIVALUE) \
   $(LIBRAVEN_UTIL) \
+  $(LIBRAVEN_WALLET) \
+  $(LIBRAVEN_ZMQ) \
   $(LIBRAVEN_CONSENSUS) \
   $(LIBRAVEN_CRYPTO) \
+  $(LIBLEVELDB) \
+  $(LIBLEVELDB_SSE42) \
+  $(LIBMEMENV) \
   $(LIBSECP256K1)
 
-raven_tx_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS)
+raven_tx_LDADD += $(BOOST_LIBS) $(BDB_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS) $(EVENT_PTHREADS_LIBS) $(EVENT_LIBS) $(ZMQ_LIBS)
 #
 
 # ravenconsensus library #
