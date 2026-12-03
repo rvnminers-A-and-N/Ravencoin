@@ -688,7 +688,7 @@ BOOST_FIXTURE_TEST_SUITE(assetauth_tests, BasicTestingSetup)
         // semantics before activation (must be ACCEPTED like an old node) and
         // authorization-enforced once the deployment is active for the
         // validation context.
-        SelectParams(CBaseChainParams::MAIN);
+        SelectParams(CBaseChainParams::REGTEST); // early coins are not covered there (fAssetAuthEarlyCoins)
 
         CAssetAuthPreimage pre = MakePreimage(1, {"UNIT!"});
         CScript p2ahScript;

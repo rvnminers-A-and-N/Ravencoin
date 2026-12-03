@@ -51,7 +51,8 @@ no reindex is needed.
 (`Consensus::Params::fAssetAuthEarlyCoins`): all of them from activation on if
 the chain has no unspent output of the form, otherwise only those created after
 activation, so that old hash locks keep their meaning. Evrmore has none
-(scanned 2026-11-30: yes). Ravencoin is not scanned yet, so it is **off** here.
+(scanned 2026-11-30: yes), and neither has Ravencoin's main net (4,653,023 blocks,
+scanned 2026-12-03): **on** for both main nets. Testnets aren't scanned yet: off.
 Regtest can test both (`-assetauthearlycoins`).
 
 ### Output
@@ -271,8 +272,7 @@ is active.
 
 ## Open questions
 
-1. Scan Ravencoin's main net for outputs of the form and set
-   `fAssetAuthEarlyCoins`.
+1. Scan the testnets for outputs of the form; set `fAssetAuthEarlyCoins` there.
 2. A reserved hash type as explicit consent instead of the wallet's question
    (question 8 to Tylerlhess).
 3. Restricted assets on P2SH are lifted here with `assets_v2`, while assets on

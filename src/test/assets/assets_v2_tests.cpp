@@ -671,7 +671,16 @@ CScript RevealOf(const CAssetAuthPreimage& preimage)
 //! P2AH with the other features: what is a key
 BOOST_AUTO_TEST_CASE(vault_keys)
 {
+    // On Ravencoin's main net the rule covers coins from before too (P-8): an old coin of the form is no hash lock there
     SelectParams(CBaseChainParams::MAIN);
+    {
+        const CAssetAuthPreimage preimage(1, {"ACME#KEY"});
+        Spend spend;
+        spend.In(GetScriptForDestination(CAssetAuthID(preimage.GetHash())), RevealOf(preimage));
+        BOOST_CHECK_EQUAL(spend.Auth(11), "bad-txns-assetauth-insufficient-owner-movement");
+        BOOST_CHECK_EQUAL(spend.Auth(-1), "");
+    }
+    SelectParams(CBaseChainParams::REGTEST);
     const CAssetAuthPreimage preimage(1, {"ACME#KEY"});
     const CScript vault = GetScriptForDestination(CAssetAuthID(preimage.GetHash()));
 

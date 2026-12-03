@@ -323,7 +323,7 @@ BOOST_AUTO_TEST_CASE(what_is_p2ah)
 
 BOOST_AUTO_TEST_CASE(only_coins_created_with_the_rule_active)
 {
-    SelectParams(CBaseChainParams::MAIN);
+    SelectParams(CBaseChainParams::REGTEST); // early coins are not covered there (fAssetAuthEarlyCoins)
     const CAssetAuthPreimage preimage(1, {"ACME!"});
 
     BOOST_CHECK(!IsAssetsV2Coin(100, -1));
@@ -358,9 +358,9 @@ BOOST_AUTO_TEST_CASE(only_coins_created_with_the_rule_active)
     SelectParams(CBaseChainParams::MAIN);
     for (const std::string& network : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::REGTEST}) {
         SelectParams(network);
-        BOOST_CHECK(!GetParams().GetConsensus().fAssetAuthEarlyCoins);
+        BOOST_CHECK_EQUAL(GetParams().GetConsensus().fAssetAuthEarlyCoins, network == CBaseChainParams::MAIN); // testnet isn't scanned
     }
-    SelectParams(CBaseChainParams::MAIN);
+    SelectParams(CBaseChainParams::REGTEST);
 
     // A token in an old hash lock is a root like any other: its script protects it
     Spend spend;
