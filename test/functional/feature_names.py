@@ -154,7 +154,10 @@ class NamesTest(RavenTestFramework):
         assert_equal(n1.resolvename(alice)['record_status'], "none")
         assert alice in [x['name'] for x in n1.listnames()]
         assert alice not in [x['name'] for x in n0.listnames()]
-        assert_raises_rpc_error(-1, "-assetindex", n0.resolvename, alice)
+        # The seller's wallet knows the sale: its output to the buyer is the owner token now, read without an index
+        r = n0.resolvename(alice)
+        assert_equal(r['holder'], buyer)
+        assert_equal(r['holder_is_mine'], False)
 
         self.log.info("A seller's record that rides along with the sale is ignored")
         n1.registername("SOLD" + SUFFIX)
