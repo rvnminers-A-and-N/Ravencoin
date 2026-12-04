@@ -1308,7 +1308,7 @@ bool VoteTokenLoad()
 // Mempool
 
 bool CheckVoteTokenMempoolTx(const CTransaction& tx, const CCoinsViewCache& view, CAssetsCache* assetsCache, int nNextHeight,
-                             int nAssetsV2Height, std::set<VoteRightKey>& setHolders, std::string& strError)
+                             int nAssetsV2Height, std::set<VoteRightKey>& setHolders, std::string& strError, const VotePriorTxs* pPrior)
 {
     AssertLockHeld(cs_main);
     std::vector<Coin> spent;
@@ -1316,11 +1316,54 @@ bool CheckVoteTokenMempoolTx(const CTransaction& tx, const CCoinsViewCache& view
         spent.push_back(view.AccessCoin(in.prevout));
     CVoteBlockUndo undo;
     voteRegistry.BeginUndo();
+    // The unconfirmed ancestors first, as a block takes them (their own checks were done when they came in)
+    if (pPrior) {
+        for (const auto& prior : *pPrior) {
+            std::string strIgnored;
+            voteRegistry.ProcessTx(*prior.first, prior.second, nNextHeight, uint256(), nAssetsV2Height, undo, nullptr, strIgnored, nullptr);
+        }
+    }
     CVoteCheckContext ctx{assetsCache, &view, nAssetsV2Height};
     const bool fOk = voteRegistry.ProcessTx(tx, spent, nNextHeight, uint256(), nAssetsV2Height, undo, &ctx, strError, &setHolders);
     voteRegistry.ApplyUndo(undo);
     voteRegistry.BeginUndo();
     return fOk;
+}
+
+VotePriorTxs VoteTokenMempoolAncestors(const CTransaction& tx, const CTxMemPool& pool, CCoinsView* pbase)
+{
+    AssertLockHeld(cs_main);
+    AssertLockHeld(pool.cs);
+    std::vector<std::pair<uint64_t, CTransactionRef>> vFound;
+    std::set<uint256> setSeen;
+    std::vector<const CTransaction*> vTodo{&tx};
+    while (!vTodo.empty()) {
+        const CTransaction* ptx = vTodo.back();
+        vTodo.pop_back();
+        for (const CTxIn& in : ptx->vin) {
+            if (!setSeen.insert(in.prevout.hash).second)
+                continue;
+            auto it = pool.mapTx.find(in.prevout.hash);
+            if (it == pool.mapTx.end())
+                continue;
+            vFound.emplace_back(it->GetCountWithAncestors(), it->GetSharedTx());
+            vTodo.push_back(&it->GetTx());
+        }
+    }
+    // Fewer ancestors first is an order in which every parent comes before its children
+    std::sort(vFound.begin(), vFound.end(), [](const std::pair<uint64_t, CTransactionRef>& a, const std::pair<uint64_t, CTransactionRef>& b) {
+        return a.first != b.first ? a.first < b.first : a.second->GetHash() < b.second->GetHash();
+    });
+    VotePriorTxs vPrior;
+    CCoinsViewMemPool viewPool(pbase, pool);
+    CCoinsViewCache cache(&viewPool);
+    for (const auto& item : vFound) {
+        std::vector<Coin> spent;
+        for (const CTxIn& in : item.second->vin)
+            spent.push_back(cache.AccessCoin(in.prevout));
+        vPrior.emplace_back(item.second, std::move(spent));
+    }
+    return vPrior;
 }
 
 std::set<std::string> VoteTokensOfTx(const CTransaction& tx, const CCoinsViewCache* view, int nAssetsV2Height)

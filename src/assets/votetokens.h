@@ -324,6 +324,8 @@ std::string VoteTokenRegistrationAddress(const CTransaction& tx, const CVoteToke
  * Block validation (ConnectBlock): checks each transaction against a scratch copy of the registry's state before the
  * block. Begin once, then per transaction before its coins are spent, then End (which removes pruned coins from view).
  */
+class CTxMemPool;
+
 class CVoteBlockValidator
 {
 public:
@@ -357,8 +359,15 @@ bool VoteTokenLoad();
 bool VoteTokenRegistryAt(const CBlockIndex* pindex, CVoteRegistry& registry);
 
 /** Mempool (VP-4, VP-5): holders whose rights tx would draw from against the tip; false with a reason if invalid */
+typedef std::vector<std::pair<CTransactionRef, std::vector<Coin>>> VotePriorTxs;
 bool CheckVoteTokenMempoolTx(const CTransaction& tx, const CCoinsViewCache& view, CAssetsCache* assetsCache, int nNextHeight,
-                             int nAssetsV2Height, std::set<VoteRightKey>& setHolders, std::string& strError);
+                             int nAssetsV2Height, std::set<VoteRightKey>& setHolders, std::string& strError,
+                             const VotePriorTxs* pPrior = nullptr);
+/**
+ * The unconfirmed ancestors of tx in pool, parents first, each with the coins it spends (VP-6): a claim may draw on the
+ * credit that an unconfirmed parent gives, since a block has to take the parent first. Call with cs_main and pool.cs held.
+ */
+VotePriorTxs VoteTokenMempoolAncestors(const CTransaction& tx, const CTxMemPool& pool, CCoinsView* pbase);
 /** Names of vote tokens moved or minted by tx (inputs or outputs) */
 std::set<std::string> VoteTokensOfTx(const CTransaction& tx, const CCoinsViewCache* view, int nAssetsV2Height);
 

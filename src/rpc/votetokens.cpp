@@ -5,6 +5,7 @@
 // RPCs of the vote tokens (deployment vote_tokens), doc/vote-tokens.md section 12. Same names, arguments and results on
 // Ravencoin and Evrmore.
 
+#include <boost/algorithm/string/join.hpp>
 #include <assets/assets.h>
 #include <assets/mineable.h>
 #include <assets/votetokens.h>
@@ -409,6 +410,15 @@ UniValue getvotetokenrights(const JSONRPCRequest& request)
 
 #ifdef ENABLE_WALLET
 
+/** The address of a holder script, or its hex */
+static std::string HolderText(const CScript& holder)
+{
+    CTxDestination dest;
+    if (ExtractDestination(holder, dest))
+        return EncodeDestination(dest);
+    return HexStr(holder.begin(), holder.end());
+}
+
 static std::string CommitVoteTx(CWallet* pwallet, CMutableTransaction& mtx, CReserveKey& reservekey)
 {
     if (!pwallet->SignTransaction(mtx))
@@ -441,6 +451,45 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
     std::map<std::string, std::vector<COutput>> mapAssetCoins;
     pwallet->AvailableCoinsAll(vCoins, mapAssetCoins, true, true, true);
 
+    // Rights as a block would see them after the mempool (VP-6): unconfirmed claims have drawn on them, unconfirmed spends of
+    // snapshot coins have credited them. A claim that uses such a credit spends a coin of the crediting transaction, so a
+    // block has to take that transaction first.
+    CVoteRegistry reg = voteRegistry;
+    std::map<VoteRightKey, std::set<uint256>> mapCreditedBy;
+    std::map<VoteRightKey, uint256> mapPendingClaim;
+    {
+        LOCK(mempool.cs);
+        std::vector<std::pair<uint64_t, CTransactionRef>> vPool;
+        for (const CTxMemPoolEntry& e : mempool.mapTx)
+            vPool.emplace_back(e.GetCountWithAncestors(), e.GetSharedTx());
+        std::sort(vPool.begin(), vPool.end(), [](const std::pair<uint64_t, CTransactionRef>& a, const std::pair<uint64_t, CTransactionRef>& b) {
+            return a.first != b.first ? a.first < b.first : a.second->GetHash() < b.second->GetHash();
+        });
+        CCoinsViewMemPool viewPool(pcoinsTip, mempool);
+        CCoinsViewCache cache(&viewPool);
+        for (const auto& item : vPool) {
+            std::vector<Coin> spent;
+            for (const CTxIn& in : item.second->vin)
+                spent.push_back(cache.AccessCoin(in.prevout));
+            CVoteBlockUndo undoTx;
+            reg.BeginUndo();
+            std::string strIgnored;
+            reg.ProcessTx(*item.second, spent, nNext, uint256(), nAssetsV2Height, undoTx, nullptr, strIgnored, nullptr);
+            for (const auto& e : undoTx.vRights) {
+                if (e.strName != strVote)
+                    continue;
+                const VoteRightKey key(e.strName, e.holder);
+                const CVoteRight after = reg.GetRight(strVote, CScript(e.holder.begin(), e.holder.end()));
+                if (after.nCredited > (e.fExisted ? e.right.nCredited : 0))
+                    mapCreditedBy[key].insert(item.second->GetHash());
+            }
+        }
+        for (auto it = mempool.mapVoteClaimToHash.lower_bound(VoteRightKey(strVote, std::vector<unsigned char>()));
+             it != mempool.mapVoteClaimToHash.end() && it->first.first == strVote; ++it)
+            mapPendingClaim[it->first] = it->second;
+    }
+    std::vector<std::string> vReasons; // why holders with rights are left out
+
     // Holders of the wallet: snapshot coins (height <= S, the source) and the rights they carry
     struct HolderInfo { std::vector<COutPoint> snapshot; std::map<std::string, CAmount> amounts; CAmount nSnapshot = 0; };
     std::map<CScript, HolderInfo> holders;
@@ -467,8 +516,8 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
         }
     }
     // Holders of the wallet with credited rights only
-    for (auto it = voteRegistry.mapRights.lower_bound(VoteRightKey(strVote, std::vector<unsigned char>()));
-         it != voteRegistry.mapRights.end() && it->first.first == strVote; ++it) {
+    for (auto it = reg.mapRights.lower_bound(VoteRightKey(strVote, std::vector<unsigned char>()));
+         it != reg.mapRights.end() && it->first.first == strVote; ++it) {
         const CScript holder(it->first.second.begin(), it->first.second.end());
         if (pAddresses && !pAddresses->count(holder))
             continue;
@@ -476,20 +525,94 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
             holders[holder];
     }
 
+    // Per holder: what it can claim now and which input authorises it
+    struct HolderPlan { CAmount nAvail = 0; std::vector<COutPoint> vIn; std::vector<CTxOut> vBack; bool fNeedsCoin = false; };
+    std::map<CScript, HolderPlan> plans;
+    const bool fNextV2 = IsAssetsV2Coin(nNext, nAssetsV2Height);
+    const auto HolderOfOutput = [fNextV2](const CTxOut& out) { return VoteTokenHolder(Coin(out, 0x7FFFFFFF, false), fNextV2); };
+    for (auto& item : holders) {
+        const CScript& holder = item.first;
+        HolderInfo& h = item.second;
+        const VoteRightKey key(strVote, std::vector<unsigned char>(holder.begin(), holder.end()));
+        const std::string strHolder = HolderText(holder);
+        const CVoteRight right = reg.GetRight(strVote, holder);
+        const CVoteRight rightTip = voteRegistry.GetRight(strVote, holder);
+        const CAmount nAvailAll = VoteTokenRightsValue(right.nCredited + h.nSnapshot, r.reg.nRatioNum, r.reg.nRatioDen, r.reg.nUnits) - right.nClaimed;
+        if (nAvailAll <= 0)
+            continue;
+        auto itPending = mapPendingClaim.find(key);
+        if (itPending != mapPendingClaim.end()) {
+            vReasons.push_back(strprintf("a claim of %s for %s is waiting in the mempool (%s): one unconfirmed claim per vote and holder, claim the rest after it confirms",
+                                         strVote, strHolder, itPending->second.GetHex()));
+            continue;
+        }
+        HolderPlan plan;
+        // A coin of the holder from an unconfirmed transaction that credited it: spending it orders the claim after it
+        auto itCredit = mapCreditedBy.find(key);
+        if (itCredit != mapCreditedBy.end()) {
+            for (const COutput& out : vCoins) {
+                if (itCredit->second.count(out.tx->GetHash()) && out.tx->tx->vout[out.i].scriptPubKey == holder) {
+                    plan.vIn.push_back(COutPoint(out.tx->GetHash(), out.i));
+                    break;
+                }
+            }
+            for (auto itAsset = mapAssetCoins.begin(); plan.vIn.empty() && itAsset != mapAssetCoins.end(); ++itAsset) {
+                for (const COutput& out : itAsset->second) {
+                    const CTxOut& txout = out.tx->tx->vout[out.i];
+                    if (!itCredit->second.count(out.tx->GetHash()) || HolderOfOutput(txout) != holder)
+                        continue;
+                    std::string strName;
+                    CAmount nAmount = 0;
+                    if (!GetAssetInfoFromScript(txout.scriptPubKey, strName, nAmount, fNextV2) || strName.find('^') != std::string::npos)
+                        continue;
+                    plan.vIn.push_back(COutPoint(out.tx->GetHash(), out.i));
+                    CScript back = holder;
+                    CAssetTransfer(strName, nAmount).ConstructTransaction(back);
+                    plan.vBack.push_back(CTxOut(0, back));
+                    break;
+                }
+            }
+        }
+        const bool fPendingCredit = right.nCredited > rightTip.nCredited;
+        if (fPendingCredit && plan.vIn.empty()) {
+            // Without such a coin only the confirmed credit counts
+            plan.nAvail = VoteTokenRightsValue(rightTip.nCredited + h.nSnapshot, r.reg.nRatioNum, r.reg.nRatioDen, r.reg.nUnits) - right.nClaimed;
+            if (plan.nAvail <= 0) {
+                vReasons.push_back(strprintf("the rights of %s come from unconfirmed transactions that left it no coin to sign with: claim after they confirm", strHolder));
+                continue;
+            }
+        } else {
+            plan.nAvail = nAvailAll;
+        }
+        for (const COutPoint& o : h.snapshot)
+            plan.vIn.push_back(o);
+        if (!h.snapshot.empty()) {
+            for (const auto& a : h.amounts) {
+                CScript back = holder;
+                CAssetTransfer(a.first, a.second).ConstructTransaction(back);
+                plan.vBack.push_back(CTxOut(0, back));
+            }
+        }
+        if (plan.vIn.empty()) {
+            // Credited rights only: any coin of the holder authorises the claim
+            for (const COutput& out : vCoins) {
+                if (out.tx->tx->vout[out.i].scriptPubKey == holder) {
+                    plan.vIn.push_back(COutPoint(out.tx->GetHash(), out.i));
+                    break;
+                }
+            }
+            plan.fNeedsCoin = plan.vIn.empty();
+        }
+        plans[holder] = plan;
+    }
+
     // Holders with credited rights but no coin to sign with get one first, in a transaction of their own (as phase 1 does
     // for ballots); the claim then spends that unconfirmed coin
     {
         std::vector<CRecipient> vFund;
-        for (const auto& item : holders) {
-            const CVoteRight right = voteRegistry.GetRight(strVote, item.first);
-            if (!item.second.snapshot.empty() || VoteTokenRightsValue(right.nCredited, r.reg.nRatioNum, r.reg.nRatioDen, r.reg.nUnits) - right.nClaimed <= 0)
-                continue;
-            bool fCoin = false;
-            for (const COutput& out : vCoins)
-                fCoin = fCoin || out.tx->tx->vout[out.i].scriptPubKey == item.first;
-            if (!fCoin)
+        for (const auto& item : plans)
+            if (item.second.fNeedsCoin)
                 vFund.push_back({item.first, VOTE_TOKEN_SIGNING_COIN, false});
-        }
         if (!vFund.empty()) {
             CWalletTx wtxFund;
             CReserveKey keyFund(pwallet);
@@ -502,9 +625,13 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
             CValidationState stateFund;
             if (!pwallet->CommitTransaction(wtxFund, keyFund, g_connman.get(), stateFund))
                 throw JSONRPCError(RPC_WALLET_ERROR, strprintf("The payment to the signing holders was rejected: %s", stateFund.GetRejectReason()));
-            vCoins.clear();
-            std::map<std::string, std::vector<COutput>> mapUnused;
-            pwallet->AvailableCoinsAll(vCoins, mapUnused, true, false, true);
+            for (size_t n = 0; n < wtxFund.tx->vout.size(); n++) {
+                auto itPlan = plans.find(wtxFund.tx->vout[n].scriptPubKey);
+                if (itPlan != plans.end() && itPlan->second.fNeedsCoin) {
+                    itPlan->second.vIn.push_back(COutPoint(wtxFund.GetHash(), n));
+                    itPlan->second.fNeedsCoin = false;
+                }
+            }
         }
     }
 
@@ -512,41 +639,27 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
     std::set<COutPoint> setUsed;
     CAmount nMintable = 0;
     std::vector<CTxOut> vOutputs;
-    for (auto& item : holders) {
-        const CScript& holder = item.first;
-        HolderInfo& h = item.second;
-        const CVoteRight right = voteRegistry.GetRight(strVote, holder);
-        const CAmount nAvail = VoteTokenRightsValue(right.nCredited + h.nSnapshot, r.reg.nRatioNum, r.reg.nRatioDen, r.reg.nUnits) - right.nClaimed;
-        if (nAvail <= 0)
+    for (auto& item : plans) {
+        HolderPlan& plan = item.second;
+        if (plan.vIn.empty())
             continue;
-        if (h.snapshot.empty()) {
-            // Credited rights only: any coin of the holder authorises the claim
-            for (const COutput& out : vCoins) {
-                if (out.tx->tx->vout[out.i].scriptPubKey == holder) {
-                    h.snapshot.push_back(COutPoint(out.tx->GetHash(), out.i));
-                    break;
-                }
-            }
-            if (h.snapshot.empty())
-                continue; // the holder has no coin to sign with: pay it a coin first
-        } else {
-            for (const auto& a : h.amounts) {
-                CScript back = holder;
-                CAssetTransfer(a.first, a.second).ConstructTransaction(back);
-                vOutputs.push_back(CTxOut(0, back));
-            }
-        }
-        for (const COutPoint& o : h.snapshot)
+        for (const COutPoint& o : plan.vIn)
             if (setUsed.insert(o).second)
                 mtx.vin.push_back(CTxIn(o));
+        for (const CTxOut& out : plan.vBack)
+            vOutputs.push_back(out);
+        CAmount nAvail = plan.nAvail;
         nMintable += nAvail;
     }
 
     CAmount nMint = fMintAll ? nMintable : std::min(nMintWanted, nMintable);
     if (!fMintAll && nMintWanted > nMintable && nHeldToUse == 0)
         throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("The wallet's holders can claim %s", FormatMoney(nMintable)));
-    if (nMint <= 0 && nHeldToUse <= 0)
-        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "Nothing to claim: no rights of the wallet's holders in this vote");
+    if (nMint <= 0 && nHeldToUse <= 0) {
+        if (!vReasons.empty())
+            throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "Nothing to claim now: " + boost::algorithm::join(vReasons, "; "));
+        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "Nothing to claim: no rights of the wallet's holders in this vote, or all claimed (also by unconfirmed claims)");
+    }
     if (nMint <= 0) {
         // Nothing minted: only the held tokens move; the snapshot coins stay where they are
         mtx.vin.clear();

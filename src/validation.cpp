@@ -709,11 +709,17 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             setVoteNames = VoteTokensOfTx(tx, &view, nAssetsV2Height);
             if (fVoteReg || !setVoteNames.empty()) {
                 std::string strVoteError;
-                if (!CheckVoteTokenMempoolTx(tx, view, GetCurrentAssetCache(), chainActive.Height() + 1, nAssetsV2Height, setVoteHolders, strVoteError))
+                VotePriorTxs vVotePrior;
+                {
+                    LOCK(pool.cs);
+                    // Before the check: with the waiting registration among its ancestors it would say bad-vote-already-exists
+                    if (fVoteReg && pool.mapAssetToHash.count(voteReg.strName))
+                        return state.DoS(0, false, REJECT_DUPLICATE, "vote-registration-already-in-mempool");
+                    vVotePrior = VoteTokenMempoolAncestors(tx, pool, pcoinsTip);
+                }
+                if (!CheckVoteTokenMempoolTx(tx, view, GetCurrentAssetCache(), chainActive.Height() + 1, nAssetsV2Height, setVoteHolders, strVoteError, &vVotePrior))
                     return state.DoS(0, false, REJECT_INVALID, strVoteError == "bad-vote-expired" ? "vote-token-expired" : strVoteError);
                 LOCK(pool.cs);
-                if (fVoteReg && pool.mapAssetToHash.count(voteReg.strName))
-                    return state.DoS(0, false, REJECT_DUPLICATE, "vote-registration-already-in-mempool");
                 if (fVoteReg && !voteReg.IsNull()) {
                     // The cap of open votes per source counts unconfirmed registrations too, so a block can take them all
                     int nOpen = voteRegistry.OpenVotesOnSource(voteReg.strSource, chainActive.Height() + 1) + 1;
@@ -6418,7 +6424,8 @@ void RecheckVoteTokenMempool()
         CCoinsViewCache view(&viewMempool);
         std::set<VoteRightKey> setHolders;
         std::string strError;
-        if (!CheckVoteTokenMempoolTx(it->GetTx(), view, passets, chainActive.Height() + 1, nAssetsV2Height, setHolders, strError)) {
+        const VotePriorTxs vPrior = VoteTokenMempoolAncestors(it->GetTx(), mempool, pcoinsTip);
+        if (!CheckVoteTokenMempoolTx(it->GetTx(), view, passets, chainActive.Height() + 1, nAssetsV2Height, setHolders, strError, &vPrior)) {
             LogPrint(BCLog::MEMPOOL, "%s: removing %s: %s\n", __func__, item.first.GetHex(), strError);
             vRemove.push_back(item.first);
         }
