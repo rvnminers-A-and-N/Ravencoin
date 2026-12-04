@@ -983,6 +983,7 @@ public:
     void LoadPQKey(const uint256& program, const CPQKeyMetadata& meta);
     bool HavePQProgram(const uint256& program) const override;
     bool SignPQ(const uint256& program, const uint256& msg, std::vector<std::vector<unsigned char> >& stackOut) const override;
+    bool PQSignsWithBackupLeaf() const override;
     //! The HD seed bytes PQ keys derive from (fails when the wallet is locked or not HD)
     bool GetPQWalletSeed(std::vector<unsigned char, secure_allocator<unsigned char> >& seedOut, std::string& error) const;
     //! Derive and store PQ outputs up to index nUpTo (exclusive); returns the number added

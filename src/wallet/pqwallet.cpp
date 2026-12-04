@@ -226,7 +226,7 @@ bool CWallet::SignPQ(const uint256& program, const uint256& msg, std::vector<std
     if (context.empty())
         return false;
     // -pqsignscheme=slhdsa spends through the backup leaf (normally only if ML-DSA is ever broken)
-    const bool fBackup = gArgs.GetArg("-pqsignscheme", "mldsa44") == "slhdsa";
+    const bool fBackup = PQSignsWithBackupLeaf();
 
     PQLeafKeys keys;
     if (!DeriveLeafKeys(seed, meta.nIndex, !fBackup, fBackup, keys, error)) {
@@ -262,4 +262,9 @@ bool CWallet::SignPQ(const uint256& program, const uint256& msg, std::vector<std
     stackOut.push_back(pub);
     stackOut.push_back(control);
     return true;
+}
+
+bool CWallet::PQSignsWithBackupLeaf() const
+{
+    return gArgs.GetArg("-pqsignscheme", "mldsa44") == "slhdsa";
 }

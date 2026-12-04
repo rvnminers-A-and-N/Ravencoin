@@ -50,6 +50,8 @@ public:
     virtual bool HavePQProgram(const uint256& program) const { return false; }
     //! pq_v2: sign the 32-byte message for the program; stackOut = [signature, public key, control]
     virtual bool SignPQ(const uint256& program, const uint256& msg, std::vector<std::vector<unsigned char> >& stackOut) const { return false; }
+    //! pq_v2: whether SignPQ spends through the SLH-DSA backup leaf (fee estimates use its sizes then)
+    virtual bool PQSignsWithBackupLeaf() const { return false; }
 };
 
 typedef std::map<CKeyID, CKey> KeyMap;

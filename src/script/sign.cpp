@@ -530,13 +530,14 @@ bool DummySignatureCreator::CreateSig(std::vector<unsigned char>& vchSig, const 
 
 bool DummySignatureCreator::CreatePQWitness(const uint256& program, const CScript& scriptCode, std::vector<valtype>& stackOut) const
 {
-    // Sizes of an ML-DSA-44 spend of a two-leaf output, the wallet's default
+    // Sizes of a spend of a two-leaf output through the leaf the wallet signs with (ML-DSA-44 by default)
     if (!keystore->HavePQProgram(program))
         return false;
+    const bool fBackup = keystore->PQSignsWithBackupLeaf();
     stackOut.clear();
-    stackOut.push_back(valtype(2420, 0));
-    stackOut.push_back(valtype(1312, 0));
+    stackOut.push_back(valtype(fBackup ? 7856 : 2420, 0));
+    stackOut.push_back(valtype(fBackup ? 32 : 1312, 0));
     stackOut.push_back(valtype(pq::CONTROL_SIZE_BRANCH, 0));
-    stackOut[2][0] = pq::SCHEME_MLDSA44;
+    stackOut[2][0] = fBackup ? pq::SCHEME_SLHDSA_SHA2_128S : pq::SCHEME_MLDSA44;
     return true;
 }
