@@ -12,6 +12,7 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <core_io.h>
+#include <policy/policy.h>
 #include <rpc/safemode.h>
 #include <rpc/server.h>
 #include <script/standard.h>
@@ -22,6 +23,10 @@
 #include <validation.h>
 #ifdef ENABLE_WALLET
 #include <assets/vaultwallet.h>
+#include <psbt.h>
+#include <rpc/assetauth.h>
+#include <rpc/rpcpsbt.h>
+#include <wallet/psbtwallet.h>
 #include <wallet/rpcwallet.h>
 #include <wallet/wallet.h>
 #endif
@@ -389,6 +394,84 @@ static CScript DestinationOrNew(CWallet* pwallet, const UniValue& v)
     return script;
 }
 
+//! Options of an operation from a token-controlled address
+static const std::string strFromAddressHelp =
+    "                  \"from_address\": \"address\" a token-controlled address that this wallet watches. The operation\n"
+    "                  takes units and coins from it, and change goes back to it. The wallet signs for the tokens it\n"
+    "                  holds; the other holders sign the PSBT of the result in turn (walletprocesspsbt with\n"
+    "                  allow_assetauth=true, or Token-controlled addresses > Sign in the GUI), then finalizepsbt and\n"
+    "                  sendrawtransaction\n"
+    "                  \"roots\": {\"NAME!\":{\"txid\":\"id\",\"vout\":n}} outputs of other holders that hold tokens\n"
+    "                  \"preimage\": \"hex\" the address's preimage, if the wallet does not know it\n"
+    "                  \"root_change\", \"token_outputs\": as in createassetauthtx\n"
+    "                  \"broadcast\": true send it at once if this wallet's signatures complete it\n";
+
+static const std::string strFromAddressResult =
+    "\nResult with from_address:\n"
+    "{ \"psbt\": \"base64\", \"complete\": true|false, \"required_tokens\": [\"NAME!\",...], \"fee\": x,\n"
+    "  \"txid\": \"hex\" (if it was sent) }\n"
+    "decodepsbt counts coin that leaves the vault's escrow (a melt) as a negative fee.\n";
+
+static bool FromAddress(const UniValue& options)
+{
+    return options.isObject() && options.exists("from_address");
+}
+
+//! Builds the operation as a spend of the token-controlled address, signs what this wallet can and sends it if complete
+static UniValue SendFromAddress(CWallet* pwallet, const UniValue& options, const std::string& strFeeFrom, const AssetAuthSpendRequest& spend)
+{
+    UniValue authOptions(UniValue::VOBJ);
+    bool fBroadcast = true;
+    for (const std::string& key : options.getKeys()) {
+        if (key == "broadcast")
+            fBroadcast = options[key].get_bool();
+        else if (key == "roots" || key == "preimage" || key == "root_change" || key == "token_outputs")
+            authOptions.push_back(Pair(key, options[key]));
+    }
+    authOptions.push_back(Pair("fee_from", strFeeFrom));
+    AssetAuthSpendResult built = BuildAssetAuthSpend(pwallet, options["from_address"].get_str(), spend, authOptions);
+    int nCode = 0;
+    std::string strError;
+    if (!CheckVaultTransaction(CTransaction(built.mtx), nCode, strError))
+        throw JSONRPCError(nCode, strError);
+
+    PartiallySignedTransaction psbt(built.mtx);
+    FillPSBTInputsFromChain(psbt);
+    bool fComplete = false;
+    std::vector<PSBTInputStatus> statuses;
+    if (!FillPSBT(pwallet, psbt, SIGHASH_ALL, true, true, true, fComplete, statuses, strError))
+        throw JSONRPCError(RPC_WALLET_ERROR, strError);
+    UniValue o(UniValue::VOBJ);
+    o.push_back(Pair("psbt", EncodeBase64PSBT(psbt)));
+    o.push_back(Pair("complete", UniValue(fComplete)));
+    o.push_back(Pair("required_tokens", built.requiredTokens));
+    o.push_back(Pair("fee", ValueFromAmount(built.nFee)));
+    if (fComplete && fBroadcast) {
+        CMutableTransaction mtx;
+        if (!FinalizeAndExtractPSBT(psbt, mtx))
+            throw JSONRPCError(RPC_WALLET_ERROR, "The transaction could not be finalized");
+        std::string txid;
+        if (!CommitVaultTransaction(pwallet, std::move(mtx), txid, nCode, strError))
+            throw JSONRPCError(nCode, strError);
+        o.push_back(Pair("txid", txid));
+    }
+    return o;
+}
+
+static std::string FeeFromOption(const UniValue& options, const std::vector<std::string>& vAllowed)
+{
+    const std::string str = options.exists("fee_from") ? options["fee_from"].get_str() : vAllowed[0];
+    if (std::find(vAllowed.begin(), vAllowed.end(), str) == vAllowed.end()) {
+        std::string strAllowed;
+        for (const std::string& a : vAllowed)
+            strAllowed += (strAllowed.empty() ? "\"" : ", \"") + a + "\"";
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "fee_from must be one of " + strAllowed);
+    }
+    return str;
+}
+
+static const std::vector<std::string> vFromAddressKeys = {"from_address", "roots", "preimage", "root_change", "token_outputs", "broadcast"};
+
 static uint8_t FlagsFromOptions(const UniValue& options, uint8_t nFlags)
 {
     const std::vector<std::pair<std::string, uint8_t>> v = {{"remintable", VAULT_FLAG_REMINTABLE}, {"unmelt_by_vote", VAULT_FLAG_UNMELT_BY_VOTE},
@@ -508,15 +591,20 @@ UniValue issuevault(const JSONRPCRequest& request)
 
 UniValue topupvault(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size() != 2)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
         throw std::runtime_error(
-            "topupvault \"name\" amount\n"
+            "topupvault \"name\" amount ( options )\n"
             "\nPuts coins into a vault's fund (Evrmore's \"monetize\"): every unit's face value rises. Anybody may do it,\n"
             "and the coins can then only leave by melting. Refused while no units circulate.\n"
             "\nArguments:\n"
             "1. \"name\"    (string, required) the vault\n"
             "2. amount    (numeric, required) coins\n"
-            "\nResult:\n\"txid\"\n" + HelpExampleCli("topupvault", "\"^ACME\" 100"));
+            "3. options   (object, optional)\n"
+            + strFromAddressHelp +
+            "                  \"fee_from\": \"address\" (default) or \"wallet\", with from_address\n"
+            "\nResult:\n\"txid\"\n" + strFromAddressResult
+            + HelpExampleCli("topupvault", "\"^ACME\" 100")
+            + HelpExampleCli("topupvault", "\"^ACME\" 100 '{\"from_address\":\"address\"}'"));
     CWallet* const pwallet = VaultWallet(request);
     if (!pwallet)
         return NullUniValue;
@@ -531,6 +619,17 @@ UniValue topupvault(const JSONRPCRequest& request)
     p.nDeposit = AmountParam(request.params[1]);
     if (p.nDeposit <= 0)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "amount must be above 0");
+    const UniValue options = request.params.size() > 2 && !request.params[2].isNull() ? request.params[2].get_obj() : UniValue(UniValue::VOBJ);
+    std::vector<std::string> vKeys = vFromAddressKeys;
+    vKeys.push_back("fee_from");
+    CheckOptionKeys(options, vKeys);
+    if (FromAddress(options)) {
+        AssetAuthSpendRequest spend;
+        spend.vOuts.emplace_back(p.nDeposit, p.GetScript());
+        return SendFromAddress(pwallet, options, FeeFromOption(options, {"address", "wallet"}), spend);
+    }
+    if (options.size())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "These options need from_address");
     CVaultTxRequest req;
     req.dataScript = p.GetScript();
     req.nDataValue = p.nDeposit;
@@ -579,11 +678,17 @@ UniValue meltvault(const JSONRPCRequest& request)
             "fund. The last units take the whole fund.\n"
             "\nArguments:\n"
             "1. \"name\"         (string, required) the vault\n"
-            "2. qty            (numeric, required) units to melt, from this wallet\n"
-            "3. \"to_address\"   (string, optional) where the coins go; a new address if empty\n"
+            "2. qty            (numeric, required) units to melt, from this wallet (or from from_address)\n"
+            "3. \"to_address\"   (string, optional) where the coins go; a new address if empty (the token-controlled\n"
+            "                  address with from_address)\n"
             "4. options        (object, optional) {\"payout\": x (default: the face value at the next block),\n"
-            "                  \"fee_from\": \"payout\" (default) or \"wallet\"}\n"
-            "\nResult:\n{ \"txid\": \"hex\", \"payout\": x, \"fee\": x }\n" + HelpExampleCli("meltvault", "\"^ACME\" 2"));
+            "                  \"fee_from\": \"payout\" (default) or \"wallet\" (or \"address\" with from_address)\n"
+            + strFromAddressHelp +
+            "                  }\n"
+            "\nResult:\n{ \"txid\": \"hex\", \"payout\": x, \"fee\": x }\n" + strFromAddressResult
+            + "(and \"payout\": what the coin output gets)\n"
+            + HelpExampleCli("meltvault", "\"^ACME\" 2")
+            + HelpExampleCli("meltvault", "\"^ACME\" 2 \"\" '{\"from_address\":\"address\",\"roots\":{\"BETA!\":{\"txid\":\"id\",\"vout\":1}}}'"));
     CWallet* const pwallet = VaultWallet(request);
     if (!pwallet)
         return NullUniValue;
@@ -601,11 +706,51 @@ UniValue meltvault(const JSONRPCRequest& request)
     if (p.nAmount <= 0 || p.nAmount > st.Circulating())
         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("qty must be above 0 and at most the circulating %s", FormatMoney(st.Circulating())));
     UniValue options = request.params.size() > 3 && !request.params[3].isNull() ? request.params[3].get_obj() : UniValue(UniValue::VOBJ);
-    CheckOptionKeys(options, {"payout", "fee_from"});
+    std::vector<std::string> vKeys = vFromAddressKeys;
+    vKeys.push_back("payout");
+    vKeys.push_back("fee_from");
+    CheckOptionKeys(options, vKeys);
     p.nPayout = options.exists("payout") ? AmountFromValue(options["payout"]) : st.FaceDown(p.nAmount);
     if (p.nPayout < 0 || p.nPayout > st.FaceDown(p.nAmount))
         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("payout is at most the face value %s", FormatMoney(st.FaceDown(p.nAmount))));
+    if (FromAddress(options)) {
+        const std::string strFeeFrom = FeeFromOption(options, {"payout", "address", "wallet"});
+        const std::string strAddress = options["from_address"].get_str();
+        const UniValue& to = request.params.size() > 2 ? request.params[2] : NullUniValue;
+        const CScript payTo = ScriptFromAddress(!to.isNull() && !to.get_str().empty() ? to.get_str() : strAddress);
+        AssetAuthSpendRequest spend;
+        spend.vOuts.emplace_back(0, p.GetScript());
+        spend.mapAssetsTaken[p.strName] = p.nAmount;
+        spend.nCoinIn = p.nPayout;
+        CAmount nPaid = p.nPayout;
+        if (strFeeFrom == "payout" && p.nPayout > 0) {
+            // First with a payout of half, to learn the fee; then the payout is what is left of it
+            AssetAuthSpendRequest trial = spend;
+            trial.vOuts.emplace_back(p.nPayout / 2, payTo);
+            const AssetAuthSpendResult estimate = BuildAssetAuthSpend(pwallet, strAddress, trial, [&]() {
+                UniValue o(UniValue::VOBJ);
+                for (const std::string& key : {"roots", "preimage", "root_change", "token_outputs"})
+                    if (options.exists(key))
+                        o.push_back(Pair(key, options[key]));
+                o.push_back(Pair("fee_from", "address"));
+                return o;
+            }());
+            nPaid = p.nPayout - estimate.nFee;
+            if (nPaid <= 0 || IsDust(CTxOut(nPaid, payTo), ::dustRelayFee))
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "The payout is too small to pay the fee: use fee_from \"address\" or \"wallet\"");
+        }
+        if (nPaid > 0)
+            spend.vOuts.emplace_back(nPaid, payTo);
+        UniValue o = SendFromAddress(pwallet, options, strFeeFrom == "wallet" ? "wallet" : "address", spend);
+        o.push_back(Pair("payout", ValueFromAmount(nPaid)));
+        return o;
+    }
     const bool fFromWallet = options.exists("fee_from") && options["fee_from"].get_str() == "wallet";
+    if (options.exists("fee_from") && !fFromWallet && options["fee_from"].get_str() != "payout")
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "fee_from must be \"payout\" or \"wallet\"");
+    for (const std::string& key : vFromAddressKeys)
+        if (options.exists(key))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, key + " needs from_address");
     CVaultTxRequest req;
     req.dataScript = p.GetScript();
     req.strVault = p.strName;
@@ -815,9 +960,9 @@ UniValue proposevaultaction(const JSONRPCRequest& request)
 
 UniValue votevault(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size() != 2)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
         throw std::runtime_error(
-            "votevault \"proposal_txid\" \"choice\"\n"
+            "votevault \"proposal_txid\" \"choice\" ( options )\n"
             "\nVotes on a vault's binding proposal with every address of this wallet that held units of the vault after\n"
             "the snapshot block: one transaction with an asset voting ballot that spends one coin of each such address\n"
             "(its units of the vault go back to it). An address that has no coin left can't vote: send it a little coin\n"
@@ -825,7 +970,13 @@ UniValue votevault(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. \"proposal_txid\"   (string, required)\n"
             "2. \"choice\"          (string, required) \"yes\", \"no\" or \"abstain\"\n"
-            "\nResult:\n\"txid\"\n" + HelpExampleCli("votevault", "\"txid\" \"yes\""));
+            "3. options           (object, optional) To vote with the units of a token-controlled address instead: the\n"
+            "                  ballot spends its units (they go back to it) or, if it has none left, one of its coins\n"
+            + strFromAddressHelp +
+            "                  \"fee_from\": \"address\" (default) or \"wallet\"\n"
+            "\nResult:\n\"txid\"\n" + strFromAddressResult
+            + HelpExampleCli("votevault", "\"txid\" \"yes\"")
+            + HelpExampleCli("votevault", "\"txid\" \"yes\" '{\"from_address\":\"address\"}'"));
     CWallet* const pwallet = VaultWallet(request);
     if (!pwallet)
         return NullUniValue;
@@ -845,8 +996,36 @@ UniValue votevault(const JSONRPCRequest& request)
     const int nNext = chainActive.Height() + 1;
     if (nNext < st.nSnapshotHeight + VAULT_VOTE_DELAY || nNext > st.nEndHeight)
         throw JSONRPCError(RPC_INVALID_REQUEST, strprintf("Voting is open in blocks %d to %d", st.nSnapshotHeight + VAULT_VOTE_DELAY, st.nEndHeight));
+    const CScript ballot = VaultBallotScript(txid, chainActive[st.nSnapshotHeight]->GetBlockHash(), nChoice);
+    const UniValue options = request.params.size() > 2 && !request.params[2].isNull() ? request.params[2].get_obj() : UniValue(UniValue::VOBJ);
+    std::vector<std::string> vKeys = vFromAddressKeys;
+    vKeys.push_back("fee_from");
+    CheckOptionKeys(options, vKeys);
+    if (FromAddress(options)) {
+        const std::string strAddress = options["from_address"].get_str();
+        const CScript holder = ScriptFromAddress(strAddress);
+        if (!holder.IsPayToAssetAuthHash())
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "from_address is not a token-controlled address");
+        auto itHolder = vaultRegistry.mapHolders.find(CVaultHolderKey(st.strName, holder));
+        if (itHolder == vaultRegistry.mapHolders.end() || itHolder->second.Weight(st.nEpoch) <= 0)
+            throw JSONRPCError(RPC_INVALID_REQUEST, "The token-controlled address held no " + st.strName + " after the snapshot block");
+        AssetAuthSpendRequest spend;
+        spend.vOuts.emplace_back(0, ballot);
+        // Its units go back to it; without units, one of its coins does
+        if (itHolder->second.nBalance > 0) {
+            CScript back = holder;
+            CAssetTransfer(st.strName, itHolder->second.nBalance).ConstructTransaction(back);
+            spend.vOuts.emplace_back(0, back);
+            spend.mapAssetsOut[st.strName] = itHolder->second.nBalance;
+        } else {
+            spend.fNeedAddressInput = true;
+        }
+        return SendFromAddress(pwallet, options, FeeFromOption(options, {"address", "wallet"}), spend);
+    }
+    if (options.size())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "These options need from_address");
     CVaultTxRequest req;
-    req.dataScript = VaultBallotScript(txid, chainActive[st.nSnapshotHeight]->GetBlockHash(), nChoice);
+    req.dataScript = ballot;
     req.strVault = st.strName;
     req.fBallot = true;
     return Send(pwallet, req);
@@ -921,14 +1100,14 @@ static const CRPCCommand commands[] =
     { "vaults",   "vaultactionhash",        &vaultactionhash,        {"name", "action"} },
 #ifdef ENABLE_WALLET
     { "vaults",   "issuevault",             &issuevault,             {"name", "qty", "fund", "options"} },
-    { "vaults",   "topupvault",             &topupvault,             {"name", "amount"} },
+    { "vaults",   "topupvault",             &topupvault,             {"name", "amount", "options"} },
     { "vaults",   "meltvault",              &meltvault,              {"name", "qty", "to_address", "options"} },
     { "vaults",   "unmeltvault",            &unmeltvault,            {"name", "qty", "to_address", "options"} },
     { "vaults",   "remintvault",            &remintvault,            {"name", "qty", "to_address", "options"} },
     { "vaults",   "fundvaultreserve",       &fundvaultreserve,       {"name", "amount"} },
     { "vaults",   "withdrawvaultreserve",   &withdrawvaultreserve,   {"name", "amount"} },
     { "vaults",   "proposevaultaction",     &proposevaultaction,     {"name", "action", "options"} },
-    { "vaults",   "votevault",              &votevault,              {"proposal_txid", "choice"} },
+    { "vaults",   "votevault",              &votevault,              {"proposal_txid", "choice", "options"} },
     { "vaults",   "executevaultaction",     &executevaultaction,     {"name", "action", "options"} },
 #endif
 };

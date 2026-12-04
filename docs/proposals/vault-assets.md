@@ -359,7 +359,7 @@ H|name|holder|balance|snap_epoch|snap_balance|ballot_epoch|choice
 | Call | Arguments | Result |
 |---|---|---|
 | `issuevault` | name qty fund ( options ) | txid |
-| `topupvault` | name amount | txid |
+| `topupvault` | name amount ( options ) | txid |
 | `meltvault` | name qty ( to_address options ) | `{txid, payout}` |
 | `unmeltvault` | name qty ( to_address options ) | `{txid, deposit}` |
 | `remintvault` | name qty ( to_address options ) | `{txid, deposit}` |
@@ -370,7 +370,7 @@ H|name|holder|balance|snap_epoch|snap_balance|ballot_epoch|choice
 | `getvaultsupply` | none | `{vaults, fund, reserve, escrow, height}` |
 | `getvaultschedule` | name ( periods=12 ) | `{name, now, periods: [{period, height, change, fund, reserve, face_value}], reserve_empty_at}` |
 | `proposevaultaction` | name action ( options ) | `{txid, action_hash, snapshot_height, end_height}` |
-| `votevault` | proposal_txid choice | txid |
+| `votevault` | proposal_txid choice ( options ) | txid |
 | `getvaultvote` | name_or_proposal | tally object |
 | `executevaultaction` | name action ( options ) | txid (the action is given again: the node keeps only its hash) |
 | `vaultactionhash` | name action | hex |
@@ -380,6 +380,17 @@ H|name|holder|balance|snap_epoch|snap_balance|ballot_epoch|choice
   `ipfs_hash`, `period` (1440), `rate` (0; parts per 10^9 per period), `rate_percent` (alternative to rate, a decimal per
   period), `fixed` (0, coin per period), `interest_address`, `quorum_min` (5000), `threshold_min` (5001).
 - `meltvault` options: `payout` (default face_down at the next block), `fee_from` `"payout"` (default) or `"wallet"`.
+- **From a token-controlled address** (`meltvault`, `topupvault` and `votevault`): option `from_address` (a P2AH
+  address the wallet watches) with `roots` (other holders' token outputs), `preimage`, `root_change`, `token_outputs`
+  as in `createassetauthtx`, `fee_from` (`"address"` default; `meltvault` also `"payout"`, its default) and
+  `broadcast` (true). Units, coins and change come from and go back to the address; a melt pays out to it unless
+  `to_address` is given; a ballot spends the address's units back to it, or one of its coins if it has none left (it
+  still weighs its snapshot balance). The wallet signs for the tokens it holds and returns `{psbt, complete,
+  required_tokens, fee}` (and `payout` for a melt); the other holders sign the PSBT in turn (`walletprocesspsbt` with
+  `allow_assetauth`, or the GUI's co-sign screen), then `finalizepsbt` and `sendrawtransaction`. When this wallet's
+  tokens are enough it is sent at once and `txid` is added (unless `broadcast` is false). `decodepsbt` counts coin
+  released from escrow as a negative fee. Proposing and executing with an owner token held at such an address are not
+  offered (use the raw transaction path).
   `unmeltvault` and `remintvault` options: `deposit` (default face_up at the next block), new flags, `units`,
   `ipfs_hash`. Calls that compute amounts return them.
 - `action` is an object: `{"type": "unmelt"|"zero_remint"|"terms"|"withdraw", "amount": ...}` or, for terms,
@@ -480,3 +491,5 @@ Vectors are run by the unit tests of both nodes and by the generator's own Pytho
 ## 18. Change log
 
 - 2026-12-04: draft 1.
+- 2026-12-04: melt, top-up and votes from a token-controlled address (`from_address`, section 13), signed in turn by
+  the holders of its tokens through PSBT.

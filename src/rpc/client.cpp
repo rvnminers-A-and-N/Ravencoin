@@ -150,6 +150,8 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "issuevault", 2, "fund" },
     { "issuevault", 3, "options" },
     { "topupvault", 1, "amount" },
+    { "topupvault", 2, "options" },
+    { "votevault", 2, "options" },
     { "fundvaultreserve", 1, "amount" },
     { "withdrawvaultreserve", 1, "amount" },
     { "meltvault", 1, "qty" },

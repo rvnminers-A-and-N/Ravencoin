@@ -15,6 +15,7 @@
 #include "policy/policy.h"
 #include "rpc/safemode.h"
 #include "rpc/server.h"
+#include "rpc/assetauth.h"
 #include "script/script.h"
 #include "script/standard.h"
 #include "script/sign.h"
@@ -910,6 +911,9 @@ struct AssetAuthRequest {
     std::map<std::string, CAmount> mapAssetsOut; // assets in vOuts that come from the vault
     CTxDestination changeDest;                  // vault change
     bool fWalletMayPayOuts = false;             // the wallet pays the coin of vOuts (burns) if the vault can't
+    std::map<std::string, CAmount> mapAssetsTaken; // assets taken from the vault that no output receives (melted vault units)
+    CAmount nCoinIn = 0;                        // coin the transaction gets besides its inputs (released vault escrow)
+    bool fNeedVaultInput = false;               // spend at least one output of the vault (a ballot)
 };
 
 static size_t EstimateInputSize(CWallet* pwallet, const CTxOut& prevout, SignatureData& sigdata)
@@ -1007,7 +1011,13 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
     // ---- Assets from the vault ----
     CAmount nVaultIn = 0;
     std::map<std::string, CAmount> mapAssetsIn;
-    for (const auto& assetOut : requested.mapAssetsOut) {
+    std::map<std::string, CAmount> mapAssetsNeeded = requested.mapAssetsOut;
+    for (const auto& taken : requested.mapAssetsTaken) {
+        if (resolver.setSelected.count(taken.first))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s authorizes this spend and can't be taken", taken.first));
+        mapAssetsNeeded[taken.first] += taken.second;
+    }
+    for (const auto& assetOut : mapAssetsNeeded) {
         if (resolver.setSelected.count(assetOut.first)) {
             if (assetOut.second != OWNER_ASSET_AMOUNT)
                 throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("The amount of %s must be 1", assetOut.first));
@@ -1033,7 +1043,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
     mtx.vout.insert(mtx.vout.end(), vTokenOuts.begin(), vTokenOuts.end());
     const CScript vaultChangeScript = GetScriptForDestination(requested.changeDest);
     for (const auto& assetIn : mapAssetsIn) {
-        const CAmount nChange = assetIn.second - requested.mapAssetsOut.at(assetIn.first);
+        const CAmount nChange = assetIn.second - mapAssetsNeeded.at(assetIn.first);
         if (nChange > 0) {
             CScript changeScript = vaultChangeScript;
             CAssetTransfer(assetIn.first, nChange).ConstructTransaction(changeScript);
@@ -1067,6 +1077,15 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
     }
     std::sort(vVaultCoins.begin(), vVaultCoins.end(),
         [](const P2AHUtxo& a, const P2AHUtxo& b) { return a.txout.nValue > b.txout.nValue; });
+    // Is an output of the vault spent already (its assets)?
+    bool fHaveVaultInput = false;
+    for (const CTxOut& prevout : result.vPrevouts) {
+        uint160 hash;
+        if (AssetAuthHashFromScript(prevout.scriptPubKey, hash) && hash == vault)
+            fHaveVaultInput = true;
+    }
+    if (requested.fNeedVaultInput && !fHaveVaultInput && vVaultCoins.empty())
+        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "The token-controlled address has no coin to spend");
     std::vector<std::pair<COutPoint, CTxOut> > vWalletCoins;
     {
         std::vector<COutput> vAvailable;
@@ -1096,14 +1115,15 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
     const std::vector<CTxOut> vPrevoutsBase = result.vPrevouts;
     bool fFeeFromWallet = options.fFeeFromWallet;
     bool fOutsFromWallet = requested.fWalletMayPayOuts && options.fFeeFromWallet;
-    size_t nVaultCoins = 0, nWalletCoins = 0;
+    size_t nVaultCoins = requested.fNeedVaultInput && !fHaveVaultInput ? 1 : 0, nWalletCoins = 0;
+    const size_t nMinVaultCoins = nVaultCoins;
     CAmount nFee = 0;
     for (int nTry = 0; ; nTry++) {
         if (nTry > 2000)
             throw JSONRPCError(RPC_WALLET_ERROR, "Could not find inputs for this transaction");
         mtx = mtxBase;
         result.vPrevouts = vPrevoutsBase;
-        nVaultIn = 0;
+        nVaultIn = requested.nCoinIn;
         CAmount nWalletIn = 0;
         for (size_t i = 0; i < nVaultCoins; i++) {
             mtx.vin.push_back(CTxIn(vVaultCoins[i].outpoint));
@@ -1124,7 +1144,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             }
             if (requested.fWalletMayPayOuts) {
                 fOutsFromWallet = fFeeFromWallet = true;
-                nVaultCoins = 0;
+                nVaultCoins = nMinVaultCoins;
                 continue;
             }
             if (nVaultIn < nRvnOut)
@@ -1166,7 +1186,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             break;
         nFee = nFeeNeeded;
     }
-    CAmount nIn = 0, nOut = 0;
+    CAmount nIn = requested.nCoinIn, nOut = 0;
     for (const CTxOut& out : result.vPrevouts)
         nIn += out.nValue;
     for (const CTxOut& out : mtx.vout)
@@ -1441,6 +1461,42 @@ UniValue createassetauthtx(const JSONRPCRequest& request)
     result.push_back(Pair("preimages", preimages));
     result.push_back(Pair("required_tokens", tx.tokensMoved));
     result.push_back(Pair("fee", ValueFromAmount(tx.nFee)));
+    return result;
+}
+
+AssetAuthSpendResult BuildAssetAuthSpend(CWallet* pwallet, const std::string& strAddress, const AssetAuthSpendRequest& spend, const UniValue& options)
+{
+    AssertLockHeld(cs_main);
+    AssertLockHeld(pwallet->cs_wallet);
+    EnsureAssetAuthActive();
+    UniValue preimageHex, optionsValue(UniValue::VOBJ);
+    if (!options.isNull()) {
+        for (const std::string& key : options.get_obj().getKeys()) {
+            if (key == "preimage")
+                preimageHex = options[key];
+            else
+                optionsValue.push_back(Pair(key, options[key]));
+        }
+    }
+    CAssetAuthPreimage preimage;
+    const CAssetAuthID vault = ParseVault(pwallet, UniValue(strAddress), preimageHex, preimage);
+    const AssetAuthOptions parsed = ParseAssetAuthOptions(optionsValue);
+    AssetAuthRequest requested;
+    requested.vOuts = spend.vOuts;
+    requested.mapAssetsOut = spend.mapAssetsOut;
+    requested.mapAssetsTaken = spend.mapAssetsTaken;
+    requested.nCoinIn = spend.nCoinIn;
+    requested.fNeedVaultInput = spend.fNeedAddressInput;
+    requested.changeDest = vault;
+
+    CReserveKey reservekey(pwallet);
+    const AssetAuthTx tx = BuildAssetAuthTx(pwallet, vault, preimage, requested, parsed, reservekey);
+    reservekey.KeepKey();
+    AssetAuthSpendResult result;
+    result.mtx = tx.mtx;
+    result.vPrevouts = tx.vPrevouts;
+    result.requiredTokens = tx.tokensMoved;
+    result.nFee = tx.nFee;
     return result;
 }
 

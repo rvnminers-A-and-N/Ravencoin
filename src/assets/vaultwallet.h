@@ -44,9 +44,14 @@ struct CVaultTxRequest {
 /** Builds and signs the transaction, then runs the node's own vault checks on it. Error codes as RPCErrorCode. */
 bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutableTransaction& mtx, CAmount& nFee,
                             int& nErrorCode, std::string& strError);
+/** The node's vault checks of a transaction against the state of the next block (signatures aren't checked) */
+bool CheckVaultTransaction(const CTransaction& tx, int& nCode, std::string& strError);
 /** Creates, checks and broadcasts. txid on success. */
 bool SendVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, std::string& txid, CAmount& nFee, int& nErrorCode,
                           std::string& strError);
+
+/** Broadcasts a complete transaction and keeps it in the wallet. txid on success. */
+bool CommitVaultTransaction(CWallet* pwallet, CMutableTransaction&& mtx, std::string& txid, int& nCode, std::string& strError);
 
 //! The state of a vault settled to the next block (what a transaction in the mempool is checked against)
 bool GetVaultForNextBlock(const std::string& strName, CVaultState& state);
