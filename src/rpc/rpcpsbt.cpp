@@ -1196,8 +1196,8 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
         CValidationState state;
         std::vector<std::pair<std::string, uint256>> vReissue;
         bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetsV2Height(chainActive.Tip()),
-                                                                           false, nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip()), nullptr,
-                                                                           IsVaultAssetsActiveAfter(chainActive.Tip()));
+                                                                           false, nullptr, 0, nullptr,
+                                                                           Consensus::AssetRuleFlags().VaultAssets(IsVaultAssetsActiveAfter(chainActive.Tip())).Tolls(AreTollsActiveAfter(chainActive.Tip())));
         std::string reason = state.GetRejectReason();
         if (fValid && nFee < 0) {
             fValid = false;

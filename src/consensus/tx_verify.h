@@ -49,7 +49,22 @@ bool CheckTxInputs(const CTransaction& tx, CValidationState& state, const CCoins
 
 /** RVN START */
 //! nAssetsV2Height: GetAssetsV2Height() of the parent of the block being checked (the tip for the mempool)
-bool CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests = false, std::set<CMessage>* setMessages = nullptr, int64_t nBlocktime = 0,  std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData = nullptr, bool fTolls = false, const TollLookup* pTollLookup = nullptr, bool fVaultAssets = false);
+/**
+ * The rules of the asset deployments after assets_v2 that apply to a transaction, by name: a merge of two features can't pass
+ * one feature's flag in another's place (integration train, round 6). For example
+ * AssetRuleFlags().VoteTokens(fVote).VaultAssets(fVault).Tolls(fTolls, &lookup).
+ */
+struct AssetRuleFlags {
+    bool fVoteTokens = false;   //!< vote_tokens
+    bool fVaultAssets = false;  //!< vault_assets
+    bool fTolls = false;        //!< tolls
+    const TollLookup* pTollLookup = nullptr; //!< the tolls of the parent block's state (tolls; null: the current asset cache)
+    AssetRuleFlags& VoteTokens(bool f) { fVoteTokens = f; return *this; }
+    AssetRuleFlags& VaultAssets(bool f) { fVaultAssets = f; return *this; }
+    AssetRuleFlags& Tolls(bool f, const TollLookup* p = nullptr) { fTolls = f; pTollLookup = p; return *this; }
+};
+
+bool CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests = false, std::set<CMessage>* setMessages = nullptr, int64_t nBlocktime = 0,  std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData = nullptr, const AssetRuleFlags& rules = AssetRuleFlags());
 /** RVN END */
 } // namespace Consensus
 

@@ -682,7 +682,7 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
 
         if (AreAssetsDeployed()) {
             if (!Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissueAssets, nAssetsV2Height, false,
-                                          nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip()), nullptr, fVaultNext))
+                                          nullptr, 0, nullptr, Consensus::AssetRuleFlags().VaultAssets(fVaultNext).Tolls(AreTollsActiveAfter(chainActive.Tip()))))
                 return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                              FormatStateMessage(state));
         }
@@ -2816,7 +2816,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
             if (AreAssetsDeployed()) {
                 std::vector<std::pair<std::string, uint256>> vReissueAssets;
                 if (!Consensus::CheckTxAssets(tx, state, view, assetsCache, false, vReissueAssets, nAssetsV2Height, false, &setMessages, block.nTime, &myNullAssetData,
-                                              fTolls, &lookupParentTolls, fVaultAssets)) {
+                                              Consensus::AssetRuleFlags().VaultAssets(fVaultAssets).Tolls(fTolls, &lookupParentTolls))) {
                     state.SetFailedTransaction(tx.GetHash());
                     return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                                  FormatStateMessage(state));

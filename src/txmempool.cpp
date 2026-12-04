@@ -1156,8 +1156,7 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
                         CValidationState state;
                         std::vector<std::pair<std::string, uint256>> vReissueAssets;
                         if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, nAssetsV2Height,
-                                                                                         false, nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip()), nullptr,
-                                                                                         IsVaultAssetsActiveAfter(chainActive.Tip()))) {
+                                                                                         false, nullptr, 0, nullptr, Consensus::AssetRuleFlags().VaultAssets(IsVaultAssetsActiveAfter(chainActive.Tip())).Tolls(AreTollsActiveAfter(chainActive.Tip())))) {
                             entries.push_back(&*i);
                             trans.emplace_back(i->GetTx());
                             setAlreadyRemoving.insert(hash);
@@ -1268,7 +1267,7 @@ static void CheckInputsAndUpdateCoins(const CTransaction& tx, CCoinsViewCache& m
     /** RVN START */
     if (AreAssetsDeployed()) {
         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()), false, nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip()), nullptr, fVaultAssets);
+        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()), false, nullptr, 0, nullptr, Consensus::AssetRuleFlags().VaultAssets(fVaultAssets).Tolls(AreTollsActiveAfter(chainActive.Tip())));
         assert(fCheckResult && fCheckAssets);
     } else
         assert(fCheckResult);
