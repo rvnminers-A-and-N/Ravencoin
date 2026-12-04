@@ -249,7 +249,7 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
 
     if (tab != TAB_BURN && !record.fOwner) {
         problem = record.ownerToken.isEmpty() ? tr("An asset of this kind can't be changed.") :
-                  !record.ownerVault.isEmpty() ? tr("%1 is in the vault %2. Take it out of the vault first, or use walletassetauthop in the console.").arg(record.ownerToken, record.ownerVault) :
+                  !record.ownerVault.isEmpty() ? tr("%1 is in the token-controlled address %2. Take it out of the token-controlled address first, or use walletassetauthop in the console.").arg(record.ownerToken, record.ownerVault) :
                                                  tr("Only the holder of %1 can do this, and it is not in this wallet.").arg(record.ownerToken);
         return change;
     }

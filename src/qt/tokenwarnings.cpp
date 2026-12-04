@@ -30,9 +30,9 @@ QStringList TokenWarningTexts(const QList<TokenControl>& controls)
             if (vault.contents.size() > MAX_LISTED)
                 contents += ", ...";
             if (vault.required <= 1)
-                texts << QObject::tr("%1 opens the vault %2, which holds %3. Whoever gets the token can take all of it.").arg(control.token, vault.name, contents);
+                texts << QObject::tr("%1 opens the token-controlled address %2, which holds %3. Whoever gets the token can take all of it.").arg(control.token, vault.name, contents);
             else
-                texts << QObject::tr("%1 is one of %2 tokens for the vault %3, which holds %4; %5 of them open it. Whoever gets the token takes your place.").arg(control.token).arg(vault.tokens).arg(vault.name, contents).arg(vault.required);
+                texts << QObject::tr("%1 is one of %2 tokens for the token-controlled address %3, which holds %4; %5 of them open it. Whoever gets the token takes your place.").arg(control.token).arg(vault.tokens).arg(vault.name, contents).arg(vault.required);
         }
         if (!control.mineable.isEmpty())
             texts << QObject::tr("The owner's share of %1 (%2 of every payout) goes to whoever holds %3. From the next block on it would go to the new holder, the backlog of %4 payouts included.").arg(control.mineable, control.mineableShare, control.token).arg(control.mineableBacklog);
@@ -45,7 +45,7 @@ QString VaultTagWarning(const QString& address)
     const CTxDestination dest = DecodeDestination(address.toStdString());
     if (!boost::get<CAssetAuthID>(&dest))
         return QString();
-    return QObject::tr("This address is a vault. A tag or a freeze is about the vault, not about the people who hold its tokens: they can change without a new check.");
+    return QObject::tr("This address is token-controlled. A tag or a freeze is about the token-controlled address, not about the people who hold its tokens: they can change without a new check.");
 }
 
 QList<TokenControl> FindTokenControls(const WalletModel* walletModel, const QStringList& tokens)

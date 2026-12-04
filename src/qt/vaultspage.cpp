@@ -56,7 +56,7 @@ VaultTransactionView::VaultTransactionView(const QString& name, QWidget* parent)
     view->setColumnWidth(TX_AMOUNT, nChar * 26);
     view->setColumnWidth(TX_WHERE, nChar * 40);
     view->setMinimumHeight(view->verticalHeader()->defaultSectionSize() * 6);
-    view->setEmptyText(tr("The exact list of what is taken out of vaults, and where it goes, is shown here before anything is signed or sent."));
+    view->setEmptyText(tr("The exact list of what is taken out of token-controlled addresses, and where it goes, is shown here before anything is signed or sent."));
     summary = AssetWidgets::text(name + "Summary", this);
 
     QVBoxLayout* layout = new QVBoxLayout(this);
@@ -97,12 +97,12 @@ void VaultTransactionView::setTransaction(const VaultTransaction& transaction, c
                 what = tr("Unknown input");
                 why = tr("This node doesn't know it. It may be spent, or the node is behind.");
             } else if (input.fVault) {
-                what = input.fKey ? tr("Out of a vault, a token") : tr("Out of a vault");
-                why = input.names.isEmpty() ? tr("The tokens of this vault are not known here.")
+                what = input.fKey ? tr("Out of a token-controlled address, a token") : tr("Out of a token-controlled address");
+                why = input.names.isEmpty() ? tr("The tokens of this token-controlled address are not known here.")
                                             : tr("Needs %1 of %2. Moved here: %3").arg(input.required).arg(input.names.join(", "), input.moved.isEmpty() ? tr("none") : input.moved.join(", "));
             } else if (input.fKey) {
                 what = input.fMine ? tr("Token of this wallet") : tr("Token of another holder");
-                why = tr("Moving it authorises the vaults above that name it.");
+                why = tr("Moving it authorises the token-controlled addresss above that name it.");
             } else {
                 what = input.fMine ? tr("From this wallet") : tr("From somebody else");
             }
@@ -111,12 +111,12 @@ void VaultTransactionView::setTransaction(const VaultTransaction& transaction, c
     }
     int n = 0;
     for (const VaultTransaction::Output& output : transaction.outputs)
-        add(QString("out %1").arg(n++), output.fVault ? tr("Into a vault") : output.fMine ? tr("To this wallet") : output.address.isEmpty() ? tr("Data") : tr("To somebody else"),
+        add(QString("out %1").arg(n++), output.fVault ? tr("Into a token-controlled address") : output.fMine ? tr("To this wallet") : output.address.isEmpty() ? tr("Data") : tr("To somebody else"),
             output.address.isEmpty() && output.amount == 0 ? QString() : amount(output.asset, output.units, output.amount), output.address, QString());
     model->setRows(rows);
 
     QStringList lines;
-    lines << tr("Vault inputs: %1. Fee: %2. %3").arg(transaction.vaultInputs().size()).arg(transaction.fee >= 0 ? backend->formatCoins(transaction.fee) : tr("not known"),
+    lines << tr("Token-controlled inputs: %1. Fee: %2. %3").arg(transaction.vaultInputs().size()).arg(transaction.fee >= 0 ? backend->formatCoins(transaction.fee) : tr("not known"),
         transaction.fComplete ? tr("Completely signed.") : tr("Signatures are missing."));
     if (!transaction.problem.isEmpty())
         lines << tr("It is not valid as it is: %1").arg(transaction.problem);
@@ -129,17 +129,17 @@ void VaultTransactionView::setTransaction(const VaultTransaction& transaction, c
 //
 
 VaultsPage::VaultsPage(const PlatformStyle* _platformStyle, QWidget* parent) :
-    AssetPage(_platformStyle, tr("Vaults"), tr("A vault is opened by moving the tokens it names. Whoever holds the tokens controls what is in it. Vaults are not part of the balance of this wallet."), parent),
+    AssetPage(_platformStyle, tr("Token-controlled addresses"), tr("A token-controlled address is opened by moving the tokens it names. Whoever holds the tokens controls what is in it. Token-controlled addresses are not part of the balance of this wallet."), parent),
     confirmDelay(SEND_CONFIRM_DELAY),
     backend(nullptr),
     previewRequired(0),
     fSendingSpend(false)
 {
-    vaultModel = new AssetListModel(QStringList() << tr("Vault") << tr("Contents") << tr("Opened by") << tr("This wallet"), QList<int>(), this);
+    vaultModel = new AssetListModel(QStringList() << tr("Address") << tr("Contents") << tr("Opened by") << tr("This wallet"), QList<int>(), this);
     vaultProxy = new AssetListProxy(this);
     vaultProxy->setSourceModel(vaultModel);
 
-    addTab(createVaultsTab(), tr("&My vaults"));
+    addTab(createVaultsTab(), tr("&My addresses"));
     addTab(createCreateTab(), tr("C&reate"), true);
     addTab(createDepositTab(), tr("&Deposit"), true);
     addTab(createSpendTab(), tr("S&pend"), true);
@@ -159,27 +159,27 @@ QWidget* VaultsPage::createVaultsTab()
     vaultText = line("vaultText", tr("Search name, address, token or contents"), page, false);
     vaultText->setAccessibleName(vaultText->placeholderText());
     vaultText->setClearButtonEnabled(true);
-    showEmpty = new QCheckBox(tr("Show &empty vaults"), page);
+    showEmpty = new QCheckBox(tr("Show &empty ones"), page);
     showEmpty->setObjectName("showEmpty");
-    showEmpty->setToolTip(tr("Every owner token and unique asset has a vault of its own, which is empty until something is sent to it"));
+    showEmpty->setToolTip(tr("Every owner token and unique asset has a token-controlled address of its own, which is empty until something is sent to it"));
     QHBoxLayout* filters = new QHBoxLayout();
     filters->addWidget(vaultText, 1);
     filters->addWidget(showEmpty);
 
-    vaultView = table("vaultView", tr("Vaults"), vaultProxy, page);
+    vaultView = table("vaultView", tr("Token-controlled addresses"), vaultProxy, page);
     vaultView->sortByColumn(VAULT_NAME, Qt::AscendingOrder);
     const int nChar = vaultView->fontMetrics().averageCharWidth();
     vaultView->setColumnWidth(VAULT_NAME, nChar * 34);
     vaultView->setColumnWidth(VAULT_CONTENTS, nChar * 34);
     vaultView->setColumnWidth(VAULT_OPENS, nChar * 34);
 
-    QGroupBox* group = new QGroupBox(tr("Selected vault"), page);
+    QGroupBox* group = new QGroupBox(tr("Selected address"), page);
     vaultDetails = text("vaultDetails", group);
-    buttonDepositVault = button("buttonDepositVault", tr("Deposi&t..."), tr("Fill in the form for a deposit to this vault. Nothing is sent yet."), group);
-    buttonSpendVault = button("buttonSpendVault", tr("Spe&nd..."), tr("Fill in the form for taking something out of this vault. Nothing is sent yet."), group);
-    buttonCopyAddress = button("buttonCopyAddress", tr("Copy &address"), tr("Copy the address of the vault"), group);
-    buttonCopyBackup = button("buttonCopyBackup", tr("Copy &backup"), tr("Copy what is needed to find this vault again: its tokens and how many are needed"), group);
-    buttonRescan = button("buttonRescan", tr("Look for earlier deposits..."), tr("Read the blocks again for transactions of the vaults. You are asked first."), group);
+    buttonDepositVault = button("buttonDepositVault", tr("Deposi&t..."), tr("Fill in the form for a deposit to this token-controlled address. Nothing is sent yet."), group);
+    buttonSpendVault = button("buttonSpendVault", tr("Spe&nd..."), tr("Fill in the form for taking something out of this token-controlled address. Nothing is sent yet."), group);
+    buttonCopyAddress = button("buttonCopyAddress", tr("Copy &address"), tr("Copy the address of the token-controlled address"), group);
+    buttonCopyBackup = button("buttonCopyBackup", tr("Copy &backup"), tr("Copy what is needed to find this token-controlled address again: its tokens and how many are needed"), group);
+    buttonRescan = button("buttonRescan", tr("Look for earlier deposits..."), tr("Read the blocks again for transactions of the token-controlled addresss. You are asked first."), group);
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->addWidget(buttonDepositVault);
     buttons->addWidget(buttonSpendVault);
@@ -265,7 +265,7 @@ QWidget* VaultsPage::createCreateTab()
     createAddress->setFont(GUIUtil::fixedPitchFont());
     createWarning = warning("createWarning", page);
     createText = text("createText", page);
-    buttonCreate = button("buttonCreate", tr("Review and add &vault..."), tr("Show what the vault means and ask before it is added. Nothing is sent: a vault is made by the first deposit."), page);
+    buttonCreate = button("buttonCreate", tr("Review and &add..."), tr("Show what the token-controlled address means and ask before it is added. Nothing is sent: a token-controlled address is made by the first deposit."), page);
 
     createForm = new QFormLayout();
     createForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -306,7 +306,7 @@ QWidget* VaultsPage::createDepositTab()
     depositVault->setObjectName("depositVault");
     depositAsset = new QComboBox(page);
     depositAsset->setObjectName("depositAsset");
-    depositAmount = line("depositAmount", tr("How much is moved from this wallet into the vault"), page);
+    depositAmount = line("depositAmount", tr("How much is moved from this wallet into the token-controlled address"), page);
     depositAvailable = text("depositAvailable", page);
     depositAvailable->setWordWrap(false);
     depositWarning = warning("depositWarning", page);
@@ -315,7 +315,7 @@ QWidget* VaultsPage::createDepositTab()
 
     QFormLayout* form = new QFormLayout();
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    addRow(form, tr("&Vault:"), depositVault);
+    addRow(form, tr("Token-&controlled:"), depositVault);
     addRow(form, tr("&Asset:"), depositAsset);
     addRow(form, tr("Amo&unt:"), depositAmount);
     form->addRow(QString(), depositAvailable);
@@ -345,7 +345,7 @@ QWidget* VaultsPage::createSpendTab()
     spendAsset = new QComboBox(page);
     spendAsset->setObjectName("spendAsset");
     spendAmount = line("spendAmount", tr("How much is taken out"), page);
-    buttonSpendAll = button("buttonSpendAll", tr("All of &it"), tr("Enter everything there is of it in the vault"), page);
+    buttonSpendAll = button("buttonSpendAll", tr("All of &it"), tr("Enter everything there is of it in the token-controlled address"), page);
     QHBoxLayout* amountLayout = new QHBoxLayout();
     amountLayout->setContentsMargins(0, 0, 0, 0);
     amountLayout->addWidget(spendAmount, 1);
@@ -356,12 +356,12 @@ QWidget* VaultsPage::createSpendTab()
     spendAvailable = text("spendAvailable", page);
     spendAvailable->setWordWrap(false);
     spendTo = line("spendTo", tr("The address that gets it"), page);
-    spendFeeFromWallet = new QCheckBox(tr("This wallet pa&ys the fee, not the vault"), page);
+    spendFeeFromWallet = new QCheckBox(tr("This wallet pa&ys the fee, not the token-controlled address"), page);
     spendFeeFromWallet->setObjectName("spendFeeFromWallet");
 
     spendMissing = new QGroupBox(tr("Tokens of other holders"), page);
     QLabel* missingHelp = text("spendMissingHelp", spendMissing);
-    missingHelp->setText(tr("This wallet can't open the vault alone. Enter the places of the tokens that other holders will sign for, one per line: the token, a space, and its place (transaction:number). The holders find theirs on the Co-sign page; this node can look for them too."));
+    missingHelp->setText(tr("This wallet can't open the token-controlled address alone. Enter the places of the tokens that other holders will sign for, one per line: the token, a space, and its place (transaction:number). The holders find theirs on the Co-sign page; this node can look for them too."));
     spendRoots = new QPlainTextEdit(spendMissing);
     spendRoots->setObjectName("spendRoots");
     spendRoots->setFont(GUIUtil::fixedPitchFont());
@@ -391,7 +391,7 @@ QWidget* VaultsPage::createSpendTab()
 
     QFormLayout* form = new QFormLayout();
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    addRow(form, tr("&Vault:"), spendVault);
+    addRow(form, tr("Token-&controlled:"), spendVault);
     addRow(form, tr("&Asset:"), spendAsset);
     addRow(form, tr("Amo&unt:"), amountRow);
     form->addRow(QString(), spendAvailable);
@@ -570,7 +570,7 @@ QString VaultsPage::placeText(const VaultToken& token, bool fHoldersKnown)
     case VaultToken::Here:
         return token.address.isEmpty() ? tr("in this wallet") : tr("in this wallet, at %1").arg(token.address);
     case VaultToken::InVault:
-        return tr("in the vault %1").arg(token.address);
+        return tr("in the token-controlled address %1").arg(token.address);
     case VaultToken::NotIssued:
         return tr("not issued: whoever issues it will hold it");
     default:
@@ -602,13 +602,13 @@ QList<QPair<QString, QString> > VaultsPage::takenRows(const VaultTransaction& tr
         }
         rows << qMakePair(tr("Further inputs:"), QString::number(inputs.size() - MAX_LISTED));
         for (auto it = sums.constBegin(); it != sums.constEnd() && rows.size() < 2 * MAX_LISTED; ++it)
-            rows << qMakePair(tr("Out of vaults in all:"), amountText(it.key(), it.value().first, it.value().second));
+            rows << qMakePair(tr("Out of token-controlled addresses in all:"), amountText(it.key(), it.value().first, it.value().second));
     }
     int n = 0;
     for (const VaultTransaction::Output& output : transaction.outputs) {
         if (output.fMine || output.address.isEmpty() || ++n > MAX_LISTED)
             continue;
-        rows << qMakePair(output.fVault ? tr("Into the vault %1:").arg(output.address) : tr("To %1:").arg(output.address), amountText(output.asset, output.units, output.amount));
+        rows << qMakePair(output.fVault ? tr("Into the token-controlled address %1:").arg(output.address) : tr("To %1:").arg(output.address), amountText(output.asset, output.units, output.amount));
     }
     if (n > MAX_LISTED)
         rows << qMakePair(tr("Further outputs to others:"), QString::number(n - MAX_LISTED));
@@ -670,7 +670,7 @@ void VaultsPage::reload()
     vaultModel->setRows(rows);
     if (!selectedAddress.isEmpty() && !selectedVault() && vaultModel->rowOf(selectedAddress) >= 0)
         vaultView->selectRow(vaultProxy->mapFromSource(vaultModel->index(vaultModel->rowOf(selectedAddress), 0)).row());
-    vaultView->setEmptyText(!fUsable ? QString() : vaultProxy->isFiltered() ? tr("No vault matches the search.") : tr("No vaults with anything in them. Create one, or show the empty vaults of your tokens."));
+    vaultView->setEmptyText(!fUsable ? QString() : vaultProxy->isFiltered() ? tr("No address matches the search.") : tr("No token-controlled addresses with anything in them. Create one, or show the empty ones of your tokens."));
 
     setItems(depositVault, all);
     setItems(spendVault, filled);
@@ -692,7 +692,7 @@ void VaultsPage::reload()
     createToken->blockSignals(true);
     createToken->setEditText(token);
     createToken->blockSignals(false);
-    cosignKeys->setText(places.isEmpty() ? tr("This wallet holds no token that could open a vault.") : tr("Tokens of this wallet and their places:") + "\n" + QStringList(places.mid(0, 4)).join("\n") + (places.size() > 4 ? "\n..." : ""));
+    cosignKeys->setText(places.isEmpty() ? tr("This wallet holds no token that could open a token-controlled address.") : tr("Tokens of this wallet and their places:") + "\n" + QStringList(places.mid(0, 4)).join("\n") + (places.size() > 4 ? "\n..." : ""));
     buttonCopyKeys->setEnabled(!places.isEmpty());
 
     updateVaultDetails();
@@ -717,9 +717,9 @@ void VaultsPage::updateVaultDetails()
         for (const VaultContent& content : vault->contents)
             lines << tr("Holds %1 (outputs: %2)").arg(contentText(content, backend)).arg(content.outputs);
         if (!vault->isDerived())
-            lines << tr("Keep a backup: the wallet's words don't bring back a vault of several tokens.");
+            lines << tr("Keep a backup: the wallet's words don't bring back a token-controlled address of several tokens.");
     } else {
-        lines << tr("Select a vault to see its tokens, who holds them, and what is in it.");
+        lines << tr("Select a token-controlled address to see its tokens, who holds them, and what is in it.");
     }
     vaultDetails->setText(lines.join("\n"));
     buttonDepositVault->setEnabled(vault);
@@ -762,7 +762,7 @@ void VaultsPage::copyBackup()
         return;
     QStringList lines;
     if (!vault->label.isEmpty())
-        lines << tr("Vault: %1").arg(vault->label);
+        lines << tr("Token-controlled address: %1").arg(vault->label);
     lines << tr("Address: %1").arg(vault->address);
     lines << tr("Tokens needed: %1").arg(vault->required);
     lines << tr("Tokens: %1").arg(vault->names().join(" "));
@@ -774,10 +774,10 @@ void VaultsPage::rescanClicked()
 {
     if (!backend || !buttonRescan->isEnabled())
         return;
-    QMessageBox box(QMessageBox::Question, tr("Look for earlier deposits?"), tr("Read all blocks again for transactions of the vaults?"), QMessageBox::Yes | QMessageBox::No, this);
+    QMessageBox box(QMessageBox::Question, tr("Look for earlier deposits?"), tr("Read all blocks again for transactions of the token-controlled addresss?"), QMessageBox::Yes | QMessageBox::No, this);
     box.setObjectName("rescanVaults");
     box.setTextFormat(Qt::PlainText);
-    box.setInformativeText(tr("This is needed when a vault was added that had been used before. It can take hours, and the wallet can't be used meanwhile."));
+    box.setInformativeText(tr("This is needed when a token-controlled address was added that had been used before. It can take hours, and the wallet can't be used meanwhile."));
     box.setDefaultButton(QMessageBox::No);
     box.setEscapeButton(QMessageBox::No);
     if (box.exec() == QMessageBox::Yes && backend->startRescan(0))
@@ -816,7 +816,7 @@ QStringList VaultsPage::formTokens(int& required, QString& problem) const
             return names;
         }
         if (backend && names.size() > backend->maxTokens()) {
-            problem = tr("A vault can have up to %1 tokens.").arg(backend->maxTokens());
+            problem = tr("A token-controlled address can have up to %1 tokens.").arg(backend->maxTokens());
             return names;
         }
         if (required > names.size()) {
@@ -825,7 +825,7 @@ QStringList VaultsPage::formTokens(int& required, QString& problem) const
         }
     } else {
         if (token.isEmpty()) {
-            problem = kind == TREASURER ? tr("Choose the unique asset of the treasurer. Create one first if there is none.") : tr("Choose the token that opens the vault.");
+            problem = kind == TREASURER ? tr("Choose the unique asset of the treasurer. Create one first if there is none.") : tr("Choose the token that opens the token-controlled address.");
             return names;
         }
         names << token;
@@ -841,7 +841,7 @@ QStringList VaultsPage::formTokens(int& required, QString& problem) const
     }
     for (const QString& name : names) {
         if (backend && !backend->isTokenName(name)) {
-            problem = tr("%1 can't open a vault. Only owner tokens (NAME!) and unique assets (NAME#TAG) can.").arg(name);
+            problem = tr("%1 can't open a token-controlled address. Only owner tokens (NAME!) and unique assets (NAME#TAG) can.").arg(name);
             return names;
         }
     }
@@ -874,13 +874,13 @@ void VaultsPage::updateCreate()
     buttonAddToken->setEnabled(!createToken->currentText().trimmed().isEmpty());
     switch (kind) {
     case COUNCIL:
-        createHelp->setText(tr("Several holders decide together, for instance two of three owner tokens. Nobody can open the vault alone, and it can still be opened when some of the tokens are lost. Everybody signs the same transaction, see Co-sign."));
+        createHelp->setText(tr("Several holders decide together, for instance two of three owner tokens. Nobody can open the token-controlled address alone, and it can still be opened when some of the tokens are lost. Everybody signs the same transaction, see Co-sign."));
         break;
     case TREASURER:
-        createHelp->setText(tr("Give somebody a unique asset and they can spend from the vault, without getting the owner token. Unique assets can't be made again: if the owner token can't open the vault and the unique asset is lost, so is the vault."));
+        createHelp->setText(tr("Give somebody a unique asset and they can spend from the token-controlled address, without getting the owner token. Unique assets can't be made again: if the owner token can't open the token-controlled address and the unique asset is lost, so is the token-controlled address."));
         break;
     default:
-        createHelp->setText(tr("The holder of one token controls the vault. If the token is sold or sent, so is the vault; if it is lost, so is the vault."));
+        createHelp->setText(tr("The holder of one token controls the token-controlled address. If the token is sold or sent, so is the token-controlled address; if it is lost, so is the token-controlled address."));
     }
 
     int required = 1;
@@ -905,7 +905,7 @@ void VaultsPage::updateCreate()
     if (problem.isEmpty() && fUsable)
         warnings = previewWarnings;
     if (!warnings.isEmpty())
-        warnings << tr("Whoever issues a name that is not issued will control the vault. Nothing can be deposited until it is issued.");
+        warnings << tr("Whoever issues a name that is not issued will control the token-controlled address. Nothing can be deposited until it is issued.");
     setWarning(createWarning, warnings.join("\n"));
 
     const VaultEntry* known = previewAddress.isEmpty() ? nullptr : findVault(previewAddress);
@@ -917,7 +917,7 @@ void VaultsPage::updateCreate()
     else if (!createText->property("result").toString().isEmpty())
         createText->setText(createText->property("result").toString());
     else if (known)
-        createText->setText(tr("This wallet knows this vault already."));
+        createText->setText(tr("This wallet knows this token-controlled address already."));
     else
         createText->setText(QString());
     buttonCreate->setEnabled(fUsable && problem.isEmpty() && !previewAddress.isEmpty() && (!known || fHidden) && !backend->isWorking());
@@ -943,10 +943,10 @@ void VaultsPage::createClicked()
     rows << qMakePair(tr("Address:"), previewAddress);
     rows << qMakePair(tr("Opened by:"), previewNames.size() == 1 ? previewNames.first() : tr("%1 of %2").arg(previewRequired).arg(previewNames.join(", ")));
     QStringList notes = previewWarnings;
-    notes << tr("Whoever holds these tokens controls everything that is sent to this address. The tokens of a vault can't be changed later; its contents can be moved to another vault.");
+    notes << tr("Whoever holds these tokens controls everything that is sent to this address. The tokens of a token-controlled address can't be changed later; its contents can be moved to another token-controlled address.");
     if (previewNames.size() > 1)
-        notes << tr("Copy the backup afterwards: the wallet's words don't bring back a vault of several tokens.");
-    if (confirm("confirmVault", tr("Add vault"), question(tr("Add this vault?"), rows, notes)) && backend->startAdd(previewRequired, previewNames, createLabel->text().trimmed()))
+        notes << tr("Copy the backup afterwards: the wallet's words don't bring back a token-controlled address of several tokens.");
+    if (confirm("confirmVault", tr("Add a token-controlled address"), question(tr("Add this token-controlled address?"), rows, notes)) && backend->startAdd(previewRequired, previewNames, createLabel->text().trimmed()))
         updateCreate();
 }
 
@@ -954,11 +954,11 @@ void VaultsPage::added(const QString& address, const QString& error)
 {
     if (!error.isEmpty()) {
         updateCreate();
-        fail(tr("Add vault"), tr("The vault couldn't be added: %1").arg(error));
+        fail(tr("Add a token-controlled address"), tr("The token-controlled address couldn't be added: %1").arg(error));
         return;
     }
     createLabel->clear();
-    createText->setProperty("result", tr("Added. Copy the backup on My vaults, and look there for earlier deposits if the vault was used before."));
+    createText->setProperty("result", tr("Added. Copy the backup on My token-controlled addresses, and look there for earlier deposits if the token-controlled address was used before."));
     reload();
     const int n = vaultModel->rowOf(address);
     if (n >= 0)
@@ -980,7 +980,7 @@ VaultDeposit VaultsPage::formDeposit(QString& problem, QString& warning) const
     }
     const VaultEntry* vault = findVault(depositVault->currentData().toString());
     if (!vault) {
-        problem = tr("There is no vault yet. Create one first.");
+        problem = tr("There is no token-controlled address yet. Create one first.");
         return deposit;
     }
     deposit.vault = vault->address;
@@ -993,7 +993,7 @@ VaultDeposit VaultsPage::formDeposit(QString& problem, QString& warning) const
     deposit.asset = source.asset;
     for (const VaultToken& token : vault->tokens) {
         if (token.place == VaultToken::NotIssued) {
-            problem = tr("%1 is not issued. Whoever issues it would control the deposit, so nothing can be sent to this vault.").arg(token.name);
+            problem = tr("%1 is not issued. Whoever issues it would control the deposit, so nothing can be sent to this token-controlled address.").arg(token.name);
             return deposit;
         }
     }
@@ -1009,13 +1009,13 @@ VaultDeposit VaultsPage::formDeposit(QString& problem, QString& warning) const
                 others++;
         }
         if (fNamed && others < vault->required) {
-            problem = tr("%1 is needed to open this vault. If it were in it, the vault could never be opened again.").arg(source.asset);
+            problem = tr("%1 is needed to open this token-controlled address. If it were in it, the token-controlled address could never be opened again.").arg(source.asset);
             return deposit;
         }
-        warning = tr("%1 is a token. While it is in the vault, only the vault can use it, and whoever opens the vault can take it.").arg(source.asset);
+        warning = tr("%1 is a token. While it is in the token-controlled address, only the token-controlled address can use it, and whoever opens the token-controlled address can take it.").arg(source.asset);
         for (const VaultEntry& other : vaults) {
             if (other.address != vault->address && !other.isEmpty() && other.names().contains(source.asset))
-                warning += " " + tr("It opens the vault %1 too.").arg(vaultName(other));
+                warning += " " + tr("It opens the token-controlled address %1 too.").arg(vaultName(other));
         }
     }
 
@@ -1030,7 +1030,7 @@ VaultDeposit VaultsPage::formDeposit(QString& problem, QString& warning) const
     if (deposit.amount > source.available)
         problem = tr("The wallet has %1.").arg(amountText(source.asset, source.units, source.available));
     else if (warning.isEmpty() && !vault->fOpens)
-        warning = tr("This wallet can't open this vault alone. What you deposit can only be taken out with the tokens of the other holders.");
+        warning = tr("This wallet can't open this token-controlled address alone. What you deposit can only be taken out with the tokens of the other holders.");
     return deposit;
 }
 
@@ -1084,11 +1084,11 @@ void VaultsPage::depositReady(const VaultDeposit& deposit, qint64 fee, const QSt
     }
     QList<QPair<QString, QString> > rows;
     rows << qMakePair(tr("Deposit:"), amountText(deposit.asset, units, deposit.amount));
-    rows << qMakePair(tr("Into the vault:"), deposit.vault);
+    rows << qMakePair(tr("Into the token-controlled address:"), deposit.vault);
     rows << qMakePair(tr("Opened by:"), vault ? opensText(*vault) : QString());
     rows << qMakePair(tr("Fee:"), backend->formatCoins(fee));
     QStringList notes;
-    notes << tr("It leaves the balance of this wallet. Whoever holds the tokens of the vault can take it out.");
+    notes << tr("It leaves the balance of this wallet. Whoever holds the tokens of the token-controlled address can take it out.");
     if (!warning.isEmpty())
         notes << warning;
     if (!confirm("confirmDeposit", tr("Confirm deposit"), question(tr("Send this deposit?"), rows, notes)) || !backend->startSendDeposit())
@@ -1125,7 +1125,7 @@ VaultSpend VaultsPage::formSpend(QString& problem, QStringList& missing) const
     }
     const VaultEntry* vault = findVault(spendVault->currentData().toString());
     if (!vault || vault->isEmpty()) {
-        problem = tr("There is nothing in a vault yet.");
+        problem = tr("There is nothing in a token-controlled address yet.");
         return spend;
     }
     spend.vault = vault->address;
@@ -1138,7 +1138,7 @@ VaultSpend VaultsPage::formSpend(QString& problem, QStringList& missing) const
         for (const QString& text : spendRoots->toPlainText().split('\n', QString::SkipEmptyParts)) {
             const QStringList parts = text.simplified().split(' ');
             if (parts.size() != 2 || !missing.contains(parts[0])) {
-                problem = tr("This is not a token of the vault and its place: %1").arg(text.trimmed());
+                problem = tr("This is not a token of the token-controlled address and its place: %1").arg(text.trimmed());
                 return spend;
             }
             spend.roots[parts[0]] = parts[1];
@@ -1164,7 +1164,7 @@ VaultSpend VaultsPage::formSpend(QString& problem, QStringList& missing) const
         return spend;
     }
     if (spend.amount > content->amount) {
-        problem = tr("The vault has %1.").arg(contentText(*content, backend));
+        problem = tr("The token-controlled address has %1.").arg(contentText(*content, backend));
         return spend;
     }
     spend.to = spendTo->text().trimmed();
@@ -1173,7 +1173,7 @@ VaultSpend VaultsPage::formSpend(QString& problem, QStringList& missing) const
     else if (!backend->isValidAddress(spend.to))
         problem = tr("This is not an address.");
     else if (!vault->fOpens && vault->held() + spend.roots.size() < vault->required)
-        problem = tr("The vault needs %1 tokens. Enter the places of at least %2 tokens of other holders.").arg(vault->required).arg(vault->required - vault->held());
+        problem = tr("The token-controlled address needs %1 tokens. Enter the places of at least %2 tokens of other holders.").arg(vault->required).arg(vault->required - vault->held());
     return spend;
 }
 
@@ -1200,7 +1200,7 @@ void VaultsPage::updateSpend()
     if (vault) {
         for (const VaultContent& content : vault->contents) {
             if (content.asset == spendAsset->currentData().toString().trimmed())
-                available = tr("In the vault: %1").arg(contentText(content, backend));
+                available = tr("In the token-controlled address: %1").arg(contentText(content, backend));
         }
     }
     spendAvailable->setText(available);
@@ -1237,14 +1237,14 @@ void VaultsPage::updateSpend()
         if (!spend.asset.isEmpty() && backend->isTokenName(spend.asset)) {
             for (const VaultEntry& other : vaults) {
                 if (!other.isEmpty() && other.names().contains(spend.asset))
-                    warnings << tr("%1 opens the vault %2. Whoever gets the token can open it.").arg(spend.asset, vaultName(other));
+                    warnings << tr("%1 opens the token-controlled address %2. Whoever gets the token can open it.").arg(spend.asset, vaultName(other));
             }
         }
         // A transaction must not be signed for more than it needs
         if (!preparedTransaction.isNull()) {
             for (const VaultTransaction::Input& input : preparedTransaction.vaultInputs()) {
                 if (input.address != spend.vault) {
-                    warnings << tr("To open this vault, a token leaves the vault %1 and returns to it.").arg(input.address);
+                    warnings << tr("To open this token-controlled address, a token leaves the token-controlled address %1 and returns to it.").arg(input.address);
                     break;
                 }
             }
@@ -1297,7 +1297,7 @@ void VaultsPage::spendReady(const VaultSpend& spend, const VaultTransaction& tra
     }
     updateSpend();
     if (!error.isEmpty())
-        fail(tr("Spend from a vault"), tr("The transaction couldn't be created: %1").arg(error));
+        fail(tr("Spend from a token-controlled address"), tr("The transaction couldn't be created: %1").arg(error));
 }
 
 void VaultsPage::sendSpendClicked()
@@ -1306,7 +1306,7 @@ void VaultsPage::sendSpendClicked()
     if (!backend || !buttonSendSpend->isEnabled())
         return;
     QStringList notes;
-    notes << tr("The tokens %1 move, which authorises every vault input of the list. It can't be taken back.").arg([this]() {
+    notes << tr("The tokens %1 move, which authorises every token-controlled input of the list. It can't be taken back.").arg([this]() {
         QStringList keys;
         for (const VaultTransaction::Input& input : preparedTransaction.inputs) {
             if (input.fKey)
@@ -1316,7 +1316,7 @@ void VaultsPage::sendSpendClicked()
     }());
     if (!spendWarning->text().isEmpty())
         notes << spendWarning->text();
-    if (confirm("confirmSpend", tr("Confirm spending from a vault"), question(tr("Send this transaction?"), takenRows(preparedTransaction), notes)) && backend->startSend(preparedTransaction))
+    if (confirm("confirmSpend", tr("Confirm spending from a token-controlled address"), question(tr("Send this transaction?"), takenRows(preparedTransaction), notes)) && backend->startSend(preparedTransaction))
         fSendingSpend = true;
     updateSpend();
 }
@@ -1346,7 +1346,7 @@ void VaultsPage::tokensFound(const QMap<QString, QString>& places, const QString
     if (!error.isEmpty())
         fail(tr("Look for the tokens"), error);
     else if (lines.isEmpty())
-        fail(tr("Look for the tokens"), tr("None of the tokens was found with a holder that can sign. They may be in vaults, or have moved since the last block."));
+        fail(tr("Look for the tokens"), tr("None of the tokens was found with a holder that can sign. They may be in token-controlled addresses, or have moved since the last block."));
 }
 
 void VaultsPage::proposalClicked()
@@ -1401,7 +1401,7 @@ void VaultsPage::updateCosign()
     else if (fShown && !cosign.problem.isEmpty())
         warning = tr("The transaction is not valid: %1. It may miss tokens that have to move.").arg(cosign.problem);
     else if (fShown && !cosign.fComplete && !keys.isEmpty())
-        warning = tr("Signing moves %1. That authorises every vault input of the list (%2), not only the one you were told about.").arg(keys.join(", ")).arg(cosign.vaultInputs().size());
+        warning = tr("Signing moves %1. That authorises every token-controlled input of the list (%2), not only the one you were told about.").arg(keys.join(", ")).arg(cosign.vaultInputs().size());
     setWarning(cosignWarning, warning);
 
     bool fSignable = false;
@@ -1496,7 +1496,7 @@ void VaultsPage::sendCosignClicked()
     if (!backend || !buttonSendCosign->isEnabled())
         return;
     const QStringList notes(tr("It can't be taken back."));
-    if (confirm("confirmCosign", tr("Confirm spending from a vault"), question(tr("Send this transaction?"), takenRows(cosign), notes)) && backend->startSend(cosign))
+    if (confirm("confirmCosign", tr("Confirm spending from a token-controlled address"), question(tr("Send this transaction?"), takenRows(cosign), notes)) && backend->startSend(cosign))
         fSendingSpend = false;
     updateCosign();
 }

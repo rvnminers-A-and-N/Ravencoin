@@ -18,7 +18,7 @@ AssetUpgradeDialog::AssetUpgradeDialog(AssetUpgradeBackend* _backend, QWidget* p
     backend(_backend)
 {
     setObjectName("assetUpgradeDialog");
-    setWindowTitle(tr("Vaults, mineable assets, metadata and burning"));
+    setWindowTitle(tr("Token-controlled addresses, mineable assets, metadata and burning"));
 
     labelState = AssetWidgets::text("upgradeState", this);
     QFont bold = font();
@@ -28,7 +28,7 @@ AssetUpgradeDialog::AssetUpgradeDialog(AssetUpgradeBackend* _backend, QWidget* p
     QLabel* labelText = AssetWidgets::text("upgradeText", this);
     labelText->setTextFormat(Qt::RichText);
     const QList<QPair<QString, QString> > parts = {
-        {tr("Vaults"), tr("A vault holds coins and assets. It is opened by moving the tokens it names, for instance the owner token of an asset, or two of three owner tokens. Whoever holds the tokens controls the vault. It is listed on its own page and isn't part of the balance of the wallet.")},
+        {tr("Token-controlled addresses"), tr("A token-controlled address holds coins and assets. It is opened by moving the tokens it names, for instance the owner token of an asset, or two of three owner tokens. Whoever holds the tokens controls what is in it. It is listed on its own page and isn't part of the balance of the wallet.")},
         {tr("Mineable assets"), tr("The owner of an asset can register a schedule by which units of it are created in blocks and go to the miners, and if wanted in part to the holder of the owner token. Found in Manage Assets.")},
         {tr("Metadata and permanent files"), tr("An asset can carry a file that never changes, besides the one that may. The owner can give up the right to change the metadata, for good. Found in Create Assets, Manage Assets and the asset details.")},
         {tr("Burning and reminting"), tr("Units can be burned so that the chain counts them. If the asset allows it, its owner can mint what was burned again, but never more. Found in Manage Assets and the asset details.")},

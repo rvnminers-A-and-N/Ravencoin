@@ -408,7 +408,7 @@ void RavenGUI::createActions()
     rewardsAction->setFont(font);
     tabGroup->addAction(rewardsAction);
 
-    vaultsAction = new QAction(platformStyle->SingleColorIconOnOff(":/icons/vaults_selected", ":/icons/vaults"), tr("Va&ults"), this);
+    vaultsAction = new QAction(platformStyle->SingleColorIconOnOff(":/icons/vaults_selected", ":/icons/vaults"), tr("Token-&controlled"), this);
     vaultsAction->setStatusTip(tr("Coins and assets that are opened by moving tokens"));
     vaultsAction->setToolTip(vaultsAction->statusTip());
     vaultsAction->setCheckable(true);
@@ -508,7 +508,7 @@ void RavenGUI::createActions()
     networkActiveAction->setEnabled(false); // until the node is there
     connect(networkActiveAction, SIGNAL(triggered()), this, SLOT(toggleNetworkActive()));
 
-    assetUpgradeAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("&Vaults, mineable assets and metadata..."), this);
+    assetUpgradeAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("&Token-controlled addresses, mineable assets and metadata..."), this);
     assetUpgradeAction->setStatusTip(tr("What the next asset rules bring, and whether they are active on this network"));
 
     assetDetailsAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Asset &details..."), this);

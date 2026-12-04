@@ -308,7 +308,7 @@ void AssetUpdateTests::ownerTest()
     QVERIFY(!test.line("metadataHash")->isEnabled());
     test.backend.records["THEIRS"].ownerVault = "Jvault";
     Q_EMIT test.backend.changed();
-    QVERIFY(test.label("metadataText")->text().contains("in the vault Jvault"));
+    QVERIFY(test.label("metadataText")->text().contains("in the token-controlled address Jvault"));
     // A holder can burn all the same
     test.page.showTab(AssetUpdatePage::TAB_BURN);
     test.line("burnAmount")->setText("5");
@@ -483,7 +483,7 @@ void AssetUpdateTests::upgradeTest()
     QVERIFY(!text(AssetUpgradeState::Active).contains("out of date"));
     // It explains every entry that is hidden, and promises nothing about old assets
     const QString explained = widgets.label("upgradeText")->text();
-    for (const QString& part : {"Vaults", "Mineable assets", "permanent files", "Burning and reminting", "stay fixed", "hidden until"})
+    for (const QString& part : {"Token-controlled addresses", "Mineable assets", "permanent files", "Burning and reminting", "stay fixed", "hidden until"})
         QVERIFY2(explained.contains(part), qPrintable(part));
 }
 
@@ -505,15 +505,15 @@ void AssetUpdateTests::warningsTest()
     control.mineableBacklog = 12;
     const QStringList texts = TokenWarningTexts(QList<TokenControl>() << control);
     QCOMPARE(texts.size(), 3);
-    QVERIFY(texts[0].contains("ALPHA! opens the vault Safe"));
+    QVERIFY(texts[0].contains("ALPHA! opens the token-controlled address Safe"));
     QVERIFY(texts[0].contains("5 COIN, 1 A, 2 B, 3 C, 4 D, ..."));
     QVERIFY(texts[0].contains("take all of it"));
-    QVERIFY(texts[1].contains("one of 3 tokens for the vault Council"));
+    QVERIFY(texts[1].contains("one of 3 tokens for the token-controlled address Council"));
     QVERIFY(texts[1].contains("2 of them open it"));
     QVERIFY(texts[2].contains("&ALPHA (5 of every payout)"));
     QVERIFY(texts[2].contains("backlog of 12 payouts"));
     SelectParams(CBaseChainParams::REGTEST);
-    QVERIFY(VaultTagWarning("JV31iLCdENoxt4WaEX8NYhiwYQGUSmsDE9").contains("is a vault"));
+    QVERIFY(VaultTagWarning("JV31iLCdENoxt4WaEX8NYhiwYQGUSmsDE9").contains("is token-controlled"));
     QVERIFY(VaultTagWarning("mfWxJ45yp2SFn7UciZyNpvDKrzbhyfKrY8").isEmpty());
     QVERIFY(VaultTagWarning("").isEmpty());
     QVERIFY(FindTokenControls(nullptr, QStringList("ALPHA!")).isEmpty());

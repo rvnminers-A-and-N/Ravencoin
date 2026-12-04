@@ -42,7 +42,7 @@ static const int REPORT_DELAY = 250;         // milliseconds
 static const size_t MAX_SHOWN_HOLDERS = 2;   // a token has one
 
 /** What goes with the hex, so that another wallet knows what it has been given */
-static const char* const PROPOSAL_TYPE = "vault-spend";
+static const char* const PROPOSAL_TYPE = "assetauth-spend";
 static const int PROPOSAL_VERSION = 1;
 
 /** A deposit that was prepared; its key goes back to the wallet if it isn't sent */
@@ -272,7 +272,7 @@ bool ReadProposal(const QString& text, Proposal& proposal, QString& error)
     UniValue value;
     if (!IsHex(hex)) {
         if (!value.read(hex) || !value.isObject() || !find_value(value, "hex").isStr()) {
-            error = QObject::tr("This is neither a transaction nor a proposal of a vault.");
+            error = QObject::tr("This is neither a transaction nor a proposal of a token-controlled address.");
             return false;
         }
         const UniValue& type = find_value(value, "type");
@@ -492,7 +492,7 @@ AssetFeatureStatus CoreVaultsBackend::status() const
         return cachedStatus;
 
     if (!AreAssetsV2Deployed())
-        return cachedStatus = AssetFeatureStatus(AssetFeatureStatus::NotActive, IsInitialBlockDownload() ? tr("The blocks that activate vaults have not been downloaded yet.") : tr("Vaults are not active on this network yet. Don't send anything to a vault before they are: anybody could take it."));
+        return cachedStatus = AssetFeatureStatus(AssetFeatureStatus::NotActive, IsInitialBlockDownload() ? tr("The blocks that activate token-controlled addresses have not been downloaded yet.") : tr("Token-controlled addresses are not active on this network yet. Don't send anything to one before they are: anybody could take it."));
     if (IsInitialBlockDownload())
         return cachedStatus = AssetFeatureStatus(AssetFeatureStatus::Syncing, tr("The node is still synchronizing. What is shown may be out of date."));
     return cachedStatus = AssetFeatureStatus();
@@ -586,7 +586,7 @@ bool CoreVaultsBackend::startDeposit(const VaultDeposit& deposit)
             LOCK2(cs_main, pwallet->cs_wallet);
             const CTxDestination dest = DecodeDestination(deposit.vault.toStdString());
             if (!AreAssetsV2Deployed() || !boost::get<CAssetAuthID>(&dest)) {
-                error = tr("This is not the address of a vault.");
+                error = tr("This is not the address of a token-controlled address.");
             } else if (deposit.asset.isEmpty()) {
                 int nChangePos = -1;
                 std::string strError;

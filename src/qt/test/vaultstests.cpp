@@ -241,7 +241,7 @@ void VaultsTests::statesTest()
     test.backend.vaultList.clear();
     test.backend.changed();
     QVERIFY(!test.view("vaultView")->shownEmptyText().isEmpty());
-    QVERIFY(test.label("depositText")->text().contains("no vault"));
+    QVERIFY(test.label("depositText")->text().contains("no token-controlled address"));
     QVERIFY(!test.label("spendText")->text().isEmpty());
 }
 
@@ -271,7 +271,7 @@ void VaultsTests::listTest()
     Q_EMIT test.backend.vaultsChanged();
     QVERIFY(test.label("vaultDetails")->text().contains("asset index"));
     QVERIFY(test.select("vaultView", "Jinner"));
-    QVERIFY(test.label("vaultDetails")->text().contains("DELTA!: in the vault Jsingle"));
+    QVERIFY(test.label("vaultDetails")->text().contains("DELTA!: in the token-controlled address Jsingle"));
     QVERIFY(!test.label("vaultDetails")->text().contains("Keep a backup"));
 
     // The selection stays with its vault
@@ -388,7 +388,7 @@ void VaultsTests::treasurerTest()
     test.combo("createToken")->setEditText("ALPHA!");
     test.backend.finishPreview("Jsingle");
     QVERIFY(!test.button("buttonCreate")->isEnabled());
-    QVERIFY(test.label("createText")->text().contains("knows this vault"));
+    QVERIFY(test.label("createText")->text().contains("knows this token-controlled address"));
 }
 
 void VaultsTests::unissuedTest()
@@ -488,7 +488,7 @@ void VaultsTests::selfLockTest()
     QVERIFY(test.choose("depositVault", "Jcouncil"));
     QVERIFY(test.button("buttonDeposit")->isEnabled());
     QVERIFY(test.label("depositWarning")->text().contains("is a token"));
-    QVERIFY(test.label("depositWarning")->text().contains("opens the vault ALPHA!"));
+    QVERIFY(test.label("depositWarning")->text().contains("opens the token-controlled address ALPHA!"));
     // Not if another one is in there already
     test.backend.vaultList[2].tokens[1] = Token("BETA!", VaultToken::InVault, "Jcouncil");
     Q_EMIT test.backend.vaultsChanged();
@@ -526,12 +526,12 @@ void VaultsTests::spendTest()
     // The exact list: every vault input, with the tokens that authorise it
     const QString list = test.texts("spendView");
     QCOMPARE(test.view("spendView")->model()->rowCount(), 9);
-    QVERIFY(list.startsWith("Out of a vault | 40.00000000 COIN | Jcouncil | Needs 2 of ALPHA!, BETA!, GAMMA!. Moved here: ALPHA!, BETA!\nOut of a vault | 5.00000000 GOLD | Jcouncil"));
+    QVERIFY(list.startsWith("Out of a token-controlled address | 40.00000000 COIN | Jcouncil | Needs 2 of ALPHA!, BETA!, GAMMA!. Moved here: ALPHA!, BETA!\nOut of a token-controlled address | 5.00000000 GOLD | Jcouncil"));
     QVERIFY(list.contains("Token of this wallet | 1.00000000 ALPHA!"));
     QVERIFY(list.contains("Token of another holder | 1.00000000 BETA!"));
     QVERIFY(list.contains("To somebody else | 30.00000000 COIN | Rpaid"));
-    QVERIFY(list.contains("Into a vault | 9.00000000 COIN | Jcouncil"));
-    QVERIFY(test.label("spendViewSummary")->text().contains("Vault inputs: 2. Fee: 1.00000000 COIN"));
+    QVERIFY(list.contains("Into a token-controlled address | 9.00000000 COIN | Jcouncil"));
+    QVERIFY(test.label("spendViewSummary")->text().contains("Token-controlled inputs: 2. Fee: 1.00000000 COIN"));
     // It takes a token out of a vault that isn't the one of the form
     QVERIFY(test.label("spendWarning")->text().contains("Jcouncil"));
 
@@ -542,7 +542,7 @@ void VaultsTests::spendTest()
     QVERIFY(text.contains("40.00000000 COIN"));
     QVERIFY(text.contains("To Rpaid:"));
     QVERIFY(text.contains("ALPHA!, BETA! move"));
-    QVERIFY(text.contains("every vault input"));
+    QVERIFY(text.contains("every token-controlled input"));
     QCOMPARE(test.backend.calls.last(), QString("spend"));
     answerBox(QMessageBox::Yes);
     test.button("buttonSendSpend")->click();
@@ -556,7 +556,7 @@ void VaultsTests::spendTest()
     test.backend.vaultList[0].contents << Content("DELTA!", UNIT, 0);
     Q_EMIT test.backend.vaultsChanged();
     test.fillSpend("Jsingle", "DELTA!", "1");
-    QVERIFY(test.label("spendWarning")->text().contains("DELTA! opens the vault Chained"));
+    QVERIFY(test.label("spendWarning")->text().contains("DELTA! opens the token-controlled address Chained"));
 
     // A very long list is cut in the question, not on the page
     test.fillSpend("Jsingle", "", "1");
@@ -957,7 +957,7 @@ void VaultsTests::screenshots()
         test.fillSpend("Jcouncil", "", "30");
         shot(&test.page, prefix + "12-spend-missing");
         test.page.showTab(VaultsPage::TAB_COSIGN);
-        test.find<QPlainTextEdit>("cosignInput")->setPlainText("{\n \"type\": \"vault-spend\",\n \"version\": 1, ...");
+        test.find<QPlainTextEdit>("cosignInput")->setPlainText("{\n \"type\": \"assetauth-spend\",\n \"version\": 1, ...");
         test.button("buttonReview")->click();
         test.backend.finishReview(Transaction(false));
         shot(&test.page, prefix + "13-cosign");
@@ -968,7 +968,7 @@ void VaultsTests::screenshots()
         test.backend.finishReview(unknown);
         shot(&test.page, prefix + "14-cosign-unknown");
         test.page.showTab(VaultsPage::TAB_VAULTS);
-        test.backend.currentStatus = AssetFeatureStatus(AssetFeatureStatus::NotActive, VaultsPage::tr("Vaults are not active on this network yet. Don't send anything to a vault before they are: anybody could take it."));
+        test.backend.currentStatus = AssetFeatureStatus(AssetFeatureStatus::NotActive, VaultsPage::tr("Token-controlled addresses are not active on this network yet. Don't send anything to one before they are: anybody could take it."));
         test.backend.changed();
         shot(&test.page, prefix + "15-not-active");
     });

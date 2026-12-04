@@ -397,7 +397,7 @@ void AssetDetailsPage::reload()
     detailRemint->setText(record.fRemintable ? tr("%1. At most now: %2").arg(AssetUpdatePage::remintText(record), amountText(record.currentlyBurned)) : AssetUpdatePage::remintText(record));
     QStringList controls;
     for (const QString& vault : asset.vaults)
-        controls << tr("Vault %1").arg(vault);
+        controls << tr("Token-controlled address %1").arg(vault);
     if (!asset.mineable.isEmpty())
         controls << asset.mineable;
     detailControls->setText(controls.join("\n"));
