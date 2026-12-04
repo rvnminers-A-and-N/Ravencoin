@@ -172,6 +172,10 @@ class P2SHAssetsTest(RavenTestFramework):
         early = self.block_with(n0, reissue)
         assert_equal(n0.getblocktemplate({"mode": "proposal", "data": early}), "bad-txns-reissue-owner-outpoint-not-found")
         assert_equal(n0.submitblock(early), "bad-txns-reissue-owner-outpoint-not-found")
+        # the checks without context are made for it, in the block's reading: a coin spent twice
+        twice = from_hex(CTransaction(), reissue_hex)
+        twice.vin.append(twice.vin[0])
+        assert_equal(n0.getblocktemplate({"mode": "proposal", "data": self.block_with(n0, twice)}), "bad-txns-inputs-duplicate")
         n0.reconsiderblock(last_before)
         assert_equal(n0.getbestblockhash(), last_before)
         assert_equal(self.p2sh_status(n0), "active")
@@ -181,6 +185,10 @@ class P2SHAssetsTest(RavenTestFramework):
 
         self.log.info("Block %d, the first with p2sh_assets: the same reissue is valid, the mempool takes it and it is mined" % activation)
         assert_equal(n0.getblocktemplate({"mode": "proposal", "data": self.block_with(n0, reissue)}), None)
+        twice_block = self.block_with(n0, twice)
+        assert_equal(n0.getblocktemplate({"mode": "proposal", "data": twice_block}), "bad-txns-inputs-duplicate")
+        assert_equal(n0.submitblock(twice_block), "bad-txns-inputs-duplicate")
+        assert_equal(n0.getbestblockhash(), last_before)
         reissue_txid = n0.sendrawtransaction(reissue_hex)
         mocktime += 10  # getblocktemplate keeps its last template for 5 seconds
         set_node_times(self.nodes, mocktime)
