@@ -110,7 +110,7 @@ class MineableUpgradeTest(RavenTestFramework):
     def rebuild(self):
         """The base release was at assets_v2's blocks: the new version says so, and rebuilds the chain state when told"""
         message = self.refused("new")
-        assert message is not None and "connected by a version without it" in message and "-reindex" in message, message
+        assert message is not None and "connected by a version without it" in message and "-reindex-chainstate" in message, message
         self.use("new", ["-reindex-chainstate"])
         # the rebuild goes on after the node answers
         def done():
@@ -354,7 +354,7 @@ class MineableUpgradeTest(RavenTestFramework):
         sync_blocks(self.nodes)
         self.save("registered-by-base")
         message = self.refused("new")
-        assert message is not None and "connected by a version without it" in message and "-reindex" in message, message
+        assert message is not None and "connected by a version without it" in message and "-reindex-chainstate" in message, message
         # Nothing is lost by trying: the base release still reads it
         self.use("base")
         assert_equal(n1.getbestblockhash(), n0.getbestblockhash())
