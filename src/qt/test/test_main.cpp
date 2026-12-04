@@ -22,6 +22,7 @@
 #include "mineabletests.h"
 #include "vaultassetstests.h"
 #include "rewardstests.h"
+#include "tradetests.h"
 #include "vaultstests.h"
 #include "paymentservertests.h"
 #include "wallettests.h"
@@ -134,6 +135,10 @@ int main(int argc, char *argv[])
     }
     VaultsTests vaultsTests;
     if (QTest::qExec(&vaultsTests) != 0) {
+        fInvalid = true;
+    }
+    TradeTests tradeTests;
+    if (QTest::qExec(&tradeTests) != 0) {
         fInvalid = true;
     }
     MineableTests mineableTests;
