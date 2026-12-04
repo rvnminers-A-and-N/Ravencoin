@@ -612,7 +612,7 @@ bool ContextualCheckAssetForm(const CTransaction& tx, CValidationState& state, b
     return CheckTransactionImpl(tx, state, false, fMempoolCheck, fBlockCheck, fAssetsV2 ? AssetForm::V2 : AssetForm::LEGACY);
 }
 
-bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee)
+bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee, CAmount nRelease)
 {
     // are the actual inputs available?
     if (!inputs.HaveInputs(tx)) {
@@ -639,6 +639,12 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-inputvalues-outofrange", false, "", tx.GetHash());
         }
     }
+
+    // Coin a transaction takes out of a consensus escrow (fee_split EXECUTE; vault_assets VE-2) counts as input. The
+    // caller passes it only where those rules are active; their checks decide whether the transaction may take it.
+    if (nRelease < 0 || !MoneyRange(nRelease) || !MoneyRange(nValueIn + nRelease))
+        return state.DoS(100, false, REJECT_INVALID, "bad-txns-inputvalues-outofrange", false, "", tx.GetHash());
+    nValueIn += nRelease;
 
     const CAmount value_out = tx.GetValueOut(AreEnforcedValuesDeployed());
     if (nValueIn < value_out) {

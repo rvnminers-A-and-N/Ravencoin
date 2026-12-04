@@ -131,6 +131,7 @@ RAVEN_CORE_H = \
   assets/assets.h \
   assets/assetdb.h \
   assets/mineable.h \
+  assets/feesplit.h \
   assets/assettypes.h \
   assets/messages.h \
   assets/myassetsdb.h \
@@ -268,6 +269,7 @@ libraven_server_a_SOURCES = \
   assets/assets.cpp \
   assets/assetdb.cpp \
   assets/mineable.cpp \
+  assets/feesplit.cpp \
   assets/assettypes.cpp \
   assets/messages.cpp \
   assets/myassetsdb.cpp \
@@ -283,6 +285,7 @@ libraven_server_a_SOURCES = \
   rest.cpp \
   rpc/assetauth.cpp \
   rpc/assets.cpp \
+  rpc/feesplit.cpp \
   rpc/blockchain.cpp \
   rpc/messages.cpp \
   rpc/mining.cpp \

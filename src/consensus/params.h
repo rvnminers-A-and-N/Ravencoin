@@ -23,6 +23,7 @@ enum DeploymentPos
     DEPLOYMENT_COINBASE_ASSETS,
     DEPLOYMENT_TRANSFER_OVERFLOW,   // Deployment of asset transfer qty overflow check   
     DEPLOYMENT_ASSETS_V2,           // assets_v2 (hard fork): the shared asset upgrade of Ravencoin and Evrmore
+    DEPLOYMENT_FEE_SPLIT,           // fee_split (hard fork): asset fees split between burn, miner pool and community fund
     // DEPLOYMENT_CSV, // Deployment of BIP68, BIP112, and BIP113.
 //    DEPLOYMENT_SEGWIT, // Deployment of BIP141, BIP143, and BIP147.
     // NOTE: Also add new deployments to VersionBitsDeploymentInfo in versionbits.cpp
@@ -89,6 +90,26 @@ struct Params {
     bool nSegwitEnabled;
     bool nCSVEnabled;
     int nHeightHeaderCheckActivation;
+
+    /**
+     * fee_split (docs/proposals/fee-split.md): shares of every asset fee in parts per 10,000 (they add up to 10,000; fixed
+     * at activation, changed only by a later fork), the pool's release and the community fund's safeguards.
+     */
+    int nFeeSplitBurnBps = 5000;
+    int nFeeSplitPoolBps = 3000;
+    int nFeeSplitFundBps = 2000;
+    int nFeePoolReleaseBlocks = 10080;  //!< pool payout per block = ceil(pool / this)
+    int nFundVoteBlocks = 10080;        //!< voting window after a proposal
+    int nFundObjectionBlocks = 10080;   //!< delay between a passed vote and payout (miner veto window)
+    int nFundExecuteBlocks = 43200;     //!< window in which a passed proposal may be executed
+    int nFundCapPeriod = 43200;         //!< cap period in blocks
+    int nFundCapBps = 1000;             //!< share of the fund (at the start of a period) payable per period
+    int nFundQuorumBps = 100;           //!< minimum turnout, of the supply before the proposal
+    int nFundThresholdBps = 6000;       //!< yes share of yes + no
+    int nFundVetoBps = 5000;            //!< share of the objection window's blocks that vetoes
+    int64_t nFundProposalDeposit = 100 * 100000000LL; //!< minimum proposal deposit (to the fund)
+    int nFundMaxOpen = 32;              //!< proposals voting, in objection or payable at one time
+    uint8_t nFundElectorate = 2;        //!< FundElectorate: 2 = coin age + miner veto (recommended, owner to confirm)
 };
 } // namespace Consensus
 

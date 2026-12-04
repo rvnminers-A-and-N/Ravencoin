@@ -604,6 +604,9 @@ bool IsTransferOverflowCheckDeployed();
 /** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
 
+/** Is fee_split active for a block whose parent is pindexPrev (FA-1)? Depends on nothing else. */
+bool IsFeeSplitActiveAfter(const CBlockIndex* pindexPrev);
+
 /** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
 

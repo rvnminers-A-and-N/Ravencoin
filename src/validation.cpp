@@ -55,6 +55,7 @@
 
 #include "assets/assets.h"
 #include "assets/mineable.h"
+#include "assets/feesplit.h"
 #include "assets/assetdb.h"
 #include "assets/assetsv2.h"
 #include "base58.h"
@@ -660,8 +661,13 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
 
         } // end LOCK(pool.cs)
 
+        // fee_split for the next block (FA-1, FM-2)
+        const bool fFeeSplitNext = IsFeeSplitActiveAfter(chainActive.Tip());
+        if (!fFeeSplitNext && TxHasFundPayload(tx))
+            return state.DoS(0, false, REJECT_NONSTANDARD, "fee-split-not-active");
+
         CAmount nFees = 0;
-        if (!Consensus::CheckTxInputs(tx, state, view, GetSpendHeight(view), nFees)) {
+        if (!Consensus::CheckTxInputs(tx, state, view, GetSpendHeight(view), nFees, fFeeSplitNext ? FundClaimedRelease(tx) : 0)) {
             return error("%s: Consensus::CheckTxInputs: %s, %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
         }
 
@@ -690,6 +696,28 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             LOCK(pool.cs);
             if (pool.mapAssetToHash.count(mineableReg.strName))
                 return state.DoS(0, false, REJECT_DUPLICATE, "mineable-registration-already-in-mempool");
+        }
+
+        // fee_split: fee burn spends, payloads against the state for the next block (FM-2, FM-3, FM-5)
+        if (fFeeSplitNext) {
+            std::vector<Coin> vSpentFS;
+            for (const CTxIn& in : tx.vin)
+                vSpentFS.push_back(view.AccessCoin(in.prevout));
+            std::string strFeeSplitError;
+            if (!FeeSplitCheckTxNextBlock(tx, vSpentFS, strFeeSplitError))
+                return state.DoS(0, false, REJECT_INVALID, strFeeSplitError); // a peer one block behind may relay it
+            CFundPayload fundPayload;
+            if (FindFundPayload(tx, fundPayload, strFeeSplitError) >= 0 &&
+                (fundPayload.nOp == FUND_OP_PROPOSE || fundPayload.nOp == FUND_OP_EXECUTE)) {
+                LOCK(pool.cs);
+                for (CTxMemPool::txiter it = pool.mapTx.begin(); it != pool.mapTx.end(); ++it) {
+                    CFundPayload other;
+                    std::string strOther;
+                    if (FindFundPayload(it->GetTx(), other, strOther) >= 0 && other.nOp == fundPayload.nOp)
+                        return state.DoS(0, false, REJECT_DUPLICATE, fundPayload.nOp == FUND_OP_PROPOSE ? "fund-proposal-in-mempool" : "fund-execute-in-mempool",
+                            false, "one at a time: " + it->GetTx().GetHash().GetHex() + " waits for a block (FM-3)");
+                }
+            }
         }
         /** RVN END */
 
@@ -1808,6 +1836,12 @@ bool AbortNode(CValidationState& state, const std::string& strMessage, const std
 
 } // namespace
 
+/** fee_split: the undo data of a connected block (FeeSplitConnectBlock recomputes the block from it) */
+bool FeeSplitReadUndo(CBlockUndo& blockundo, const CDiskBlockPos& pos, const uint256& hashBlock)
+{
+    return UndoReadFromDisk(blockundo, pos, hashBlock);
+}
+
 enum DisconnectResult
 {
     DISCONNECT_OK,      // All good.
@@ -2698,6 +2732,25 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                                  REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
     }
 
+    // fee_split (docs/proposals/fee-split.md): the state before this block, as for the mineable registry. ConnectTip
+    // applies the block to the registry (FeeSplitConnectBlock); here it is only checked.
+    const bool fFeeSplit = IsFeeSplitActiveAfter(pindex->pprev);
+    CFeeSplitRegistry feeSplitBefore;
+    const CFeeSplitRegistry* pFeeSplit = &feeSplitRegistry;
+    if (fFeeSplit && pindex->pprev && feeSplitRegistry.hashBestBlock != pindex->pprev->GetBlockHash() && !feeSplitRegistry.IsEmpty()) {
+        if (!FeeSplitRegistryAt(pindex->pprev, feeSplitBefore))
+            return error("%s: no fee split state for the parent of block %s", __func__, pindex->GetBlockHash().ToString());
+        pFeeSplit = &feeSplitBefore;
+    }
+    CFeeSplitView feeSplitView(pFeeSplit);
+    CAmount nPoolPayout = 0;
+    if (fFeeSplit) {
+        nPoolPayout = FeeSplitBeginBlock(chainparams.GetConsensus(), pindex->nHeight, feeSplitView);
+        std::string strFeeSplitError;
+        if (!FeeSplitProcessCoinbase(chainparams.GetConsensus(), *block.vtx[0], pindex->nHeight, feeSplitView, strFeeSplitError))
+            return state.DoS(100, error("%s: %s", __func__, strFeeSplitError), REJECT_INVALID, strFeeSplitError);
+    }
+
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         const CTransaction &tx = *(block.vtx[i]);
@@ -2708,7 +2761,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         if (!tx.IsCoinBase())
         {
             CAmount txfee = 0;
-            if (!Consensus::CheckTxInputs(tx, state, view, pindex->nHeight, txfee)) {
+            if (!Consensus::CheckTxInputs(tx, state, view, pindex->nHeight, txfee, fFeeSplit ? FundClaimedRelease(tx) : 0)) {
                 state.SetFailedTransaction(tx.GetHash());
                 return error("%s: Consensus::CheckTxInputs: %s, %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
             }
@@ -2752,6 +2805,30 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     ExtractDestination(schedule.fundScript, fundDest);
                     if (!assetsCache->AddNewAsset(asset, EncodeDestination(fundDest), pindex->nHeight, block.GetHash()))
                         return state.DoS(100, error("%s: failed to add mineable asset %s", __func__, asset.strName), REJECT_INVALID, "bad-mineable-add");
+                }
+            }
+
+            // fee_split: fee burn spends (FS-3), fee outputs (FS-1), fund payloads (section 7)
+            if (fFeeSplit) {
+                std::string strFeeSplitError;
+                bool fFeeSplitOk = true;
+                if (IsFeeSplitRelevantTx(tx)) {
+                    std::vector<Coin> vSpentFS;
+                    vSpentFS.reserve(tx.vin.size());
+                    for (const CTxIn& in : tx.vin)
+                        vSpentFS.push_back(view.AccessCoin(in.prevout));
+                    fFeeSplitOk = FeeSplitProcessTx(chainparams.GetConsensus(), tx, vSpentFS, pindex->nHeight, feeSplitView, strFeeSplitError);
+                } else {
+                    for (const CTxIn& in : tx.vin)
+                        if (IsFeeBurnScript(view.AccessCoin(in.prevout).out.scriptPubKey)) {
+                            fFeeSplitOk = false;
+                            strFeeSplitError = "bad-txns-spends-fee-burn";
+                            break;
+                        }
+                }
+                if (!fFeeSplitOk) {
+                    state.SetFailedTransaction(tx.GetHash());
+                    return state.DoS(100, error("%s: %s: %s", __func__, tx.GetHash().ToString(), strFeeSplitError), REJECT_INVALID, strFeeSplitError);
                 }
             }
 
@@ -2940,7 +3017,10 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     int64_t nTime3 = GetTimeMicros(); nTimeConnect += nTime3 - nTime2;
     LogPrint(BCLog::BENCH, "      - Connect %u transactions: %.2fms (%.3fms/tx, %.3fms/txin) [%.2fs (%.2fms/blk)]\n", (unsigned)block.vtx.size(), MILLI * (nTime3 - nTime2), MILLI * (nTime3 - nTime2) / block.vtx.size(), nInputs <= 1 ? 0 : MILLI * (nTime3 - nTime2) / (nInputs-1), nTimeConnect * MICRO, nTimeConnect * MILLI / nBlocksTotal);
 
-    CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, chainparams.GetConsensus());
+    // fee_split: the pool payout is part of what the coinbase may claim (FP-1)
+    CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, chainparams.GetConsensus()) + nPoolPayout;
+    if (fFeeSplit && !fJustCheck)
+        FeeSplitNoteBlockFees(block.GetHash(), nFees);
     if (block.vtx[0]->GetValueOut(AreEnforcedValuesDeployed()) > blockReward)
         return state.DoS(100,
                          error("ConnectBlock(): coinbase pays too much (actual=%d vs limit=%d)",
@@ -3381,6 +3461,9 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
         // Mineable asset registry: back to the state before this block
         if (IsAssetsV2ActiveAfter(pindexDelete->pprev) && !MineableDisconnectBlock(pindexDelete))
             return AbortNode(state, "Failed to undo the mineable asset registry");
+        // Fee split registry (fee_split): back to the state before this block
+        if (IsFeeSplitActiveAfter(pindexDelete->pprev) && !FeeSplitDisconnectBlock(pindexDelete))
+            return AbortNode(state, "Failed to undo the fee split registry");
     }
     LogPrint(BCLog::BENCH, "- Disconnect block: %.2fms\n", (GetTimeMicros() - nStart) * MILLI);
     // Write the chain state to disk, if necessary.
@@ -3569,6 +3652,9 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
         // Mineable asset registry: apply this block (validated in ConnectBlock)
         if (IsAssetsV2ActiveAfter(pindexNew->pprev) && !MineableConnectBlock(blockConnecting, pindexNew))
             return AbortNode(state, "Failed to update the mineable asset registry");
+        // Fee split registry (fee_split): apply this block (validated in ConnectBlock)
+        if (IsFeeSplitActiveAfter(pindexNew->pprev) && !FeeSplitConnectBlock(blockConnecting, pindexNew))
+            return AbortNode(state, "Failed to update the fee split registry");
         int64_t nTimeAssetFlushFinished = GetTimeMicros(); nTimeAssetFlush += nTimeAssetFlushFinished - nTimeAssetsFlush;
         LogPrint(BCLog::BENCH, "  - Flush Assets: %.2fms [%.2fs (%.2fms/blk)]\n", (nTimeAssetFlushFinished - nTimeAssetsFlush) * MILLI, nTimeAssetFlush * MICRO, nTimeAssetFlush * MILLI / nBlocksTotal);
         /** RVN END */
@@ -3586,6 +3672,7 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
     UpdateTip(pindexNew, chainparams);
     if (GetAssetsV2Height(pindexNew) >= 0 && GetAssetsV2Height(pindexNew->pprev) < 0)
         mempool.removeForAssetsV2();
+    FeeSplitRemoveInvalidFromMempool();
 
     int64_t nTime6 = GetTimeMicros(); nTimePostConnect += nTime6 - nTime5; nTimeTotal += nTime6 - nTime1;
     LogPrint(BCLog::BENCH, "  - Connect postprocess: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime6 - nTime5) * MILLI, nTimePostConnect * MICRO, nTimePostConnect * MILLI / nBlocksTotal);
@@ -6256,3 +6343,10 @@ public:
         mapBlockIndex.clear();
     }
 } instance_of_cmaincleanup;
+
+bool IsFeeSplitActiveAfter(const CBlockIndex* pindexPrev)
+{
+    LOCK(cs_main);
+    return pindexPrev != nullptr &&
+           VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_FEE_SPLIT, versionbitscache) == THRESHOLD_ACTIVE;
+}

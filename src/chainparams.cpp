@@ -20,6 +20,9 @@ extern double algoHashTotal[16];
 extern int algoHashHits[16];
 
 
+//! Far-future start of a deployment that is not scheduled (2100-01-01 00:00:00 UTC)
+static const int64_t DEPLOYMENT_START_TBD = 4102444800LL;
+
 static CBlock CreateGenesisBlock(const char* pszTimestamp, const CScript& genesisOutputScript, uint32_t nTime, uint32_t nNonce, uint32_t nBits, int32_t nVersion, const CAmount& genesisReward)
 {
     CMutableTransaction txNew;
@@ -179,6 +182,15 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        // fee_split: asset fees split between burn, a future-miner pool and a community fund (docs/proposals/fee-split.md).
+        // Own deployment, bit 19 on both Ravencoin and Evrmore (14 assets_v2, 15 pq_v2, 16 tolls, 17 vote tokens, 18 vault
+        // assets). Not scheduled: DEPLOYMENT_START_TBD. Shares and fund safeguards: the defaults of Consensus::Params.
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].bit = 19;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nStartTime = DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nTimeout = DEPLOYMENT_START_TBD + 31536000LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nLockedInPeriods = 22;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nOverrideMinerConfirmationWindow = 2016;
 
 
         // The best chain should have at least this much work
@@ -368,6 +380,15 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        // fee_split: asset fees split between burn, a future-miner pool and a community fund (docs/proposals/fee-split.md).
+        // Own deployment, bit 19 on both Ravencoin and Evrmore (14 assets_v2, 15 pq_v2, 16 tolls, 17 vote tokens, 18 vault
+        // assets). Not scheduled: DEPLOYMENT_START_TBD. Shares and fund safeguards: the defaults of Consensus::Params.
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].bit = 19;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nStartTime = DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nTimeout = DEPLOYMENT_START_TBD + 31536000LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nLockedInPeriods = 22;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
@@ -609,6 +630,20 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 144;
+        // fee_split (docs/proposals/fee-split.md). Always started on regtest; short windows for the tests.
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].bit = 19;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_FEE_SPLIT].nOverrideMinerConfirmationWindow = 144;
+        consensus.nFeePoolReleaseBlocks = 10;
+        consensus.nFundVoteBlocks = 20;
+        consensus.nFundObjectionBlocks = 10;
+        consensus.nFundExecuteBlocks = 30;
+        consensus.nFundCapPeriod = 50;
+        consensus.nFundCapBps = 5000;
+        consensus.nFundProposalDeposit = 10 * COIN;
+        consensus.nFundMaxOpen = 4;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");
