@@ -317,6 +317,15 @@ rpc/assets.cpp and rpc/mining.cpp.
   forms are in one function, `MineableDestination`, with their names for
   `getblocktemplate` next to it, where pay-to-asset-hash was added in
   one place.
+- **Fund token on another script:** a block can move the owner token to a
+  script that is no destination (not standard, so not through the mempool).
+  The fund share then stays at the token's last destination and follows the
+  token again when it moves to P2PKH or P2SH (C-11 of the joint
+  specification). If the token can't be spent any more, the share stays for
+  good. With the base rules of feat/assets-v2 (S-5) a script of 25
+  bytes or more in front of the asset data must be P2PKH or P2AH, so the
+  token can only get to such a script after a null-data prefix, where it is
+  spent for good; the registry handles the general case anyway.
 - **Completion:** when every payout is claimed. The supply then equals the
   registered total.
 - **Before activation** every asset output in a coinbase stays invalid,
@@ -341,6 +350,33 @@ differs (a crash between the asset DB and chainstate writes,
 replays forward from the block files. If that fails it is rebuilt from
 the first `assets_v2` block. Applying a block needs only the block
 itself, so replay is exact.
+
+### Coming from Ravencoin 4.8.0, and going back
+
+Checked with real 4.8.0 nodes (test/functional/feature_mineable_upgrade.py):
+
+- **Upgrading before activation** needs nothing. Every asset record, balance,
+  tag, freeze, verifier, message, snapshot, index entry and the coins digest
+  is the same before and after, also when the first start is cut short (tried at
+  10 points, from the first byte written to the end of the start), and a 4.8.0 node reads the directory again afterwards.
+- **Upgrading after activation, before any registration** needs nothing.
+- **Upgrading after registrations** were connected by 4.8.0: the node says
+  "The mineable asset data does not match the block chain" and asks for
+  `-reindex-chainstate`. 4.8.0 took the registrations for plain data, so
+  their checks were not made and the assets have no records. Nothing is
+  changed by trying. Pools and others should upgrade before activation.
+- **Going back to 4.8.0** works as long as no block with a claim is among the
+  last 6, which 4.8.0 checks at its start: then it stops with "Corrupted
+  block database detected" and suggests `-reindex`, which ends before the
+  first claim. With claims only in older blocks it starts, shows the units
+  in balances and lists (but refuses `&` names as arguments), and can't
+  follow the chain past the next claim.
+  Blocks it adds without claims are fine for the new version.
+- **Coming back again** after its `-reindex`: 4.8.0 has marked the block with the
+  claim as invalid. Use `-reindex`, or `-reindex-chainstate` and then
+  `reconsiderblock`.
+- A registration that 4.8.0 disconnected leaves a record of the asset behind,
+  which the new version erases at its start.
 
 ### Mining
 
@@ -417,7 +453,7 @@ Out of scope here. It would need:
   claiming later through `getblocktemplate`; completion; a backlog of 25
   drained over three blocks with one payout too many or too few refused,
   with restart, `-checklevel=4` and `-reindex` in the middle and reorgs
-  across it; the cap; maturity; reorg over a registration; restart, `-checklevel=4`,
+  across it; the owner token on a script that is no destination and back; the cap; maturity; reorg over a registration; restart, `-checklevel=4`,
   `-reindex`.
 - test/functional/feature_mineable_issue.py: nodes before and without the
   deployment; `issuemineabletestrun`; `issuemineable` defaults, limits and
@@ -428,6 +464,12 @@ Out of scope here. It would need:
   the mempool and mined again; two chains with rival registrations; a reorg
   below activation; restart, `-checklevel=4`, `-reindex-chainstate`,
   `-reindex`.
+- test/functional/feature_mineable_pow.py: real KAWPOW blocks at the lowest
+  difficulty, by the node's miner, through `pprpcheader`/`pprpcsb`, and with
+  a pool's coinbase through `submitblock`; the pool guide's two example
+  coinbases as blocks; wrong mix hash, declared height, nonce and claims.
+- test/functional/feature_mineable_upgrade.py: data directories between a
+  real 4.8.0 node (`RAVEND_BASE`, else skipped) and this version, see above.
 
 ## The claim rule
 
@@ -587,3 +629,9 @@ The owner approved the joint specification's defaults on 2026-11-30:
    separate change.
 5. **Restricted assets on P2SH** stay refused here; the joint specification
    allows them with typed tags and freezes, another change.
+6. **An issue transaction with an output shaped like an asset on P2SH**,
+   before activation: valid for 4.8.0 (the location rule leaves out issuances),
+   refused here (`assets-v2-not-active`). Against A-6 of the joint
+   specification, so this branch must not be released alone. The combined
+   branch (feat/assets-v2) reads outputs by the state of the block's parent
+   and agrees with 4.8.0; both were tried next to a real 4.8.0 node.
