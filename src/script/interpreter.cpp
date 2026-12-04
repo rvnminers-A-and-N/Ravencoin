@@ -233,6 +233,13 @@ bool CheckSignatureEncoding(const std::vector<unsigned char> &vchSig, unsigned i
     {
         return set_error(serror, SCRIPT_ERR_SIG_HASHTYPE);
     }
+    // Pay-to-asset-hash (P2AH): transactions that spend P2AH inputs require every
+    // signature to commit to the whole transaction with exactly SIGHASH_ALL
+    else if ((flags & SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL) != 0 && vchSig.size() > 0 &&
+             vchSig[vchSig.size() - 1] != SIGHASH_ALL)
+    {
+        return set_error(serror, SCRIPT_ERR_SIG_HASHTYPE);
+    }
     return true;
 }
 
@@ -1602,7 +1609,7 @@ bool VerifyScript(const CScript &scriptSig, const CScript &scriptPubKey, const C
     }
 
     // Additional validation for spend-to-script-hash transactions:
-    if ((flags & SCRIPT_VERIFY_P2SH) && scriptPubKey.IsPayToScriptHash())
+    if ((flags & SCRIPT_VERIFY_P2SH) && (scriptPubKey.IsPayToScriptHash() || (!(flags & SCRIPT_ASSET_P2SH_OLD_COIN) && scriptPubKey.IsP2SHAssetScript())))
     {
         // scriptSig must be literals-only or validation fails
         if (!scriptSig.IsPushOnly())
@@ -1716,7 +1723,7 @@ size_t CountWitnessSigOps(const CScript &scriptSig, const CScript &scriptPubKey,
         return WitnessSigOps(witnessversion, witnessprogram, witness ? *witness : witnessEmpty, flags);
     }
 
-    if (scriptPubKey.IsPayToScriptHash() && scriptSig.IsPushOnly())
+    if ((scriptPubKey.IsPayToScriptHash() || (!(flags & SCRIPT_ASSET_P2SH_OLD_COIN) && scriptPubKey.IsP2SHAssetScript())) && scriptSig.IsPushOnly())
     {
         CScript::const_iterator pc = scriptSig.begin();
         std::vector<unsigned char> data;

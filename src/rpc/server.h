@@ -192,6 +192,14 @@ extern std::string HelpExampleRpc(const std::string& methodname, const std::stri
 
 void CheckIPFSTxidMessage(const std::string &message, int64_t expireTime);
 
+// createrawtransaction, assets_v2 (src/rpc/assets.cpp)
+class CNewAsset;
+class CTxOut;
+/** "options" and a permanent hash of an issue object: makes the asset version 2 if they ask for it */
+void ApplyRawIssueOptions(CNewAsset& asset, const UniValue& options, const UniValue& permanent, const UniValue& ipfs_hash);
+/** The outputs of an "update" object, in their order: verifier if given, owner token, update */
+std::vector<CTxOut> RawAssetUpdateOutputs(const UniValue& data, const std::string& address);
+
 bool StartRPC();
 void InterruptRPC();
 void StopRPC();

@@ -60,6 +60,8 @@ protected:
     virtual int64_t EndTime(const Consensus::Params& params) const =0;
     virtual int Period(const Consensus::Params& params) const =0;
     virtual int Threshold(const Consensus::Params& params) const =0;
+    //! Windows in LOCKED_IN, 1 as in BIP9 unless a deployment gives its users more time to upgrade
+    virtual int LockedInPeriods(const Consensus::Params& params) const { return 1; }
 
 public:
     BIP9Stats GetStateStatisticsFor(const CBlockIndex* pindex, const Consensus::Params& params) const;
