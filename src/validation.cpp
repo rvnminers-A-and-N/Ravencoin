@@ -1881,6 +1881,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         if (fAddressIndex) {
             for (unsigned int k = tx.vout.size(); k-- > 0;) {
                 const CTxOut &out = tx.vout[k];
+                uint160 pqIndexHash;
 
                 if (out.scriptPubKey.IsPayToScriptHash()) {
                     std::vector<unsigned char> hashBytes(out.scriptPubKey.begin()+2, out.scriptPubKey.begin()+22);
@@ -1900,6 +1901,10 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                     // undo unspent index
                     addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(1, uint160(hashBytes), hash, k), CAddressUnspentValue()));
 
+                } else if (ExtractPQIndexHash(out.scriptPubKey, pqIndexHash)) {
+                    // pq_v2 program (address index type 4)
+                    addressIndex.push_back(std::make_pair(CAddressIndexKey(ADDRESS_INDEX_TYPE_PQ, pqIndexHash, pindex->nHeight, i, hash, k, false), out.nValue));
+                    addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(ADDRESS_INDEX_TYPE_PQ, pqIndexHash, hash, k), CAddressUnspentValue()));
                 } else if (out.scriptPubKey.IsPayToPublicKey()) {
                     uint160 hashBytes(Hash160(out.scriptPubKey.begin()+1, out.scriptPubKey.end()-1));
                     addressIndex.push_back(std::make_pair(CAddressIndexKey(1, hashBytes, pindex->nHeight, i, hash, k, false), out.nValue));
@@ -2210,6 +2215,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
 
                 if (fAddressIndex) {
                     const CTxOut &prevout = view.AccessCoin(tx.vin[j].prevout).out;
+                    uint160 pqIndexHash;
                     if (prevout.scriptPubKey.IsPayToScriptHash()) {
                         std::vector<unsigned char> hashBytes(prevout.scriptPubKey.begin()+2, prevout.scriptPubKey.begin()+22);
 
@@ -2229,6 +2235,10 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                         // restore unspent index
                         addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(1, uint160(hashBytes), input.prevout.hash, input.prevout.n), CAddressUnspentValue(prevout.nValue, prevout.scriptPubKey, undo.nHeight)));
 
+                    } else if (ExtractPQIndexHash(prevout.scriptPubKey, pqIndexHash)) {
+                        // pq_v2 program (address index type 4): undo spending activity, restore unspent index
+                        addressIndex.push_back(std::make_pair(CAddressIndexKey(ADDRESS_INDEX_TYPE_PQ, pqIndexHash, pindex->nHeight, i, hash, j, true), prevout.nValue * -1));
+                        addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(ADDRESS_INDEX_TYPE_PQ, pqIndexHash, input.prevout.hash, input.prevout.n), CAddressUnspentValue(prevout.nValue, prevout.scriptPubKey, undo.nHeight)));
                     } else if (prevout.scriptPubKey.IsPayToPublicKey()) {
                         uint160 hashBytes(Hash160(prevout.scriptPubKey.begin()+1, prevout.scriptPubKey.end()-1));
                         addressIndex.push_back(std::make_pair(CAddressIndexKey(1, hashBytes, pindex->nHeight, i, hash, j, false), prevout.nValue));
@@ -2554,6 +2564,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     std::vector<PrecomputedTransactionData> txdata;
     txdata.reserve(block.vtx.size()); // Required so that pointers to individual PrecomputedTransactionData don't get invalidated
 
+    std::vector<std::pair<uint160, uint256> > pqPrograms;
     std::vector<std::pair<CAddressIndexKey, CAmount> > addressIndex;
     std::vector<std::pair<CAddressUnspentKey, CAddressUnspentValue> > addressUnspentIndex;
     std::vector<std::pair<CSpentIndexKey, CSpentIndexValue> > spentIndex;
@@ -2631,6 +2642,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     } else if (prevout.scriptPubKey.IsPayToPublicKeyHash()) {
                         hashBytes = uint160(std::vector <unsigned char>(prevout.scriptPubKey.begin()+3, prevout.scriptPubKey.begin()+23));
                         addressType = 1;
+                    } else if (ExtractPQIndexHash(prevout.scriptPubKey, hashBytes)) {
+                        addressType = ADDRESS_INDEX_TYPE_PQ;
                     } else if (prevout.scriptPubKey.IsPayToPublicKey()) {
                         hashBytes = Hash160(prevout.scriptPubKey.begin() + 1, prevout.scriptPubKey.end() - 1);
                         addressType = 1;
@@ -2703,6 +2716,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         if (fAddressIndex) {
             for (unsigned int k = 0; k < tx.vout.size(); k++) {
                 const CTxOut &out = tx.vout[k];
+                uint160 pqIndexHash;
 
                 if (out.scriptPubKey.IsPayToScriptHash()) {
                     std::vector<unsigned char> hashBytes(out.scriptPubKey.begin()+2, out.scriptPubKey.begin()+22);
@@ -2722,6 +2736,11 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     // record unspent output
                     addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(1, uint160(hashBytes), txhash, k), CAddressUnspentValue(out.nValue, out.scriptPubKey, pindex->nHeight)));
 
+                } else if (ExtractPQIndexHash(out.scriptPubKey, pqIndexHash)) {
+                    // pq_v2 program (address index type 4); the program is kept so the index hash maps back to the address
+                    addressIndex.push_back(std::make_pair(CAddressIndexKey(ADDRESS_INDEX_TYPE_PQ, pqIndexHash, pindex->nHeight, i, txhash, k, false), out.nValue));
+                    addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(ADDRESS_INDEX_TYPE_PQ, pqIndexHash, txhash, k), CAddressUnspentValue(out.nValue, out.scriptPubKey, pindex->nHeight)));
+                    pqPrograms.emplace_back(pqIndexHash, uint256(std::vector<unsigned char>(out.scriptPubKey.begin() + 2, out.scriptPubKey.end())));
                 } else if (out.scriptPubKey.IsPayToPublicKey()) {
                     uint160 hashBytes(Hash160(out.scriptPubKey.begin() + 1, out.scriptPubKey.end() - 1));
                     addressIndex.push_back(
@@ -2830,6 +2849,10 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     if (!ignoreAddressIndex && fAddressIndex) {
         if (!pblocktree->WriteAddressIndex(addressIndex)) {
             return AbortNode(state, "Failed to write address index");
+        }
+
+        if (!pqPrograms.empty() && !pblocktree->WritePQIndexPrograms(pqPrograms)) {
+            return AbortNode(state, "Failed to write the post-quantum programs of the address index");
         }
 
         if (!pblocktree->UpdateAddressUnspentIndex(addressUnspentIndex)) {

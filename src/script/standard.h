@@ -104,6 +104,12 @@ typedef boost::variant<CNoDestination, CKeyID, CScriptID, WitnessV2PQDestination
 /** Check whether a CTxDestination is a CNoDestination. */
 bool IsValidDestination(const CTxDestination& dest);
 
+/** Address index type of pq_v2 outputs (1: key hash, 2: script hash, 4: PQ program). The index keys are 20 bytes,
+ *  so a PQ program (OP_2 <32 bytes>) is indexed under HASH160(program); getaddress* RPCs map the address to it. */
+static const int ADDRESS_INDEX_TYPE_PQ = 4;
+bool ExtractPQIndexHash(const CScript& scriptPubKey, uint160& hashOut);
+uint160 PQIndexHash(const uint256& program);
+
 /** Get the name of a txnouttype as a C string, or nullptr if unknown. */
 const char* GetTxnOutputType(txnouttype t);
 

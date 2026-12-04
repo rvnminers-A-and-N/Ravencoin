@@ -133,6 +133,9 @@ public:
     bool ReadAddressUnspentIndex(uint160 addressHash, int type,
                                  std::vector<std::pair<CAddressUnspentKey, CAddressUnspentValue> > &vect);
     bool WriteAddressIndex(const std::vector<std::pair<CAddressIndexKey, CAmount> > &vect);
+    //! pq_v2: the program behind each address index type 4 hash (never erased: the map is fixed by the hash)
+    bool WritePQIndexPrograms(const std::vector<std::pair<uint160, uint256> >& vect);
+    bool ReadPQIndexProgram(const uint160& indexHash, uint256& program);
     bool EraseAddressIndex(const std::vector<std::pair<CAddressIndexKey, CAmount> > &vect);
     bool ReadAddressIndex(uint160 addressHash, int type, std::string assetName,
                           std::vector<std::pair<CAddressIndexKey, CAmount> > &addressIndex,

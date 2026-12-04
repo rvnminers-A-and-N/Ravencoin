@@ -17,6 +17,8 @@
 #include "rpc/server.h"
 #include "timedata.h"
 #include "txmempool.h"
+#include "txdb.h"
+#include "script/standard.h"
 #include "util.h"
 #include "utilstrencodings.h"
 #ifdef ENABLE_WALLET
@@ -664,25 +666,55 @@ UniValue echo(const JSONRPCRequest& request)
     return request.params;
 }
 
+// pq_v2: address index type 4 keys are HASH160(program); programs seen in queries (also of mempool-only
+// outputs) are remembered here, programs of indexed blocks are in the block tree database
+static CCriticalSection cs_pqIndexAddresses;
+static std::map<uint160, uint256> mapPQIndexPrograms;
+
 bool getAddressFromIndex(const int &type, const uint160 &hash, std::string &address)
 {
     if (type == 2) {
         address = CRavenAddress(CScriptID(hash)).ToString();
     } else if (type == 1) {
         address = CRavenAddress(CKeyID(hash)).ToString();
+    } else if (type == ADDRESS_INDEX_TYPE_PQ) {
+        uint256 program;
+        {
+            LOCK(cs_pqIndexAddresses);
+            auto it = mapPQIndexPrograms.find(hash);
+            if (it != mapPQIndexPrograms.end())
+                program = it->second;
+        }
+        if (program.IsNull() && !(pblocktree && pblocktree->ReadPQIndexProgram(hash, program)))
+            return false;
+        address = EncodeDestination(WitnessV2PQDestination(program));
     } else {
         return false;
     }
     return true;
 }
 
+//! The address index key of an address: base58 key and script hashes, or a pq_v2 address (type 4)
+static bool getIndexKeyOfAddress(const std::string& str, uint160& hashBytes, int& type)
+{
+    const CTxDestination dest = DecodeDestination(str);
+    if (const WitnessV2PQDestination* pq = boost::get<WitnessV2PQDestination>(&dest)) {
+        hashBytes = PQIndexHash(pq->witnessProgram);
+        type = ADDRESS_INDEX_TYPE_PQ;
+        LOCK(cs_pqIndexAddresses);
+        if (mapPQIndexPrograms.size() < 100000)
+            mapPQIndexPrograms[hashBytes] = pq->witnessProgram;
+        return true;
+    }
+    return CRavenAddress(str).GetIndexKey(hashBytes, type);
+}
+
 bool getAddressesFromParams(const UniValue& params, std::vector<std::pair<uint160, int> > &addresses)
 {
     if (params[0].isStr()) {
-        CRavenAddress address(params[0].get_str());
         uint160 hashBytes;
         int type = 0;
-        if (!address.GetIndexKey(hashBytes, type)) {
+        if (!getIndexKeyOfAddress(params[0].get_str(), hashBytes, type)) {
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
         }
         addresses.push_back(std::make_pair(hashBytes, type));
@@ -697,10 +729,9 @@ bool getAddressesFromParams(const UniValue& params, std::vector<std::pair<uint16
 
         for (std::vector<UniValue>::iterator it = values.begin(); it != values.end(); ++it) {
 
-            CRavenAddress address(it->get_str());
             uint160 hashBytes;
             int type = 0;
-            if (!address.GetIndexKey(hashBytes, type)) {
+            if (!getIndexKeyOfAddress(it->get_str(), hashBytes, type)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
             }
             addresses.push_back(std::make_pair(hashBytes, type));

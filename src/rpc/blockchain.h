@@ -11,6 +11,10 @@
 class CBlock;
 class CBlockIndex;
 class UniValue;
+class uint160;
+
+/** The address of an address index key (type 1, 2, or 4 for pq_v2 programs); false if unknown */
+bool getAddressFromIndex(const int &type, const uint160 &hash, std::string &address);
 
 
 // To be used by local rpc GPU mining only

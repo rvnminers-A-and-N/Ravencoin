@@ -9,6 +9,7 @@
 #include <validation.h>
 #include "script/standard.h"
 
+#include "hash.h"
 #include "pubkey.h"
 #include "script/script.h"
 #include "util.h"
@@ -428,6 +429,21 @@ CScript GetScriptForWitnessV2PQ(const uint256& witnessProgram)
     CScript ret;
     ret << OP_2 << ToByteVector(witnessProgram);
     return ret;
+}
+
+uint160 PQIndexHash(const uint256& program)
+{
+    return Hash160(program.begin(), program.end());
+}
+
+bool ExtractPQIndexHash(const CScript& scriptPubKey, uint160& hashOut)
+{
+    if (scriptPubKey.size() != 34 || scriptPubKey[0] != OP_2 || scriptPubKey[1] != 32)
+        return false;
+    uint256 program;
+    memcpy(program.begin(), scriptPubKey.data() + 2, 32);
+    hashOut = PQIndexHash(program);
+    return true;
 }
 
 bool IsValidDestination(const CTxDestination& dest) {

@@ -29,6 +29,7 @@ static const char DB_ADDRESSUNSPENTINDEX = 'u';
 static const char DB_TIMESTAMPINDEX = 's';
 static const char DB_BLOCKHASHINDEX = 'z';
 static const char DB_SPENTINDEX = 'p';
+static const char DB_PQINDEXPROGRAM = 'q'; // pq_v2: HASH160(program) -> program, for address index type 4
 static const char DB_BLOCK_INDEX = 'b';
 
 static const char DB_BEST_BLOCK = 'B';
@@ -349,6 +350,17 @@ bool CBlockTreeDB::EraseAddressIndex(const std::vector<std::pair<CAddressIndexKe
     for (std::vector<std::pair<CAddressIndexKey, CAmount> >::const_iterator it=vect.begin(); it!=vect.end(); it++)
         batch.Erase(std::make_pair(DB_ADDRESSINDEX, it->first));
     return WriteBatch(batch);
+}
+
+bool CBlockTreeDB::WritePQIndexPrograms(const std::vector<std::pair<uint160, uint256> >& vect) {
+    CDBBatch batch(*this);
+    for (const auto& item : vect)
+        batch.Write(std::make_pair(DB_PQINDEXPROGRAM, item.first), item.second);
+    return WriteBatch(batch);
+}
+
+bool CBlockTreeDB::ReadPQIndexProgram(const uint160& indexHash, uint256& program) {
+    return Read(std::make_pair(DB_PQINDEXPROGRAM, indexHash), program);
 }
 
 bool CBlockTreeDB::ReadAddressIndex(uint160 addressHash, int type, std::string assetName,

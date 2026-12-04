@@ -150,13 +150,10 @@ UniValue blockToDeltasJSON(const CBlock& block, const CBlockIndex* blockindex)
                 CSpentIndexKey spentKey(input.prevout.hash, input.prevout.n);
 
                 if (GetSpentIndex(spentKey, spentInfo)) {
-                    if (spentInfo.addressType == 1) {
-                        delta.push_back(Pair("address", CRavenAddress(CKeyID(spentInfo.addressHash)).ToString()));
-                    } else if (spentInfo.addressType == 2)  {
-                        delta.push_back(Pair("address", CRavenAddress(CScriptID(spentInfo.addressHash)).ToString()));
-                    } else {
+                    std::string strAddress;
+                    if (!getAddressFromIndex(spentInfo.addressType, spentInfo.addressHash, strAddress))
                         continue;
-                    }
+                    delta.push_back(Pair("address", strAddress));
                     delta.push_back(Pair("satoshis", -1 * spentInfo.satoshis));
                     delta.push_back(Pair("index", (int)j));
                     delta.push_back(Pair("prevtxid", input.prevout.hash.GetHex()));

@@ -18,6 +18,7 @@
 #include "policy/rbf.h"
 #include "primitives/transaction.h"
 #include "rpc/safemode.h"
+#include "rpc/blockchain.h"
 #include "rpc/server.h"
 #include "script/script.h"
 #include "script/script_error.h"
@@ -61,11 +62,9 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, UniValue& entry, 
                 if (GetSpentIndex(spentKey, spentInfo)) {
                     in.pushKV("value", ValueFromAmount(spentInfo.satoshis));
                     in.pushKV("valueSat", spentInfo.satoshis);
-                    if (spentInfo.addressType == 1) {
-                        in.pushKV("address", CRavenAddress(CKeyID(spentInfo.addressHash)).ToString());
-                    } else if (spentInfo.addressType == 2) {
-                        in.pushKV("address", CRavenAddress(CScriptID(spentInfo.addressHash)).ToString());
-                    }
+                    std::string strAddress;
+                    if (getAddressFromIndex(spentInfo.addressType, spentInfo.addressHash, strAddress))
+                        in.pushKV("address", strAddress);
                 }
                 newVin.push_back(in);
             }
