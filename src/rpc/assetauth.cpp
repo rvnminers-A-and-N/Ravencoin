@@ -1350,6 +1350,36 @@ UniValue spendassetauth(const JSONRPCRequest& request)
     return result;
 }
 
+/** An unsigned or partly signed transaction for other token holders, as createassetauthtx returns it */
+static UniValue AssetAuthProposal(CWallet* pwallet, const AssetAuthTx& tx)
+{
+    UniValue prevtxs(UniValue::VARR), preimages(UniValue::VOBJ);
+    for (size_t i = 0; i < tx.mtx.vin.size(); i++) {
+        const CScript& script = tx.vPrevouts[i].scriptPubKey;
+        UniValue prev(UniValue::VOBJ);
+        prev.push_back(Pair("txid", tx.mtx.vin[i].prevout.hash.GetHex()));
+        prev.push_back(Pair("vout", (int)tx.mtx.vin[i].prevout.n));
+        prev.push_back(Pair("scriptPubKey", HexStr(script.begin(), script.end())));
+        prev.push_back(Pair("amount", ValueFromAmount(tx.vPrevouts[i].nValue)));
+        uint160 hash;
+        std::vector<unsigned char> vchPreimage;
+        if (AssetAuthHashFromScript(script, hash) && pwallet->GetAssetAuthPreimage(hash, vchPreimage)) {
+            prev.push_back(Pair("assetAuthPreimage", HexStr(vchPreimage)));
+            const std::string strAddress = EncodeDestination(CAssetAuthID(hash));
+            if (!preimages.exists(strAddress))
+                preimages.push_back(Pair(strAddress, HexStr(vchPreimage)));
+        }
+        prevtxs.push_back(prev);
+    }
+    UniValue result(UniValue::VOBJ);
+    result.push_back(Pair("hex", EncodeHexTx(CTransaction(tx.mtx))));
+    result.push_back(Pair("prevtxs", prevtxs));
+    result.push_back(Pair("preimages", preimages));
+    result.push_back(Pair("required_tokens", tx.tokensMoved));
+    result.push_back(Pair("fee", ValueFromAmount(tx.nFee)));
+    return result;
+}
+
 UniValue createassetauthtx(const JSONRPCRequest& request)
 {
     CWallet* const pwallet = GetWalletForJSONRPCRequest(request);
@@ -1416,32 +1446,7 @@ UniValue createassetauthtx(const JSONRPCRequest& request)
     CReserveKey reservekey(pwallet);
     const AssetAuthTx tx = BuildAssetAuthTx(pwallet, vault, preimage, requested, options, reservekey);
     reservekey.KeepKey();
-
-    UniValue prevtxs(UniValue::VARR), preimages(UniValue::VOBJ);
-    for (size_t i = 0; i < tx.mtx.vin.size(); i++) {
-        const CScript& script = tx.vPrevouts[i].scriptPubKey;
-        UniValue prev(UniValue::VOBJ);
-        prev.push_back(Pair("txid", tx.mtx.vin[i].prevout.hash.GetHex()));
-        prev.push_back(Pair("vout", (int)tx.mtx.vin[i].prevout.n));
-        prev.push_back(Pair("scriptPubKey", HexStr(script.begin(), script.end())));
-        prev.push_back(Pair("amount", ValueFromAmount(tx.vPrevouts[i].nValue)));
-        uint160 hash;
-        std::vector<unsigned char> vchPreimage;
-        if (AssetAuthHashFromScript(script, hash) && pwallet->GetAssetAuthPreimage(hash, vchPreimage)) {
-            prev.push_back(Pair("assetAuthPreimage", HexStr(vchPreimage)));
-            const std::string strAddress = EncodeDestination(CAssetAuthID(hash));
-            if (!preimages.exists(strAddress))
-                preimages.push_back(Pair(strAddress, HexStr(vchPreimage)));
-        }
-        prevtxs.push_back(prev);
-    }
-    UniValue result(UniValue::VOBJ);
-    result.push_back(Pair("hex", EncodeHexTx(CTransaction(tx.mtx))));
-    result.push_back(Pair("prevtxs", prevtxs));
-    result.push_back(Pair("preimages", preimages));
-    result.push_back(Pair("required_tokens", tx.tokensMoved));
-    result.push_back(Pair("fee", ValueFromAmount(tx.nFee)));
-    return result;
+    return AssetAuthProposal(pwallet, tx);
 }
 
 static std::string ArgString(const UniValue& args, const std::string& key)
@@ -1501,10 +1506,15 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
             "4. options          (object, optional)\n"
             "     {\n"
             + strAssetAuthOptionsHelp +
+            "       \"roots\": {\"NAME!\":{\"txid\":\"id\",\"vout\":n}}  (object) Outputs of other holders that hold the tokens\n"
+            "       \"broadcast\": bool          (boolean, default true) false: sign what this wallet can and return the transaction\n"
+            "                                  for the other holders instead of sending it\n"
             "     }\n"
 
             "\nResult:\n"
             "\"txid\"           (string) The transaction id\n"
+            "\nResult with broadcast=false: as createassetauthtx, with\n"
+            "  \"complete\": true|false        (boolean) Whether this wallet's signatures were enough\n"
 
             "\nExamples:\n"
             + HelpExampleCli("walletassetauthop", "\"p2ah_address\" \"reissue\" \"{\\\"asset_name\\\":\\\"ACME\\\",\\\"qty\\\":100,\\\"to_address\\\":\\\"address\\\"}\"")
@@ -1693,7 +1703,15 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
     AssetAuthOptions buildOptions = options;
     buildOptions.fAllowSelfLock = true; // it goes back to where it was
     AssetAuthTx tx = BuildAssetAuthTx(pwallet, vault, preimage, requested, buildOptions, reservekey);
-    if (!SignAssetAuthTx(pwallet, tx))
+    const bool fComplete = SignAssetAuthTx(pwallet, tx);
+    if (!options.fBroadcast) {
+        // For the other holders: they check it and add their signatures (signrawtransaction with the prevtxs)
+        reservekey.KeepKey();
+        UniValue result = AssetAuthProposal(pwallet, tx);
+        result.push_back(Pair("complete", fComplete));
+        return result;
+    }
+    if (!fComplete)
         throw JSONRPCError(RPC_WALLET_ERROR, "Failed to sign transaction (missing keys or preimage?)");
     return CommitAssetAuthTx(pwallet, tx, reservekey);
 }

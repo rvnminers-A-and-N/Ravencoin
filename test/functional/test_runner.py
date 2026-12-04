@@ -123,6 +123,7 @@ BASE_SCRIPTS= [
     'rpc_psbt.py',
     'rpc_psbt_p2ah.py',
     'wallet_watchonly_assets.py',
+    'wallet_assetauthop_cosign.py',
     'rpc_rawtransaction.py',
     'rpc_addressindex.py',
     'wallet_dump.py',
