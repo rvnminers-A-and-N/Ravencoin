@@ -143,9 +143,8 @@ The fee and the amounts are only as good as the UTXOs: `analyzepsbt` and the war
 - Outputs of the caller keep their positions, except in an issue or reissue, where the last outputs have to stay last.
 - The burn is an output that the caller gives, as in `createrawtransaction`.
 - Sizes of inputs of others are estimated (108 bytes for a key hash, 300 for a script hash that isn't known).
-- Watch-only coins and assets: `includeWatching`. Assets at a watched address are found if the wallet can tell the size of the input
-  (`importpubkey`, or `importaddress` with the redeem script); otherwise the input has to be given. `listmyassets` shows them with
-  `include_watchonly`.
+- Watch-only coins: `includeWatching`. Assets of watch-only addresses aren't tracked by the wallet of either chain, so those inputs
+  have to be given. `getaddressutxos` finds them if there is an address index.
 
 ### Derivation paths
 
@@ -215,7 +214,7 @@ In the commit on top of feat/p2ah (branch feat/psbt-p2ah):
   counts as "may be authorised". The consent is an argument of the call. It is never in the PSBT, where somebody else could have put it.
 - Every signature in such a transaction is ALL: other types are refused.
 - `decodepsbt` → `summary.token_controlled_inputs`: each input from a token-controlled address with its names and threshold, the tokens in the transaction, and whether it is
-  authorised.
+  authorised. Ravencoin also writes it as `summary.vaults`, the name in earlier builds, deprecated and gone after one release.
 - Output subtype `00` carries the preimage of a token-controlled address that receives, so that the next holder can see which names control the change.
 
 ## Tests
@@ -252,5 +251,4 @@ GUI, hardware wallet drivers, output descriptors, PSBT version 2, file import an
 - A PSBT without a chain field gives a warning and is not refused.
 - Signing for an owner token needs no consent of its own when no token-controlled address is spent. Each such signature is a warning line in
   `decodepsbt` and in the result of `walletprocesspsbt`.
-- Wallets track assets of watch-only addresses. Existing results stay as they are: `listmyassets` has `include_watchonly`, funding has
-  `includeWatching`.
+- Wallets track assets of watch-only addresses: branch feat/watchonly-assets.
