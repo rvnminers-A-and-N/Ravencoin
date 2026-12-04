@@ -72,6 +72,8 @@ QWidget* NamesPage::createMine()
     buttonDetails = button("namesAssetDetails", tr("Asset &details"), tr("Show the name as an asset"), page);
     buttons->addWidget(buttonCopy);
     buttons->addWidget(buttonDetails);
+    buttonRequest = button("namesPaymentRequest", tr("Payment re&quest"), tr("A payment link and QR code with the name instead of an address: whoever pays sees where it points and confirms it"), page);
+    buttons->addWidget(buttonRequest);
     buttons->addStretch();
     layout->addLayout(buttons);
 
@@ -153,6 +155,11 @@ QWidget* NamesPage::createMine()
         const int n = selectedName();
         if (n >= 0)
             Q_EMIT assetDetailsRequested(names[n].name);
+    });
+    connect(buttonRequest, &QPushButton::clicked, this, [this]() {
+        const int n = selectedName();
+        if (n >= 0)
+            Q_EMIT paymentRequestRequested(names[n].name);
     });
     return page;
 }
@@ -311,6 +318,7 @@ void NamesPage::updateDetails()
     const bool fSelected = n >= 0;
     buttonCopy->setEnabled(fSelected);
     buttonDetails->setEnabled(fSelected);
+    buttonRequest->setEnabled(fSelected);
     recordBox->setEnabled(fSelected);
     transferBox->setEnabled(fSelected);
     if (!fSelected) {

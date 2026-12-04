@@ -12,6 +12,8 @@
 #include "optionsmodel.h"
 #include "walletmodel.h"
 
+#include "assets/names.h"
+
 #include <QClipboard>
 #include <QDrag>
 #include <QMenu>
@@ -148,7 +150,10 @@ void ReceiveRequestDialog::update()
     html += "<b>"+tr("Payment information")+"</b><br>";
     html += "<b>"+tr("URI")+"</b>: ";
     html += "<a href=\""+uri+"\">" + GUIUtil::HtmlEscape(uri) + "</a><br>";
-    html += "<b>"+tr("Address")+"</b>: " + GUIUtil::HtmlEscape(info.address) + "<br>";
+    if (names::LooksLikeName(info.address.toStdString())) // a name: the payer's wallet looks it up and asks to confirm the address
+        html += "<b>"+tr("Name")+"</b>: " + GUIUtil::HtmlEscape(info.address) + " (" + tr("the payer's wallet shows the address it points to") + ")<br>";
+    else
+        html += "<b>"+tr("Address")+"</b>: " + GUIUtil::HtmlEscape(info.address) + "<br>";
     if(info.amount)
         html += "<b>"+tr("Amount")+"</b>: " + RavenUnits::formatHtmlWithUnit(model->getOptionsModel()->getDisplayUnit(), info.amount) + "<br>";
     if(!info.label.isEmpty())

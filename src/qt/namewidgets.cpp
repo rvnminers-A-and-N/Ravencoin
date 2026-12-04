@@ -78,9 +78,21 @@ void NameLookup::placeUnder(QGridLayout* grid, QLayout* payToRow)
         grid->takeAt(i);
         QVBoxLayout* box = new QVBoxLayout();
         box->setSpacing(2);
+        box->setAlignment(Qt::AlignTop); // the field stays at the top of the row, the text right under it
         box->addLayout(payToRow);
         box->addWidget(infoLabel);
         grid->addLayout(box, row, column, rowSpan, columnSpan);
+        // the row label ("Pay To") next to the field, not in the middle of a row that grew with the text
+        for (int c = 0; c < column; c++) {
+            if (QLayoutItem* item = grid->itemAtPosition(row, c)) {
+                item->setAlignment(Qt::AlignRight | Qt::AlignTop);
+                if (QLabel* label = qobject_cast<QLabel*>(item->widget())) {
+                    label->setMinimumHeight(field->sizeHint().height());
+                    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                }
+            }
+        }
+        infoLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
         return;
     }
 }

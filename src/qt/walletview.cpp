@@ -21,6 +21,7 @@
 #include "corevaultsbackend.h"
 #include "corenamesbackend.h"
 #include "namespage.h"
+#include "receiverequestdialog.h"
 #include "guiutil.h"
 #include "manageassetspage.h"
 #include "messagingpage.h"
@@ -157,6 +158,20 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     connect(managePage->mineablePage(), SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
     connect(vaultsPage, SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
     connect(namesPage, SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
+    connect(namesPage, &NamesPage::paymentRequestRequested, this, [this](const QString& name) {
+        // The same dialog as a receive request, with the name in place of the address (raven:ALICE.RVN)
+        if (!walletModel)
+            return;
+        SendCoinsRecipient info;
+        info.address = name;
+        info.label = name;
+        ReceiveRequestDialog* dialog = new ReceiveRequestDialog(this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setObjectName("namePaymentRequest");
+        dialog->setModel(walletModel);
+        dialog->setInfo(info);
+        dialog->show();
+    });
     connect(assetUpgradeBackend, SIGNAL(activeChanged(bool)), this, SLOT(setAssetsV2Active(bool)));
     connect(overviewPage, SIGNAL(assetSendClicked(QModelIndex)), assetsPage, SLOT(focusAsset(QModelIndex)));
     connect(overviewPage, SIGNAL(assetIssueSubClicked(QModelIndex)), createAssetsPage, SLOT(focusSubAsset(QModelIndex)));

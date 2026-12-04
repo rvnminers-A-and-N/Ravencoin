@@ -48,6 +48,8 @@ public:
 
 Q_SIGNALS:
     void assetDetailsRequested(const QString& asset);
+    /** A payment request (link, QR code) for the name */
+    void paymentRequestRequested(const QString& name);
 
 private Q_SLOTS:
     void reload();
@@ -75,6 +77,7 @@ private:
     QLabel* detailsWarning;
     QPushButton* buttonCopy;
     QPushButton* buttonDetails;
+    QPushButton* buttonRequest;
 
     QGroupBox* recordBox;
     QLineEdit* recordAddress;

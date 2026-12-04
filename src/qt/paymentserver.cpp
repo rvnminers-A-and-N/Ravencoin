@@ -9,6 +9,8 @@
 #include "guiutil.h"
 #include "optionsmodel.h"
 
+#include "assets/names.h"
+
 #include "base58.h"
 #include "chainparams.h"
 #include "policy/policy.h"
@@ -436,7 +438,8 @@ void PaymentServer::handleURIOrFile(const QString& s)
             SendCoinsRecipient recipient;
             if (GUIUtil::parseRavenURI(s, &recipient))
             {
-                if (!IsValidDestinationString(recipient.address.toStdString())) {
+                // A name (ALICE.RVN) is taken as it is: the send page looks it up and the confirmation asks for a tick
+                if (!IsValidDestinationString(recipient.address.toStdString()) && !names::LooksLikeName(recipient.address.toStdString())) {
                     Q_EMIT message(tr("URI handling"), tr("Invalid payment address %1").arg(recipient.address),
                         CClientUIInterface::MSG_ERROR);
                 }

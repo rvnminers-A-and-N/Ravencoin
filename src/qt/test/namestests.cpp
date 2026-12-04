@@ -11,10 +11,14 @@
 #include "qt/namewidgets.h"
 #include "qt/qvalidatedlineedit.h"
 #include "qt/sendcoinsdialog.h"
+#include "qt/guiutil.h"
+#include "qt/walletmodel.h"
 
 #include "assets/names.h"
 #include "chainparams.h"
 
+#include <QGridLayout>
+#include <QHBoxLayout>
 #include <QVBoxLayout>
 
 using namespace AssetTest;
@@ -390,6 +394,62 @@ void NamesTests::confirmationTest()
     QVERIFY(yes->isEnabled());
     box.findChild<QCheckBox*>("confirmRequiredCheck")->setChecked(false);
     QVERIFY(!yes->isEnabled());
+}
+
+void NamesTests::paymentRequestTest()
+{
+    // A link with a name: parsed as it is; the send page looks it up and asks for the tick like a typed name
+    SendCoinsRecipient rcp;
+    QVERIFY(GUIUtil::parseRavenURI("raven:alice" + SUFFIX.toLower() + "?amount=1.5&label=Alice", &rcp));
+    QCOMPARE(rcp.address, "alice" + SUFFIX.toLower());
+    QCOMPARE(rcp.amount, (qint64)150000000);
+    QVERIFY(names::LooksLikeName(rcp.address.toStdString()));
+    QVERIFY(GUIUtil::parseRavenURI("raven:" + ALICE + "/PAY", &rcp));
+    QCOMPARE(rcp.address, ALICE + "/PAY");
+    SendCoinsRecipient info;
+    info.address = ALICE;
+    QCOMPARE(GUIUtil::formatRavenURI(info), "raven:" + ALICE);
+
+    // The page asks for a request of the chosen name
+    TestPage test;
+    QVERIFY(!test.button("namesPaymentRequest")->isEnabled());
+    QStringList asked;
+    QObject::connect(&test.page, &NamesPage::paymentRequestRequested, [&asked](const QString& name) { asked << name; });
+    QVERIFY(test.select("namesTable", BOB));
+    QApplication::processEvents();
+    test.button("namesPaymentRequest")->click();
+    QCOMPARE(asked, QStringList(BOB));
+}
+
+void NamesTests::rowLayoutTest()
+{
+    // The row label stays next to the field when the text under it grows
+    QWidget host;
+    QGridLayout* grid = new QGridLayout(&host);
+    QLabel* rowLabel = new QLabel("Pay &To:", &host);
+    QValidatedLineEdit* field = new QValidatedLineEdit(&host);
+    QHBoxLayout* payToRow = new QHBoxLayout();
+    payToRow->addWidget(field);
+    grid->addWidget(rowLabel, 0, 0);
+    grid->addLayout(payToRow, 0, 1);
+    grid->addWidget(new QLineEdit(&host), 1, 1);
+    FakeNames backend;
+    NameInfo info = Info(ALICE, QString(), false, 1);
+    info.warnings << "one" << "two" << "three";
+    backend.lookups[ALICE] = info;
+    NameLookup lookup(field, &host);
+    lookup.delay = 0;
+    lookup.placeUnder(grid, payToRow);
+    lookup.setBackend(&backend);
+    host.resize(700, 300);
+    host.show();
+    field->setText(ALICE);
+    QApplication::processEvents();
+    QVERIFY(lookup.label()->isVisible());
+    QVERIFY(lookup.label()->geometry().top() >= field->geometry().bottom());
+    QVERIFY2(qAbs(rowLabel->geometry().center().y() - field->geometry().center().y()) <= 3,
+        qPrintable(QString("label %1, field %2").arg(rowLabel->geometry().center().y()).arg(field->geometry().center().y())));
+    QVERIFY(lookup.label()->geometry().top() - field->geometry().bottom() <= 8);
 }
 
 void NamesTests::accessibilityTest()

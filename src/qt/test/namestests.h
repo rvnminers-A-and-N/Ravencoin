@@ -20,6 +20,8 @@ private Q_SLOTS:
     void lookupTest();
     void payToFieldTest();
     void confirmationTest();
+    void paymentRequestTest();
+    void rowLayoutTest();
     void accessibilityTest();
     void contrastTest();
     void coreTest();
