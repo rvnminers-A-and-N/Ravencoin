@@ -10,11 +10,13 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
 class CAssetsCache;
 class CCoinsViewCache;
+class CMutableTransaction;
 class CNewAsset;
 class CScript;
 class CTransaction;
@@ -79,6 +81,7 @@ struct CTollAssetAmount
     std::string name;
     CAmount nAmount = 0;
     std::string base;
+    bool fAnyBase = false; //!< an input spent out of a known HTLC (G4): its credit counts for any script
 };
 
 //! What one transfer output owes (for RPC and wallet display)
@@ -100,12 +103,13 @@ TollLookup MakeTollLookup(CAssetsCache* cache);
 
 /**
  * T-4 and T-6: the coin each holder must get. vInputs: the asset amounts spent, vTransfers: the transfer outputs in
- * output order. Credit: per (asset, base script), what that script spent, used up output by output. Owner tokens,
- * outputs to burnBase and assets without an active toll owe nothing. False with bad-txns-toll-out-of-range if a sum
+ * output order. Credit: per (asset, base script), what that script spent, used up output by output; then what inputs
+ * spent out of a known HTLC brought (fAnyBase, G4), for any script. Owner tokens, outputs to a base in setTollFree (the
+ * burn addresses, G9) and assets without an active toll owe nothing. False with bad-txns-toll-out-of-range if a sum
  * exceeds MAX_MONEY.
  */
 bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::vector<CTollAssetAmount>& vTransfers,
-                      const TollLookup& lookup, const std::string& burnBase, std::map<std::string, CAmount>& mapRequired,
+                      const TollLookup& lookup, const std::set<std::string>& setTollFree, std::map<std::string, CAmount>& mapRequired,
                       std::string& strReject, std::vector<CTollLine>* pLines = nullptr);
 
 //! T-7: coin paid to the holder: the values of the outputs whose script is exactly the holder
@@ -117,8 +121,21 @@ CScript ScriptFromBytes(const std::string& bytes);
 //! The base script of an asset script (empty if it has none)
 std::string GetAssetBaseScript(const CScript& script);
 
-//! The script of the chain's global burn address (toll-free)
-std::string GetTollFreeBurnBase();
+//! G9: the scripts of the chain's global burn address and burn-mint address (a burn is not a sale: toll-free)
+std::set<std::string> GetTollFreeBurnBases();
+
+/**
+ * G4: is it, byte for byte, the redeem script of one of the two known HTLC templates (asset-offers.md 2.1 `evrlight`,
+ * 2.2 `sisyphus`): direct pushes of exactly 1 (the 32 size), 32 (the hash) and 33 bytes (the keys), a locktime of
+ * OP_1..OP_16 or a minimal positive number of 1 to 5 bytes. Keys and hash are not looked at.
+ */
+bool IsHTLCTemplateScript(const CScript& script);
+
+/**
+ * G4: does scriptSig spend the P2SH base script `base` with an HTLC template redeem script (its last push, which hashes
+ * to the base)? A claim or a refund out of an HTLC pays no toll: the toll was paid when the asset was locked in it.
+ */
+bool IsHTLCSpend(const std::string& base, const CScript& scriptSig);
 
 /**
  * The asset amounts of a transaction: inputs from the coins (each read by its own height), transfer outputs.
@@ -133,6 +150,16 @@ void GetTollAssetAmounts(const CTransaction& tx, const CCoinsViewCache& inputs, 
  */
 bool CheckTxTolls(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetsV2Height, const TollLookup& lookup,
                   std::string& strReject, std::map<std::string, CAmount>* pRequired = nullptr);
+
+/**
+ * G3, the helper every wallet transaction builder uses: the tolls the transfer outputs of mtx owe, by the terms of
+ * lookup, with vPrevouts the coin each input spends (by input; an empty script: a coin input of no asset).
+ * vRedeemScripts (optional, by input) tells which P2SH inputs will be HTLC spends before they are signed; signed inputs
+ * are read from their scriptSig. Adds one coin output per holder for what the outputs to it don't pay yet and returns
+ * the sum added in nAdded (0: nothing owed or all paid). False with strError if the tolls are out of range.
+ */
+bool AddTollOutputs(CMutableTransaction& mtx, const std::vector<CTxOut>& vPrevouts, const TollLookup& lookup, CAmount& nAdded,
+                    std::string& strError, const std::vector<CScript>* pRedeemScripts = nullptr, std::vector<CTollLine>* pLines = nullptr);
 
 //! Does an output carry version 3 issue or update data (only valid with tolls)?
 bool OutputNeedsTolls(const CTxOut& out);

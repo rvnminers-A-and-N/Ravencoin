@@ -3459,12 +3459,50 @@ void CWallet::GetTransactionTolls(const CTransaction& tx, std::vector<CTollLine>
     }
     std::map<std::string, CAmount> mapRequired;
     std::string strReject;
-    if (!GetRequiredTolls(vInputs, vTransfers, MakeTollLookup(passets), GetTollFreeBurnBase(), mapRequired, strReject, &vLines))
+    if (!GetRequiredTolls(vInputs, vTransfers, MakeTollLookup(passets), GetTollFreeBurnBases(), mapRequired, strReject, &vLines))
         return;
     for (CTollLine& line : vLines) {
         line.nOutput = vIndex[line.nOutput]; // the index in the transaction
         mapPaid[line.holder] = GetTollPaid(tx.vout, line.holder);
     }
+}
+
+bool CWallet::AddTolls(CMutableTransaction& mtx, CAmount& nAdded, std::string& strError, const std::vector<CTxOut>* pPrevouts,
+                       const std::vector<CScript>* pRedeemScripts, std::vector<CTollLine>* pLines) const
+{
+    nAdded = 0;
+    strError.clear();
+    if (pLines)
+        pLines->clear();
+    LOCK(cs_main);
+    if (!AreTollsDeployed())
+        return true;
+    std::vector<CTxOut> vPrevouts;
+    if (pPrevouts) {
+        vPrevouts = *pPrevouts;
+    } else {
+        LOCK2(cs_wallet, mempool.cs);
+        CCoinsViewMemPool viewMempool(pcoinsTip, mempool);
+        CCoinsViewCache view(&viewMempool);
+        for (const CTxIn& txin : mtx.vin) {
+            auto prev = mapWallet.find(txin.prevout.hash);
+            if (prev != mapWallet.end() && txin.prevout.n < prev->second.tx->vout.size()) {
+                vPrevouts.push_back(prev->second.tx->vout[txin.prevout.n]);
+                continue;
+            }
+            const Coin& coin = view.AccessCoin(txin.prevout);
+            if (coin.IsSpent()) {
+                strError = strprintf("Input %s:%d not found, can't work out its tolls", txin.prevout.hash.GetHex(), txin.prevout.n);
+                return false;
+            }
+            vPrevouts.push_back(coin.out);
+        }
+    }
+    if (vPrevouts.size() != mtx.vin.size()) {
+        strError = "Internal error: the coins spent don't match the inputs";
+        return false;
+    }
+    return AddTollOutputs(mtx, vPrevouts, MakeTollLookup(passets), nAdded, strError, pRedeemScripts, pLines);
 }
 
 bool CWallet::CreateTransactionWithAssets(const std::vector<CRecipient>& vecSend, CWalletTx& wtxNew, CReserveKey& reservekey, CAmount& nFeeRet, int& nChangePosInOut,
@@ -3924,7 +3962,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                         }
                         std::map<std::string, CAmount> mapTolls;
                         std::string strTollReject;
-                        if (!GetRequiredTolls(vTollInputs, vTollTransfers, tollLookup, GetTollFreeBurnBase(), mapTolls, strTollReject)) {
+                        if (!GetRequiredTolls(vTollInputs, vTollTransfers, tollLookup, GetTollFreeBurnBases(), mapTolls, strTollReject)) {
                             strFailReason = _("The tolls of this transfer are out of range");
                             return false;
                         }
