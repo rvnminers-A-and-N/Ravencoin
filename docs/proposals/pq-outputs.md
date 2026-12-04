@@ -154,7 +154,7 @@ fees from a size-only witness of an ML-DSA spend.
 | Deployment | `pq_v2`, bit 15 | `pq_v2`, bit 15 |
 | Main net, testnet | `NEVER_ACTIVE` (not scheduled) | `NEVER_ACTIVE` |
 | Regtest | start 0, window 144, threshold 108 (active at height 432) | same |
-| Devnet | start 0, window 144, threshold 108 | same |
+| Devnet | active from genesis (`ALWAYS_ACTIVE`, like every deployment on devnet) | same |
 
 The state comes from the parent block (`IsPQV2Active(pindex->pprev)`), never
 from the tip, so script flags of a block, of the mempool and of a reorg all

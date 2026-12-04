@@ -269,6 +269,11 @@ BOOST_FIXTURE_TEST_SUITE(devnet_tests, BasicTestingSetup)
             BOOST_CHECK_EQUAL(consensus.nPowEasingDelay, 0);
             BOOST_CHECK_EQUAL(params->DefaultMaxTipAge(), DEFAULT_MAX_TIP_AGE);
             for (int i = 0; i < (int) Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++) {
+                // pq_v2 is not scheduled on main net and testnet (NEVER_ACTIVE, docs/proposals/pq-outputs.md)
+                if (i == Consensus::DEPLOYMENT_PQ_V2 && chain != "regtest") {
+                    BOOST_CHECK_EQUAL(consensus.vDeployments[i].nStartTime, Consensus::BIP9Deployment::NEVER_ACTIVE);
+                    continue;
+                }
                 BOOST_CHECK(consensus.vDeployments[i].nStartTime >= 0);
             }
         }

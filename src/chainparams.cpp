@@ -805,9 +805,10 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 144;
-        // pq_v2, post-quantum outputs (docs/proposals/pq-outputs.md), bit 15 on both chains; devnet: activated by signalling, like regtest
+        // pq_v2, post-quantum outputs (docs/proposals/pq-outputs.md), bit 15 on both chains; devnet: active from genesis like every
+        // other deployment there (the activation boundary is tested on regtest)
         consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].bit = 15;
-        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
         consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideMinerConfirmationWindow = 144;
