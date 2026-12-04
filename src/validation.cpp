@@ -55,6 +55,7 @@
 
 #include "assets/assets.h"
 #include "assets/mineable.h"
+#include "assets/votetokens.h"
 #include "assets/assetdb.h"
 #include "assets/assetsv2.h"
 #include "base58.h"
@@ -476,6 +477,8 @@ void UpdateMempoolForReorg(DisconnectedBlockTransactions &disconnectpool, bool f
 
     // We also need to remove any now-immature transactions
     mempool.removeForReorg(pcoinsTip, chainActive.Tip()->nHeight + 1, STANDARD_LOCKTIME_VERIFY_FLAGS);
+    // Vote token transactions the new tip doesn't allow (rights, expiry, activation)
+    RecheckVoteTokenMempool();
     // Re-limit mempool size, in case we added any transactions
     LimitMempoolSize(mempool, gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE) * 1000000, gArgs.GetArg("-mempoolexpiry", DEFAULT_MEMPOOL_EXPIRY) * 60 * 60);
 }
@@ -666,6 +669,8 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         }
 
         /** RVN START */
+        // vote_tokens: the rules of the next block (doc/vote-tokens.md 10)
+        const bool fVoteTokensNext = IsVoteTokensActiveAfter(chainActive.Tip());
         if (!AreAssetsDeployed()) {
             for (auto out : tx.vout) {
                 if (out.scriptPubKey.IsAssetScript())
@@ -674,7 +679,7 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         }
 
         if (AreAssetsDeployed()) {
-            if (!Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissueAssets, nAssetsV2Height))
+            if (!Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissueAssets, nAssetsV2Height, false, nullptr, 0, nullptr, fVoteTokensNext))
                 return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                              FormatStateMessage(state));
         }
@@ -690,6 +695,29 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             LOCK(pool.cs);
             if (pool.mapAssetToHash.count(mineableReg.strName))
                 return state.DoS(0, false, REJECT_DUPLICATE, "mineable-registration-already-in-mempool");
+        }
+
+        // Vote tokens: registrations, claims, transfers (doc/vote-tokens.md 10, VP-3 to VP-5)
+        CVoteTokenRegistration voteReg;
+        const bool fVoteReg = VoteTokenRegistrationFromTx(tx, voteReg);
+        std::set<std::string> setVoteNames;
+        std::set<VoteRightKey> setVoteHolders;
+        if (!fVoteTokensNext) {
+            if (fVoteReg)
+                return state.DoS(0, false, REJECT_NONSTANDARD, "vote-tokens-not-active");
+        } else {
+            setVoteNames = VoteTokensOfTx(tx, &view, nAssetsV2Height);
+            if (fVoteReg || !setVoteNames.empty()) {
+                std::string strVoteError;
+                if (!CheckVoteTokenMempoolTx(tx, view, GetCurrentAssetCache(), chainActive.Height() + 1, nAssetsV2Height, setVoteHolders, strVoteError))
+                    return state.DoS(0, false, REJECT_INVALID, strVoteError == "bad-vote-expired" ? "vote-token-expired" : strVoteError);
+                LOCK(pool.cs);
+                if (fVoteReg && pool.mapAssetToHash.count(voteReg.strName))
+                    return state.DoS(0, false, REJECT_DUPLICATE, "vote-registration-already-in-mempool");
+                for (const auto& key : setVoteHolders)
+                    if (pool.mapVoteClaimToHash.count(key))
+                        return state.DoS(0, false, REJECT_DUPLICATE, "vote-claim-already-in-mempool");
+            }
         }
         /** RVN END */
 
@@ -1011,6 +1039,20 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         if (!mineableReg.strName.empty()) {
             pool.mapAssetToHash[mineableReg.strName] = hash;
             pool.mapHashToAsset[hash] = mineableReg.strName;
+        }
+
+        if (fVoteTokensNext && (fVoteReg || !setVoteNames.empty())) {
+            LOCK(pool.cs);
+            if (fVoteReg && !voteReg.IsNull()) {
+                pool.mapAssetToHash[voteReg.strName] = hash;
+                pool.mapHashToAsset[hash] = voteReg.strName;
+                setVoteNames.insert(voteReg.strName);
+            }
+            pool.mapHashToVoteTokens[hash] = setVoteNames;
+            for (const auto& key : setVoteHolders) {
+                pool.mapVoteClaimToHash[key] = hash;
+                pool.mapHashToVoteClaims[hash].insert(key);
+            }
         }
 
         {
@@ -1659,6 +1701,10 @@ bool CheckInputs(const CTransaction& tx, CValidationState &state, const CCoinsVi
             // context (tip for mempool, parent block for block validation).
             if (nAssetsV2Height >= 0 && SpendsAssetAuth(tx, inputs, nAssetsV2Height))
                 flags |= SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL;
+            // vote_tokens (VC-8): a transaction that carries a vote token is bound by SIGHASH_ALL signatures only. Before
+            // vote_tokens no valid transaction has such an output (the asset doesn't exist), so no state is needed here.
+            if (nAssetsV2Height >= 0 && TxHasVoteTokenOutput(tx, true))
+                flags |= SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL;
             /** RVN END */
 
             // A coin from before assets_v2 with the form of an asset on P2SH is no P2SH coin, so the flags differ by input
@@ -1912,6 +1958,13 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         return DISCONNECT_FAILED;
     }
 
+    // Vote tokens: the coins this block's pruning removed come back (doc/vote-tokens.md VT-7)
+    const bool fVoteTokensBlock = IsVoteTokensActiveAfter(pindex->pprev);
+    if (fVoteTokensBlock && !VoteTokenRestorePrunedCoins(pindex, view)) {
+        error("DisconnectBlock(): vote token undo data unreadable, restart with -reindex-chainstate");
+        return DISCONNECT_FAILED;
+    }
+
     std::vector<std::pair<std::string, CBlockAssetUndo> > vUndoData;
     if (!passetsdb->ReadBlockUndoAssetData(block.GetHash(), vUndoData)) {
         error("DisconnectBlock(): block asset undo data inconsistent");
@@ -2050,6 +2103,18 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                 }
                 if (assetsCache->ContainsAsset(asset) && !assetsCache->RemoveNewAsset(asset, strFundAddress)) {
                     error("%s : Failed to remove mineable asset %s", __func__, asset.strName);
+                    return DISCONNECT_FAILED;
+                }
+            }
+        }
+
+        // Vote token registration: its asset record goes
+        {
+            CVoteTokenRegistration voteReg;
+            if (assetsCache && !is_coinbase && fVoteTokensBlock && VoteTokenRegistrationFromTx(tx, voteReg) && !voteReg.IsNull()) {
+                const CNewAsset asset = VoteTokenNewAsset(voteReg);
+                if (assetsCache->ContainsAsset(asset) && !assetsCache->RemoveNewAsset(asset, VoteTokenRegistrationAddress(tx, voteReg))) {
+                    error("%s : Failed to remove vote token %s", __func__, asset.strName);
                     return DISCONNECT_FAILED;
                 }
             }
@@ -2710,6 +2775,15 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                                  REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
     }
 
+    // Vote tokens (vote_tokens, doc/vote-tokens.md): checked against the state before this block, transaction by transaction
+    CVoteBlockValidator voteValidator;
+    {
+        std::string strVoteError;
+        if (fAssetsV2 && !voteValidator.Begin(pindex, nAssetsV2Height, strVoteError))
+            return error("%s: %s for block %s", __func__, strVoteError, block.GetHash().ToString());
+    }
+    const bool fVoteTokens = voteValidator.IsActive();
+
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         const CTransaction &tx = *(block.vtx[i]);
@@ -2741,7 +2815,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
             if (AreAssetsDeployed()) {
                 std::vector<std::pair<std::string, uint256>> vReissueAssets;
-                if (!Consensus::CheckTxAssets(tx, state, view, assetsCache, false, vReissueAssets, nAssetsV2Height, false, &setMessages, block.nTime, &myNullAssetData)) {
+                if (!Consensus::CheckTxAssets(tx, state, view, assetsCache, false, vReissueAssets, nAssetsV2Height, false, &setMessages, block.nTime, &myNullAssetData, fVoteTokens)) {
                     state.SetFailedTransaction(tx.GetHash());
                     return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                                  FormatStateMessage(state));
@@ -2764,6 +2838,20 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     ExtractDestination(schedule.fundScript, fundDest);
                     if (!assetsCache->AddNewAsset(asset, EncodeDestination(fundDest), pindex->nHeight, block.GetHash()))
                         return state.DoS(100, error("%s: failed to add mineable asset %s", __func__, asset.strName), REJECT_INVALID, "bad-mineable-add");
+                }
+            }
+
+            // Vote tokens: registration, credits, claims, expiry (before the coins of the transaction are spent)
+            if (fVoteTokens) {
+                std::string strVoteError;
+                if (!voteValidator.CheckTx(tx, view, assetsCache, strVoteError)) {
+                    state.SetFailedTransaction(tx.GetHash());
+                    return state.DoS(100, error("%s: %s", __func__, strVoteError), REJECT_INVALID, strVoteError);
+                }
+                CVoteTokenRegistration voteReg;
+                if (VoteTokenRegistrationFromTx(tx, voteReg) && !voteReg.IsNull() && assetsCache) {
+                    if (!assetsCache->AddNewAsset(VoteTokenNewAsset(voteReg), VoteTokenRegistrationAddress(tx, voteReg), pindex->nHeight, block.GetHash()))
+                        return state.DoS(100, error("%s: failed to add vote token %s", __func__, voteReg.strName), REJECT_INVALID, "bad-vote-add");
                 }
             }
 
@@ -2949,6 +3037,9 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         vPos.push_back(std::make_pair(tx.GetHash(), pos));
         pos.nTxOffset += ::GetSerializeSize(tx, SER_DISK, CLIENT_VERSION);
     }
+    // Vote tokens: expired coins leave the UTXO set (VT-7); the block's vote undo keeps them
+    voteValidator.End(view);
+
     int64_t nTime3 = GetTimeMicros(); nTimeConnect += nTime3 - nTime2;
     LogPrint(BCLog::BENCH, "      - Connect %u transactions: %.2fms (%.3fms/tx, %.3fms/txin) [%.2fs (%.2fms/blk)]\n", (unsigned)block.vtx.size(), MILLI * (nTime3 - nTime2), MILLI * (nTime3 - nTime2) / block.vtx.size(), nInputs <= 1 ? 0 : MILLI * (nTime3 - nTime2) / (nInputs-1), nTimeConnect * MICRO, nTimeConnect * MILLI / nBlocksTotal);
 
@@ -3388,6 +3479,9 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
         // Mineable asset registry: back to the state before this block
         if (IsAssetsV2ActiveAfter(pindexDelete->pprev) && !MineableDisconnectBlock(pindexDelete))
             return AbortNode(state, "Failed to undo the mineable asset registry");
+        // Vote token registry: back to the state before this block
+        if (IsVoteTokensActiveAfter(pindexDelete->pprev) && !VoteTokenDisconnectBlock(pindexDelete))
+            return AbortNode(state, "Failed to undo the vote token registry");
     }
     LogPrint(BCLog::BENCH, "- Disconnect block: %.2fms\n", (GetTimeMicros() - nStart) * MILLI);
     // Write the chain state to disk, if necessary.
@@ -3576,6 +3670,9 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
         // Mineable asset registry: apply this block (validated in ConnectBlock)
         if (IsAssetsV2ActiveAfter(pindexNew->pprev) && !MineableConnectBlock(blockConnecting, pindexNew))
             return AbortNode(state, "Failed to update the mineable asset registry");
+        // Vote token registry: apply this block (validated in ConnectBlock)
+        if (!VoteTokenConnectBlock(blockConnecting, pindexNew))
+            return AbortNode(state, "Failed to update the vote token registry");
         int64_t nTimeAssetFlushFinished = GetTimeMicros(); nTimeAssetFlush += nTimeAssetFlushFinished - nTimeAssetsFlush;
         LogPrint(BCLog::BENCH, "  - Flush Assets: %.2fms [%.2fs (%.2fms/blk)]\n", (nTimeAssetFlushFinished - nTimeAssetsFlush) * MILLI, nTimeAssetFlush * MICRO, nTimeAssetFlush * MILLI / nBlocksTotal);
         /** RVN END */
@@ -3589,6 +3686,7 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
     // Remove conflicting transactions from the mempool.;
     mempool.removeForBlock(blockConnecting.vtx, pindexNew->nHeight, assetDataFromBlock);
     disconnectpool.removeForBlock(blockConnecting.vtx);
+    RecheckVoteTokenMempool();
     // Update chainActive & related variables.
     UpdateTip(pindexNew, chainparams);
     if (GetAssetsV2Height(pindexNew) >= 0 && GetAssetsV2Height(pindexNew->pprev) < 0)
@@ -6238,6 +6336,52 @@ bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev)
 {
     LOCK(cs_main);
     return VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache) == THRESHOLD_ACTIVE;
+}
+
+bool IsVoteTokensActiveAfter(const CBlockIndex* pindexPrev)
+{
+    LOCK(cs_main);
+    return IsAssetsV2ActiveAfter(pindexPrev) &&
+           VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_VOTE_TOKENS, versionbitscache) == THRESHOLD_ACTIVE;
+}
+
+bool AreVoteTokensDeployed()
+{
+    LOCK(cs_main);
+    return chainActive.Tip() != nullptr && IsVoteTokensActiveAfter(chainActive.Tip());
+}
+
+void RecheckVoteTokenMempool()
+{
+    AssertLockHeld(cs_main);
+    LOCK(mempool.cs);
+    if (mempool.mapHashToVoteTokens.empty())
+        return;
+    const bool fActive = IsVoteTokensActiveAfter(chainActive.Tip());
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
+    std::vector<uint256> vRemove;
+    CCoinsViewMemPool viewMempool(pcoinsTip, mempool);
+    for (const auto& item : mempool.mapHashToVoteTokens) {
+        auto it = mempool.mapTx.find(item.first);
+        if (it == mempool.mapTx.end())
+            continue;
+        if (!fActive) {
+            vRemove.push_back(item.first);
+            continue;
+        }
+        CCoinsViewCache view(&viewMempool);
+        std::set<VoteRightKey> setHolders;
+        std::string strError;
+        if (!CheckVoteTokenMempoolTx(it->GetTx(), view, passets, chainActive.Height() + 1, nAssetsV2Height, setHolders, strError)) {
+            LogPrint(BCLog::MEMPOOL, "%s: removing %s: %s\n", __func__, item.first.GetHex(), strError);
+            vRemove.push_back(item.first);
+        }
+    }
+    for (const uint256& hash : vRemove) {
+        auto it = mempool.mapTx.find(hash);
+        if (it != mempool.mapTx.end())
+            mempool.removeRecursive(it->GetTx(), MemPoolRemovalReason::CONFLICT);
+    }
 }
 
 CAssetsCache* GetCurrentAssetCache()

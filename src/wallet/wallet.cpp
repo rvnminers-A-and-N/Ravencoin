@@ -42,6 +42,7 @@
 #include <tinyformat.h>
 
 #include "assets/assets.h"
+#include "assets/votetokens.h"
 #include "assets/assetsv2.h"
 
 std::vector<CWalletRef> vpwallets;
@@ -2641,6 +2642,10 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
                             continue;
                         }
                     }
+
+                    // Vote tokens of an expired vote can't move any more (doc/vote-tokens.md VT-2)
+                    if (output_data.assetName.find('^') != std::string::npos && IsVoteTokenExpiredAt(output_data.assetName, chainActive.Height() + 1))
+                        continue;
 
                     // Initialize the map vector is it doesn't exist yet
                     if (!mapAssetCoins.count(output_data.assetName)) {

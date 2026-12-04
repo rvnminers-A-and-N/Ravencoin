@@ -657,7 +657,7 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
 }
 
 //! Check to make sure that the inputs and outputs CAmount match exactly.
-bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData)
+bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData, bool fVoteTokens)
 {
     const bool fAssetsV2 = nAssetsV2Height >= 0;
 
@@ -1055,6 +1055,27 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-tx-doesn't-contain-required-burn-fee-for-adding-tags", false, "", tx.GetHash());
     }
 
+    // Vote tokens (vote_tokens): more out than in is a claim, checked against the rights in ConnectBlock and the
+    // mempool (doc/vote-tokens.md 7.1). Less is a burn, refused as for every asset.
+    size_t nMintedOnly = 0;
+    if (fVoteTokens) {
+        for (auto it = totalOutputs.begin(); it != totalOutputs.end();) {
+            AssetType type;
+            if (it->first.find('^') == std::string::npos || !IsAssetNameValid(it->first, type) || type != AssetType::VOTE) {
+                ++it;
+                continue;
+            }
+            const CAmount nIn = totalInputs.count(it->first) ? totalInputs.at(it->first) : 0;
+            if (it->second < nIn)
+                return state.DoS(100, false, REJECT_INVALID, "bad-tx-inputs-outputs-mismatch Bad Transaction - Assets would be burnt " + it->first, false, "", tx.GetHash());
+            if (!totalInputs.count(it->first))
+                nMintedOnly++;
+            else
+                totalInputs.erase(it->first);
+            it = totalOutputs.erase(it);
+        }
+    }
+
     for (const auto& outValue : totalOutputs) {
         if (!totalInputs.count(outValue.first)) {
             std::string errorMsg;
@@ -1070,6 +1091,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
     }
 
     // Check the input size and the output size
+    (void)nMintedOnly;
     if (totalOutputs.size() != totalInputs.size()) {
         return state.DoS(100, false, REJECT_INVALID, "bad-tx-asset-inputs-size-does-not-match-outputs-size", false, "", tx.GetHash());
     }

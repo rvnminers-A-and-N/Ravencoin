@@ -20,6 +20,7 @@
 #include "utilstrencodings.h"
 #include "assets/assets.h"
 #include "assets/mineable.h"
+#include "assets/votetokens.h"
 #include "assets/assetsv2.h"
 
 std::string ValueFromAmountString(const CAmount& amount, const int8_t units)
@@ -207,6 +208,9 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         CMineableAsset mineable;
         if (type == TX_NULL_DATA && MineableRegistrationFromScript(scriptPubKey, mineable))
             out.pushKV("mineable_registration", MineableAssetToJSON(mineable));
+        CVoteTokenRegistration voteReg;
+        if (type == TX_NULL_DATA && VoteTokenRegistrationFromScript(scriptPubKey, voteReg))
+            out.pushKV("vote_token_registration", VoteRegistrationToJSON(voteReg));
         return;
     }
 

@@ -6,6 +6,7 @@
 //#include <base58.h>
 #include "assets/assets.h"
 #include "assets/mineable.h"
+#include "assets/votetokens.h"
 #include "assets/assetdb.h"
 #include "assets/assetsv2.h"
 #include <map>
@@ -1188,12 +1189,19 @@ UniValue getassetdata(const JSONRPCRequest& request)
         CMineableSchedule mineable;
         if (mineableRegistry.Get(asset.strName, mineable))
             asset.nAmount = mineable.Minted();
+        // A vote token's supply is what its claims have minted (vote token registry)
+        CVoteRecord voteRecord;
+        const bool fVoteToken = voteRegistry.Get(asset.strName, voteRecord);
+        if (fVoteToken)
+            asset.nAmount = voteRecord.nMinted;
 
         result.push_back(Pair("name", asset.strName));
         result.push_back(Pair("amount", UnitValueFromAmount(asset.nAmount, asset.strName)));
         result.push_back(Pair("units", asset.units));
         result.push_back(Pair("reissuable", asset.nReissuable));
         result.push_back(Pair("has_ipfs", asset.nHasIPFS));
+        if (fVoteToken)
+            result.push_back(Pair("vote_token", true));
 
         if (asset.nHasIPFS) {
             PushAssetHash(result, "ipfs_hash", "txid", asset.strIPFSHash);
@@ -2147,6 +2155,7 @@ UniValue getburnaddresses(const JSONRPCRequest& request)
     result.pushKV("issue_sub_qualifier_asset", params.IssueSubQualifierAssetBurnAddress());
     result.pushKV("issue_restricted_asset", params.IssueRestrictedAssetBurnAddress());
     result.pushKV("issue_mineable_asset", params.IssueMineableAssetBurnAddress());
+    result.pushKV("issue_vote_token", params.IssueVoteTokenBurnAddress());
     result.pushKV("reissue_or_remint_asset", params.ReissueAssetBurnAddress());
     result.pushKV("add_null_qualifier_tag", params.AddNullQualifierTagBurnAddress());
     result.pushKV("global_burn_address", params.GlobalBurnAddress());
@@ -2207,6 +2216,8 @@ UniValue getassetstatedigest(const JSONRPCRequest& request)
 
     for (const auto& item : mineableRegistry.mapSchedules)
         lines.push_back(MineableDigestLine(item.second));
+    for (const std::string& line : VoteTokenDigestLines(voteRegistry))
+        lines.push_back(line);
 
     // Owner tokens: the base of the output that holds each of them
     const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());

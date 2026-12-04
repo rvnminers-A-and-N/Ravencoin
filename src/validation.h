@@ -607,6 +607,13 @@ bool IsTransferOverflowCheckDeployed();
 /** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
 
+/** Are the vote token rules (vote_tokens and assets_v2 both ACTIVE) in force for a block whose parent is pindexPrev? */
+bool IsVoteTokensActiveAfter(const CBlockIndex* pindexPrev);
+/** The same for the block after the tip: for policy, wallet and RPC code */
+bool AreVoteTokensDeployed();
+/** Mempool: drop vote token transactions the tip no longer allows (expiry, rights, activation) */
+void RecheckVoteTokenMempool();
+
 /** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
 

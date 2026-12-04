@@ -179,6 +179,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        // vote_tokens (consensus vote tokens BASE^PART, doc/vote-tokens.md): its rules apply only with assets_v2 active too
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nStartTime = 4102444800LL; // Jan 1 2100: never
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nLockedInPeriods = 22;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nOverrideMinerConfirmationWindow = 2016;
 
 
         // The best chain should have at least this much work
@@ -276,6 +283,7 @@ public:
         // Mineable asset registrations (assets_v2). Derived like the others: the text padded with X to 34
         // characters, its first 21 bytes kept, the checksum recomputed (docs/proposals/mineable-assets.md).
         strIssueMineableAssetBurnAddress = "RXissueMineabLeAssetXXXXXXXXaxx3ut";
+        strIssueVoteTokenBurnAddress = "RXissueVoteTokenXXXXXXXXXXXXU53xFL";
 
             //Global Burn Address
         strGlobalBurnAddress = "RXBurnXXXXXXXXXXXXXXXXXXXXXXWUo9FV";
@@ -368,6 +376,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        // vote_tokens (consensus vote tokens BASE^PART, doc/vote-tokens.md): its rules apply only with assets_v2 active too
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nStartTime = 4102444800LL; // Jan 1 2100: never
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nLockedInPeriods = 22;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
@@ -521,6 +536,7 @@ public:
         // Mineable asset registrations (assets_v2). Derived like the others: the text padded with X to 34
         // characters, its first 21 bytes kept, the checksum recomputed (docs/proposals/mineable-assets.md).
         strIssueMineableAssetBurnAddress = "n1issueMineabLeAssetXXXXXXXXYecPzM";
+        strIssueVoteTokenBurnAddress = "n1issueVoteTokenXXXXXXXXXXXXXYLbuR";
 
         // Global Burn Address
         strGlobalBurnAddress = "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP";
@@ -609,6 +625,11 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nOverrideMinerConfirmationWindow = 144;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");
@@ -743,6 +764,7 @@ public:
         // Mineable asset registrations (assets_v2). Derived like the others: the text padded with X to 34
         // characters, its first 21 bytes kept, the checksum recomputed (docs/proposals/mineable-assets.md).
         strIssueMineableAssetBurnAddress = "n1issueMineabLeAssetXXXXXXXXYecPzM";
+        strIssueVoteTokenBurnAddress = "n1issueVoteTokenXXXXXXXXXXXXXYLbuR";
 
         // Global Burn Address
         strGlobalBurnAddress = "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP";

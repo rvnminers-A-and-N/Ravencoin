@@ -131,6 +131,7 @@ RAVEN_CORE_H = \
   assets/assets.h \
   assets/assetdb.h \
   assets/mineable.h \
+  assets/votetokens.h \
   assets/assettypes.h \
   assets/messages.h \
   assets/myassetsdb.h \
@@ -269,6 +270,7 @@ libraven_server_a_SOURCES = \
   assets/assets.cpp \
   assets/assetdb.cpp \
   assets/mineable.cpp \
+  assets/votetokens.cpp \
   assets/assettypes.cpp \
   assets/messages.cpp \
   assets/myassetsdb.cpp \
@@ -293,6 +295,7 @@ libraven_server_a_SOURCES = \
   rpc/rawtransaction.cpp \
   rpc/rewards.cpp \
   rpc/voting.cpp \
+  rpc/votetokens.cpp \
   rpc/safemode.cpp \
   rpc/server.cpp \
   script/sigcache.cpp \

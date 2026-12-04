@@ -470,6 +470,10 @@ public:
 
     std::map<std::string, uint256> mapAssetToHash;
     std::map<uint256, std::string> mapHashToAsset;
+    //! vote_tokens: one unconfirmed claim per (vote, holder); the vote tokens each transaction registers, moves or mints
+    std::map<std::pair<std::string, std::vector<unsigned char>>, uint256> mapVoteClaimToHash;
+    std::map<uint256, std::set<std::pair<std::string, std::vector<unsigned char>>>> mapHashToVoteClaims;
+    std::map<uint256, std::set<std::string>> mapHashToVoteTokens;
     //! assets_v2: the transaction in the mempool that updates an asset (version 2 form), one per asset
     std::map<std::string, uint256> mapAssetToUpdate;
     std::map<uint256, std::string> mapUpdateToAsset;

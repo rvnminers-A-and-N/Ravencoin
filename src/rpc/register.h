@@ -31,6 +31,8 @@ void RegisterAssetAuthRPCCommands(CRPCTable &tableRPC);
 
 /** Register voting RPC commands */
 void RegisterVotingRPCCommands(CRPCTable &tableRPC);
+/** Register vote token RPC commands */
+void RegisterVoteTokenRPCCommands(CRPCTable &tableRPC);
 
 static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
 {
@@ -44,6 +46,7 @@ static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
     RegisterRewardsRPCCommands(t);
     RegisterAssetAuthRPCCommands(t);
     RegisterVotingRPCCommands(t);
+    RegisterVoteTokenRPCCommands(t);
 }
 
 #endif

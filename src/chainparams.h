@@ -116,6 +116,7 @@ public:
     const std::string& IssueRestrictedAssetBurnAddress() const { return strIssueRestrictedAssetBurnAddress; }
     const std::string& AddNullQualifierTagBurnAddress() const { return strAddNullQualifierTagBurnAddress; }
     const std::string& IssueMineableAssetBurnAddress() const { return strIssueMineableAssetBurnAddress; }
+    const std::string& IssueVoteTokenBurnAddress() const { return strIssueVoteTokenBurnAddress; }
     const std::string& GlobalBurnAddress() const { return strGlobalBurnAddress; }
     const std::string& BurnMintAddress() const { return strBurnMintAddress; }
 
@@ -133,6 +134,7 @@ public:
             || p_address == strIssueRestrictedAssetBurnAddress
             || p_address == strAddNullQualifierTagBurnAddress
             || p_address == strIssueMineableAssetBurnAddress
+            || p_address == strIssueVoteTokenBurnAddress
             || p_address == strGlobalBurnAddress
             || p_address == strBurnMintAddress
         ) {
@@ -198,6 +200,7 @@ protected:
     std::string strIssueRestrictedAssetBurnAddress;
     std::string strAddNullQualifierTagBurnAddress;
     std::string strIssueMineableAssetBurnAddress;
+    std::string strIssueVoteTokenBurnAddress;
 
     // Global Burn Address
     std::string strGlobalBurnAddress;

@@ -673,6 +673,17 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
         mapHashToAsset.erase(hash);
     }
 
+    // vote_tokens
+    if (mapHashToVoteClaims.count(hash)) {
+        for (const auto& key : mapHashToVoteClaims.at(hash)) {
+            auto itClaim = mapVoteClaimToHash.find(key);
+            if (itClaim != mapVoteClaimToHash.end() && itClaim->second == hash)
+                mapVoteClaimToHash.erase(itClaim);
+        }
+        mapHashToVoteClaims.erase(hash);
+    }
+    mapHashToVoteTokens.erase(hash);
+
     // Erase from the restricted asset mempool maps if they match txids
     if (mapHashToAddressMarkedFrozen.count(hash)) {
         for (auto item : mapHashToAddressMarkedFrozen.at(hash))
@@ -1079,7 +1090,7 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
                     if (i != mapTx.end()) {
                         CValidationState state;
                         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, nAssetsV2Height)) {
+                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, nAssetsV2Height, false, nullptr, 0, nullptr, IsVoteTokensActiveAfter(chainActive.Tip()))) {
                             entries.push_back(&*i);
                             trans.emplace_back(i->GetTx());
                             setAlreadyRemoving.insert(hash);
@@ -1137,6 +1148,9 @@ void CTxMemPool::_clear()
     ++nTransactionsUpdated;
     mapAssetToHash.clear();
     mapHashToAsset.clear();
+    mapVoteClaimToHash.clear();
+    mapHashToVoteClaims.clear();
+    mapHashToVoteTokens.clear();
     mapAssetToUpdate.clear();
     mapUpdateToAsset.clear();
 
@@ -1174,7 +1188,7 @@ static void CheckInputsAndUpdateCoins(const CTransaction& tx, CCoinsViewCache& m
     /** RVN START */
     if (AreAssetsDeployed()) {
         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()));
+        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()), false, nullptr, 0, nullptr, IsVoteTokensActiveAfter(chainActive.Tip()));
         assert(fCheckResult && fCheckAssets);
     } else
         assert(fCheckResult);

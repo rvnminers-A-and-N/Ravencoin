@@ -10,6 +10,7 @@
 
 #include "consensus/validation.h"
 #include "assets/mineable.h"
+#include "assets/votetokens.h"
 #include "validation.h"
 #include "coins.h"
 #include "tinyformat.h"
@@ -78,8 +79,10 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, txnouttype& 
                (!fAcceptDatacarrier || scriptPubKey.size() > nMaxDatacarrierBytes)) {
         // A well-formed mineable asset registration (assets_v2, at most 102 bytes) is a protocol message, not
         // free-form data. Before activation the mempool refuses it (assets-v2-not-active).
+        // The same for a well-formed vote token registration (vote_tokens, at most 158 bytes)
         CMineableAsset asset;
-        if (!MineableRegistrationFromScript(scriptPubKey, asset))
+        CVoteTokenRegistration vote;
+        if (!MineableRegistrationFromScript(scriptPubKey, asset) && !VoteTokenRegistrationFromScript(scriptPubKey, vote))
             return false;
     }
     else if (whichType == TX_RESTRICTED_ASSET_DATA &&
