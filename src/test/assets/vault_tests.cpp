@@ -20,6 +20,7 @@
 #include <script/standard.h>
 #include <univalue.h>
 #include <utilstrencodings.h>
+#include <version.h>
 
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/test/unit_test.hpp>
@@ -204,6 +205,26 @@ CAmount Escrow(const CVaultView& view)
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(vault_tests, BasicTestingSetup)
+
+BOOST_AUTO_TEST_CASE(vault_deployment_parameters)
+{
+    for (const std::string& network : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::REGTEST}) {
+        SelectParams(network);
+        const Consensus::BIP9Deployment& d = GetParams().GetConsensus().vDeployments[Consensus::DEPLOYMENT_VAULT_ASSETS];
+        const bool fRegtest = network == CBaseChainParams::REGTEST;
+        BOOST_CHECK_EQUAL(d.bit, 18);
+        BOOST_CHECK_EQUAL(d.nOverrideMinerConfirmationWindow, fRegtest ? 144U : 2016U);
+        BOOST_CHECK_EQUAL(d.nOverrideRuleChangeActivationThreshold, fRegtest ? 108U : 1815U);
+        BOOST_CHECK_EQUAL(d.nLockedInPeriods, fRegtest ? 1U : 22U); // about 22 weeks to upgrade once locked in
+        BOOST_CHECK(fRegtest ? d.nStartTime == 0 : d.nStartTime == 4102444800LL); // not scheduled
+        for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++)
+            if (i != Consensus::DEPLOYMENT_VAULT_ASSETS)
+                BOOST_CHECK(GetParams().GetConsensus().vDeployments[i].bit != 18);
+    }
+    BOOST_CHECK_EQUAL(VAULT_ASSETS_VERSION, 70032);
+    BOOST_CHECK(PROTOCOL_VERSION >= VAULT_ASSETS_VERSION);
+    SelectParams(CBaseChainParams::MAIN);
+}
 
 BOOST_AUTO_TEST_CASE(vault_vectors_names)
 {
