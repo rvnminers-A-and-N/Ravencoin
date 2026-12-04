@@ -158,7 +158,7 @@ static std::string AmountToString(const CTxOut& out)
 {
     std::string name;
     CAmount amount = 0;
-    if (out.scriptPubKey.IsAssetScript() && GetAssetInfoFromScript(out.scriptPubKey, name, amount))
+    if (out.scriptPubKey.IsAnyAssetScript() && GetAssetInfoFromScript(out.scriptPubKey, name, amount))
         return FormatMoney(amount) + " " + name;
     return FormatMoney(out.nValue) + " " + CURRENCY_UNIT;
 }
@@ -256,7 +256,7 @@ void CheckPSBTAssetAuthConsent(const PartiallySignedTransaction& psbt, const std
         CTxOut utxo;
         std::string strName;
         CAmount nAmount = 0;
-        if (!psbt.GetInputUTXO(utxo, i) || !utxo.scriptPubKey.IsAssetScript() || !GetAssetInfoFromScript(utxo.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
+        if (!psbt.GetInputUTXO(utxo, i) || !utxo.scriptPubKey.IsAnyAssetScript() || !GetAssetInfoFromScript(utxo.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
             continue;
         if (setNamed.count(strName))
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(
@@ -296,7 +296,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
     int nType = 0;
     bool fIsOwner = false;
     std::string address;
-    if (script.IsAssetScript(nType, fIsOwner)) {
+    if (script.IsAnyAssetScript(nType, fIsOwner)) {
         op.type = "unreadable asset";
         CAssetTransfer transfer;
         CNewAsset asset;
