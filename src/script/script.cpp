@@ -263,8 +263,8 @@ bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& n
     // Classification rules (see docs/proposals/assets-on-p2sh.md):
     //
     // 1. P2SH form: OP_HASH160 <20 bytes> OP_EQUAL OP_RVN_ASSET ..., the asset data starting at byte 23.
-    //    nScriptType = TX_SCRIPTHASH. These outputs are only valid once DEPLOYMENT_P2SH_ASSETS is
-    //    active; the activation check is done in Consensus::CheckTxAssets.
+    //    nScriptType = TX_SCRIPTHASH. Only an asset in blocks with p2sh_assets (AssetP2SHReading): before, it is
+    //    a script like any other, as for v4.8.0.
     // 2. Legacy form: OP_RVN_ASSET at byte 25. Consensus accepts any 25 bytes in front of it, exactly as
     //    before. nScriptType = TX_PUBKEYHASH when those 25 bytes are a P2PKH script, TX_ASSET_AUTH
     //    when they are a P2AH base (OP_DUP OP_HASH160 <20 bytes> OP_EQUAL OP_NIP, see
@@ -279,7 +279,7 @@ bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& n
     if (this->size() > 31) {
         int index = -1;
 
-        if ((*this)[0] == OP_HASH160 && (*this)[1] == 0x14 && (*this)[22] == OP_EQUAL && (*this)[23] == OP_RVN_ASSET) {
+        if (AssetP2SHReading::IsOn() && (*this)[0] == OP_HASH160 && (*this)[1] == 0x14 && (*this)[22] == OP_EQUAL && (*this)[23] == OP_RVN_ASSET) {
             index = SearchForRVN(*this, 25);
             if (index > 0)
                 nScriptType = TX_SCRIPTHASH;
@@ -323,10 +323,28 @@ bool CScript::IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& n
 
 bool CScript::IsP2SHAssetScript() const
 {
+    AssetP2SHReading reading(true);
     int nType = 0;
     int nScriptType = 0;
     bool isOwner = false;
     return IsAssetScript(nType, nScriptType, isOwner) && nScriptType == TX_SCRIPTHASH;
+}
+
+static thread_local bool g_fReadP2SHAssets = true;
+
+AssetP2SHReading::AssetP2SHReading(bool fP2SHAssets) : fPrevious(g_fReadP2SHAssets)
+{
+    g_fReadP2SHAssets = fP2SHAssets;
+}
+
+AssetP2SHReading::~AssetP2SHReading()
+{
+    g_fReadP2SHAssets = fPrevious;
+}
+
+bool AssetP2SHReading::IsOn()
+{
+    return g_fReadP2SHAssets;
 }
 
 

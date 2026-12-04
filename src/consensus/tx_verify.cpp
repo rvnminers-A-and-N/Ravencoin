@@ -128,7 +128,7 @@ unsigned int GetLegacySigOpCount(const CTransaction& tx)
     return nSigOps;
 }
 
-unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& inputs)
+unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& inputs, int nP2SHAssetsHeight)
 {
     if (tx.IsCoinBase())
         return 0;
@@ -139,14 +139,16 @@ unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& in
         const Coin& coin = inputs.AccessCoin(tx.vin[i].prevout);
         assert(!coin.IsSpent());
         const CTxOut &prevout = coin.out;
-        // Asset outputs on P2SH run their redeem script too, so its sigops count the same way
-        if (prevout.scriptPubKey.IsPayToScriptHash() || prevout.scriptPubKey.IsP2SHAssetScript())
+        // Asset outputs on P2SH run their redeem script too, so its sigops count the same way. A coin of that form
+        // from before p2sh_assets is no asset and no P2SH coin.
+        if (prevout.scriptPubKey.IsPayToScriptHash() ||
+            (prevout.scriptPubKey.IsP2SHAssetScript() && IsP2SHAssetsCoin(coin.nHeight, nP2SHAssetsHeight)))
             nSigOps += prevout.scriptPubKey.GetSigOpCount(tx.vin[i].scriptSig);
     }
     return nSigOps;
 }
 
-int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags)
+int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags, int nP2SHAssetsHeight)
 {
     int64_t nSigOps = GetLegacySigOpCount(tx) * WITNESS_SCALE_FACTOR;
 
@@ -154,7 +156,7 @@ int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& i
         return nSigOps;
 
     if (flags & SCRIPT_VERIFY_P2SH) {
-        nSigOps += GetP2SHSigOpCount(tx, inputs) * WITNESS_SCALE_FACTOR;
+        nSigOps += GetP2SHSigOpCount(tx, inputs, nP2SHAssetsHeight) * WITNESS_SCALE_FACTOR;
     }
 
     for (unsigned int i = 0; i < tx.vin.size(); i++)
@@ -162,7 +164,8 @@ int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& i
         const Coin& coin = inputs.AccessCoin(tx.vin[i].prevout);
         assert(!coin.IsSpent());
         const CTxOut &prevout = coin.out;
-        nSigOps += CountWitnessSigOps(tx.vin[i].scriptSig, prevout.scriptPubKey, &tx.vin[i].scriptWitness, flags);
+        const bool fOldCoin = prevout.scriptPubKey.IsP2SHAssetScript() && !IsP2SHAssetsCoin(coin.nHeight, nP2SHAssetsHeight);
+        nSigOps += CountWitnessSigOps(tx.vin[i].scriptSig, prevout.scriptPubKey, &tx.vin[i].scriptWitness, fOldCoin ? flags | SCRIPT_ASSET_P2SH_OLD_COIN : flags);
     }
     return nSigOps;
 }
@@ -536,7 +539,9 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
                 }
             } else {
                 if (out.scriptPubKey.Find(OP_RVN_ASSET)) {
-                    if (out.scriptPubKey[0] != OP_RVN_ASSET) {
+                    // An asset on P2SH is in its right place only with p2sh_assets, which this check can't know:
+                    // CheckTxAssets and ConnectBlock refuse it before
+                    if (out.scriptPubKey[0] != OP_RVN_ASSET && !out.scriptPubKey.IsP2SHAssetScript()) {
                         return state.DoS(100, false, REJECT_INVALID,
                                          "bad-txns-op-rvn-asset-not-in-right-script-location");
                     }
@@ -605,10 +610,19 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
 }
 
 //! Check to make sure that the inputs and outputs CAmount match exactly.
-bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetAuthHeight, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData)
+/** Is the transaction an issuance of any kind, read as before p2sh_assets? Those are the ones whose other outputs v4.8.0
+ * doesn't check for the place of the asset opcode */
+static bool IsLegacyAssetIssuance(const CTransaction& tx)
+{
+    AssetP2SHReading reading(false);
+    return tx.IsNewAsset() || tx.IsReissueAsset() || tx.IsNewUniqueAsset() || tx.IsNewMsgChannelAsset() ||
+           tx.IsNewQualifierAsset() || tx.IsNewRestrictedAsset();
+}
+bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetAuthHeight, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData, int nP2SHAssetsHeight)
 {
     // P2AH: are outputs of this transaction P2AH when they have its form?
     const bool fAssetAuth = nAssetAuthHeight >= 0;
+    const bool fP2SHAssets = nP2SHAssetsHeight >= 0;
 
     // are the actual inputs available?
     if (!inputs.HaveInputs(tx)) {
@@ -625,6 +639,8 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         const COutPoint &prevout = tx.vin[i].prevout;
         const Coin& coin = inputs.AccessCoin(prevout);
         assert(!coin.IsSpent());
+        // A coin on P2SH is an asset only if it was created with p2sh_assets
+        AssetP2SHReading coinReading(IsP2SHAssetsCoin(coin.nHeight, nP2SHAssetsHeight));
 
         if (coin.IsAsset()) {
             CAssetOutputEntry data;
@@ -678,6 +694,17 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             return state.DoS(100, false, REJECT_INVALID, strAssetAuthError, false, "", tx.GetHash());
     }
     /** RVN END */
+    // The outputs are read as in the block they are in. Before p2sh_assets an asset on P2SH is a script like any other
+    // (as for v4.8.0), allowed only where v4.8.0 doesn't look for the place of the asset opcode: beside an issuance.
+    // With p2sh_assets the checks that CheckTransaction made without the P2SH form are made again with it.
+    AssetP2SHReading reading(fP2SHAssets);
+    bool fP2SHForm = false;
+    for (const auto& txout : tx.vout)
+        fP2SHForm = fP2SHForm || txout.scriptPubKey.IsP2SHAssetScript();
+    if (fP2SHForm && !fP2SHAssets && !IsLegacyAssetIssuance(tx))
+        return state.DoS(0, false, REJECT_INVALID, "bad-txns-p2sh-assets-not-active", false, "", tx.GetHash());
+    if (fP2SHForm && fP2SHAssets && !CheckTransaction(tx, state, false, fCheckMempool, !fCheckMempool))
+        return false;
 
     // Create map that stores the amount of an asset transaction output. Used to verify no assets are burned
     std::map<std::string, CAmount> totalOutputs;
@@ -701,9 +728,6 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             return state.DoS(100, false, REJECT_INVALID, "bad-asset-v2-envelope", false, "", tx.GetHash());
 
         if (fIsAsset && nScriptType == TX_SCRIPTHASH) {
-            if (!AreP2SHAssetsAllowed())
-                return state.DoS(0, false, REJECT_INVALID, "bad-txns-p2sh-assets-not-active", false, "", tx.GetHash());
-
             // Restricted assets stay off P2SH until assets_v2 brings typed null asset data: freezing and qualifier tags are written against a key hash
             // (null asset data: OP_RVN_ASSET <20 byte key hash> ...), so a P2SH holder could neither be
             // tagged nor frozen by the issuer.

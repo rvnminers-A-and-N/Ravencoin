@@ -94,11 +94,13 @@ void CCoinsViewCache::AddCoin(const COutPoint &outpoint, Coin&& coin, bool possi
     cachedCoinsUsage += it->second.coin.DynamicMemoryUsage();
 }
 
-void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint256 blockHash, bool check, CAssetsCache* assetsCache, std::pair<std::string, CBlockAssetUndo>* undoAssetData, int nAssetAuthHeight) {
+void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint256 blockHash, bool check, CAssetsCache* assetsCache, std::pair<std::string, CBlockAssetUndo>* undoAssetData, int nAssetAuthHeight, int nP2SHAssetsHeight) {
     // Are the outputs of this block P2AH when they have its form?
     const bool fAssetAuth = IsAssetAuthCoin(nHeight, nAssetAuthHeight);
     bool fCoinbase = tx.IsCoinBase();
     const uint256& txid = tx.GetHash();
+    // Outputs on P2SH are assets only in blocks with p2sh_assets
+    AssetP2SHReading reading(IsP2SHAssetsCoin(nHeight, nP2SHAssetsHeight));
 
     /** RVN START */
     if (AreAssetsDeployed()) {
@@ -359,7 +361,7 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
     }
 }
 
-bool CCoinsViewCache::SpendCoin(const COutPoint &outpoint, Coin* moveout, CAssetsCache* assetsCache, int nAssetAuthHeight) {
+bool CCoinsViewCache::SpendCoin(const COutPoint &outpoint, Coin* moveout, CAssetsCache* assetsCache, int nAssetAuthHeight, int nP2SHAssetsHeight) {
 
     CCoinsMap::iterator it = FetchCoin(outpoint);
     if (it == cacheCoins.end())
@@ -383,6 +385,7 @@ bool CCoinsViewCache::SpendCoin(const COutPoint &outpoint, Coin* moveout, CAsset
     /** RVN START */
     if (AreAssetsDeployed()) {
         if (assetsCache) {
+            AssetP2SHReading reading(IsP2SHAssetsCoin(tempCoin.nHeight, nP2SHAssetsHeight));
             if (!assetsCache->TrySpendCoin(outpoint, tempCoin.out, IsAssetAuthCoin(tempCoin.nHeight, nAssetAuthHeight))) {
                 return error("%s : Failed to try and spend the asset. COutPoint : %s", __func__, outpoint.ToString());
             }

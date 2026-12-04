@@ -361,7 +361,12 @@ int VersionBitsTipStateSinceHeight(const Consensus::Params& params, Consensus::D
 /** Apply the effects of this transaction on the UTXO set represented by view */
 void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, int nHeight);
 
-void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo& txundo, int nHeight, uint256 blockHash, CAssetsCache* assetCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr, int nAssetAuthHeight = -1);
+void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo& txundo, int nHeight, uint256 blockHash, CAssetsCache* assetCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr, int nAssetAuthHeight = -1, int nP2SHAssetsHeight = 0);
+/**
+ * The height from which p2sh_assets is active on the chain of pindexPrev, if it is active for the block after pindexPrev;
+ * -1 otherwise. Says what a coin is (IsP2SHAssetsCoin). Depends on pindexPrev only.
+ */
+int GetP2SHAssetsHeight(const CBlockIndex* pindexPrev);
 
 /** Transaction validation functions */
 
@@ -600,13 +605,8 @@ bool AreEnforcedValuesDeployed();
 bool AreCoinbaseCheckAssetsDeployed();
 
 bool IsTransferOverflowCheckDeployed();
-bool AreP2SHAssetsAllowed();
-
 /** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
-
-// Only used by the unit tests: -1 follows the chain, 0 or 1 forces AreP2SHAssetsAllowed()
-void SetP2SHAssetsForTesting(int value);
 
 // Only used by test framework
 void SetEnforcedValues(bool value);
