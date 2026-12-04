@@ -482,7 +482,10 @@ class OffersTest(RavenTestFramework):
         assert_equal(d["legacy"], True)
         assert_equal(d["kind"], "sell")
         assert "chain" not in d
-        n1.takeoffer(signed)
+        # sequence 0 signals BIP 125 (as Raven Trader Pro signs): taking it needs replaceable (decision O-1, see
+        # wallet_offers_rbf.py), because the take would signal and the maker could replace it by fee
+        assert_raises_rpc_error(-4, "signals replaceability", n1.takeoffer, signed)
+        n1.takeoffer(signed, {"replaceable": True})
         self.mine()
         # Signed ALL: not an offer
         n0.transfer("GOLD", 2, address)

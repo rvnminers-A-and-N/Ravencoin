@@ -76,9 +76,14 @@ class OffersRBFTest(RavenTestFramework):
         self.log.info("Take: doesn't signal by default, even with -walletrbf=1")
         made = n0.createoffer({"coins": 5}, {"asset": "SILVER", "quantity": 1})
         self.mine(n0)
+        # the maker's input of a core offer is final (0xffffffff): it never makes a take signal
+        maker_in = [i for i in n1.decoderawtransaction(n1.takeoffer(made["offer"], {"dry_run": True})["hex"])["vin"]
+                    if "%s:%d" % (i["txid"], i["vout"]) == made["outpoints"][0]]
+        assert_equal([i["sequence"] for i in maker_in], [0xffffffff])
         take = n1.takeoffer(made["offer"])
         sync_mempools([n0, n1])
         assert not self.signals(n1, take["txid"])
+        assert_equal(n1.getrawtransaction(take["txid"], 1)["vin"][0]["sequence"], 0xffffffff)
         assert_equal(n1.gettransaction(take["txid"])["bip125-replaceable"], "no")
 
         self.log.info("Take: the maker can't cancel a pending take, not even with a much higher fee")
