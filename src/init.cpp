@@ -46,6 +46,7 @@
 #include "utilmoneystr.h"
 #include "validationinterface.h"
 #include "assets/assets.h"
+#include "assets/mineable.h"
 #include "assets/assetdb.h"
 #include "assets/snapshotrequestdb.h"
 #ifdef ENABLE_WALLET
@@ -444,6 +445,7 @@ std::string HelpMessage(HelpMessageMode mode)
     }
     strUsage += HelpMessageOpt("-datadir=<dir>", _("Specify data directory"));
     if (showDebug) {
+        strUsage += HelpMessageOpt("-assetcrashratio", "End the process between writes of the chain state and the asset databases, once in <n> times (for tests, default: 0)");
         strUsage += HelpMessageOpt("-dbbatchsize", strprintf("Maximum database write batch size in bytes (default: %u)", nDefaultDbBatchSize));
     }
     strUsage += HelpMessageOpt("-dbcache=<n>", strprintf(_("Set database cache size in megabytes (%d to %d, default: %d)"), nMinDbCache, nMaxDbCache, nDefaultDbCache));
@@ -558,7 +560,8 @@ std::string HelpMessage(HelpMessageMode mode)
         strUsage += HelpMessageOpt("-limitancestorsize=<n>", strprintf("Do not accept transactions whose size with all in-mempool ancestors exceeds <n> kilobytes (default: %u)", DEFAULT_ANCESTOR_SIZE_LIMIT));
         strUsage += HelpMessageOpt("-limitdescendantcount=<n>", strprintf("Do not accept transactions if any ancestor would have <n> or more in-mempool descendants (default: %u)", DEFAULT_DESCENDANT_LIMIT));
         strUsage += HelpMessageOpt("-limitdescendantsize=<n>", strprintf("Do not accept transactions if any ancestor would have more than <n> kilobytes of in-mempool descendants (default: %u).", DEFAULT_DESCENDANT_SIZE_LIMIT));
-        strUsage += HelpMessageOpt("-vbparams=deployment:start:end", "Use given start/end times for specified version bits deployment (regtest-only)");
+        strUsage += HelpMessageOpt("-assetauthearlycoins", "Apply the P2AH spending rule to coins created before its activation too (regtest-only, default: 0)");
+        strUsage += HelpMessageOpt("-vbparams=deployment:start:end(:lockedin)", "Use given start/end times, and number of windows in LOCKED_IN (default: 1), for specified version bits deployment (regtest-only)");
     }
     strUsage += HelpMessageOpt("-debug=<category>", strprintf(_("Output debugging information (default: %u, supplying <category> is optional)"), 0) + ". " +
         _("If <category> is not supplied or if <category> = 1, output all debugging information.") + " " + _("<category> can be:") + " " + ListLogCategories() + ".");
@@ -1230,6 +1233,13 @@ bool AppInitParameterInteraction()
         fEnableReplacement = (std::find(vstrReplacementModes.begin(), vstrReplacementModes.end(), "fee") != vstrReplacementModes.end());
     }
 
+    if (gArgs.IsArgSet("-assetauthearlycoins")) {
+        // Which coins the P2AH rule covers is fixed per chain; both answers can be tested on regtest
+        if (!chainparams.MineBlocksOnDemand()) {
+            return InitError("-assetauthearlycoins may only be used on regtest.");
+        }
+        UpdateAssetAuthEarlyCoins(gArgs.GetBoolArg("-assetauthearlycoins", false));
+    }
     if (gArgs.IsArgSet("-vbparams")) {
         // Allow overriding version bits parameters for testing
         if (!chainparams.MineBlocksOnDemand()) {
@@ -1238,10 +1248,14 @@ bool AppInitParameterInteraction()
         for (const std::string& strDeployment : gArgs.GetArgs("-vbparams")) {
             std::vector<std::string> vDeploymentParams;
             boost::split(vDeploymentParams, strDeployment, boost::is_any_of(":"));
-            if (vDeploymentParams.size() != 3) {
-                return InitError("Version bits parameters malformed, expecting deployment:start:end");
+            if (vDeploymentParams.size() != 3 && vDeploymentParams.size() != 4) {
+                return InitError("Version bits parameters malformed, expecting deployment:start:end(:lockedin)");
             }
             int64_t nStartTime, nTimeout;
+            int32_t nLockedInPeriods = 1;
+            if (vDeploymentParams.size() == 4 && (!ParseInt32(vDeploymentParams[3], &nLockedInPeriods) || nLockedInPeriods < 1)) {
+                return InitError(strprintf("Invalid number of LOCKED_IN windows (%s)", vDeploymentParams[3]));
+            }
             if (!ParseInt64(vDeploymentParams[1], &nStartTime)) {
                 return InitError(strprintf("Invalid nStartTime (%s)", vDeploymentParams[1]));
             }
@@ -1252,7 +1266,7 @@ bool AppInitParameterInteraction()
             for (int j=0; j<(int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; ++j)
             {
                 if (vDeploymentParams[0].compare(VersionBitsDeploymentInfo[j].name) == 0) {
-                    UpdateVersionBitsParameters(Consensus::DeploymentPos(j), nStartTime, nTimeout);
+                    UpdateVersionBitsParameters(Consensus::DeploymentPos(j), nStartTime, nTimeout, nLockedInPeriods);
                     found = true;
                     LogPrintf("Setting version bits activation parameters for %s to start=%ld, timeout=%ld\n", vDeploymentParams[0], nStartTime, nTimeout);
                     break;
@@ -1702,6 +1716,22 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     break;
                 }
 
+                // assets_v2: the last write of the chain state and the asset databases was interrupted. Within the chain
+                // state: the asset databases are still those of the old tip, ReplayBlocks does both. Before it: nothing
+                // was written. After it, they may belong to different blocks, and counters can't be applied twice: rebuild.
+                uint256 hashFlush;
+                const bool fFlushMarker = passetsdb->ReadFlushMarker(hashFlush);
+                const std::vector<uint256> vFlushHeads = pcoinsdbview->GetHeadBlocks();
+                if (fFlushMarker && vFlushHeads.empty() && pcoinsdbview->GetBestBlock() != hashFlush) {
+                    LogPrintf("The last write of the chain state didn't start\n");
+                    passetsdb->EraseFlushMarker();
+                } else if (fFlushMarker && (vFlushHeads.size() != 2 || vFlushHeads[0] != hashFlush)) {
+                    LogPrintf("The asset databases were not written completely, rebuilding chainstate\n");
+                    fRetryWithChainStateRebuild = !fHavePruned;
+                    strLoadError = _("The asset databases were not written completely");
+                    break;
+                }
+
                 // ReplayBlocks is a no-op if we cleared the coinsviewdb with -reindex or -reindex-chainstate
                 if (!ReplayBlocks(chainparams, pcoinsdbview)) {
                     strLoadError = _("Unable to replay blocks. You will need to rebuild the database using -reindex-chainstate.");
@@ -1732,6 +1762,17 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                         break;
                     }
                     assert(chainActive.Tip() != nullptr);
+                }
+
+                if (!AssetsV2BlocksConnectedWithRules()) {
+                    strLoadError = _("The chain contains blocks with assets_v2 that were connected by a version without it. You need to rebuild the database using -reindex-chainstate");
+                    break;
+                }
+
+                // Mineable asset registry (assets_v2); brought to the chain tip, so it needs the tip loaded
+                if (!MineableLoad()) {
+                    strLoadError = _("The mineable asset data does not match the block chain, perhaps because a version without assets_v2 was used");
+                    break;
                 }
 
                 if (!fReset) {

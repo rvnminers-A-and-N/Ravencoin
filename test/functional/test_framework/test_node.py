@@ -86,6 +86,10 @@ class TestNode:
             extra_args = self.extra_args
         if stderr is None:
             stderr = self.stderr
+        # A node that crashed leaves its cookie behind, and the next one may answer before it has written its own
+        cookie = os.path.join(self.datadir, "regtest", ".cookie")
+        if os.path.isfile(cookie):
+            os.remove(cookie)
         self.process = subprocess.Popen(self.args + extra_args, stderr=stderr)
         self.running = True
         AuthServiceProxy.running = True
@@ -109,7 +113,8 @@ class TestNode:
                 if e.errno != errno.ECONNREFUSED:  # Port not yet open?
                     raise  # unknown IO error
             except JSONRPCException as e:  # Initialization phase
-                if e.error['code'] != -28:  # RPC in warmup?
+                # RPC in warmup? Or (-342, no JSON) a node that is about to exit, or the cookie of an earlier run?
+                if e.error['code'] not in (-28, -342):
                     raise  # unknown JSON RPC exception
             except ValueError as e:  # cookie file not found and no rpcuser or rpcassword. ravend still starting
                 if "No RPC credentials" not in str(e):
@@ -126,6 +131,11 @@ class TestNode:
     def stop_node(self):
         """Stop the node."""
         if not self.running:
+            return
+        if not self.rpc_connected:
+            # The node didn't start, or the start was given up: there is nothing to ask to stop, and the error that
+            # says why must not be hidden by another. __del__ cleans up what is left.
+            self.running = False
             return
         self.log.debug("Stopping node")
         try:

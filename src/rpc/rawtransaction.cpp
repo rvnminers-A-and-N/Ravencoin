@@ -25,6 +25,7 @@
 #include "script/standard.h"
 #include "txmempool.h"
 #include "uint256.h"
+#include "utilmoneystr.h"
 #include "utilstrencodings.h"
 #ifdef ENABLE_WALLET
 #include "wallet/rpcwallet.h"
@@ -65,6 +66,10 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, UniValue& entry, 
                         in.pushKV("address", CRavenAddress(CKeyID(spentInfo.addressHash)).ToString());
                     } else if (spentInfo.addressType == 2) {
                         in.pushKV("address", CRavenAddress(CScriptID(spentInfo.addressHash)).ToString());
+                    } else if (spentInfo.addressType == 3) {
+                        /** RVN START */
+                        in.pushKV("address", CRavenAddress(CAssetAuthID(spentInfo.addressHash)).ToString());
+                        /** RVN END */
                     }
                 }
                 newVin.push_back(in);
@@ -473,6 +478,25 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
             "             }\n"
             "         }\n"
             "           or\n"
+            "         {                                 (object) A json object describing an update (assets_v2; burns 100, 1 or 0.1 RVN)\n"
+            "           \"update\":\n"
+            "             {\n"
+            "               \"asset_name\":\"asset-name\", (string, required) root, sub, unique or restricted asset\n"
+            "               \"operation\":\"text\",       (string, required) reissue, metadata or remint\n"
+            "               \"asset_quantity\":n,          (number, optional, default=0) units to issue or to mint again\n"
+            "               \"units\":[0-8],              (number, optional) default is unchanged\n"
+            "               \"reissuable\":[0-1],          (number, optional) default is unchanged\n"
+            "               \"ipfs_hash\":\"hash\",        (string, optional) new metadata\n"
+            "               \"permanent_ipfs_hash\":\"hash\", (string, optional) can be set once\n"
+            "               \"verifier_string\":\"text\",  (string, optional) restricted assets, operation reissue\n"
+            "               \"options\":{},               (object, optional) metadata_mutable, remintable (default: unchanged)\n"
+            "               \"owner_change_address\"       (string, optional) the address where the owner token will be sent to. \n"
+            "                                                If not given, it will be sent to the output address\n"
+            "             }\n"
+            "         }\n"
+            "           or\n"
+            "           (issue, issue_unique and issue_restricted also take \"options\" (version, metadata_mutable, remintable) and\n"
+            "           \"permanent_ipfs_hash\", issue_unique \"permanent_ipfs_hashes\", see help issue; assets_v2)\n"
             "         {                                 (object) A json object describing how restricted asset to issue\n"
             "           \"issue_restricted\":\n"
             "             {\n"
@@ -748,6 +772,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
 
                     // Create a new asset
                     CNewAsset asset(asset_name.get_str(), nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), DecodeAssetData(ipfs_hash.get_str()));
+                    ApplyRawIssueOptions(asset, find_value(assetData, "options"), find_value(assetData, "permanent_ipfs_hash"), ipfs_hash);
 
                     // Verify that data
                     std::string strError = "";
@@ -824,6 +849,12 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                                               UNIQUE_ASSET_AMOUNT, UNIQUE_ASSET_UNITS, UNIQUE_ASSETS_REISSUABLE,
                                               1, DecodeAssetData(ipfs_hashes[i].get_str()));
                         }
+                        const UniValue& permanent_hashes = find_value(assetData, "permanent_ipfs_hashes");
+                        if (!permanent_hashes.isNull() && (!permanent_hashes.isArray() || permanent_hashes.size() != asset_tags.size()))
+                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, permanent_ipfs_hashes needs one entry per tag (\"\" for none)");
+                        ApplyRawIssueOptions(asset, find_value(assetData, "options"),
+                                             permanent_hashes.isNull() ? NullUniValue : permanent_hashes[i],
+                                             ipfs_hashes.isNull() ? NullUniValue : ipfs_hashes[i]);
 
                         // Verify that data
                         std::string strError = "";
@@ -926,6 +957,12 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
                     // Create the CTxOut for the reissue asset
                     CTxOut out2(0, scriptReissueAsset);
                     rawTx.vout.push_back(out2);
+
+                } else if (assetKey_ == "update") {
+                    if (asset_[0].type() != UniValue::VOBJ)
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameter, the format must follow { \"update\": {\"key\": value}, ...}"));
+                    for (const CTxOut& out : RawAssetUpdateOutputs(asset_[0].get_obj(), EncodeDestination(destination)))
+                        rawTx.vout.push_back(out);
 
                 } else if (assetKey_ == "transfer") {
                     if (asset_[0].type() != UniValue::VOBJ)
@@ -1085,6 +1122,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
 
                     // Create a new asset
                     CNewAsset asset(strAssetName, nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), DecodeAssetData(ipfs_hash.get_str()));
+                    ApplyRawIssueOptions(asset, find_value(assetData, "options"), find_value(assetData, "permanent_ipfs_hash"), ipfs_hash);
 
                     // Verify the new asset data
                     if (!ContextualCheckNewAsset(currentActiveAssetCache, asset, strError)) {
@@ -1388,7 +1426,10 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
 
                     // tagging
                     for (int i = 0; i < (int)addresses.size(); i++) {
-                        CScript tag_string_script = GetScriptForNullAssetDataDestination(DecodeDestination(addresses[i].get_str()));
+                        CTxDestination tag_dest = DecodeDestination(addresses[i].get_str());
+                        CScript tag_string_script = GetScriptForNullAssetDataDestination(tag_dest, AreAssetsV2Deployed());
+                        if (tag_string_script.empty())
+                            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid address, or a P2AH address before activation: ") + addresses[i].get_str());
                         CNullAssetTxData tagString(strQualifier, tag_op);
                         tagString.ConstructTransaction(tag_string_script);
                         CTxOut out_tag(0, tag_string_script);
@@ -1425,7 +1466,10 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
 
                     // freezing
                     for (int i = 0; i < (int)addresses.size(); i++) {
-                        CScript freeze_string_script = GetScriptForNullAssetDataDestination(DecodeDestination(addresses[i].get_str()));
+                        CTxDestination freeze_dest = DecodeDestination(addresses[i].get_str());
+                        CScript freeze_string_script = GetScriptForNullAssetDataDestination(freeze_dest, AreAssetsV2Deployed());
+                        if (freeze_string_script.empty())
+                            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid address, or a P2AH address before activation: ") + addresses[i].get_str());
                         CNullAssetTxData freezeString(strAssetName, freeze_op);
                         freezeString.ConstructTransaction(freeze_string_script);
                         CTxOut out_freeze(0, freeze_string_script);
@@ -1603,7 +1647,7 @@ UniValue decodescript(const JSONRPCRequest& request)
     UniValue type;
     type = find_value(r, "type");
 
-    if (type.isStr() && type.get_str() != "scripthash") {
+    if (type.isStr() && type.get_str() != "scripthash" && !script.IsAssetAuthScript()) {
         // P2SH cannot be wrapped in a P2SH. If this script is already a P2SH,
         // don't return the address for a P2SH of the P2SH.
         r.push_back(Pair("p2sh", EncodeDestination(CScriptID(script))));
@@ -1617,7 +1661,7 @@ UniValue decodescript(const JSONRPCRequest& request)
         CAssetTransfer transfer;
         std::string address;
 
-        if (!TransferAssetFromScript(script, transfer, address))
+        if (!TransferAssetFromScript(script, transfer, address, true))
             throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Failed to deserialize the transfer asset script");
 
         r.push_back(Pair("asset_name", transfer.strName));
@@ -1634,8 +1678,11 @@ UniValue decodescript(const JSONRPCRequest& request)
         CReissueAsset reissue;
         std::string address;
 
-        if (!ReissueAssetFromScript(script, reissue, address))
+        if (!ReissueAssetFromScript(script, reissue, address, true))
             throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Failed to deserialize the reissue asset script");
+
+        if (reissue.nVersion == 2) // every field is in "asset"
+            return r;
 
         r.push_back(Pair("asset_name", reissue.strName));
         r.push_back(Pair("amount", ValueFromAmount(reissue.nAmount)));
@@ -1654,7 +1701,9 @@ UniValue decodescript(const JSONRPCRequest& request)
         std::string ownerAsset;
         std::string address;
 
-        if(AssetFromScript(script, asset, address)) {
+        if (AssetFromScript(script, asset, address, true) && asset.nIssueVersion == 2) {
+            // every field is in "asset"
+        } else if (AssetFromScript(script, asset, address, true)) {
             r.push_back(Pair("asset_name", asset.strName));
             r.push_back(Pair("amount", ValueFromAmount(asset.nAmount)));
             r.push_back(Pair("units", asset.units));
@@ -1668,7 +1717,7 @@ UniValue decodescript(const JSONRPCRequest& request)
             if (hasIPFS)
                 r.push_back(Pair("ipfs_hash", EncodeAssetData(asset.strIPFSHash)));
         }
-        else if (OwnerAssetFromScript(script, ownerAsset, address))
+        else if (OwnerAssetFromScript(script, ownerAsset, address, true))
         {
             r.push_back(Pair("asset_name", ownerAsset));
             r.push_back(Pair("amount", ValueFromAmount(OWNER_ASSET_AMOUNT)));
@@ -1796,9 +1845,9 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
 #endif
 
-    if (request.fHelp || request.params.size() < 1 || request.params.size() > 4)
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 5)
         throw std::runtime_error(
-            "signrawtransaction \"hexstring\" ( [{\"txid\":\"id\",\"vout\":n,\"scriptPubKey\":\"hex\",\"redeemScript\":\"hex\"},...] [\"privatekey1\",...] sighashtype )\n"
+            "signrawtransaction \"hexstring\" ( [{\"txid\":\"id\",\"vout\":n,\"scriptPubKey\":\"hex\",\"redeemScript\":\"hex\"},...] [\"privatekey1\",...] sighashtype allow_assetauth )\n"
             "\nSign inputs for raw transaction (serialized, hex-encoded).\n"
             "The second optional argument (may be null) is an array of previous transaction outputs that\n"
             "this transaction depends on but may not yet be in the block chain.\n"
@@ -1817,6 +1866,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             "         \"vout\":n,                  (numeric, required) The output number\n"
             "         \"scriptPubKey\": \"hex\",   (string, required) script key\n"
             "         \"redeemScript\": \"hex\",   (string, required for P2SH or P2WSH) redeem script\n"
+            "         \"assetAuthPreimage\": \"hex\", (string, required for P2AH) pay-to-asset-hash preimage\n"
             "         \"amount\": value            (numeric, required) The amount spent\n"
             "       }\n"
             "       ,...\n"
@@ -1833,6 +1883,10 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             "       \"ALL|ANYONECANPAY\"\n"
             "       \"NONE|ANYONECANPAY\"\n"
             "       \"SINGLE|ANYONECANPAY\"\n"
+            "5. allow_assetauth   (boolean, optional, default=false) Sign for an owner or unique token although that authorises\n"
+            "                     spending P2AH (pay-to-asset-hash) inputs of the transaction. Without it such a transaction is\n"
+            "                     refused and the error lists what would be spent. Transactions that spend P2AH inputs are only\n"
+            "                     signed with sighashtype ALL\n"
 
             "\nResult:\n"
             "{\n"
@@ -1861,7 +1915,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
 #else
     LOCK(cs_main);
 #endif
-    RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VARR, UniValue::VARR, UniValue::VSTR}, true);
+    RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VARR, UniValue::VARR, UniValue::VSTR, UniValue::VBOOL}, true);
 
     CMutableTransaction mtx;
     if (!DecodeHexTx(mtx, request.params[0].get_str(), true))
@@ -1885,6 +1939,12 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
 
     bool fGivenKeys = false;
     CBasicKeyStore tempKeystore;
+    // Inputs that this node knows itself; others are only what the caller says they are
+    std::set<COutPoint> setKnownInputs;
+    for (const CTxIn& txin : mtx.vin) {
+        if (!view.AccessCoin(txin.prevout).IsSpent())
+            setKnownInputs.insert(txin.prevout);
+    }
     if (!request.params[2].isNull()) {
         fGivenKeys = true;
         UniValue keys = request.params[2].get_array();
@@ -1953,7 +2013,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
 
             // if redeemScript given and not using the local wallet (private keys
             // given), add redeemScript to the tempKeystore so it can be signed:
-            if (fGivenKeys && (scriptPubKey.IsPayToScriptHash() || scriptPubKey.IsPayToWitnessScriptHash())) {
+            if (fGivenKeys && (scriptPubKey.IsPayToScriptHash() || scriptPubKey.IsPayToWitnessScriptHash() || scriptPubKey.IsP2SHAssetScript())) {
                 RPCTypeCheckObj(prevOut,
                     {
                         {"txid", UniValueType(UniValue::VSTR)},
@@ -1968,6 +2028,30 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
                     tempKeystore.AddCScript(redeemScript);
                 }
             }
+
+            /** RVN START */
+            // if assetAuthPreimage given for a P2AH (pay-to-asset-hash) input, add it to the
+            // tempKeystore so the input's scriptSig can be filled with the preimage push
+            if (scriptPubKey.IsAssetAuthScript()) {
+                UniValue v = find_value(prevOut, "assetAuthPreimage");
+                if (!v.isNull()) {
+                    std::vector<unsigned char> preimageData(ParseHexV(v, "assetAuthPreimage"));
+                    CAssetAuthPreimage checkPreimage;
+                    std::string strStrictError;
+                    if (!AssetAuthPreimageStrictFromRaw(preimageData, checkPreimage, strStrictError))
+                        throw JSONRPCError(RPC_INVALID_PARAMETER,
+                            strprintf("assetAuthPreimage failed strict validation: %s", strStrictError));
+                    tempKeystore.AddAssetAuthPreimage(preimageData);
+#ifdef ENABLE_WALLET
+                    // When signing with the wallet, the preimage needs to be visible to the
+                    // wallet keystore as well (in-memory only; not persisted unless the user
+                    // calls addassetauthaddress)
+                    if (!fGivenKeys && pwallet)
+                        pwallet->LoadAssetAuthPreimage(preimageData);
+#endif
+                }
+            }
+            /** RVN END */
         }
     }
 
@@ -1996,8 +2080,27 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
 
     bool fHashSingle = ((nHashType & ~SIGHASH_ANYONECANPAY) == SIGHASH_SINGLE);
 
+    /** RVN START - F-08: consensus requires exact SIGHASH_ALL on every signature
+     *  of a transaction that spends any P2AH input. Enforce that at the RPC
+     *  boundary and during the completion verification instead of returning a
+     *  "complete" transaction that consensus will reject. */
+    bool fHasP2AHPrevout = false;
+    for (unsigned int i = 0; i < mtx.vin.size() && AreAssetsV2Deployed(); i++) {
+        if (view.AccessCoin(mtx.vin[i].prevout).out.scriptPubKey.IsAssetAuthScript()) {
+            fHasP2AHPrevout = true;
+            break;
+        }
+    }
+    if (fHasP2AHPrevout && nHashType != SIGHASH_ALL)
+        throw JSONRPCError(RPC_INVALID_PARAMETER,
+                           "P2AH (pay-to-asset-hash) inputs require SIGHASH_ALL signatures");
+    /** RVN END */
+
     // Script verification errors
     UniValue vErrors(UniValue::VARR);
+
+    const bool fAllowAssetAuth = !request.params[4].isNull() && request.params[4].get_bool();
+    const CMutableTransaction mtxUnsigned(mtx);
 
     // Use CTransaction for the constant parts of the
     // transaction to avoid rehashing.
@@ -2022,7 +2125,12 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
         UpdateTransaction(mtx, i, sigdata);
 
         ScriptError serror = SCRIPT_ERR_OK;
-        if (!VerifyScript(txin.scriptSig, prevPubKey, &txin.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS, TransactionSignatureChecker(&txConst, i, amount), &serror)) {
+        unsigned int nCompleteFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+        /** RVN START - F-08 */
+        if (fHasP2AHPrevout)
+            nCompleteFlags |= SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL;
+        /** RVN END */
+        if (!VerifyScript(txin.scriptSig, prevPubKey, &txin.scriptWitness, nCompleteFlags, TransactionSignatureChecker(&txConst, i, amount), &serror)) {
             if (serror == SCRIPT_ERR_INVALID_STACK_OPERATION) {
                 // Unable to sign input and verification failed (possible attempt to partially sign).
                 TxInErrorToJSON(txin, vErrors, "Unable to sign input, invalid stack size (possibly missing key)");
@@ -2031,6 +2139,52 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             }
         }
     }
+    /** RVN START - P2AH: signing for a token that a spent vault names is the authority to spend that vault, so it
+     *  needs the caller's consent. Compared after signing, so every way of signing is covered. */
+    if (AreAssetsV2Deployed() && !fAllowAssetAuth) {
+        std::set<std::string> setNamed; // tokens that the spent vaults name
+        bool fUnknown = false;          // a vault whose preimage isn't known here, or an input this node doesn't know
+        std::string strVaults;
+        for (const CTxIn& txin : mtx.vin) {
+            const Coin& coin = view.AccessCoin(txin.prevout);
+            if (!setKnownInputs.count(txin.prevout))
+                fUnknown = true;
+            if (coin.IsSpent() || !coin.out.scriptPubKey.IsAssetAuthScript())
+                continue;
+            CAssetAuthPreimage preimage;
+            if (AssetAuthPreimageFromScriptSig(txin.scriptSig, preimage))
+                setNamed.insert(preimage.vOwnerAssetNames.begin(), preimage.vOwnerAssetNames.end());
+            else
+                fUnknown = true;
+            std::string strName;
+            CAmount nAmount = 0;
+            CTxDestination dest;
+            ExtractDestination(coin.out.scriptPubKey, dest);
+            const bool fAsset = coin.out.scriptPubKey.IsAnyAssetScript() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount);
+            strVaults += strprintf("%s%s %s from %s", strVaults.empty() ? "" : ", ", FormatMoney(fAsset ? nAmount : coin.out.nValue),
+                                   fAsset ? strName : "RVN", EncodeDestination(dest));
+        }
+        for (unsigned int i = 0; i < mtx.vin.size() && (fUnknown || !setNamed.empty()); i++) {
+            const Coin& coin = view.AccessCoin(mtx.vin[i].prevout);
+            std::string strName;
+            CAmount nAmount = 0;
+            if (coin.IsSpent() || coin.out.scriptPubKey.IsAssetAuthScript() || !coin.out.scriptPubKey.IsAnyAssetScript() ||
+                !GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
+                continue;
+            if (mtx.vin[i].scriptSig == mtxUnsigned.vin[i].scriptSig &&
+                mtx.vin[i].scriptWitness.stack == mtxUnsigned.vin[i].scriptWitness.stack)
+                continue; // nothing signed for it here
+            if (setNamed.count(strName))
+                throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(
+                    "Signing for %s authorises this transaction to spend: %s. Set allow_assetauth to sign it", strName, strVaults));
+            if (fUnknown)
+                throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(
+                    "Signing for %s may authorise spending P2AH inputs that can't be checked here (unknown inputs or preimages)%s%s. "
+                    "Set allow_assetauth to sign it", strName, strVaults.empty() ? "" : ": ", strVaults));
+        }
+    }
+    /** RVN END */
+
     bool fComplete = vErrors.empty();
 
     UniValue result(UniValue::VOBJ);
@@ -2207,7 +2361,7 @@ static const CRPCCommand commands[] =
     { "rawtransactions",    "decodescript",           &decodescript,           {"hexstring"} },
     { "rawtransactions",    "sendrawtransaction",     &sendrawtransaction,     {"hexstring","allowhighfees"} },
     { "rawtransactions",    "combinerawtransaction",  &combinerawtransaction,  {"txs"} },
-    { "rawtransactions",    "signrawtransaction",     &signrawtransaction,     {"hexstring","prevtxs","privkeys","sighashtype"} }, /* uses wallet if enabled */
+    { "rawtransactions",    "signrawtransaction",     &signrawtransaction,     {"hexstring","prevtxs","privkeys","sighashtype","allow_assetauth"} }, /* uses wallet if enabled */
     { "rawtransactions",    "testmempoolaccept",      &testmempoolaccept,      {"rawtxs","allowhighfees"} },
     { "blockchain",         "gettxoutproof",          &gettxoutproof,          {"txids", "blockhash"} },
     { "blockchain",         "verifytxoutproof",       &verifytxoutproof,       {"proof"} },
