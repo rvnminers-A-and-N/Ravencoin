@@ -34,6 +34,7 @@ public:
     int height() const override { return nCachedHeight; }
     QList<VaultAssetEntry> entries() const override { return cachedEntries; }
     QStringList issuableNames() const override { return cachedNames; }
+    QList<VaultAssetSource> sources() const override { return cachedSources; }
     bool schedule(const QString& name, int periods, QList<VaultAssetPeriod>& rows, QString& error) const override;
     bool checkHash(const QString& hash) const override;
     bool checkAddress(const QString& address) const override;
@@ -65,6 +66,7 @@ private:
     int nCachedHeight;
     QList<VaultAssetEntry> cachedEntries;
     QStringList cachedNames;
+    QList<VaultAssetSource> cachedSources;
 
     CWallet* wallet() const;
     void startReport();

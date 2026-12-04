@@ -37,6 +37,8 @@ public:
     /** For tests: what the last confirmation asked, and answer the next one without a dialog */
     QString lastQuestion() const { return strLastQuestion; }
     void setAutoConfirm(int answer) { nAutoConfirm = answer; }
+    /** For tests: the PSBT of the last operation that other holders still have to sign */
+    QString lastPsbt() const { return strLastPsbt; }
 
     enum Tab { TabVaults, TabIssue, TabVotes };
 
@@ -46,6 +48,8 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void assetDetailsRequested(const QString& name);
+    /** Open this PSBT for co-signing (Token-controlled addresses > Co-sign) */
+    void cosignRequested(const QString& psbt);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -57,6 +61,7 @@ private Q_SLOTS:
     void updateIssueForm();
     void updateVoteForm();
     void sent(const VaultAssetRequest& request, const QString& txid, const QString& detail, const QString& error);
+    void signaturesNeeded(const VaultAssetRequest& request, const QString& psbt, const QStringList& tokens, const QString& detail);
 
 private:
     QWidget* createVaults();
@@ -70,10 +75,19 @@ private:
     bool confirm(const QString& title, const QList<QPair<QString, QString> >& rows, const QStringList& notes);
     void send(const VaultAssetRequest& request);
     void act(VaultAssetRequest::Operation op);
+    /** The token-controlled addresses in a "from" box, keeping the selection */
+    void fillSources(QComboBox* box);
+    const VaultAssetSource* source(QComboBox* box) const;
+    /** Where an operation comes from; false with a problem if the box of other holders' tokens doesn't parse */
+    bool takeFrom(QComboBox* box, QLineEdit* roots, VaultAssetRequest& request, QString& problem) const;
+    /** Shows the box of other holders' tokens only when this wallet's tokens aren't enough */
+    void updateFrom(QComboBox* box, QLineEdit* roots, QLabel* note);
 
     int confirmDelay;
     int nAutoConfirm;
     QString strLastQuestion;
+    QString strLastPsbt;
+    QList<VaultAssetSource> sources;
     VaultAssetsBackend* backend;
     QList<VaultAssetEntry> entries;
 
@@ -89,6 +103,9 @@ private:
     AssetTableView* scheduleView;
     QLineEdit* actionAmount;
     QLineEdit* actionAddress;
+    QComboBox* actionFrom;
+    QLineEdit* actionRoots;
+    QLabel* actionFromNote;
     QPushButton* buttonMelt;
     QPushButton* buttonTopUp;
     QPushButton* buttonReserve;
@@ -124,6 +141,9 @@ private:
 
     // Votes
     QLabel* voteDetails;
+    QComboBox* voteFrom;
+    QLineEdit* voteRoots;
+    QLabel* voteFromNote;
     QComboBox* voteAction;
     QLineEdit* voteAmount;
     QSpinBox* votePeriod;

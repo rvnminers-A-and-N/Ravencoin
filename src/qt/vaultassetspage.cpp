@@ -10,14 +10,20 @@
 #include "guiutil.h"
 #include "sendcoinsdialog.h"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFile>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -76,6 +82,11 @@ QWidget* VaultAssetsPage::createVaults()
     scheduleView->setMinimumHeight(scheduleView->fontMetrics().height() * 6);
     actionAmount = line("vaultAssetAmount", tr("Units to melt, unmelt or remint; coins to top up, fund or withdraw"), group);
     actionAddress = line("vaultAssetAddress", tr("Optional: where units or coins go (a new address of this wallet if empty)"), group);
+    actionFrom = new QComboBox(group);
+    actionFrom->setObjectName("vaultAssetFrom");
+    actionFrom->setToolTip(tr("Melt and top up with this wallet's own addresses, or from a token-controlled address it watches"));
+    actionRoots = line("vaultAssetRoots", tr("Tokens of other holders and where they are: NAME! txid:n, ..."), group);
+    actionFromNote = text("vaultAssetFromNote", group);
     buttonMelt = button("vaultAssetMelt", tr("&Melt"), tr("Take units out of circulation and receive their face value from the fund"), group);
     buttonTopUp = button("vaultAssetTopUp", tr("&Top up"), tr("Add coins to the fund: every unit's face value rises. Anybody may."), group);
     buttonReserve = button("vaultAssetReserve", tr("Fund r&eserve"), tr("Add coins to the reserve that interest is paid from. Anybody may."), group);
@@ -88,6 +99,9 @@ QWidget* VaultAssetsPage::createVaults()
     QFormLayout* form = new QFormLayout();
     addRow(form, tr("&Amount:"), actionAmount);
     addRow(form, tr("Recipie&nt address:"), actionAddress);
+    addRow(form, tr("Pa&y from:"), actionFrom);
+    addRow(form, tr("Other holders' tokens (p&laces):"), actionRoots);
+    form->addRow(actionFromNote);
     QHBoxLayout* anyone = new QHBoxLayout();
     anyone->addWidget(buttonMelt);
     anyone->addWidget(buttonTopUp);
@@ -127,6 +141,7 @@ QWidget* VaultAssetsPage::createVaults()
             Q_EMIT assetDetailsRequested(entries[n].name);
     });
     connect(actionAmount, &QLineEdit::textChanged, this, &VaultAssetsPage::updateDetails);
+    connect(actionFrom, SIGNAL(currentIndexChanged(int)), this, SLOT(updateDetails()));
     return page;
 }
 
@@ -235,6 +250,11 @@ QWidget* VaultAssetsPage::createVotes()
 {
     QWidget* page = new QWidget(this);
     voteDetails = text("vaultVoteDetails", page);
+    voteFrom = new QComboBox(page);
+    voteFrom->setObjectName("vaultVoteFrom");
+    voteFrom->setToolTip(tr("Vote with this wallet's own addresses, or with a token-controlled address it watches"));
+    voteRoots = line("vaultVoteRoots", tr("Tokens of other holders and where they are: NAME! txid:n, ..."), page);
+    voteFromNote = text("vaultVoteFromNote", page);
     voteAction = new QComboBox(page);
     voteAction->setObjectName("vaultVoteAction");
     voteAction->addItem(tr("Unmelt units at face value"), "unmelt");
@@ -269,6 +289,11 @@ QWidget* VaultAssetsPage::createVotes()
     QGroupBox* current = new QGroupBox(tr("The vault's vote"), page);
     QVBoxLayout* currentLayout = new QVBoxLayout(current);
     currentLayout->addWidget(voteDetails);
+    QFormLayout* fromForm = new QFormLayout();
+    addRow(fromForm, tr("Vote wi&th:"), voteFrom);
+    addRow(fromForm, tr("Other holders' to&kens:"), voteRoots);
+    fromForm->addRow(voteFromNote);
+    currentLayout->addLayout(fromForm);
     QHBoxLayout* ballots = new QHBoxLayout();
     ballots->addWidget(buttonYes);
     ballots->addWidget(buttonNo);
@@ -299,6 +324,7 @@ QWidget* VaultAssetsPage::createVotes()
     layout->addStretch(1);
 
     connect(voteAction, SIGNAL(currentIndexChanged(int)), this, SLOT(updateVoteForm()));
+    connect(voteFrom, SIGNAL(currentIndexChanged(int)), this, SLOT(updateVoteForm()));
     for (QLineEdit* edit : {voteAmount, voteRate, voteInterestAddress})
         connect(edit, &QLineEdit::textChanged, this, &VaultAssetsPage::updateVoteForm);
     connect(votePeriod, SIGNAL(valueChanged(int)), this, SLOT(updateVoteForm()));
@@ -314,9 +340,21 @@ QWidget* VaultAssetsPage::createVotes()
             request.name = entries[n].name;
             request.proposal = entries[n].proposal.txid;
             request.choice = b == buttonYes ? "yes" : b == buttonNo ? "no" : "abstain";
+            QString problem;
+            if (!takeFrom(voteFrom, voteRoots, request, problem)) {
+                setWarning(voteWarning, problem);
+                return;
+            }
             QList<QPair<QString, QString> > rows;
             rows << qMakePair(tr("Vault:"), request.name) << qMakePair(tr("Choice:"), b->text().remove('&'));
-            if (confirm(tr("Vote"), rows, QStringList() << tr("Your weight is what your addresses held after block %1. A later vote replaces this one.").arg(entries[n].proposal.snapshotHeight)))
+            QStringList notes;
+            if (request.from.isEmpty()) {
+                notes << tr("Your weight is what your addresses held after block %1. A later vote replaces this one.").arg(entries[n].proposal.snapshotHeight);
+            } else {
+                rows << qMakePair(tr("With:"), request.from);
+                notes << tr("The token-controlled address weighs what it held after block %1. A later vote replaces this one.").arg(entries[n].proposal.snapshotHeight);
+            }
+            if (confirm(tr("Vote"), rows, notes))
                 send(request);
         });
     return page;
@@ -331,6 +369,7 @@ void VaultAssetsPage::setBackend(VaultAssetsBackend* _backend)
         connect(backend, &VaultAssetsBackend::statusChanged, this, &VaultAssetsPage::updateStatus);
         connect(backend, &VaultAssetsBackend::vaultsChanged, this, &VaultAssetsPage::reload);
         connect(backend, &VaultAssetsBackend::sent, this, &VaultAssetsPage::sent);
+        connect(backend, &VaultAssetsBackend::signaturesNeeded, this, &VaultAssetsPage::signaturesNeeded);
     }
     updateStatus();
 }
@@ -436,6 +475,9 @@ void VaultAssetsPage::reload()
     for (const QString& name : fUsable ? backend->issuableNames() : QStringList())
         items << qMakePair(name, name);
     setItems(issueName, items);
+    sources = fUsable ? backend->sources() : QList<VaultAssetSource>();
+    fillSources(actionFrom);
+    fillSources(voteFrom);
     updateDetails();
     updateIssueForm();
 }
@@ -497,13 +539,21 @@ void VaultAssetsPage::updateDetails()
     scheduleView->setEmptyText(e.kind == "none" ? tr("This vault pays no interest and charges no demurrage.") : error);
 
     const bool fUsable = featureStatus().usable() && !fWorking;
+    updateFrom(actionFrom, actionRoots, actionFromNote);
+    const VaultAssetSource* from = source(actionFrom);
     buttonDetails->setEnabled(true);
-    buttonMelt->setEnabled(fUsable && e.held > 0);
-    buttonTopUp->setEnabled(fUsable && e.circulating > 0);
-    buttonReserve->setEnabled(fUsable);
-    buttonUnmelt->setEnabled(fUsable && e.fOwner && e.melted > 0 && !e.fUnmeltByVote);
-    buttonRemint->setEnabled(fUsable && e.fOwner && e.fRemintable);
-    buttonWithdraw->setEnabled(fUsable && e.fOwner && e.reserve > 0 && (e.kind != "interest" || e.circulating == 0));
+    if (from) {
+        // From a token-controlled address: its units and coins; the owner's operations stay with the wallet
+        buttonMelt->setEnabled(fUsable && from->units.value(e.name) > 0);
+        buttonTopUp->setEnabled(fUsable && e.circulating > 0 && from->coins > 0);
+    } else {
+        buttonMelt->setEnabled(fUsable && e.held > 0);
+        buttonTopUp->setEnabled(fUsable && e.circulating > 0);
+        buttonReserve->setEnabled(fUsable);
+        buttonUnmelt->setEnabled(fUsable && e.fOwner && e.melted > 0 && !e.fUnmeltByVote);
+        buttonRemint->setEnabled(fUsable && e.fOwner && e.fRemintable);
+        buttonWithdraw->setEnabled(fUsable && e.fOwner && e.reserve > 0 && (e.kind != "interest" || e.circulating == 0));
+    }
     updateVoteForm();
 }
 
@@ -571,6 +621,7 @@ void VaultAssetsPage::updateVoteForm()
     const VaultAssetEntry& e = entries[n];
     const bool fUsable = featureStatus().usable() && !backend->isWorking();
     const int next = backend->height() + 1;
+    updateFrom(voteFrom, voteRoots, voteFromNote);
     if (!e.fProposal) {
         voteDetails->setText(tr("%1 has no vote yet. Only the holder of %2 can propose one; holders then vote with what they held after the snapshot.").arg(e.name, e.ownerToken));
     } else {
@@ -581,9 +632,11 @@ void VaultAssetsPage::updateVoteForm()
                                  .arg(QString::number(p.quorum / 100.0, 'f', 2), QString::number(p.threshold / 100.0, 'f', 2))
                                  .arg(p.fExecuted ? tr("Executed.") : p.fPassed ? tr("It passes as things stand.") : tr("It does not pass as things stand.")));
         const bool fVoting = next >= p.votingStarts && next <= p.endHeight;
-        buttonYes->setEnabled(fUsable && fVoting && e.held > 0);
-        buttonNo->setEnabled(fUsable && fVoting && e.held > 0);
-        buttonAbstain->setEnabled(fUsable && fVoting && e.held > 0);
+        const VaultAssetSource* from = source(voteFrom);
+        // A token-controlled address may have voted weight with units it no longer has: then a coin of it signs
+        const bool fCanVote = from ? (from->units.value(e.name) > 0 || from->coins > 0) : e.held > 0;
+        for (QPushButton* b : {buttonYes, buttonNo, buttonAbstain})
+            b->setEnabled(fUsable && fVoting && fCanVote);
         buttonExecute->setEnabled(fUsable && e.fOwner && p.fExecutable);
     }
     const bool fOpen = e.fProposal && next <= e.proposal.endHeight;
@@ -741,12 +794,22 @@ void VaultAssetsPage::act(VaultAssetRequest::Operation op)
             actionResult->setText(tr("The address is not valid."));
             return;
         }
+        QString problem;
+        if ((op == VaultAssetRequest::Melt || op == VaultAssetRequest::TopUp) && !takeFrom(actionFrom, actionRoots, r, problem)) {
+            actionResult->setText(problem);
+            return;
+        }
+        if (!r.from.isEmpty()) {
+            rows << qMakePair(tr("From:"), r.from);
+            notes << tr("The token-controlled address pays%1; change goes back to it. This wallet signs for its tokens; if other holders' tokens are needed, you get a PSBT for them to sign in turn.")
+                         .arg(op == VaultAssetRequest::Melt ? tr(" with its units, and the payout goes to it unless you give a recipient") : QString());
+        }
         const QString units = amountText(r.amount, e.units), coins = backend->formatCoins(r.amount);
         const qint64 face = e.circulating > 0 ? (qint64)((__int128)r.amount * e.fund / e.circulating) : 0;
         switch (op) {
         case VaultAssetRequest::Melt:
             title = tr("Melt units?");
-            rows << qMakePair(tr("Melt:"), units + " " + e.name) << qMakePair(tr("You receive about:"), backend->formatCoins(r.amount >= e.circulating ? e.fund : face));
+            rows << qMakePair(tr("Melt:"), units + " " + e.name) << qMakePair(r.from.isEmpty() || !r.address.isEmpty() ? tr("You receive about:") : tr("It receives about:"), backend->formatCoins(r.amount >= e.circulating ? e.fund : face));
             notes << tr("The units leave circulation; the payout is their face value rounded down, less the fee. This can't be undone by you: only the owner can unmelt.");
             break;
         case VaultAssetRequest::Unmelt:
@@ -796,4 +859,111 @@ void VaultAssetsPage::sent(const VaultAssetRequest& request, const QString& txid
     }
     updateDetails();
     updateIssueForm();
+}
+
+void VaultAssetsPage::fillSources(QComboBox* box)
+{
+    QList<QPair<QString, QString> > items;
+    items << qMakePair(tr("This wallet's addresses"), QString());
+    for (const VaultAssetSource& s : sources)
+        items << qMakePair(tr("Token-controlled address %1 (%2 of %3)").arg(s.address).arg(s.required).arg(s.names.size()), s.address);
+    setItems(box, items);
+    box->setEnabled(sources.size() > 0);
+}
+
+const VaultAssetSource* VaultAssetsPage::source(QComboBox* box) const
+{
+    const QString address = box->currentData().toString();
+    for (const VaultAssetSource& s : sources)
+        if (!address.isEmpty() && s.address == address)
+            return &s;
+    return nullptr;
+}
+
+bool VaultAssetsPage::takeFrom(QComboBox* box, QLineEdit* roots, VaultAssetRequest& request, QString& problem) const
+{
+    const VaultAssetSource* from = source(box);
+    if (!from)
+        return true;
+    request.from = from->address;
+    if (from->opensAlone())
+        return true;
+    for (const QString& item : roots->text().split(',', QString::SkipEmptyParts)) {
+        const QStringList parts = item.simplified().split(' ');
+        const QStringList place = parts.value(1).split(':');
+        bool fNumber = false;
+        place.value(1).toInt(&fNumber);
+        if (parts.size() != 2 || !from->names.contains(parts[0]) || from->held.contains(parts[0]) || place.size() != 2 || place[0].size() != 64 || !fNumber) {
+            problem = tr("This is not a token of the token-controlled address and its place (NAME! txid:n): %1").arg(item.trimmed());
+            return false;
+        }
+        request.roots[parts[0]] = parts[1];
+    }
+    if (from->held.size() + request.roots.size() < from->required) {
+        problem = tr("%1 of its tokens have to sign; this wallet holds %2. Enter where the others are.").arg(from->required).arg(from->held.size());
+        return false;
+    }
+    return true;
+}
+
+void VaultAssetsPage::updateFrom(QComboBox* box, QLineEdit* roots, QLabel* note)
+{
+    const VaultAssetSource* from = source(box);
+    roots->setEnabled(from && !from->opensAlone());
+    if (!from) {
+        note->setText(sources.isEmpty() ? QString() : tr("Or choose a token-controlled address that this wallet watches."));
+        return;
+    }
+    QStringList others;
+    for (const QString& name : from->names)
+        if (!from->held.contains(name))
+            others << name;
+    note->setText(from->opensAlone() ?
+        tr("This wallet holds %1 of its tokens: enough to send it at once.").arg(from->held.join(", ")) :
+        tr("It needs %1 of %2. This wallet signs for %3; you get a PSBT that the holders of %4 sign in turn (Token-controlled addresses > Co-sign).")
+            .arg(from->required).arg(from->names.join(", "), from->held.isEmpty() ? tr("none") : from->held.join(", "), others.join(", ")));
+}
+
+void VaultAssetsPage::signaturesNeeded(const VaultAssetRequest& request, const QString& psbt, const QStringList& tokens, const QString& detail)
+{
+    strLastPsbt = psbt;
+    const QString text = tr("%1 from %2 is signed for this wallet's tokens%3. The other holders sign it in turn (tokens: %4): give them this PSBT. They open it in Token-controlled addresses > Co-sign, check it, sign and send it.")
+                             .arg(request.name, request.from, detail.isEmpty() ? QString() : " (" + detail + ")", tokens.join(", "));
+    actionResult->setText(tr("%1: waiting for the other holders' signatures (tokens %2).").arg(request.name, tokens.join(", ")));
+    if (nAutoConfirm < 0) {
+        QDialog dialog(this);
+        dialog.setObjectName("vaultAssetPsbtDialog");
+        dialog.setWindowTitle(tr("Other holders sign"));
+        QLabel* label = new QLabel(text, &dialog);
+        label->setWordWrap(true);
+        QPlainTextEdit* edit = new QPlainTextEdit(psbt, &dialog);
+        edit->setObjectName("vaultAssetPsbt");
+        edit->setAccessibleName(tr("PSBT"));
+        edit->setReadOnly(true);
+        QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+        QPushButton* copy = buttons->addButton(tr("&Copy"), QDialogButtonBox::ActionRole);
+        copy->setObjectName("vaultAssetPsbtCopy");
+        QPushButton* save = buttons->addButton(tr("&Save file..."), QDialogButtonBox::ActionRole);
+        save->setObjectName("vaultAssetPsbtSave");
+        QPushButton* cosign = buttons->addButton(tr("&Open in Co-sign"), QDialogButtonBox::ActionRole);
+        cosign->setObjectName("vaultAssetPsbtCosign");
+        cosign->setVisible(receivers(SIGNAL(cosignRequested(QString))) > 0);
+        connect(copy, &QPushButton::clicked, [psbt]() { QApplication::clipboard()->setText(psbt); });
+        connect(save, &QPushButton::clicked, [psbt, &dialog]() {
+            const QString file = GUIUtil::getSaveFileName(&dialog, tr("Save PSBT"), QString(), tr("Partially signed transaction (*.psbt)"), nullptr);
+            QFile out(file);
+            if (!file.isEmpty() && (!out.open(QIODevice::WriteOnly) || out.write(QByteArray::fromBase64(psbt.toLatin1())) < 0))
+                QMessageBox::critical(&dialog, tr("Save PSBT"), tr("The file couldn't be written."));
+        });
+        connect(cosign, &QPushButton::clicked, [this, psbt, &dialog]() { Q_EMIT cosignRequested(psbt); dialog.accept(); });
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        QVBoxLayout* layout = new QVBoxLayout(&dialog);
+        layout->addWidget(label);
+        layout->addWidget(edit, 1);
+        layout->addWidget(buttons);
+        dialog.resize(fontMetrics().averageCharWidth() * 90, fontMetrics().height() * 22);
+        dialog.exec();
+    }
+    actionAmount->clear();
+    updateDetails();
 }

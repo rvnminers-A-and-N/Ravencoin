@@ -54,6 +54,7 @@ struct Lists {
     int height = 0;
     QList<VaultAssetEntry> entries;
     QStringList names;
+    QList<VaultAssetSource> sources;
 };
 
 Lists ReadLists(CWallet* pwallet)
@@ -67,6 +68,25 @@ Lists ReadLists(CWallet* pwallet)
     }
     if (!CoreCall(pwallet, "listvaults", UniValue(UniValue::VARR), vaults, error) || !vaults.isArray())
         return lists;
+    UniValue addresses;
+    if (CoreCall(pwallet, "listassetauthaddresses", UniValue(UniValue::VARR), addresses, error) && addresses.isArray()) {
+        for (size_t i = 0; i < addresses.size(); i++) {
+            const UniValue& a = addresses[i];
+            VaultAssetSource source;
+            source.address = QString::fromStdString(a["address"].get_str());
+            source.required = a["nrequired"].get_int();
+            for (size_t n = 0; n < a["owner_assets"].size(); n++)
+                source.names << QString::fromStdString(a["owner_assets"][n].get_str());
+            for (size_t n = 0; n < a["held_by_wallet"].size(); n++)
+                source.held << QString::fromStdString(a["held_by_wallet"][n].get_str());
+            source.coins = Sat(a["balance"]);
+            const UniValue& assets = a["assets"];
+            for (const std::string& key : assets.getKeys())
+                if (!key.empty() && key[0] == '^')
+                    source.units[QString::fromStdString(key)] = Sat(assets[key]);
+            lists.sources.append(source);
+        }
+    }
     UniValue params(UniValue::VARR);
     params.push_back("*");
     std::map<std::string, CAmount> held;
@@ -161,6 +181,31 @@ UniValue ActionObject(const VaultAssetRequest& r)
     return a;
 }
 
+//! from_address and the tokens of other holders (roots) of an operation from a token-controlled address
+void AddFrom(const VaultAssetRequest& r, UniValue& o)
+{
+    if (r.from.isEmpty())
+        return;
+    o.pushKV("from_address", r.from.toStdString());
+    if (r.roots.isEmpty())
+        return;
+    UniValue roots(UniValue::VOBJ);
+    for (auto it = r.roots.constBegin(); it != r.roots.constEnd(); ++it) {
+        const QStringList parts = it.value().split(':');
+        UniValue place(UniValue::VOBJ);
+        place.pushKV("txid", parts.value(0).toStdString());
+        place.pushKV("vout", parts.value(1).toInt());
+        roots.pushKV(it.key().toStdString(), place);
+    }
+    o.pushKV("roots", roots);
+}
+
+bool Refuse(QString& error)
+{
+    error = QObject::tr("Only melt, top-up and votes can come from a token-controlled address.");
+    return false;
+}
+
 } // namespace
 
 bool CoreVaultAssetsBackend::RequestToCall(const VaultAssetRequest& r, std::string& method, UniValue& params, QString& error)
@@ -202,6 +247,10 @@ bool CoreVaultAssetsBackend::RequestToCall(const VaultAssetRequest& r, std::stri
         UniValue o(UniValue::VOBJ);
         if (r.coins >= 0)
             o.pushKV(r.op == VaultAssetRequest::Melt ? "payout" : "deposit", Coins(r.coins));
+        if (r.op == VaultAssetRequest::Melt)
+            AddFrom(r, o);
+        else if (!r.from.isEmpty())
+            return Refuse(error);
         params.push_back(o);
         return true;
     }
@@ -211,6 +260,13 @@ bool CoreVaultAssetsBackend::RequestToCall(const VaultAssetRequest& r, std::stri
         method = r.op == VaultAssetRequest::TopUp ? "topupvault" : r.op == VaultAssetRequest::Reserve ? "fundvaultreserve" : "withdrawvaultreserve";
         params.push_back(name);
         params.push_back(Coins(r.amount));
+        if (r.op == VaultAssetRequest::TopUp && !r.from.isEmpty()) {
+            UniValue o(UniValue::VOBJ);
+            AddFrom(r, o);
+            params.push_back(o);
+        } else if (!r.from.isEmpty()) {
+            return Refuse(error);
+        }
         return true;
     case VaultAssetRequest::Propose: {
         method = "proposevaultaction";
@@ -226,6 +282,11 @@ bool CoreVaultAssetsBackend::RequestToCall(const VaultAssetRequest& r, std::stri
         method = "votevault";
         params.push_back(r.proposal.toStdString());
         params.push_back(r.choice.toStdString());
+        if (!r.from.isEmpty()) {
+            UniValue o(UniValue::VOBJ);
+            AddFrom(r, o);
+            params.push_back(o);
+        }
         return true;
     case VaultAssetRequest::Execute: {
         method = "executevaultaction";
@@ -379,9 +440,18 @@ bool CoreVaultAssetsBackend::startSend(const VaultAssetRequest& request)
     return worker->start([this, request, pwallet]() -> AssetWorker::Result {
         std::string method;
         UniValue params, result;
-        QString error, txid, detail;
+        QString error, txid, detail, psbt;
+        QStringList tokens;
         if (RequestToCall(request, method, params, error) && CoreCall(pwallet, method, params, result, error)) {
-            if (result.isStr()) {
+            if (result.isObject() && !find_value(result, "psbt").isNull() && find_value(result, "txid").isNull()) {
+                // From a token-controlled address, and other holders still sign
+                psbt = QString::fromStdString(find_value(result, "psbt").get_str());
+                const UniValue& required = find_value(result, "required_tokens");
+                for (size_t i = 0; i < required.size(); i++)
+                    tokens << QString::fromStdString(required[i].get_str());
+                if (!find_value(result, "payout").isNull())
+                    detail = tr("payout %1").arg(QString::fromStdString(find_value(result, "payout").getValStr()));
+            } else if (result.isStr()) {
                 txid = QString::fromStdString(result.get_str());
             } else {
                 txid = QString::fromStdString(find_value(result, "txid").get_str());
@@ -393,9 +463,12 @@ bool CoreVaultAssetsBackend::startSend(const VaultAssetRequest& request)
         } else {
             error = reasonText(error);
         }
-        return [this, request, txid, detail, error]() {
+        return [this, request, txid, detail, error, psbt, tokens]() {
             changed();
-            Q_EMIT sent(request, txid, detail, error);
+            if (!psbt.isEmpty())
+                Q_EMIT signaturesNeeded(request, psbt, tokens, detail);
+            else
+                Q_EMIT sent(request, txid, detail, error);
         };
     });
 }
@@ -458,6 +531,7 @@ void CoreVaultAssetsBackend::report()
             nCachedHeight = lists.height;
             cachedEntries = lists.entries;
             cachedNames = lists.names;
+            cachedSources = lists.sources;
             Q_EMIT vaultsChanged();
         };
     });

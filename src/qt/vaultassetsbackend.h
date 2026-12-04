@@ -11,6 +11,7 @@
 #include "assetpage.h"
 
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -82,6 +83,20 @@ struct VaultAssetPeriod
     qint64 faceValue = 0;
 };
 
+/** A token-controlled address (P2AH) that this wallet watches: melt, top-up and votes can come from it */
+struct VaultAssetSource
+{
+    QString address;
+    int required = 0;               //!< tokens that have to move
+    QStringList names;              //!< its tokens
+    QStringList held;               //!< the ones this wallet holds
+    qint64 coins = 0;
+    QMap<QString, qint64> units;    //!< vault units at it, by vault
+
+    /** This wallet's tokens are enough to authorize it alone */
+    bool opensAlone() const { return held.size() >= required; }
+};
+
 /** One thing to do with a vault. Amounts in base units; -1 means "the default the node computes" */
 struct VaultAssetRequest
 {
@@ -114,6 +129,9 @@ struct VaultAssetRequest
     int duration = 1440;
     QString proposal;
     QString choice;         //!< yes, no, abstain
+    // melt, top-up and votes from a token-controlled address
+    QString from;                   //!< empty: this wallet's own addresses
+    QMap<QString, QString> roots;   //!< tokens of other holders and where they are (txid:n)
 };
 
 class VaultAssetsBackend : public QObject
@@ -130,6 +148,8 @@ public:
     virtual QList<VaultAssetEntry> entries() const = 0;
     /** Vault names that can be issued with the owner tokens of this wallet, with the leading "^" */
     virtual QStringList issuableNames() const = 0;
+    /** Token-controlled addresses this wallet watches, as read with the entries */
+    virtual QList<VaultAssetSource> sources() const = 0;
     virtual bool schedule(const QString& name, int periods, QList<VaultAssetPeriod>& rows, QString& error) const = 0;
     virtual bool checkHash(const QString& hash) const = 0;
     virtual bool checkAddress(const QString& address) const = 0;
@@ -149,6 +169,8 @@ Q_SIGNALS:
     void vaultsChanged();
     /** txid empty and error set if it failed; detail: what the node computed (payout, deposit) */
     void sent(const VaultAssetRequest& request, const QString& txid, const QString& detail, const QString& error);
+    /** From a token-controlled address: signed for this wallet's tokens, the other holders still have to sign the PSBT */
+    void signaturesNeeded(const VaultAssetRequest& request, const QString& psbt, const QStringList& tokens, const QString& detail);
 };
 
 #endif // RAVEN_QT_VAULTASSETSBACKEND_H

@@ -26,6 +26,7 @@ public:
     AssetFeatureStatus currentStatus;
     QList<VaultAssetEntry> entryList;
     QStringList names;
+    QList<VaultAssetSource> sourceList;
     bool fWorking = false;
     bool fUnlock = true;
     QList<VaultAssetRequest> requests;
@@ -34,6 +35,7 @@ public:
     int height() const override { return 1000; }
     QList<VaultAssetEntry> entries() const override { return entryList; }
     QStringList issuableNames() const override { return names; }
+    QList<VaultAssetSource> sources() const override { return sourceList; }
     bool schedule(const QString& name, int periods, QList<VaultAssetPeriod>& rows, QString& error) const override
     {
         for (int i = 1; i <= periods; i++) {
@@ -66,6 +68,7 @@ public:
 
     void changed() { Q_EMIT statusChanged(); }
     void finish(const QString& error = QString()) { fWorking = false; Q_EMIT sent(requests.last(), error.isEmpty() ? "txid" : QString(), QString(), error); }
+    void needSignatures() { fWorking = false; Q_EMIT signaturesNeeded(requests.last(), "cHNidP8BAA==", QStringList() << "KEYA!" << "KEYB!", QString()); }
 };
 
 VaultAssetEntry Vault(const QString& name, const QString& kind, bool fOwner)
@@ -116,6 +119,20 @@ struct TestPage : public Widgets {
         voted.proposal.fPassed = true;
         backend.entryList << voted;
         backend.names << "^NEW" << "^NEW/SUB";
+        VaultAssetSource council;
+        council.address = "rCouncil";
+        council.required = 2;
+        council.names << "KEYA!" << "KEYB!";
+        council.held << "KEYA!";
+        council.coins = 20 * UNIT;
+        council.units["^ACME"] = 60 * UNIT;
+        council.units["^DAO"] = 50 * UNIT;
+        VaultAssetSource alone;
+        alone.address = "rAlone";
+        alone.required = 1;
+        alone.names << "KEYA!";
+        alone.held << "KEYA!";
+        backend.sourceList << council << alone;
         page.setConfirmDelay(0);
         page.setAutoConfirm(QMessageBox::Yes);
         page.setBackend(&backend);
@@ -294,6 +311,60 @@ void VaultAssetsTests::votesTest()
     QVERIFY(test.label("vaultVoteWarning")->text().contains("owner token"));
 }
 
+void VaultAssetsTests::fromAddressTest()
+{
+    TestPage test;
+    QVERIFY(test.select("vaultAssetView", "^ACME"));
+    QCOMPARE(test.combo("vaultAssetFrom")->count(), 3);
+    QVERIFY(!test.line("vaultAssetRoots")->isEnabled());
+    // A 2-of-2 address of which this wallet holds one token: the other one's place is needed
+    QVERIFY(test.choose("vaultAssetFrom", "rCouncil"));
+    QVERIFY(test.line("vaultAssetRoots")->isEnabled());
+    QVERIFY(test.label("vaultAssetFromNote")->text().contains("holders of KEYB! sign"));
+    QVERIFY(test.button("vaultAssetMelt")->isEnabled());
+    QVERIFY(test.button("vaultAssetTopUp")->isEnabled());
+    for (const char* name : {"vaultAssetReserve", "vaultAssetUnmelt", "vaultAssetRemint", "vaultAssetWithdraw"})
+        QVERIFY(!test.button(name)->isEnabled()); // the owner's operations stay with the wallet
+    test.line("vaultAssetAmount")->setText("5");
+    test.button("vaultAssetMelt")->click();
+    QVERIFY(test.label("vaultAssetResult")->text().contains("have to sign"));
+    test.line("vaultAssetRoots")->setText("KEYC! " + QString(64, 'a') + ":1");
+    test.button("vaultAssetMelt")->click();
+    QVERIFY(test.label("vaultAssetResult")->text().contains("not a token"));
+    QVERIFY(test.backend.requests.isEmpty());
+    test.line("vaultAssetRoots")->setText("KEYB! " + QString(64, 'a') + ":1");
+    test.button("vaultAssetMelt")->click();
+    QCOMPARE(test.backend.requests.size(), 1);
+    QCOMPARE(test.backend.requests[0].from, QString("rCouncil"));
+    QCOMPARE(test.backend.requests[0].roots.value("KEYB!"), QString(64, 'a') + ":1");
+    QVERIFY(test.page.lastQuestion().contains("rCouncil"));
+    QVERIFY(test.page.lastQuestion().contains("PSBT"));
+    QVERIFY(test.page.lastQuestion().contains("It receives about"));
+    test.backend.needSignatures();
+    QCOMPARE(test.page.lastPsbt(), QString("cHNidP8BAA=="));
+    QVERIFY(test.label("vaultAssetResult")->text().contains("waiting for the other holders"));
+    // This wallet's tokens are enough: no box, sent at once
+    QVERIFY(test.choose("vaultAssetFrom", "rAlone"));
+    QVERIFY(!test.line("vaultAssetRoots")->isEnabled());
+    QVERIFY(!test.button("vaultAssetMelt")->isEnabled()); // no units there
+    QVERIFY(!test.button("vaultAssetTopUp")->isEnabled()); // no coins there
+    QVERIFY(test.label("vaultAssetFromNote")->text().contains("enough to send it at once"));
+
+    // Votes with the token-controlled address
+    QVERIFY(test.select("vaultAssetView", "^DAO"));
+    test.page.showTab(VaultAssetsPage::TabVotes);
+    QVERIFY(test.choose("vaultVoteFrom", "rCouncil"));
+    QVERIFY(test.button("vaultVoteYes")->isEnabled());
+    test.line("vaultVoteRoots")->setText("KEYB! " + QString(64, 'b') + ":0");
+    test.button("vaultVoteYes")->click();
+    QCOMPARE(test.backend.requests.last().from, QString("rCouncil"));
+    QCOMPARE((int)test.backend.requests.last().op, (int)VaultAssetRequest::Vote);
+    QVERIFY(test.page.lastQuestion().contains("token-controlled address weighs"));
+    test.backend.finish();
+    QVERIFY(test.choose("vaultVoteFrom", "rAlone"));
+    QVERIFY(!test.button("vaultVoteYes")->isEnabled()); // neither units nor coins
+}
+
 void VaultAssetsTests::coreCallsTest()
 {
     // The page's requests become the RPC calls of the contract
@@ -320,6 +391,21 @@ void VaultAssetsTests::coreCallsTest()
     QVERIFY(CoreVaultAssetsBackend::RequestToCall(r, method, params, error));
     QCOMPARE(QString::fromStdString(method), QString("meltvault"));
     QCOMPARE(QString::fromStdString(params[3]["payout"].getValStr()), QString("1.00000000"));
+    QVERIFY(!params[3].exists("from_address"));
+    r.from = "rCouncil";
+    r.roots["KEYB!"] = QString(64, 'a') + ":3";
+    QVERIFY(CoreVaultAssetsBackend::RequestToCall(r, method, params, error));
+    QCOMPARE(QString::fromStdString(params[3]["from_address"].get_str()), QString("rCouncil"));
+    QCOMPARE(params[3]["roots"]["KEYB!"]["vout"].get_int(), 3);
+    r.op = VaultAssetRequest::TopUp;
+    QVERIFY(CoreVaultAssetsBackend::RequestToCall(r, method, params, error));
+    QCOMPARE(QString::fromStdString(method), QString("topupvault"));
+    QCOMPARE(QString::fromStdString(params[2]["from_address"].get_str()), QString("rCouncil"));
+    r.op = VaultAssetRequest::Reserve;
+    QVERIFY(!CoreVaultAssetsBackend::RequestToCall(r, method, params, error));
+    QVERIFY(error.contains("Only melt, top-up and votes"));
+    r.from.clear();
+    r.roots.clear();
     r.op = VaultAssetRequest::Execute;
     r.actionType = "terms";
     r.period = 120;
@@ -331,6 +417,10 @@ void VaultAssetsTests::coreCallsTest()
     r.choice = "abstain";
     QVERIFY(CoreVaultAssetsBackend::RequestToCall(r, method, params, error));
     QCOMPARE(QString::fromStdString(method), QString("votevault"));
+    QCOMPARE((int)params.size(), 2);
+    r.from = "rCouncil";
+    QVERIFY(CoreVaultAssetsBackend::RequestToCall(r, method, params, error));
+    QCOMPARE(QString::fromStdString(params[2]["from_address"].get_str()), QString("rCouncil"));
     QVERIFY(CoreVaultAssetsBackend::reasonText("bad-vault-reserve-locked").contains("holder vote"));
 }
 
@@ -383,5 +473,13 @@ void VaultAssetsTests::screenshots()
         test.select("vaultAssetView", "^DAO");
         test.page.showTab(VaultAssetsPage::TabVotes);
         shot(&test.page, prefix + "3-votes");
+        test.choose("vaultVoteFrom", "rCouncil");
+        test.line("vaultVoteRoots")->setText("KEYB! " + QString(64, 'b') + ":0");
+        shot(&test.page, prefix + "4-vote-from-address");
+        test.page.showTab(VaultAssetsPage::TabVaults);
+        test.select("vaultAssetView", "^ACME");
+        test.choose("vaultAssetFrom", "rCouncil");
+        test.line("vaultAssetAmount")->setText("5");
+        shot(&test.page, prefix + "5-melt-from-address");
     });
 }

@@ -21,6 +21,7 @@ private Q_SLOTS:
     void actionsTest();
     void issueTest();
     void votesTest();
+    void fromAddressTest();
     void coreCallsTest();
     void accessibilityTest();
     void contrastTest();
