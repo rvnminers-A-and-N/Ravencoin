@@ -20,6 +20,9 @@
 #include "undo.h"
 #include "version.h"
 #include "pubkey.h"
+#include "assets/assettypes.h"
+#include "assets/assetsv2.h"
+#include "assets/assetsv3.h"
 
 #include <stdint.h>
 #include <unistd.h>
@@ -47,6 +50,11 @@ enum TEST_ID
     CBLOOMFILTER_DESERIALIZE,
     CDISKBLOCKINDEX_DESERIALIZE,
     CTXOUTCOMPRESSOR_DESERIALIZE,
+    // assets_v3 (docs/proposals/assets-v3.md): the new script forms
+    ASSET_V3_ISSUE_DECODE,      // Q data with consumable, expiry and the percentage toll section
+    ASSET_V3_UPDATE_DECODE,     // R data with consumable and the percentage toll section
+    ASSET_V3_TRANSFER_DESERIALIZE, // t data with a CIDv1 message and the lock suffix
+    ASSET_V3_RECORD_DESERIALIZE,   // asset records of database version 04
     TEST_ID_END
 };
 
@@ -270,6 +278,58 @@ int test_one_input(std::vector<uint8_t> buffer)
             } catch (const std::ios_base::failure &e)
             { return 0; }
 
+            break;
+        }
+        case ASSET_V3_ISSUE_DECODE:
+        {
+            // A decoded issue encodes back to the same bytes
+            const std::vector<unsigned char> data(ds.begin(), ds.end());
+            CNewAsset asset;
+            std::string strReject;
+            if (DecodeIssueV2(data, asset, strReject)) {
+                assert(EncodeIssueV2(asset) == data);
+                assert(asset.nExpiryBlocks >= 0 && asset.nTollBps <= MAX_TOLL_BPS);
+                (void)UniqueIssueBurnAmount(asset.nExpiryBlocks);
+            }
+            break;
+        }
+        case ASSET_V3_UPDATE_DECODE:
+        {
+            const std::vector<unsigned char> data(ds.begin(), ds.end());
+            CReissueAsset update;
+            std::string strReject;
+            if (DecodeUpdateV2(data, update, strReject)) {
+                assert(EncodeUpdateV2(update) == data);
+                assert(update.nTollBps <= MAX_TOLL_BPS && (update.nTollAmount != 0 || update.nTollBps == 0));
+            }
+            break;
+        }
+        case ASSET_V3_TRANSFER_DESERIALIZE:
+        {
+            try
+            {
+                CAssetTransfer transfer;
+                ds >> transfer;
+                assert(transfer.nNotBefore >= 0);
+                assert(transfer.message.size() != ASSET_HASH_CIDV1_SIZE || transfer.message[0] == 0x01);
+                // Written again and read again: the same transfer
+                CDataStream again(SER_NETWORK, PROTOCOL_VERSION);
+                again << transfer;
+                CAssetTransfer reread;
+                again >> reread;
+                assert(reread.strName == transfer.strName && reread.nAmount == transfer.nAmount && reread.nNotBefore == transfer.nNotBefore);
+            } catch (const std::ios_base::failure &e)
+            { return 0; }
+            break;
+        }
+        case ASSET_V3_RECORD_DESERIALIZE:
+        {
+            try
+            {
+                CNewAsset asset;
+                ReadAssetRecord(ds, asset);
+            } catch (const std::ios_base::failure &e)
+            { return 0; }
             break;
         }
         default:
