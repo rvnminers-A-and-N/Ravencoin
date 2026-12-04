@@ -353,8 +353,11 @@ BOOST_AUTO_TEST_CASE(deployment_parameters)
         BOOST_CHECK(fRegtest || d.nStartTime == 4102444800LL); // not scheduled
         for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++)
             if (i != Consensus::DEPLOYMENT_ASSETS_V2) {
-                BOOST_CHECK(GetParams().GetConsensus().vDeployments[i].bit != 14);
-                BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
+                const Consensus::BIP9Deployment& other = GetParams().GetConsensus().vDeployments[i];
+                BOOST_CHECK(other.bit != 14);
+                // the deployments from before assets_v2 keep one window; later ones (bits 15 and up) have tests of their own
+                if (other.bit < 14 || other.bit == 28)
+                    BOOST_CHECK_EQUAL(other.nLockedInPeriods, 1U);
             }
     }
     BOOST_CHECK_EQUAL(ASSETS_V2_VERSION, 70031);
