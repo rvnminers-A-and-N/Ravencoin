@@ -319,6 +319,7 @@ endif
 libraven_wallet_a_CPPFLAGS = $(AM_CPPFLAGS) $(RAVEN_INCLUDES)
 libraven_wallet_a_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 libraven_wallet_a_SOURCES = \
+  pqkey.cpp \
   wallet/crypter.cpp \
   wallet/db.cpp \
   wallet/feebumper.cpp \
@@ -451,7 +452,6 @@ libraven_common_a_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 libraven_common_a_SOURCES = \
   base58.cpp \
   bech32.cpp \
-  pqkey.cpp \
   chainparams.cpp \
   coins.cpp \
   compressor.cpp \

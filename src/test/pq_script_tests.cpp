@@ -42,7 +42,7 @@
 
 namespace {
 
-struct Network {
+struct PQNetwork {
     const char* chain;
     const char* name;
     const char* genesis;
@@ -50,7 +50,7 @@ struct Network {
 };
 
 // Both chains, every network: the HRPs and genesis hashes the vectors use
-const Network NETWORKS[] = {
+const PQNetwork NETWORKS[] = {
     {"ravencoin", "main", "0000006b444bc2f2ffe627be9d9e7e7a0730000870ef6eb6da46c8eae389df90", "rvn"},
     {"ravencoin", "test", "000000ecfc5e6324a079542221d00e10362bdc894d56500c414060eea8a3ad5a", "trvn"},
     {"ravencoin", "regtest", "0b2c703dc93bb63a36c4e33b85be4855ddbca2ac951a7a0a29b8de0408200a3c", "rcrt"},
@@ -234,7 +234,7 @@ UniValue ComputeVectors()
     root.push_back(Pair("tags", tags));
 
     UniValue nets(UniValue::VARR);
-    for (const Network& n : NETWORKS) {
+    for (const PQNetwork& n : NETWORKS) {
         UniValue o(UniValue::VOBJ);
         o.push_back(Pair("chain", n.chain));
         o.push_back(Pair("network", n.name));
@@ -260,9 +260,10 @@ UniValue ComputeVectors()
         o.push_back(Pair("root", Hex(t.root)));
         CScript spk = GetScriptForWitnessV2PQ(t.root);
         o.push_back(Pair("script", HexStr(spk.begin(), spk.end())));
-        o.push_back(Pair("p2sh_hash160", Hex(std::vector<unsigned char>(Hash160(spk).begin(), Hash160(spk).end()))));
+        const uint160 h160 = Hash160(spk);
+        o.push_back(Pair("p2sh_hash160", Hex(std::vector<unsigned char>(h160.begin(), h160.end()))));
         UniValue addrs(UniValue::VOBJ);
-        for (const Network& n : NETWORKS)
+        for (const PQNetwork& n : NETWORKS)
             addrs.push_back(Pair(n.hrp, EncodePQ(n.hrp, t.root)));
         o.push_back(Pair("addresses", addrs));
         UniValue single(UniValue::VOBJ);
@@ -270,7 +271,7 @@ UniValue ComputeVectors()
         o.push_back(Pair("single_leaf", single));
         // Deterministic signatures of a fixed message under each main-net context
         UniValue sigs(UniValue::VOBJ);
-        for (const Network& n : NETWORKS) {
+        for (const PQNetwork& n : NETWORKS) {
             if (std::string(n.name) != "main")
                 continue;
             const std::string ctx = pq::MakeSignatureContext(uint256S(n.genesis));
@@ -433,7 +434,7 @@ BOOST_AUTO_TEST_CASE(addresses)
         CScript spk = GetScriptForDestination(dest);
         BOOST_CHECK_EQUAL(HexStr(spk.begin(), spk.end()), find_value(o, "script").get_str());
         // Another network's HRP does not decode here
-        for (const Network& n : NETWORKS) {
+        for (const PQNetwork& n : NETWORKS) {
             if (n.hrp != hrp)
                 BOOST_CHECK(!IsValidDestination(DecodeDestination(find_value(o["addresses"], n.hrp).get_str())));
         }
