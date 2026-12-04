@@ -16,9 +16,12 @@
 
 #ifdef ENABLE_WALLET
 #include "assetdetailstests.h"
+#include "assetupdatetests.h"
 #include "guitests.h"
 #include "messagingtests.h"
+#include "mineabletests.h"
 #include "rewardstests.h"
+#include "vaultstests.h"
 #include "paymentservertests.h"
 #include "wallettests.h"
 #endif
@@ -126,6 +129,18 @@ int main(int argc, char *argv[])
     }
     AssetDetailsTests test8;
     if (QTest::qExec(&test8) != 0) {
+        fInvalid = true;
+    }
+    VaultsTests vaultsTests;
+    if (QTest::qExec(&vaultsTests) != 0) {
+        fInvalid = true;
+    }
+    MineableTests mineableTests;
+    if (QTest::qExec(&mineableTests) != 0) {
+        fInvalid = true;
+    }
+    AssetUpdateTests assetUpdateTests;
+    if (QTest::qExec(&assetUpdateTests) != 0) {
         fInvalid = true;
     }
     MessagingTests test6;
