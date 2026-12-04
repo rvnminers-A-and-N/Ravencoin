@@ -16,7 +16,8 @@ QT_END_NAMESPACE
 
 /**
  * The toll of a new asset (tolls): coins that every transfer pays per unit to a toll address. Switched off, the asset
- * has no toll, and none can be added later.
+ * has no toll, and none can be added later. With setRecord() the box changes the toll of an asset that has one
+ * (Reissue): a lower amount, another address, rights given up; empty fields stay as they are.
  */
 class AssetTollFields : public QGroupBox
 {
@@ -26,9 +27,17 @@ public:
     explicit AssetTollFields(QWidget* parent = nullptr);
 
     void clear();
+    /** Change mode for an asset with a toll: its terms now, the amount formatted with its unit */
+    void setRecord(qint64 amount, const QString& address, bool fAmountMutable, bool fAddressMutable, const QString& formatted);
+    /** Back to the toll of a new asset */
+    void setNew();
+    bool isChangeMode() const { return fChange; }
+    /** Change mode: does the box change anything? */
+    bool isChanged() const;
     bool isOn() const { return isChecked() && !isHidden(); }
-    /** Coins per unit in base units, -1 if the text isn't an amount */
+    /** Coins per unit in base units, -1 if the text isn't an amount (change mode: or is empty, unchanged) */
     qint64 amount() const;
+    /** Change mode: empty is unchanged */
     QString address() const;
     bool isAmountMutable() const;
     bool isAddressMutable() const;
@@ -41,6 +50,14 @@ Q_SIGNALS:
     void changed();
 
 private:
+    void setTexts();
+
+    bool fChange = false;
+    qint64 nCurrent = 0;
+    bool fCurrentAmountMutable = false;
+    bool fCurrentAddressMutable = false;
+    QString strCurrentAddress;
+    QString strCurrentFormatted;
     QLabel* labelHelp;
     QLineEdit* editAmount;
     QLineEdit* editAddress;

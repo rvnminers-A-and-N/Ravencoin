@@ -21,6 +21,7 @@
 #include "test/test_raven.h"
 
 #include <QCheckBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QSignalSpy>
 #include <QTabWidget>
@@ -478,6 +479,41 @@ void AssetUpdateTests::tollFieldsTest()
     QVERIFY(fields.problem(valid).contains("more than 0"));
     fields.clear();
     QVERIFY(!fields.isChecked() && fields.isAmountMutable());
+}
+
+void AssetUpdateTests::tollChangeFieldsTest()
+{
+    // The toll box of Reissue: changes the toll of an asset that has one
+    AssetTollFields fields;
+    fields.show();
+    auto valid = [](const QString& address) { return address.startsWith("R"); };
+    fields.setRecord(UNIT / 10, "Rholder", true, false, "0.1 RVN");
+    QVERIFY(fields.isChangeMode() && !fields.isChecked() && !fields.isChanged());
+    QVERIFY(fields.title().contains("Change"));
+    QVERIFY(fields.findChild<QLabel*>("tollHelp")->text().contains("0.1 RVN per unit to Rholder"));
+    QVERIFY(fields.findChild<QLabel*>("tollHelp")->text().contains("address is fixed"));
+    QVERIFY(!fields.findChild<QLineEdit*>("tollAddressNew")->isEnabled());
+    QVERIFY(!fields.findChild<QCheckBox*>("tollAddressMutable")->isEnabled());
+    QVERIFY(fields.isAmountMutable() && !fields.isAddressMutable());
+    fields.setChecked(true);
+    QVERIFY(fields.problem(valid).contains("Enter a new toll"));
+    QCOMPARE(fields.amount(), (qint64)-1);
+    fields.findChild<QLineEdit*>("tollAmountNew")->setText("0.2");
+    QVERIFY(fields.problem(valid).contains("only be lowered"));
+    fields.findChild<QLineEdit*>("tollAmountNew")->setText("0.05");
+    QVERIFY(fields.problem(valid).isEmpty() && fields.isChanged());
+    QString lines = fields.confirmLines("0.05 RVN").join(" ");
+    QVERIFY(lines.contains("lowered from 0.1 RVN to 0.05 RVN") && lines.contains("Rholder"));
+    fields.findChild<QLineEdit*>("tollAmountNew")->setText("0");
+    QVERIFY(fields.confirmLines("0 RVN").join(" ").contains("ends for good"));
+    fields.findChild<QLineEdit*>("tollAmountNew")->clear();
+    fields.findChild<QCheckBox*>("tollAmountMutable")->setChecked(false);
+    QVERIFY(fields.isChanged());
+    lines = fields.confirmLines("x").join(" ");
+    QVERIFY(lines.contains("stays 0.1 RVN") && lines.contains("amount becomes fixed"));
+    // Back to a new asset's toll
+    fields.setNew();
+    QVERIFY(!fields.isChangeMode() && fields.title() == "Transfer toll" && fields.findChild<QLineEdit*>("tollAddressNew")->isEnabled());
 }
 
 void AssetUpdateTests::rightsFieldsTest()
