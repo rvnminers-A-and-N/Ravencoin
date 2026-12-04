@@ -11,6 +11,7 @@
 #include "policy/policy.h"
 #include "primitives/transaction.h"
 #include "script/standard.h"
+#include "script/pq.h"
 #include "uint256.h"
 
 
@@ -32,6 +33,19 @@ bool TransactionSignatureCreator::CreateSig(std::vector<unsigned char>& vchSig, 
     if (!key.Sign(hash, vchSig))
         return false;
     vchSig.push_back((unsigned char)nHashType);
+    return true;
+}
+
+bool TransactionSignatureCreator::CreatePQWitness(const uint256& program, const CScript& scriptCode, std::vector<valtype>& stackOut) const
+{
+    // pq_v2 allows SIGHASH_ALL (implicit, no hashtype byte) and SINGLE|ANYONECANPAY (explicit byte)
+    if (nHashType != SIGHASH_ALL && nHashType != pq::HASHTYPE_SINGLE_ANYONECANPAY)
+        return false;
+    uint256 hash = SignatureHash(scriptCode, *txTo, nIn, nHashType, amount, SIGVERSION_WITNESS_V2_PQ);
+    if (!keystore->SignPQ(program, hash, stackOut) || stackOut.size() != pq::WITNESS_ITEMS)
+        return false;
+    if (nHashType != SIGHASH_ALL)
+        stackOut[0].push_back((unsigned char)nHashType);
     return true;
 }
 
@@ -148,6 +162,11 @@ static bool SignStep(const BaseSignatureCreator& creator, const CScript& scriptP
         ret.push_back(vSolutions[0]);
         return true;
 
+    case TX_WITNESS_V2_PQ_KEYHASH:
+        // pq_v2: the program; ProduceSignature builds the witness
+        ret.push_back(vSolutions[0]);
+        return true;
+
     case TX_WITNESS_V0_SCRIPTHASH:
         CRIPEMD160().Write(&vSolutions[0][0], vSolutions[0].size()).Finalize(h160.begin());
         if (creator.KeyStore().GetCScript(h160, scriptRet)) {
@@ -215,10 +234,27 @@ bool ProduceSignature(const BaseSignatureCreator& creator, const CScript& fromPu
         result.clear();
     }
 
+    bool fPQ = false;
+    if (solved && whichType == TX_WITNESS_V2_PQ_KEYHASH)
+    {
+        // pq_v2: sign over the full spent scriptPubKey (for P2SH-wrapped programs the P2SH script, with any asset data)
+        uint256 program;
+        memcpy(program.begin(), result[0].data(), 32);
+        std::vector<valtype> stack;
+        solved = creator.CreatePQWitness(program, fromPubKey, stack);
+        sigdata.scriptWitness.stack = stack;
+        result.clear();
+        fPQ = true;
+    }
+
     if (P2SH) {
         result.push_back(std::vector<unsigned char>(subscript.begin(), subscript.end()));
     }
     sigdata.scriptSig = PushAll(result);
+
+    // Size-only PQ witnesses (fee estimation) cannot pass the leaf check
+    if (fPQ && creator.IsDummy())
+        return solved;
 
     // Test solution
     return solved && VerifyScript(sigdata.scriptSig, fromPubKey, &sigdata.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS, creator.Checker());
@@ -368,6 +404,11 @@ static Stacks CombineSignatures(const CScript& scriptPubKey, const BaseSignature
         if (sigs1.witness.empty() || sigs1.witness[0].empty())
             return sigs2;
         return sigs1;
+    case TX_WITNESS_V2_PQ_KEYHASH:
+        // A pq_v2 witness is complete or absent
+        if (sigs1.witness.empty() || sigs1.witness[0].empty())
+            return sigs2;
+        return sigs1;
     case TX_SCRIPTHASH:
         if (sigs1.script.empty() || sigs1.script.back().empty())
             return sigs2;
@@ -456,6 +497,12 @@ public:
     {
         return true;
     }
+
+    bool CheckPQSignature(uint8_t scheme, const std::vector<unsigned char>& sig, const std::vector<unsigned char>& pubkey,
+                          int nHashType, const CScript& scriptCode) const override
+    {
+        return true;
+    }
 };
 const DummySignatureChecker dummyChecker;
 } // namespace
@@ -478,5 +525,18 @@ bool DummySignatureCreator::CreateSig(std::vector<unsigned char>& vchSig, const 
     vchSig[5 + 33] = 32;
     vchSig[6 + 33] = 0x01;
     vchSig[6 + 33 + 32] = SIGHASH_ALL;
+    return true;
+}
+
+bool DummySignatureCreator::CreatePQWitness(const uint256& program, const CScript& scriptCode, std::vector<valtype>& stackOut) const
+{
+    // Sizes of an ML-DSA-44 spend of a two-leaf output, the wallet's default
+    if (!keystore->HavePQProgram(program))
+        return false;
+    stackOut.clear();
+    stackOut.push_back(valtype(2420, 0));
+    stackOut.push_back(valtype(1312, 0));
+    stackOut.push_back(valtype(pq::CONTROL_SIZE_BRANCH, 0));
+    stackOut[2][0] = pq::SCHEME_MLDSA44;
     return true;
 }

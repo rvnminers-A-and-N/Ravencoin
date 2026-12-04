@@ -118,6 +118,35 @@ public:
     bool SetMnemonic(const SecureString& ssMnemonic, const SecureString& ssMnemonicPassphrase, SecureVector& vchSeed);
 };
 
+/** pq_v2: one post-quantum output of the wallet. Only hashes are kept; the keys are derived again from the
+ *  HD seed when the wallet signs (docs/proposals/pq-outputs.md section 7). */
+class CPQKeyMetadata
+{
+public:
+    static const int CURRENT_VERSION = 1;
+    int nVersion;
+    uint32_t nIndex;       //!< m/25'/coin'/0'/0'/index' (ML-DSA-44) and m/25'/coin'/1'/0'/index' (SLH-DSA)
+    uint256 leafMLDSA;     //!< pq::LeafHash(SCHEME_MLDSA44, ML-DSA public key)
+    uint256 leafSLHDSA;    //!< pq::LeafHash(SCHEME_SLHDSA_SHA2_128S, SLH-DSA public key)
+    int64_t nCreateTime;
+    bool fUsed;            //!< handed out by getnewaddress or seen on chain
+
+    CPQKeyMetadata() { SetNull(); }
+    void SetNull() { nVersion = CURRENT_VERSION; nIndex = 0; leafMLDSA.SetNull(); leafSLHDSA.SetNull(); nCreateTime = 0; fUsed = false; }
+
+    ADD_SERIALIZE_METHODS;
+
+    template <typename Stream, typename Operation>
+    inline void SerializationOp(Stream& s, Operation ser_action) {
+        READWRITE(this->nVersion);
+        READWRITE(nIndex);
+        READWRITE(leafMLDSA);
+        READWRITE(leafSLHDSA);
+        READWRITE(nCreateTime);
+        READWRITE(fUsed);
+    }
+};
+
 class CKeyMetadata
 {
 public:
@@ -260,6 +289,9 @@ public:
 
     //! write the hdchain model (external chain child index counter)
     bool WriteHDChain(const CHDChain& chain);
+
+    //! pq_v2: a post-quantum output of the wallet, by its program (root)
+    bool WritePQKey(const uint256& program, const CPQKeyMetadata& meta);
 
     //! Begin a new transaction
     bool TxnBegin();

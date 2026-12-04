@@ -6,6 +6,7 @@
 
 #include "crypto/common.h"
 #include "crypto/sha256.h"
+#include "crypto/sha512.h"
 #include "key.h"
 #include "support/cleanse.h"
 #include "tinyformat.h"
@@ -15,6 +16,7 @@ namespace {
 
 static const unsigned char KEYGEN_DOMAIN[] = "RVN/ML-DSA-44/keygen/v1";
 static const unsigned char LINEAGE_DOMAIN[] = "RVN/ML-DSA-44/lineage/v1";
+static const unsigned char SLH_KEYGEN_DOMAIN[] = "PQ/SLH-DSA-SHA2-128s/keygen/v1";
 
 bool DeriveHardened(const CExtKey& parent, uint32_t child, CExtKey& out)
 {
@@ -69,6 +71,56 @@ bool DeriveSeed(const unsigned char* walletSeed, size_t walletSeedLen,
           .Finalize(pqSeedOut.data());
     memory_cleanse(&hasher, sizeof(hasher));
     return true;
+}
+
+bool DeriveSlhSeed(const unsigned char* walletSeed, size_t walletSeedLen,
+                   uint32_t coinType, uint32_t index, SecureVector& slhSeedOut)
+{
+    SecureVector().swap(slhSeedOut);
+    if (!walletSeed ||
+        (walletSeedLen != LEGACY_SEED_BYTES && walletSeedLen != BIP39_SEED_BYTES) ||
+        coinType >= HARDENED_LIMIT || index >= HARDENED_LIMIT) {
+        return false;
+    }
+
+    CExtKey master, purpose, network, account, receive, leaf;
+    struct ChainCodeCleaner
+    {
+        CExtKey* keys[6];
+        ~ChainCodeCleaner()
+        {
+            for (CExtKey* key : keys)
+                key->chaincode.SetNull();
+        }
+    } chainCodeCleaner{{&master, &purpose, &network, &account, &receive, &leaf}};
+    master.SetSeed(walletSeed, walletSeedLen);
+    if (!master.key.IsValid())
+        return false;
+
+    if (!DeriveHardened(master, PURPOSE, purpose) ||
+        !DeriveHardened(purpose, coinType, network) ||
+        !DeriveHardened(network, SLH_ACCOUNT, account) ||
+        !DeriveHardened(account, RECEIVE_BRANCH, receive) ||
+        !DeriveHardened(receive, index, leaf) || leaf.key.size() != 32) {
+        return false;
+    }
+
+    unsigned char digest[CSHA512::OUTPUT_SIZE];
+    CSHA512 hasher;
+    hasher.Write(SLH_KEYGEN_DOMAIN, sizeof(SLH_KEYGEN_DOMAIN) - 1)
+          .Write(leaf.key.begin(), leaf.key.size())
+          .Finalize(digest);
+    slhSeedOut.assign(digest, digest + SLH_SEED_BYTES);
+    memory_cleanse(digest, sizeof(digest));
+    memory_cleanse(&hasher, sizeof(hasher));
+    return true;
+}
+
+std::string GetSlhKeypath(uint32_t coinType, uint32_t index)
+{
+    if (coinType >= HARDENED_LIMIT || index >= HARDENED_LIMIT)
+        return std::string();
+    return strprintf("m/25'/%u'/1'/0'/%u'", coinType, index);
 }
 
 bool GetLineageId(const unsigned char* walletSeed, size_t walletSeedLen,

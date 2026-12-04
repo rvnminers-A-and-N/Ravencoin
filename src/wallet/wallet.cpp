@@ -130,6 +130,8 @@ public:
     }
 
     void operator()(const CNoDestination &none) {}
+
+    void operator()(const WitnessV2PQDestination &dest) {}
 };
 
 const CWalletTx* CWallet::GetWalletTx(const uint256& hash) const
@@ -1148,6 +1150,9 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const CBlockI
 
             // loop though all outputs
             for (const CTxOut& txout: tx.vout) {
+                // pq_v2: a PQ program of this wallet seen on chain counts as handed out
+                MarkPQOutputUsed(txout.scriptPubKey);
+
                 // extract addresses and check if they match with an unused keypool key
                 std::vector<CKeyID> vAffected;
                 CAffectedKeysVisitor(*this, vAffected).Process(txout.scriptPubKey);

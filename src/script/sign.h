@@ -29,6 +29,12 @@ public:
 
     /** Create a singular (non-script) signature. */
     virtual bool CreateSig(std::vector<unsigned char>& vchSig, const CKeyID& keyid, const CScript& scriptCode, SigVersion sigversion) const =0;
+
+    /** pq_v2: the witness [signature (|| hashtype), public key, control] for a program; scriptCode is the spent scriptPubKey */
+    virtual bool CreatePQWitness(const uint256& program, const CScript& scriptCode, std::vector<std::vector<unsigned char> >& stackOut) const { return false; }
+
+    /** Size-only signatures for fee estimation; the result is not checked */
+    virtual bool IsDummy() const { return false; }
 };
 
 /** A signature creator for transactions. */
@@ -43,6 +49,7 @@ public:
     TransactionSignatureCreator(const CKeyStore* keystoreIn, const CTransaction* txToIn, unsigned int nInIn, const CAmount& amountIn, int nHashTypeIn=SIGHASH_ALL);
     const BaseSignatureChecker& Checker() const override { return checker; }
     bool CreateSig(std::vector<unsigned char>& vchSig, const CKeyID& keyid, const CScript& scriptCode, SigVersion sigversion) const override;
+    bool CreatePQWitness(const uint256& program, const CScript& scriptCode, std::vector<std::vector<unsigned char> >& stackOut) const override;
 };
 
 class MutableTransactionSignatureCreator : public TransactionSignatureCreator {
@@ -58,6 +65,8 @@ public:
     explicit DummySignatureCreator(const CKeyStore* keystoreIn) : BaseSignatureCreator(keystoreIn) {}
     const BaseSignatureChecker& Checker() const override;
     bool CreateSig(std::vector<unsigned char>& vchSig, const CKeyID& keyid, const CScript& scriptCode, SigVersion sigversion) const override;
+    bool CreatePQWitness(const uint256& program, const CScript& scriptCode, std::vector<std::vector<unsigned char> >& stackOut) const override;
+    bool IsDummy() const override { return true; }
 };
 
 struct SignatureData {

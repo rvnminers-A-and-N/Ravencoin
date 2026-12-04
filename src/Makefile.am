@@ -83,6 +83,7 @@ RAVEN_CORE_H = \
   bech32.h \
   pqkey.h \
   wallet/pqderivation.h \
+  wallet/rpcpq.h \
   addrdb.h \
   addressindex.h \
   algo/sph_groestl.h \
@@ -328,6 +329,8 @@ libraven_wallet_a_SOURCES = \
   wallet/walletdb.cpp \
   wallet/bip39.cpp \
   wallet/pqderivation.cpp \
+  wallet/pqwallet.cpp \
+  wallet/rpcpq.cpp \
   $(RAVEN_CORE_H)
 
 # post-quantum signature code: vendored, pinned (crypto/pq/README.md)

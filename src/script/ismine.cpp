@@ -99,6 +99,14 @@ isminetype IsMine(const CKeyStore &keystore, const CScript& scriptPubKey, bool& 
             if (keystore.HaveKey(keyID))
                 return ISMINE_SPENDABLE;
             break;
+        case TX_WITNESS_V2_PQ_KEYHASH: {
+            // pq_v2: the program is the root of the wallet's leaf tree
+            uint256 program;
+            memcpy(program.begin(), vSolutions[0].data(), 32);
+            if (keystore.HavePQProgram(program))
+                return ISMINE_SPENDABLE;
+            break;
+        }
         case TX_SCRIPTHASH: {
             CScriptID scriptID = CScriptID(uint160(vSolutions[0]));
             CScript subscript;

@@ -25,6 +25,7 @@
 #include "utiltime.h"
 #include "utilmoneystr.h"
 #include "wallet/coincontrol.h"
+#include "wallet/rpcpq.h"
 #include "wallet/feebumper.h"
 #include "wallet/wallet.h"
 #include "wallet/walletdb.h"
@@ -184,18 +185,22 @@ UniValue getnewaddress(const JSONRPCRequest& request)
         return NullUniValue;
     }
 
-    if (request.fHelp || request.params.size() > 1)
+    if (request.fHelp || request.params.size() > 2)
         throw std::runtime_error(
-            "getnewaddress ( \"account\" )\n"
+            "getnewaddress ( \"account\" \"address_type\" )\n"
             "\nReturns a new Raven address for receiving payments.\n"
             "If 'account' is specified (DEPRECATED), it is added to the address book \n"
             "so payments received with the address will be credited to 'account'.\n"
             "\nArguments:\n"
             "1. \"account\"        (string, optional) DEPRECATED. The account name for the address to be linked to. If not provided, the default account \"\" is used. It can also be set to the empty string \"\" to represent the default account. The account does not need to exist, it will be created if there is no account by the given name.\n"
+            "2. \"address_type\"   (string, optional, default=\"legacy\") \"legacy\", \"pq\" (a post-quantum witness version 2\n"
+            "                     address, bech32m) or \"pq-p2sh\" (the same program wrapped in P2SH, for assets).\n"
+            "                     The post-quantum types need pq_v2 to be active (docs/proposals/pq-outputs.md).\n"
             "\nResult:\n"
             "\"address\"    (string) The new raven address\n"
             "\nExamples:\n"
             + HelpExampleCli("getnewaddress", "")
+            + HelpExampleCli("getnewaddress", "\"\" \"pq\"")
             + HelpExampleRpc("getnewaddress", "")
         );
 
@@ -205,6 +210,12 @@ UniValue getnewaddress(const JSONRPCRequest& request)
     std::string strAccount;
     if (!request.params[0].isNull())
         strAccount = AccountFromValue(request.params[0]);
+
+    const std::string strType = request.params[1].isNull() ? "legacy" : request.params[1].get_str();
+    if (strType == "pq" || strType == "pq-p2sh")
+        return GetNewPQAddress(pwallet, strType == "pq-p2sh", strAccount);
+    if (strType != "legacy")
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown address type '" + strType + "' (legacy, pq or pq-p2sh)");
 
     if (!pwallet->IsLocked()) {
         pwallet->TopUpKeyPool();
@@ -1371,6 +1382,8 @@ public:
         }
         return false;
     }
+
+    bool operator()(const WitnessV2PQDestination &dest) const { return false; }
 };
 
 UniValue addwitnessaddress(const JSONRPCRequest& request)
@@ -3662,7 +3675,7 @@ static const CRPCCommand commands[] =
     { "wallet",             "getbalance",               &getbalance,               {"account","minconf","include_watchonly"} },
     { "wallet",             "getmasterkeyinfo",         &getmasterkeyinfo,         {} },
     { "wallet",             "getmywords",               &getmywords,                        {} },
-    { "wallet",             "getnewaddress",            &getnewaddress,            {"account"} },
+    { "wallet",             "getnewaddress",            &getnewaddress,            {"account","address_type"} },
     { "wallet",             "getrawchangeaddress",      &getrawchangeaddress,      {} },
     { "wallet",             "getreceivedbyaccount",     &getreceivedbyaccount,     {"account","minconf"} },
     { "wallet",             "getreceivedbyaddress",     &getreceivedbyaddress,     {"address","minconf"} },
@@ -3708,4 +3721,5 @@ void RegisterWalletRPCCommands(CRPCTable &t)
 {
     for (unsigned int vcidx = 0; vcidx < ARRAYLEN(commands); vcidx++)
         t.appendCommand(commands[vcidx].name, &commands[vcidx]);
+    RegisterPQWalletRPCCommands(t);
 }

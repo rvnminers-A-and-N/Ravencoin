@@ -506,6 +506,14 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
                 return false;
             }
         }
+        else if (strType == "pqkey")
+        {
+            uint256 program;
+            CPQKeyMetadata meta;
+            ssKey >> program;
+            ssValue >> meta;
+            pwallet->LoadPQKey(program, meta);
+        }
         else if (strType == "hdchain")
         {
             CHDChain chain(pwallet);
@@ -981,6 +989,11 @@ bool CWalletDB::EraseDestData(const std::string &address, const std::string &key
 bool CWalletDB::WriteHDChain(const CHDChain& chain)
 {
     return WriteIC(std::string("hdchain"), chain);
+}
+
+bool CWalletDB::WritePQKey(const uint256& program, const CPQKeyMetadata& meta)
+{
+    return WriteIC(std::make_pair(std::string("pqkey"), program), meta);
 }
 
 bool CWalletDB::TxnBegin()

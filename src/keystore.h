@@ -8,6 +8,7 @@
 #define RAVEN_KEYSTORE_H
 
 #include "key.h"
+#include "uint256.h"
 #include "pubkey.h"
 #include "script/script.h"
 #include "script/standard.h"
@@ -44,6 +45,11 @@ public:
     virtual bool RemoveWatchOnly(const CScript &dest) =0;
     virtual bool HaveWatchOnly(const CScript &dest) const =0;
     virtual bool HaveWatchOnly() const =0;
+
+    //! pq_v2: whether this store can sign for the witness version 2 program (the root of a PQ output)
+    virtual bool HavePQProgram(const uint256& program) const { return false; }
+    //! pq_v2: sign the 32-byte message for the program; stackOut = [signature, public key, control]
+    virtual bool SignPQ(const uint256& program, const uint256& msg, std::vector<std::vector<unsigned char> >& stackOut) const { return false; }
 };
 
 typedef std::map<CKeyID, CKey> KeyMap;

@@ -71,6 +71,8 @@ static const bool DEFAULT_WALLET_REJECT_LONG_CHAINS = false;
 static const bool DEFAULT_AVOID_PARTIAL_SPENDS = true;
 //! -avoidpartialspends only sweeps addresses with at most this many spendable coins
 static const size_t AVOID_PARTIAL_SPENDS_MAX_GROUP = 10;
+//! pq_v2: unused PQ programs the wallet keeps derived ahead, so a restored wallet finds its outputs on rescan
+static const uint32_t PQ_LOOKAHEAD = 20;
 //! -txconfirmtarget default
 static const unsigned int DEFAULT_TX_CONFIRM_TARGET = 6;
 //! -walletrbf default
@@ -951,6 +953,25 @@ public:
     bool EraseDestData(const CTxDestination &dest, const std::string &key);
     //! Adds a destination data tuple to the store, without saving it to disk
     bool LoadDestData(const CTxDestination &dest, const std::string &key, const std::string &value);
+
+    /** pq_v2 (docs/proposals/pq-outputs.md): post-quantum outputs of this wallet, by program (root) */
+    std::map<uint256, CPQKeyMetadata> mapPQKeys;
+    void LoadPQKey(const uint256& program, const CPQKeyMetadata& meta);
+    bool HavePQProgram(const uint256& program) const override;
+    bool SignPQ(const uint256& program, const uint256& msg, std::vector<std::vector<unsigned char> >& stackOut) const override;
+    //! The HD seed bytes PQ keys derive from (fails when the wallet is locked or not HD)
+    bool GetPQWalletSeed(std::vector<unsigned char, secure_allocator<unsigned char> >& seedOut, std::string& error) const;
+    //! Derive and store PQ outputs up to index nUpTo (exclusive); returns the number added
+    int DerivePQKeys(uint32_t nUpTo, std::string& error);
+    //! Hand out a fresh PQ program, deriving more when needed (keeps PQ_LOOKAHEAD unused ones ahead)
+    bool GetNewPQProgram(uint256& programOut, std::string& error);
+    //! The redeem script that wraps a program in P2SH (OP_2 <root>)
+    static CScript PQRedeemScript(const uint256& program);
+    //! Mark the PQ program paid by this output as used (rescans, restored wallets)
+    void MarkPQOutputUsed(const CScript& scriptPubKey);
+    //! Number of derived PQ programs, and of used ones
+    uint32_t PQKeysDerived() const;
+    uint32_t PQKeysUsed() const;
     //! Look up a destination data tuple in the store, return true if found false otherwise
     bool GetDestData(const CTxDestination &dest, const std::string &key, std::string *value) const;
     //! Get all destination values matching a prefix.

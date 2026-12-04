@@ -34,6 +34,24 @@ static constexpr uint8_t SEED_SOURCE_BIP39 = 2;
 bool DeriveSeed(const unsigned char* walletSeed, size_t walletSeedLen,
                 uint32_t coinType, uint32_t index, SecureVector& pqSeedOut);
 
+static constexpr uint32_t SLH_ACCOUNT = 1;
+static constexpr size_t SLH_SEED_BYTES = 48;
+
+/**
+ * Derive the SLH-DSA-SHA2-128s seed (SK.seed || SK.prf || PK.seed, 48 bytes)
+ * for m/25'/coin_type'/1'/0'/index', the backup leaf of the same PQ output
+ * (docs/proposals/pq-outputs.md section 7).
+ *
+ * The seed is the first 48 bytes of
+ * SHA512(ASCII("PQ/SLH-DSA-SHA2-128s/keygen/v1") || leaf), where leaf is the
+ * 32-byte private scalar of the BIP32 leaf.
+ */
+bool DeriveSlhSeed(const unsigned char* walletSeed, size_t walletSeedLen,
+                   uint32_t coinType, uint32_t index, SecureVector& slhSeedOut);
+
+/** Human-readable path of the SLH-DSA leaf key. */
+std::string GetSlhKeypath(uint32_t coinType, uint32_t index);
+
 /**
  * Identify one exact deterministic PQ derivation lineage.
  *
