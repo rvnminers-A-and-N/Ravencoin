@@ -180,9 +180,13 @@ activation.
   appear on chain, and `recoverpqkeys` derives more for a restored wallet.
 - Every program is also known as its P2SH-wrapped form (the redeem script is
   stored), so assets sent to the wrapped address are recognised.
-- Change of a PQ spend goes to the normal change address (a legacy key hash).
-  Open decision D-6 asks whether change should default to a fresh PQ address
-  once `pq_v2` is active.
+- Change of a spend that has a PQ input goes to a fresh native PQ address once
+  `pq_v2` is active (D-6, the recommended default; `-pqchange=0` turns it off,
+  and a change address from coin control wins). The change program is only
+  peeked when the transaction is built: it counts as handed out once the wallet
+  sees the transaction, so funded but unsent transactions leave no gap in the
+  lookahead. Asset change keeps its own address (assets cannot sit on a native
+  v2 output). Spends with only legacy inputs keep legacy change.
 - `-pqsignscheme=slhdsa` spends through the backup leaf.
 - Backups: `backupwallet` copies the `pqkey` records; restoring from the
   mnemonic needs `recoverpqkeys` and a rescan.
@@ -274,9 +278,12 @@ Transaction sizes measured in `feature_pq_outputs.py` (regtest):
 
 | Transaction | size | vsize |
 |---|---|---|
-| 1 PQ input (ML-DSA leaf) → 2 outputs | 3,894 | 1,063 |
-| 2 ECDSA inputs + 1 PQ input (ML-DSA leaf) → 2 outputs | 4,192 | 1,360 |
-| 1 PQ input (SLH-DSA leaf, `-pqsignscheme=slhdsa`) → 2 outputs | 8,048 | 2,102 |
+| 1 PQ input (ML-DSA leaf) → 2 outputs (PQ change) | 3,903 | 1,072 |
+| 1 ECDSA input + 2 PQ inputs (ML-DSA leaf) → 2 outputs (PQ change) | 7,865 | 2,204 |
+| 1 PQ input (SLH-DSA leaf, `-pqsignscheme=slhdsa`) → 2 outputs (PQ change) | 8,057 | 2,111 |
+
+With change to a legacy key hash (`-pqchange=0`, or before D-6) each is 9 bytes
+smaller: 3,894 / 1,063 for the first (measured before the change default moved).
 
 Limits:
 - the PQ output is 43 bytes (P2PKH: 34); spending one takes 3,773 witness bytes
@@ -317,10 +324,10 @@ Changed, with the reason:
 |---|---|---|
 | D-1 | Main-net and testnet parameters of `pq_v2` | bit 15 on both chains; 90% (1814/2016); testnet first for at least six months (BIP9, not a flag day as #1330's testnet); main-net window one year; at least 30 days from lock-in to activation (plan 4.6) |
 | D-2 | Domain separation: FIPS 204/205 context `"PQSig/v1/" + genesis hex`, or the plan's hash wrapper `SHA256("PQSig/v1" \|\| genesis \|\| preimage)` | the context string (as here): the standard's own separator, the same for both schemes, and the form #1330 uses (#1330's prefix `RVN/ML-DSA-44/v1/` would name one scheme and one chain; ours names neither) |
-| D-3 | SLH-DSA implementation: slhdsa-c pinned at an unreleased commit | keep slhdsa-c (FIPS 205, ACVP-clean, the code liboqs ships) and move the pin to its first release before any testnet; the SPHINCS+ reference is round 3.1, not FIPS 205 |
+| D-3 | SLH-DSA implementation: slhdsa-c pinned at an unreleased commit | keep slhdsa-c (FIPS 205, ACVP-clean, the code liboqs ships) and move the pin to its first release before any testnet; the SPHINCS+ reference is round 3.1, not FIPS 205. Checked 2026-12-04: still no release or tag, `main` is still dbfe42e6, so the pin is unchanged |
 | D-4 | Unknown schemes (0x00, 0x03..0xff) | invalid, as here; a new scheme comes with a new witness version or a new program length. The alternative (unknown = success, as taproot's leaf versions) makes a mistyped scheme byte anyone-can-spend |
 | D-5 | Hashtypes | implicit ALL and explicit SINGLE\|ANYONECANPAY only (plan 4.2); explicit 0x01 refused so a signature has one encoding |
-| D-6 | Change of a PQ spend | a fresh PQ address once `pq_v2` is active (plan section 7); the prototype still sends change to a legacy key hash, which keeps the new output exposed to Shor the day it is spent from |
+| D-6 | Change of a PQ spend | a fresh PQ address once `pq_v2` is active (plan section 7). Implemented as the default in the wallet (`-pqchange`, default 1; wallet only, no consensus or policy change, so it is easy to revert) |
 | D-7 | Key derivation purpose | keep #1330's `m/25'/...` for ML-DSA (the same mnemonic gives the same key in both implementations) and `m/25'/coin'/1'/...` for SLH-DSA; the plan named 360' "if Bitcoin settles on it", which has not happened |
 | D-8 | Coin type: Evrmore and Ravencoin both use 175 on main net, so one mnemonic gives the same PQ programs on both chains | keep: signatures cannot cross (context), and the airdrop already ties the two key sets together; wallets should warn that one seed on both chains links the addresses |
 | D-9 | Wallet storage: leaf hashes only (as here) or #1330's encrypted full secret keys | leaf hashes only: nothing new to encrypt, smaller wallet; the cost is that signing needs the unlocked seed |
@@ -333,17 +340,24 @@ Changed, with the reason:
 ## 13. Not done
 
 - **Main net and testnet:** `pq_v2` is `NEVER_ACTIVE` there; parameters are D-1.
-- **Cross-check against a second implementation:** the KATs are the upstream
-  ACVP and Wycheproof sets plus our own vectors (`src/test/data/pq_vectors.json`,
-  the same file on both chains). There is no signature-by-signature comparison
-  with liboqs or another library yet.
-- **PQ change:** change from a PQ spend goes to a legacy key hash (D-6).
+- **Cross-check against a second implementation, signatures:**
+  `contrib/pq/pq_vectors_crosscheck.py` recomputes everything in the shared
+  vectors that needs no ML-DSA or SLH-DSA code, from the specifications and the
+  Python standard library only (tagged hashes, roots, scripts, P2SH hashes,
+  Bech32m for all eight HRPs, invalid addresses, contexts, BIP32 derivation of
+  both seeds): 120 checks pass. Its `--openssl` mode (OpenSSL 3.5 or newer, whose
+  ML-DSA and SLH-DSA are independent implementations) also derives the keys from
+  the seeds and reproduces the deterministic signatures; that mode is written
+  but not yet run, because no such OpenSSL is installed here. liboqs would not be
+  an independent check: it ships mldsa-native and slhdsa-c, the code vendored here.
 - **Native asset form on v2 outputs and address-index type 4** (D-10, D-12).
   On Ravencoin, assets to P2SH-wrapped PQ holders also need `assets_v2`, because
   the current rules refuse assets on P2SH addresses; the functional test checks
   that and goes on. On Evrmore the P2SH-wrapped path runs end to end.
-- **Fuzzing:** no fuzz targets for the witness parser, the control block or the
-  Bech32m decoder.
+- **Coverage-guided fuzzing:** the targets exist (`PQ_WITNESS_VERIFY`,
+  `PQ_CONTROL_TREE`, `PQ_BECH32M_ADDRESS` in the fuzz binary, doc/fuzzing.md) and
+  pass a smoke run of seeds and random mutations
+  (`contrib/fuzz/pq_fuzz_smoke.py`); no AFL or libFuzzer campaign has run.
 - **Hardware:** measured on one shared x86-64 server only (section 4); no ARM, no
   slow hardware, so the SLH-DSA sigop cost (D-13) is not settled.
 - **Hardware wallets and other wallets:** none of them know the v2 program yet.
