@@ -74,6 +74,17 @@ static int RunDevnetGuiTests(int argc, char *argv[])
     fs::remove_all(pathTemp);
     return result;
 }
+#ifdef ENABLE_WALLET
+//! The quantum-safety dialog against a fake backend: needs no node, so it runs although the old suite below is disabled
+static int RunQuantumTests(int argc, char *argv[])
+{
+    SetupEnvironment();
+    QApplication app(argc, argv);
+    app.setApplicationName("Raven-Qt-test");
+    QuantumTests test;
+    return QTest::qExec(&test);
+}
+#endif
 
 // This is all you need to run all the tests
 int main(int argc, char *argv[])
@@ -82,6 +93,10 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+#ifdef ENABLE_WALLET
+    if (RunQuantumTests(argc, argv) != 0)
+        return 1;
+#endif
     return 0; //~~ The QT UI has had major changes made to it.  This test suite needs to be re-written/adapted to the new changes.  Until then, just return true so that make check passes for auto-build-testing.
     SetupEnvironment();
     SetupNetworking();
@@ -135,15 +150,6 @@ int main(int argc, char *argv[])
         fInvalid = true;
     }
 #ifdef ENABLE_WALLET
-    QuantumTests testQuantum;
-    if (QTest::qExec(&testQuantum) != 0) {
-        fInvalid = true;
-    }
-    // PQ_QT_ONLY=1: only the quantum-safety tests (fast offscreen runs)
-    if (!qgetenv("PQ_QT_ONLY").isEmpty()) {
-        fs::remove_all(pathTemp);
-        return fInvalid;
-    }
     WalletTests test5;
     if (QTest::qExec(&test5) != 0) {
         fInvalid = true;
