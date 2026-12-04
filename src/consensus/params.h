@@ -65,7 +65,7 @@ struct BIP9Deployment {
     static constexpr int64_t ALWAYS_ACTIVE = -1;
     /**
      * Special value for nStartTime: the deployment is never signalled and stays DEFINED, then FAILED
-     * at its timeout. pq_v2 uses it on main net and testnet (prototype: regtest and devnet only).
+     * at its timeout. No deployment uses it now (pq_v2 is configured with DEPLOYMENT_START_TBD below).
      */
     static constexpr int64_t NEVER_ACTIVE = -2;
 };
