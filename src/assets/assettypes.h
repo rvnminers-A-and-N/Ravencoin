@@ -125,6 +125,13 @@ public:
     CAmount nBurnedTotal;     // sent to the burn-mint address, ever
     CAmount nCurrentlyBurned; // of that, not reminted
 
+    // Tolls (version 3 issue data, docs/proposals/tolls.md). An asset has toll data if it was issued with a toll; the
+    // amount may later be 0, which is no toll for good.
+    CAmount nTollAmount;         // coin per whole unit
+    std::string strTollHolder;   // base script (raw bytes); empty: no toll data
+    int8_t nTollAmountMutable;
+    int8_t nTollHolderMutable;
+
     CNewAsset()
     {
         SetNull();
@@ -151,7 +158,16 @@ public:
         strPermanentIPFSHash = "";
         nBurnedTotal = 0;
         nCurrentlyBurned = 0;
+        nTollAmount = 0;
+        strTollHolder = "";
+        nTollAmountMutable = 0;
+        nTollHolderMutable = 0;
     }
+
+    //! Was the asset issued with a toll (version 3)? Its terms may since have dropped to no toll
+    bool HasTollData() const { return !strTollHolder.empty(); }
+    //! Does a transfer of it pay a toll?
+    bool HasActiveToll() const { return HasTollData() && nTollAmount > 0; }
 
     //! The effective flags: a version 1 record has them only through reissuable, nothing is stored for them
     bool IsReissuable() const { return nReissuable != 0; }
@@ -160,7 +176,7 @@ public:
     //! The metadata hash, empty if there is none
     std::string GetMetadataHash() const { return nHasIPFS ? strIPFSHash : std::string(); }
     //! Is there anything the legacy record has no room for?
-    bool HasV2Data() const { return nIssueVersion != 1 || nRecordVersion != 1 || nBurnedTotal != 0; }
+    bool HasV2Data() const { return nIssueVersion != 1 || nRecordVersion != 1 || nBurnedTotal != 0 || HasTollData(); }
 
     bool IsNull() const;
     std::string ToString();
@@ -191,11 +207,15 @@ public:
  * doesn't know this form refuses the record instead of reading part of it. The last one is the version.
  */
 static const unsigned char ASSET_RECORD_V2[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02};
+//! The same with version 3: the toll fields follow the others. Only assets with toll data are written so
+static const unsigned char ASSET_RECORD_TOLL_VERSION = 0x03;
 
 template <typename Stream>
 void WriteFullAssetRecord(Stream& s, const CNewAsset& asset)
 {
-    s.write((const char*)ASSET_RECORD_V2, sizeof(ASSET_RECORD_V2));
+    s.write((const char*)ASSET_RECORD_V2, sizeof(ASSET_RECORD_V2) - 1);
+    const unsigned char version = asset.HasTollData() ? ASSET_RECORD_TOLL_VERSION : ASSET_RECORD_V2[8];
+    s.write((const char*)&version, 1);
     ::Serialize(s, asset.strName);
     ::Serialize(s, asset.nAmount);
     ::Serialize(s, asset.units);
@@ -209,6 +229,12 @@ void WriteFullAssetRecord(Stream& s, const CNewAsset& asset)
     ::Serialize(s, asset.strPermanentIPFSHash);
     ::Serialize(s, asset.nBurnedTotal);
     ::Serialize(s, asset.nCurrentlyBurned);
+    if (asset.HasTollData()) {
+        ::Serialize(s, asset.nTollAmount);
+        ::Serialize(s, asset.strTollHolder);
+        ::Serialize(s, asset.nTollAmountMutable);
+        ::Serialize(s, asset.nTollHolderMutable);
+    }
 }
 
 template <typename Stream>
@@ -243,7 +269,8 @@ void ReadAssetRecord(Stream& s, CNewAsset& asset)
     }
     unsigned char rest[sizeof(ASSET_RECORD_V2) - 1];
     s.read((char*)rest, sizeof(rest));
-    if (memcmp(rest, ASSET_RECORD_V2 + 1, sizeof(rest)) != 0)
+    const bool fToll = rest[sizeof(rest) - 1] == ASSET_RECORD_TOLL_VERSION;
+    if (memcmp(rest, ASSET_RECORD_V2 + 1, sizeof(rest) - 1) != 0 || (rest[sizeof(rest) - 1] != ASSET_RECORD_V2[8] && !fToll))
         throw std::ios_base::failure("asset record: unknown version");
     ::Unserialize(s, asset.strName);
     ::Unserialize(s, asset.nAmount);
@@ -258,6 +285,14 @@ void ReadAssetRecord(Stream& s, CNewAsset& asset)
     ::Unserialize(s, asset.strPermanentIPFSHash);
     ::Unserialize(s, asset.nBurnedTotal);
     ::Unserialize(s, asset.nCurrentlyBurned);
+    if (fToll) {
+        ::Unserialize(s, asset.nTollAmount);
+        ::Unserialize(s, asset.strTollHolder);
+        ::Unserialize(s, asset.nTollAmountMutable);
+        ::Unserialize(s, asset.nTollHolderMutable);
+        if (asset.strTollHolder.empty())
+            throw std::ios_base::failure("asset record: toll without holder");
+    }
 }
 
 template <typename Stream>
@@ -372,6 +407,13 @@ public:
     int8_t nRemintable;
     std::string strPermanentIPFSHash;
 
+    // Tolls: fToll is version 3 data (nVersion stays 2), with the new toll terms
+    bool fToll;
+    CAmount nTollAmount;
+    std::string strTollHolder;
+    int8_t nTollAmountMutable;
+    int8_t nTollHolderMutable;
+
     CReissueAsset()
     {
         SetNull();
@@ -389,6 +431,11 @@ public:
         nMetadataMutable = 0;
         nRemintable = 0;
         strPermanentIPFSHash = "";
+        fToll = false;
+        nTollAmount = 0;
+        strTollHolder = "";
+        nTollAmountMutable = 0;
+        nTollHolderMutable = 0;
     }
 
     // The legacy form (letter r). The version 2 update data (letter R) is EncodeUpdateV2() in assetsv2.h

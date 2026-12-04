@@ -8,6 +8,7 @@
 
 #include "assets/mineable.h"
 #include "assets/assetsv2.h"
+#include "assets/tolls.h"
 #include "chainparams.h"
 #include "consensus/consensus.h"
 #include "consensus/tx_verify.h"
@@ -869,6 +870,33 @@ static bool CheckAssetsV2ForReorg(const CTransaction& tx, int nAssetsV2Height)
     return ContextualCheckAssetUpdate(passets, update, tx, strReject);
 }
 
+/**
+ * Tolls for the next block: version 3 data needs the deployment, and the toll of a transfer was checked against terms
+ * (amount, holder) that a block, or a reorg, may have changed.
+ */
+static bool CheckTollsForMempool(const CTransaction& tx, const CTxMemPool& pool, const CCoinsViewCache& coins, int nAssetsV2Height, bool fTolls)
+{
+    if (!fTolls)
+        return !TransactionNeedsTolls(tx);
+    bool fTransfer = false;
+    for (const CTxOut& out : tx.vout)
+        fTransfer = fTransfer || out.scriptPubKey.IsTransferAsset();
+    if (!fTransfer)
+        return true;
+
+    CCoinsView viewDummy;
+    CCoinsViewCache view(&viewDummy);
+    for (const CTxIn& txin : tx.vin) {
+        const CTransactionRef parent = pool.get(txin.prevout.hash);
+        Coin coin = parent ? Coin(parent->vout[txin.prevout.n], MEMPOOL_HEIGHT, false) : coins.AccessCoin(txin.prevout);
+        if (coin.IsSpent())
+            return true; // not for this check to judge
+        view.AddCoin(txin.prevout, std::move(coin), true);
+    }
+    std::string strReject;
+    return CheckTxTolls(tx, view, nAssetsV2Height, MakeTollLookup(passets), strReject);
+}
+
 void CTxMemPool::removeForAssetsV2()
 {
     LOCK(cs);
@@ -890,9 +918,11 @@ void CTxMemPool::removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMem
     LOCK(cs);
     setEntries txToRemove;
     const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
+    const bool fTolls = AreTollsActiveAfter(chainActive.Tip());
     for (indexed_transaction_set::const_iterator it = mapTx.begin(); it != mapTx.end(); it++) {
         const CTransaction& tx = it->GetTx();
-        if (!CheckAssetAuthForReorg(tx, *this, *pcoins, nAssetsV2Height) || !CheckAssetsV2ForReorg(tx, nAssetsV2Height))
+        if (!CheckAssetAuthForReorg(tx, *this, *pcoins, nAssetsV2Height) || !CheckAssetsV2ForReorg(tx, nAssetsV2Height) ||
+            !CheckTollsForMempool(tx, *this, *pcoins, nAssetsV2Height, fTolls))
             txToRemove.insert(it);
         LockPoints lp = it->GetLockPoints();
         bool validLP =  TestLockPointValidity(&lp);
@@ -1079,7 +1109,7 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
                     if (i != mapTx.end()) {
                         CValidationState state;
                         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, nAssetsV2Height)) {
+                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, nAssetsV2Height, false, nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip()))) {
                             entries.push_back(&*i);
                             trans.emplace_back(i->GetTx());
                             setAlreadyRemoving.insert(hash);
@@ -1117,6 +1147,19 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
         }
         removeConflicts(tx);
         ClearPrioritisation(tx.GetHash());
+    }
+
+    // A block that changed toll terms: transfers that paid by the old terms may not pay enough now
+    bool fTollTerms = false;
+    for (const auto& tx : vtx)
+        for (const CTxOut& out : tx->vout)
+            fTollTerms = fTollTerms || OutputNeedsTolls(out);
+    if (fTollTerms && pcoinsTip) {
+        setEntries setTollRemoves;
+        for (txiter it = mapTx.begin(); it != mapTx.end(); ++it)
+            if (!CheckTollsForMempool(it->GetTx(), *this, *pcoinsTip, nAssetsV2Height, true))
+                CalculateDescendants(it, setTollRemoves);
+        RemoveStaged(setTollRemoves, false, MemPoolRemovalReason::CONFLICT);
     }
     /** RVN END */
 
@@ -1174,7 +1217,7 @@ static void CheckInputsAndUpdateCoins(const CTransaction& tx, CCoinsViewCache& m
     /** RVN START */
     if (AreAssetsDeployed()) {
         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()));
+        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()), false, nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip()));
         assert(fCheckResult && fCheckAssets);
     } else
         assert(fCheckResult);
