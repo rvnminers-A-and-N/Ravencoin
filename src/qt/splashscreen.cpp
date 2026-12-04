@@ -131,8 +131,18 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
         pixPaint.drawText(copyrightRect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, copyrightText);
     }
 
-    // draw additional text if special network
-    if(!titleAddText.isEmpty()) {
+    // on every network but mainnet: a strip on top with its name and that its coins have no value, in its colour
+    if (!networkStyle->isMainNetwork()) {
+        QFont boldFont = QFont(font, 10*fontFactor);
+        boldFont.setWeight(QFont::Bold);
+        pixPaint.setFont(boldFont);
+        const QRect strip(0, 0, pixmap.width()/devicePixelRatio, 22);
+        pixPaint.fillRect(strip, networkStyle->getStripColor(false));
+        pixPaint.setPen(NetworkStyle::getStripTextColor());
+        pixPaint.drawText(strip, Qt::AlignCenter, networkStyle->getNoValueText());
+        pixPaint.setPen(QColor(100,100,100));
+    } else if(!titleAddText.isEmpty()) {
+        // draw additional text if special network
         QFont boldFont = QFont(font, 10*fontFactor);
         boldFont.setWeight(QFont::Bold);
         pixPaint.setFont(boldFont);
@@ -228,6 +238,8 @@ void SplashScreen::unsubscribeFromCoreSignals()
     uiInterface.InitMessage.disconnect(boost::bind(InitMessage, this, _1));
     uiInterface.ShowProgress.disconnect(boost::bind(ShowProgress, this, _1, _2, _3));
 #ifdef ENABLE_WALLET
+    // a wallet loaded after the splash screen is gone would call it
+    uiInterface.LoadWallet.disconnect(boost::bind(&SplashScreen::ConnectWallet, this, _1));
     for (CWallet* const & pwallet : connectedWallets) {
         pwallet->ShowProgress.disconnect(boost::bind(ShowProgress, this, _1, _2, false));
     }

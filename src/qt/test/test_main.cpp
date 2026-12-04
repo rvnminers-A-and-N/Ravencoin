@@ -18,6 +18,7 @@
 #include "assetdetailstests.h"
 #include "guitests.h"
 #include "messagingtests.h"
+#include "networkstyletests.h"
 #include "rewardstests.h"
 #include "paymentservertests.h"
 #include "wallettests.h"
@@ -126,6 +127,10 @@ int main(int argc, char *argv[])
     }
     AssetDetailsTests test8;
     if (QTest::qExec(&test8) != 0) {
+        fInvalid = true;
+    }
+    NetworkStyleTests test11;
+    if (QTest::qExec(&test11) != 0) {
         fInvalid = true;
     }
     MessagingTests test6;

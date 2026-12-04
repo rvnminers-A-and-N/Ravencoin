@@ -119,7 +119,8 @@ static bool ThreadSafeMessageBox(RavenGUI *gui, const std::string& message, cons
 RavenGUI::RavenGUI(const PlatformStyle *_platformStyle, const NetworkStyle *networkStyle, QWidget *parent) :
     QMainWindow(parent),
     enableWallet(false),
-    platformStyle(_platformStyle)
+    platformStyle(_platformStyle),
+    m_network_style(networkStyle)
 
 {
     QSettings settings;
@@ -200,6 +201,9 @@ RavenGUI::RavenGUI(const PlatformStyle *_platformStyle, const NetworkStyle *netw
 
     // Create the toolbars
     createToolBars();
+
+    // On every network but mainnet: the strip on top that says so, not only colour
+    addNetworkStrip();
 
     // Create system tray icon and notification
     createTrayIcon(networkStyle);
@@ -613,7 +617,8 @@ void RavenGUI::createToolBars()
 
         QString widgetStyleSheet = ".QWidget {background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 %1, stop: 1 %2);}";
 
-        toolbarWidget->setStyleSheet(widgetStyleSheet.arg(platformStyle->LightBlueColor().name(), platformStyle->DarkBlueColor().name()));
+        toolbarWidget->setStyleSheet(widgetStyleSheet.arg(m_network_style->getToolbarTop(darkModeEnabled, platformStyle->LightBlueColor()).name(),
+                                                          m_network_style->getToolbarBottom(darkModeEnabled, platformStyle->DarkBlueColor()).name()));
 
         labelToolbar = new QLabel();
         labelToolbar->setContentsMargins(0,0,0,50);
@@ -1092,11 +1097,28 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     /** RVN END */
 }
 
+void RavenGUI::addNetworkStrip()
+{
+    QLabel *strip = m_network_style->makeStrip(darkModeEnabled, nullptr);
+    if (!strip)
+        return;
+    QWidget *content = takeCentralWidget();
+    QWidget *container = new QWidget();
+    QVBoxLayout *layout = new QVBoxLayout(container);
+    layout->setContentsMargins(QMargins());
+    layout->setSpacing(0);
+    layout->addWidget(strip);
+    layout->addWidget(content, 1);
+    setCentralWidget(container);
+}
+
 void RavenGUI::createTrayIcon(const NetworkStyle *networkStyle)
 {
 #ifndef Q_OS_MAC
     trayIcon = new QSystemTrayIcon(this);
     QString toolTip = tr("%1 client").arg(tr(PACKAGE_NAME)) + " " + networkStyle->getTitleAddText();
+    if (!networkStyle->isMainNetwork())
+        toolTip += "\n" + networkStyle->getNoValueText();
     trayIcon->setToolTip(toolTip);
     trayIcon->setIcon(networkStyle->getTrayAndWindowIcon());
     trayIcon->hide();
@@ -1168,6 +1190,7 @@ void RavenGUI::aboutClicked()
         return;
 
     HelpMessageDialog dlg(this, true);
+    dlg.showNetwork(m_network_style);
     dlg.exec();
 }
 

@@ -170,6 +170,7 @@ private:
     int spinnerFrame = 0;
 
     const PlatformStyle *platformStyle;
+    const NetworkStyle *m_network_style;
 
     const CurrencyUnitDetails* currentPriceDisplay = &CurrencyUnits::CurrencyOptions[0];
     bool unitChanged = true; //Setting this true makes the first price update not appear as an uptick
@@ -184,6 +185,8 @@ private:
     void createToolBars();
     /** Create system tray icon and notification */
     void createTrayIcon(const NetworkStyle *networkStyle);
+    /** The strip on top on every network but mainnet */
+    void addNetworkStrip();
     /** Create system tray menu (or setup the dock menu) */
     void createTrayIconMenu();
 

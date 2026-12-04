@@ -17,6 +17,7 @@ TEST_QT_MOC_CPP += \
   qt/test/moc_assetdetailstests.cpp \
   qt/test/moc_guitests.cpp \
   qt/test/moc_messagingtests.cpp \
+  qt/test/moc_networkstyletests.cpp \
   qt/test/moc_rewardstests.cpp \
   qt/test/moc_paymentservertests.cpp \
   qt/test/moc_wallettests.cpp
@@ -33,6 +34,7 @@ TEST_QT_H = \
   qt/test/uritests.h \
   qt/test/paymentrequestdata.h \
   qt/test/paymentservertests.h \
+  qt/test/networkstyletests.h \
   qt/test/wallettests.h
 
 TEST_RAVEN_CPP = \
@@ -58,6 +60,7 @@ qt_test_test_raven_qt_SOURCES += \
   qt/test/assetdetailstests.cpp \
   qt/test/guitests.cpp \
   qt/test/messagingtests.cpp \
+  qt/test/networkstyletests.cpp \
   qt/test/rewardstests.cpp \
   qt/test/paymentservertests.cpp \
   qt/test/wallettests.cpp \
