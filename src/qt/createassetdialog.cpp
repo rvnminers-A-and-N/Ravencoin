@@ -7,6 +7,8 @@
 #include "ui_createassetdialog.h"
 #include "assetrightsfields.h"
 #include "assettollfields.h"
+
+#include <QShowEvent>
 #include "assets/tolls.h"
 #include "platformstyle.h"
 #include "walletmodel.h"
@@ -287,8 +289,24 @@ void CreateAssetDialog::updateRights()
     const bool fSupply = type == IntFromAssetType(AssetType::ROOT) || type == IntFromAssetType(AssetType::SUB) || type == IntFromAssetType(AssetType::RESTRICTED);
     rights->setVisible(fAssetsV2Active && (fUnique || fSupply));
     rights->setNew(fSupply);
+    updateTollBox();
+}
+
+void CreateAssetDialog::updateTollBox()
+{
     // Tolls: root, sub, unique and restricted assets, once the rules are active
-    toll->setVisible(fAssetsV2Active && (fUnique || fSupply) && AreTollsDeployed());
+    const bool fUnique = type == IntFromAssetType(AssetType::UNIQUE);
+    const bool fSupply = type == IntFromAssetType(AssetType::ROOT) || type == IntFromAssetType(AssetType::SUB) || type == IntFromAssetType(AssetType::RESTRICTED);
+    const bool fShow = fAssetsV2Active && (fUnique || fSupply) && AreTollsDeployed();
+    if (!fShow && toll->isChecked())
+        toll->clear();
+    toll->setVisible(fShow);
+}
+
+void CreateAssetDialog::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    updateTollBox();
 }
 
 void CreateAssetDialog::rightsChanged()
