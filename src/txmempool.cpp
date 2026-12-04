@@ -7,6 +7,7 @@
 #include "txmempool.h"
 
 #include "assets/mineable.h"
+#include "assets/vault.h"
 #include "assets/assetsv2.h"
 #include "chainparams.h"
 #include "consensus/consensus.h"
@@ -672,6 +673,10 @@ void CTxMemPool::removeUnchecked(txiter it, MemPoolRemovalReason reason)
         mapAssetToHash.erase(mapHashToAsset.at(hash));
         mapHashToAsset.erase(hash);
     }
+    if (mapHashToVault.count(hash)) {
+        mapVaultToHash.erase(mapHashToVault.at(hash));
+        mapHashToVault.erase(hash);
+    }
 
     // Erase from the restricted asset mempool maps if they match txids
     if (mapHashToAddressMarkedFrozen.count(hash)) {
@@ -869,6 +874,46 @@ static bool CheckAssetsV2ForReorg(const CTransaction& tx, int nAssetsV2Height)
     return ContextualCheckAssetUpdate(passets, update, tx, strReject);
 }
 
+void CTxMemPool::removeVaultInvalid()
+{
+    LOCK2(cs_main, cs);
+    if (mapVaultToHash.empty())
+        return;
+    setEntries setRemove;
+    const CBlockIndex* ptip = chainActive.Tip();
+    const bool fActive = IsVaultAssetsActiveAfter(ptip);
+    const int nAssetsV2Height = GetAssetsV2Height(ptip);
+    CCoinsViewMemPool viewMempool(pcoinsTip, *this);
+    for (const auto& item : mapVaultToHash) {
+        txiter it = mapTx.find(item.second);
+        if (it == mapTx.end())
+            continue;
+        const CTransaction& tx = it->GetTx();
+        bool fKeep = fActive;
+        if (fKeep) {
+            std::vector<Coin> vSpent;
+            for (const CTxIn& in : tx.vin) {
+                Coin coin;
+                if (!viewMempool.GetCoin(in.prevout, coin)) {
+                    fKeep = false;
+                    break;
+                }
+                vSpent.push_back(coin);
+            }
+            CVaultView view(&vaultRegistry);
+            CVaultTxEffects fx;
+            std::string strReject;
+            if (fKeep && !VaultProcessTx(tx, vSpent, ptip, ptip ? ptip->nHeight + 1 : 0, nAssetsV2Height, passets, view, fx, strReject)) {
+                LogPrint(BCLog::MEMPOOL, "vault operation %s leaves the mempool: %s\n", tx.GetHash().ToString(), strReject);
+                fKeep = false;
+            }
+        }
+        if (!fKeep)
+            CalculateDescendants(it, setRemove);
+    }
+    RemoveStaged(setRemove, false, MemPoolRemovalReason::REORG);
+}
+
 void CTxMemPool::removeForAssetsV2()
 {
     LOCK(cs);
@@ -930,6 +975,7 @@ void CTxMemPool::removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMem
         CalculateDescendants(it, setAllRemoves);
     }
     RemoveStaged(setAllRemoves, false, MemPoolRemovalReason::REORG);
+    removeVaultInvalid();
 }
 
 void CTxMemPool::removeConflicts(const CTransaction &tx)
@@ -1137,6 +1183,8 @@ void CTxMemPool::_clear()
     ++nTransactionsUpdated;
     mapAssetToHash.clear();
     mapHashToAsset.clear();
+    mapVaultToHash.clear();
+    mapHashToVault.clear();
     mapAssetToUpdate.clear();
     mapUpdateToAsset.clear();
 
@@ -1170,11 +1218,12 @@ void CTxMemPool::clear()
 static void CheckInputsAndUpdateCoins(const CTransaction& tx, CCoinsViewCache& mempoolDuplicate, const int64_t spendheight) {
     CValidationState state;
     CAmount txfee = 0;
-    bool fCheckResult = tx.IsCoinBase() || Consensus::CheckTxInputs(tx, state, mempoolDuplicate, spendheight, txfee);
+    const bool fVaultAssets = IsVaultAssetsActiveAfter(chainActive.Tip());
+    bool fCheckResult = tx.IsCoinBase() || Consensus::CheckTxInputs(tx, state, mempoolDuplicate, spendheight, txfee, fVaultAssets ? VaultClaimedRelease(tx) : 0);
     /** RVN START */
     if (AreAssetsDeployed()) {
         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()));
+        bool fCheckAssets = Consensus::CheckTxAssets(tx, state, mempoolDuplicate, passets, false, vReissueAssets, GetAssetsV2Height(chainActive.Tip()), false, nullptr, 0, nullptr, fVaultAssets);
         assert(fCheckResult && fCheckAssets);
     } else
         assert(fCheckResult);

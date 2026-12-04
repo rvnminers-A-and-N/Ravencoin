@@ -47,6 +47,7 @@
 #include "validationinterface.h"
 #include "assets/assets.h"
 #include "assets/mineable.h"
+#include "assets/vault.h"
 #include "assets/assetdb.h"
 #include "assets/snapshotrequestdb.h"
 #ifdef ENABLE_WALLET
@@ -1772,6 +1773,12 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 // Mineable asset registry (assets_v2); brought to the chain tip, so it needs the tip loaded
                 if (!MineableLoad()) {
                     strLoadError = _("The mineable asset data does not match the block chain, perhaps because a version without assets_v2 was used");
+                    break;
+                }
+
+                // Vault registry (vault_assets), the same way
+                if (!VaultLoad()) {
+                    strLoadError = _("The vault asset data does not match the block chain, perhaps because a version without vault_assets was used");
                     break;
                 }
 

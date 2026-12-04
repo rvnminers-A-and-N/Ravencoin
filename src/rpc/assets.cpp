@@ -6,6 +6,7 @@
 //#include <base58.h>
 #include "assets/assets.h"
 #include "assets/mineable.h"
+#include "assets/vault.h"
 #include "assets/assetdb.h"
 #include "assets/assetsv2.h"
 #include <map>
@@ -94,6 +95,7 @@ std::string AssetTypeToString(AssetType& assetType)
         case AssetType::RESTRICTED:         return "RESTRICTED";
         case AssetType::INVALID:            return "INVALID";
         case AssetType::MINEABLE:           return "MINEABLE";
+        case AssetType::VAULT:              return "VAULT";
         default:                            return "UNKNOWN";
     }
 }
@@ -2159,7 +2161,7 @@ UniValue getassetstatedigest(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() > 1)
         throw std::runtime_error(
                 "getassetstatedigest ( verbose )\n"
-                "\nFor tests: SHA256 over the sorted lines of the asset state (assets, owner tokens, tags, freezes, verifiers, mineable schedules).\n"
+                "\nFor tests: SHA256 over the sorted lines of the asset state (assets, owner tokens, tags, freezes, verifiers, mineable schedules, vaults and vault holders).\n"
 
                 "\nArguments:\n"
                 "1. verbose    (boolean, optional, default=false) also return the lines\n"
@@ -2207,6 +2209,8 @@ UniValue getassetstatedigest(const JSONRPCRequest& request)
 
     for (const auto& item : mineableRegistry.mapSchedules)
         lines.push_back(MineableDigestLine(item.second));
+    // Vaults and their holders (vault_assets, VS-3)
+    VaultDigestLines(vaultRegistry, lines);
 
     // Owner tokens: the base of the output that holds each of them
     const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());

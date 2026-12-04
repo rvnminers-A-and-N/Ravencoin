@@ -604,8 +604,12 @@ bool IsTransferOverflowCheckDeployed();
 /** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
 
-/** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
-bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
+/** The undo data (spent coins) of a connected block; false if there is none */
+class CBlockUndo;
+bool ReadBlockUndoOf(CBlockUndo& blockundo, const CBlockIndex* pindex);
+
+/** Are vault rules active for a block whose parent is pindexPrev: vault_assets and assets_v2 both ACTIVE (VA-1)? */
+bool IsVaultAssetsActiveAfter(const CBlockIndex* pindexPrev);
 
 /**
  * Height of the first block with assets_v2 in the chain of pindexPrev, or -1 if it is not active for the block after

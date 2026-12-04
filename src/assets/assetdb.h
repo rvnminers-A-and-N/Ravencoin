@@ -68,7 +68,8 @@ struct CAssetRecordUndo
         BURN = 2,   //!< output to the burn-mint address
         TAG = 3,    //!< qualifier added to or removed from an address, in either form
         FREEZE = 4, //!< address frozen or unfrozen, in either form
-        GLOBAL = 5  //!< global freeze or unfreeze
+        GLOBAL = 5, //!< global freeze or unfreeze
+        VAULT = 6   //!< a vault operation that changed the vault's asset record (vault_assets)
     };
 
     int8_t nEvent = 0;

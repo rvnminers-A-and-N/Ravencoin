@@ -470,6 +470,9 @@ public:
 
     std::map<std::string, uint256> mapAssetToHash;
     std::map<uint256, std::string> mapHashToAsset;
+    //! vault_assets: one unconfirmed vault operation per vault (VL-2)
+    std::map<std::string, uint256> mapVaultToHash;
+    std::map<uint256, std::string> mapHashToVault;
     //! assets_v2: the transaction in the mempool that updates an asset (version 2 form), one per asset
     std::map<std::string, uint256> mapAssetToUpdate;
     std::map<uint256, std::string> mapUpdateToAsset;
@@ -585,6 +588,8 @@ public:
     void removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMemPoolHeight, int flags);
     //! assets_v2 is active for the next block and wasn't for the one before: remove what was accepted by the old reading
     void removeForAssetsV2();
+    //! vault_assets (VL-3): drop vault operations that the state for the next block no longer takes
+    void removeVaultInvalid();
     void removeConflicts(const CTransaction &tx);
     void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight, ConnectedBlockAssetData& connectedBlockData );
     void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight);
