@@ -295,5 +295,6 @@ Nothing about the proof of work, difficulty or shares changes.
    `submitblock`, before activation.
 2. On regtest: register an asset, build a block with your coinbase code when
    something is claimable, `submitblock`; once with a backlog above 10.
+   With the clock set after 2083 (`-mocktime=3600000000`) regtest uses KAWPOW.
 3. Check the wallet can spend the units 100 blocks later.
 4. Decide payout policy, thresholds and which assets, and publish them.
