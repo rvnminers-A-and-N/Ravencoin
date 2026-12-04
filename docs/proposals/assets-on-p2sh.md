@@ -136,11 +136,19 @@ meaning.
 
 ### Consensus rules
 
-1. **Validity.** An output in the P2SH form is valid only when the
-   deployment is active (`bad-txns-p2sh-assets-not-active` otherwise).
-   The `CheckTransaction` and `CheckTxAssets` location checks accept it
-   because `IsAssetScript` recognises it; the activation check is in
-   `CheckTxAssets`, which runs in `ConnectBlock`.
+1. **Validity.** An output in the P2SH form is an asset only in a block
+   after activation, and so is a coin: what a coin is depends on the
+   height that created it, not on the tip. Before activation the P2SH
+   form is a script like any other, exactly as for v4.8.0
+   (`AssetP2SHReading`, `GetP2SHAssetsHeight`, `IsP2SHAssetsCoin`): it is
+   refused in a transfer or a coinbase (v4.8.0's location rule; the
+   transfer as `bad-txns-p2sh-assets-not-active`), but accepted as an
+   extra output of an issue transaction, which v4.8.0 does not check for
+   the place of the asset opcode. Such an old coin stays a plain script
+   after activation: no asset, no P2SH evaluation
+   (`SCRIPT_ASSET_P2SH_OLD_COIN`), no P2SH sigops. `CheckTransaction`
+   reads without context, as before activation; `CheckTxAssets`, which
+   knows the block, checks again with the P2SH form after activation.
 2. **All asset operations.** Transfer, new asset, ownership token and
    reissue scripts may use the P2SH form, as on Evrmore.
 3. **No restricted assets on P2SH.** An output in the P2SH form that
@@ -209,8 +217,12 @@ deployment can safely activate, and the threshold is set high (85%) for
 that reason.
 
 Before activation, upgraded nodes follow v4.8.0 exactly for every
-existing script: the legacy form is unchanged and the P2SH form is
-refused. No existing output changes its spending rules.
+existing script: the legacy form is unchanged and the P2SH form is a
+plain script, refused or accepted where v4.8.0 refuses or accepts it.
+No existing output changes its spending rules, and coins created before
+activation keep them after. test/functional/feature_assets_v2_before.py
+(`--deployment=p2sh_assets`, extended) checks this against a real
+v4.8.0 node given in `RAVEND_BASE`.
 
 The policy change (non-standard prefix) applies at once, without
 activation; it only affects relay of new transactions.
@@ -283,9 +295,14 @@ On the implementation branch:
   path, mutated signature).
 - `make check` and the existing asset functional tests.
 
+- test/functional/feature_assets_v2_before.py --deployment=p2sh_assets
+  (extended; needs `RAVEND_BASE`, a v4.8.0 program): the P2SH form in a
+  coinbase, a transfer and an issue transaction before activation, the
+  same verdicts as the real v4.8.0 node, and the coins spent before and
+  after activation alike.
+
 Not done yet: a reorg back across the activation height in a functional
-test, a sync test against a v4.8.0 binary (the functional test uses a
-node whose deployment never starts as a stand-in), a P2SH-P2WSH asset
+test, a P2SH-P2WSH asset
 spend, and a main net scan for existing legacy-form outputs whose prefix
 is not P2PKH.
 

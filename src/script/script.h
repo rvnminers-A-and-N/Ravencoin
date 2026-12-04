@@ -393,6 +393,25 @@ private:
 typedef prevector<28, unsigned char> CScriptBase;
 
 /** Serialized script, used inside transaction inputs and outputs */
+/**
+ * Asset scripts on a P2SH base mean something only in blocks with p2sh_assets; before, they are scripts like any other, as
+ * for v4.8.0. Validation code that knows the block of an output (or of a coin) sets the reading for its scope; code
+ * without that context (CheckTransaction) reads as before p2sh_assets. Without a scope, as in wallet and RPC code, the
+ * P2SH form is read as an asset. The setting is per thread.
+ */
+class AssetP2SHReading
+{
+public:
+    explicit AssetP2SHReading(bool fP2SHAssets);
+    ~AssetP2SHReading();
+    AssetP2SHReading(const AssetP2SHReading&) = delete;
+    AssetP2SHReading& operator=(const AssetP2SHReading&) = delete;
+    static bool IsOn();
+
+private:
+    bool fPrevious;
+};
+
 class CScript : public CScriptBase
 {
 protected:
@@ -668,6 +687,8 @@ public:
     bool IsAssetScript(int& nType, bool& fIsOwner) const;
     bool IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner) const;
     bool IsAssetScript(int& nTXType, int& nScriptType, bool& fIsOwner, int& nStartingIndex) const;
+    //! An asset script on a P2SH base, by its form alone. Whether it is an asset depends on the block that created it:
+    //! only with p2sh_assets (AssetP2SHReading, IsP2SHAssetsCoin)
     bool IsP2SHAssetScript() const;
     bool IsNewAsset() const;
     bool IsOwnerAsset() const;
