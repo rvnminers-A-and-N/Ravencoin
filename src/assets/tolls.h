@@ -1,0 +1,138 @@
+// Copyright (c) 2024 The Evrmore Core developers
+// Copyright (c) 2026 The Raven Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#ifndef RAVENCOIN_ASSETS_TOLLS_H
+#define RAVENCOIN_ASSETS_TOLLS_H
+
+#include "amount.h"
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+class CAssetsCache;
+class CCoinsViewCache;
+class CNewAsset;
+class CScript;
+class CTransaction;
+class CTxOut;
+
+/**
+ * Tolls (asset royalties), docs/proposals/tolls.md and appendix A of the joint text. An asset issued with version 3
+ * data carries a toll amount (coin per whole unit), a holder (a base script) and two one-way flags. Every transfer
+ * output of the asset pays CalculateToll() of what it doesn't get back as credit, in coin, to the holder.
+ *
+ * Tolls were first written by Evrmore's developers (2.0.0test: the fields, CalculateToll's limits, the change rule).
+ * The formats and rules here are those of the joint text, which corrects that code (credit per script and used up,
+ * holders as scripts, a bound on the sum, state from the block's parent).
+ *
+ * Nothing here looks at a deployment. The callers do, with the state of the parent of the block.
+ */
+
+//! The version of Q and R data with a toll section
+static const unsigned char ASSET_TOLL_VERSION = 3;
+
+//! Bits of the toll flags byte. Bits 2 to 7 must be zero (2 and 3 are kept for a percentage mode)
+static const unsigned char TOLL_AMOUNT_MUTABLE = 1;
+static const unsigned char TOLL_HOLDER_MUTABLE = 2;
+
+//! CalculateToll is clamped to these, per output
+static const CAmount MIN_TOLL_AMOUNT = 5000;                  // 0.00005 coins
+static const CAmount MAX_TOLL_AMOUNT = 1000000000LL * COIN;   // one billion coins
+
+//! The toll terms of an asset
+struct CAssetToll
+{
+    CAmount nAmount = 0;      //!< coin per whole unit (COIN base units of the asset); 0: no toll, for good
+    std::string holder;       //!< base script (K, S or A), raw bytes
+    bool fAmountMutable = false;
+    bool fHolderMutable = false;
+
+    bool IsActive() const { return nAmount > 0; }
+    bool operator==(const CAssetToll& o) const { return nAmount == o.nAmount && holder == o.holder && fAmountMutable == o.fAmountMutable && fHolderMutable == o.fHolderMutable; }
+    bool operator!=(const CAssetToll& o) const { return !(*this == o); }
+};
+
+/**
+ * T-5: floor(tollable * tollAmount / COIN), clamped to MIN_TOLL_AMOUNT and MAX_TOLL_AMOUNT. Both arguments from 1 to
+ * MAX_MONEY (others give 0). Exact, without overflow and without 128 bit integers (32 bit builds).
+ */
+CAmount CalculateToll(CAmount tollable, CAmount tollAmount);
+
+//! T-2: is it exactly a P2PKH, P2SH or P2AH base script (raw bytes)?
+bool IsTollHolderScript(const std::string& script);
+
+//! The holder as text: the address for K and S, the P2AH address for A, else hex
+std::string TollHolderToString(const std::string& holder);
+//! An address (or a script in hex) as a holder, "" if it is no valid holder
+std::string TollHolderFromString(const std::string& text);
+
+//! Only root, sub, unique and restricted assets can have a toll (T-1)
+bool IsTollableAssetName(const std::string& name);
+
+//! An asset amount that a transaction spends or creates, with the base script of its holder
+struct CTollAssetAmount
+{
+    std::string name;
+    CAmount nAmount = 0;
+    std::string base;
+};
+
+//! What one transfer output owes (for RPC and wallet display)
+struct CTollLine
+{
+    unsigned int nOutput = 0; //!< index among the transfer outputs given
+    std::string name;
+    CAmount nTollable = 0;
+    CAmount nToll = 0;
+    std::string holder;
+};
+
+typedef std::function<bool(const std::string& name, CAssetToll& toll)> TollLookup;
+
+//! The terms of an asset record; false if it has no toll data
+bool GetAssetTollTerms(const CNewAsset& asset, CAssetToll& toll);
+//! Terms as the cache has them (nullptr: none)
+TollLookup MakeTollLookup(CAssetsCache* cache);
+
+/**
+ * T-4 and T-6: the coin each holder must get. vInputs: the asset amounts spent, vTransfers: the transfer outputs in
+ * output order. Credit: per (asset, base script), what that script spent, used up output by output. Owner tokens,
+ * outputs to burnBase and assets without an active toll owe nothing. False with bad-txns-toll-out-of-range if a sum
+ * exceeds MAX_MONEY.
+ */
+bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::vector<CTollAssetAmount>& vTransfers,
+                      const TollLookup& lookup, const std::string& burnBase, std::map<std::string, CAmount>& mapRequired,
+                      std::string& strReject, std::vector<CTollLine>* pLines = nullptr);
+
+//! T-7: coin paid to the holder: the values of the outputs whose script is exactly the holder
+CAmount GetTollPaid(const std::vector<CTxOut>& vout, const std::string& holder);
+
+//! The base script of an asset script (empty if it has none)
+std::string GetAssetBaseScript(const CScript& script);
+
+//! The script of the chain's global burn address (toll-free)
+std::string GetTollFreeBurnBase();
+
+/**
+ * The asset amounts of a transaction: inputs from the coins (each read by its own height), transfer outputs.
+ * nAssetsV2Height: see GetAssetsV2Height.
+ */
+void GetTollAssetAmounts(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetsV2Height,
+                         std::vector<CTollAssetAmount>& vInputs, std::vector<CTollAssetAmount>& vTransfers);
+
+/**
+ * The whole toll rule for a transaction (tolls active): bad-txns-toll-out-of-range, bad-txns-toll-insufficient.
+ * lookup gives the terms of the block's parent.
+ */
+bool CheckTxTolls(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetsV2Height, const TollLookup& lookup,
+                  std::string& strReject, std::map<std::string, CAmount>* pRequired = nullptr);
+
+//! Does an output carry version 3 issue or update data (only valid with tolls)?
+bool OutputNeedsTolls(const CTxOut& out);
+bool TransactionNeedsTolls(const CTransaction& tx);
+
+#endif // RAVENCOIN_ASSETS_TOLLS_H

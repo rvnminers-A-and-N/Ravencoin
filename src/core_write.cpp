@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include "assets/tolls.h"
 #include "core_io.h"
 
 #include "base58.h"
@@ -164,6 +165,15 @@ static void AddAssetHashToUniv(const std::string& hash, const char* keyHash, con
         out.pushKV(hash.size() == 32 ? keyTxid : keyHash, EncodeAssetHashText(hash));
 }
 
+void AddTollToUniv(CAmount amount, const std::string& holder, bool fAmountMutable, bool fHolderMutable, UniValue& out)
+{
+    out.pushKV("toll_amount", ValueFromAmount(amount));
+    out.pushKV("toll_address", TollHolderToString(holder));
+    out.pushKV("toll_holder", HexStr(holder));
+    out.pushKV("toll_amount_mutable", UniValue(fAmountMutable));
+    out.pushKV("toll_address_mutable", UniValue(fHolderMutable));
+}
+
 void AddIssueV2ToUniv(const CNewAsset& asset, UniValue& out)
 {
     out.pushKV("version", (int)asset.nIssueVersion);
@@ -173,6 +183,8 @@ void AddIssueV2ToUniv(const CNewAsset& asset, UniValue& out)
     out.pushKV("remintable", UniValue(asset.IsRemintable()));
     AddAssetHashToUniv(asset.GetMetadataHash(), "ipfs_hash", "txid", out);
     AddAssetHashToUniv(asset.strPermanentIPFSHash, "permanent_ipfs_hash", "permanent_txid", out);
+    if (asset.HasTollData())
+        AddTollToUniv(asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable != 0, asset.nTollHolderMutable != 0, out);
 }
 
 void AddUpdateV2ToUniv(const CReissueAsset& update, UniValue& out)
@@ -187,6 +199,8 @@ void AddUpdateV2ToUniv(const CReissueAsset& update, UniValue& out)
     out.pushKV("remintable", UniValue(update.nRemintable != 0));
     AddAssetHashToUniv(update.strIPFSHash, "ipfs_hash", "txid", out);
     AddAssetHashToUniv(update.strPermanentIPFSHash, "permanent_ipfs_hash", "permanent_txid", out);
+    if (update.fToll)
+        AddTollToUniv(update.nTollAmount, update.strTollHolder, update.nTollAmountMutable != 0, update.nTollHolderMutable != 0, out);
 }
 /** RVN END */
 
@@ -260,7 +274,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                     break;
                 case TX_REISSUE_ASSET:
                     CReissueAsset asset;
-                    if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress, true) && asset.nVersion == 2) {
+                    if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress, true) && asset.nVersion >= 2) {
                         AddUpdateV2ToUniv(asset, assetInfo);
                     } else if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress, true)) {
                         if (asset.nUnits >= 0) {

@@ -607,6 +607,11 @@ bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
 /** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
 bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
 
+/** Are tolls active for a block whose parent is pindexPrev: their deployment and assets_v2? Depends on pindexPrev only. */
+bool AreTollsActiveAfter(const CBlockIndex* pindexPrev);
+//! The same for the next block of the active chain. For policy, wallet and RPC code
+bool AreTollsDeployed();
+
 /**
  * Height of the first block with assets_v2 in the chain of pindexPrev, or -1 if it is not active for the block after
  * pindexPrev. Tells what a coin is (IsAssetsV2Coin in coins.h). Depends on pindexPrev only.
