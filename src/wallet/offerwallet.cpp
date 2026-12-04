@@ -20,6 +20,7 @@
 #include "util.h"
 #include "utilmoneystr.h"
 #include "validation.h"
+#include "assets/tolls.h"
 #include "wallet/psbtwallet.h"
 #include "wallet/wallet.h"
 
@@ -224,10 +225,11 @@ static bool CheckReceiveForRestricted(const std::string& name, const CTxDestinat
 }
 
 //! For a restricted asset: an address of the wallet that passes its verifier, for change and setup outputs. The preferred
-//! one if it passes, else one that holds the asset now. Needs cs_main and cs_wallet.
+//! one if it passes, else one that holds the asset now. Needs cs_main and cs_wallet. When the wallet holds the asset
+//! only at addresses that can't receive it (frozen, tag removed), the error is the reason for the first of them.
 static bool QualifiedAddressFor(CWallet* pwallet, const std::string& name, const CTxDestination& preferred, CTxDestination& found, std::string& strError)
 {
-    std::string strIgnored;
+    std::string strIgnored, strHeld;
     if (IsValidDestination(preferred) && CheckReceiveForRestricted(name, preferred, "The", strIgnored)) {
         found = preferred;
         return true;
@@ -240,13 +242,16 @@ static bool QualifiedAddressFor(CWallet* pwallet, const std::string& name, const
             if (!TradeLegFromTxOut(wtx.tx->vout[i], leg) || !leg.fAsset || leg.asset != name || pwallet->IsSpent(entry.first, i) ||
                 pwallet->IsMine(wtx.tx->vout[i]) != ISMINE_SPENDABLE || !ExtractDestination(wtx.tx->vout[i].scriptPubKey, dest))
                 continue;
-            if (CheckReceiveForRestricted(name, dest, "The", strIgnored)) {
+            std::string strReason;
+            if (CheckReceiveForRestricted(name, dest, "The", strReason)) {
                 found = dest;
                 return true;
             }
+            if (strHeld.empty())
+                strHeld = strReason;
         }
     }
-    strError = strprintf("No address of this wallet passes the verifier of %s; give one (address)", name);
+    strError = !strHeld.empty() ? strHeld : strprintf("No address of this wallet passes the verifier of %s; give one (address)", name);
     return false;
 }
 
@@ -260,6 +265,12 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
     if (req.give.fAsset && req.want.fAsset && req.give.asset == req.want.asset) {
         strError = "The same asset on both sides";
         return false;
+    }
+    for (const TradeLeg* leg : {&req.give, &req.want}) {
+        if (leg->fAsset && IsOfferVoteToken(leg->asset)) {
+            strError = strprintf("%s is a vote token and can't be offered: every signature of a transaction that moves one must be SIGHASH_ALL, and an offer is signed SINGLE|ANYONECANPAY", leg->asset);
+            return false;
+        }
     }
     if (req.nParts < 1 || req.nParts > OFFER_MAX_RUNGS) {
         strError = strprintf("parts must be 1 to %d", OFFER_MAX_RUNGS);
@@ -302,8 +313,21 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
         result.warnings.push_back(strprintf("The offer asks for the owner token %s", want.asset));
     if (give.fAsset && IsAssetNameAnOwner(give.asset))
         result.warnings.push_back(strprintf("The offer gives away the owner token %s", give.asset));
+    std::string strNameOf;
+    if (give.fAsset && IsOfferNameOwnerToken(give.asset, strNameOf))
+        result.warnings.push_back(OfferNameGiveWarning(give.asset, strNameOf));
+    if (want.fAsset && IsOfferNameOwnerToken(want.asset, strNameOf))
+        result.warnings.push_back(OfferNameWantWarning(want.asset, strNameOf));
 
     LOCK2(cs_main, pwallet->cs_wallet);
+    // Tolls (G3): the taker pays them, on what he receives (a sell offer) or on what he sends (a buy offer)
+    for (const TradeLeg* leg : {&req.give, &req.want}) {
+        CAssetToll toll;
+        if (leg->fAsset && AreTollsDeployed() && IsTollableAssetName(leg->asset) && MakeTollLookup(passets)(leg->asset, toll) && toll.IsActive())
+            result.warnings.push_back(strprintf("%s has a toll of %s %s per unit to %s; whoever takes the offer pays it (%s %s for %s)", leg->asset,
+                                                FormatMoney(toll.nAmount), CURRENCY_UNIT, TollHolderToString(toll.holder),
+                                                FormatMoney(CalculateToll(leg->amount, toll.nAmount)), CURRENCY_UNIT, FormatMoney(leg->amount)));
+    }
     if (!fDryRun && pwallet->IsLocked()) {
         strError = "Please enter the wallet passphrase with walletpassphrase first";
         return false;
@@ -395,6 +419,7 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
         if (!FundPSBTTransaction(pwallet, setup, {}, fund, funded, strError))
             return false;
         result.nSetupFee = funded.nFee;
+        result.nSetupTolls = funded.nTolls;
         if (fDryRun)
             return true;
         if (!SignWalletInputs(pwallet, setup, {}, {}, strError))
@@ -557,6 +582,7 @@ bool TakeOffer(CWallet* pwallet, const TakeOfferRequest& req, TakeOfferResult& r
     if (!FundPSBTTransaction(pwallet, tx, prevouts, fund, funded, strError))
         return false;
     result.nFee = funded.nFee;
+    result.nTolls = funded.nTolls;
 
     // The offer's input and output are where the signature needs them, and we get exactly what the input held
     if (tx.vin.empty() || tx.vin[0].prevout != info.outpoint || tx.vout.size() < 2 || !(tx.vout[0] == offerTx.vout[0]) ||
@@ -843,6 +869,7 @@ bool CreateHTLC(CWallet* pwallet, const CreateHTLCRequest& req, CreateHTLCResult
         if (!FundPSBTTransaction(pwallet, tx, {}, fund, funded, strError))
             return false;
         result.nFee = funded.nFee;
+        result.nTolls = funded.nTolls; // locking an asset in pays its toll; the claim or refund won't (G4)
     }
     if (fDryRun)
         return true;
@@ -1025,6 +1052,9 @@ bool SpendHTLC(CWallet* pwallet, const SpendHTLCRequest& req, SpendHTLCResult& r
     PSBTFundOptions fund;
     fund.coinControl = req.coinControl;
     fund.nChangePosition = tx.vout.size();
+    // Out of an HTLC no toll is due (G4): the funder paid it when locking the asset in
+    for (const HTLCOutput& o : outputs)
+        fund.mapRedeemScripts[o.outpoint] = c.Script();
     if (nCoins > 0)
         fund.setSubtractFeeFromOutputs.insert(nCoinOut);
     PSBTFundResult funded;
@@ -1038,6 +1068,7 @@ bool SpendHTLC(CWallet* pwallet, const SpendHTLCRequest& req, SpendHTLCResult& r
             return false;
     }
     result.nFee = funded.nFee;
+    result.nTolls = funded.nTolls;
     for (const TradeLeg& leg : assets)
         result.received.push_back(leg);
     if (nCoins > 0) {

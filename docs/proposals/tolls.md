@@ -1,6 +1,6 @@
 # Tolls (asset royalties)
 
-Status: approved by the owner on 2026-12-04, as written here (change log of the joint text, 2026-12-04 tolls item).
+Status: approved by the owner on 2026-12-04, as written here (change log of the joint text, 2026-12-04 tolls item); G9 and G4 below approved the same day.
 
 Appendix A of the joint assets_v2 text, the same on Evrmore and Ravencoin. Tolls were first written by Evrmore's developers
 in v2.0.0test (fields, CalculateToll's limits, the change rule, `getcalculatedtoll`); this branch is written from the
@@ -78,15 +78,39 @@ value at every point (its four branches are the same split), with the clamp appl
 Computed for every transaction in a block with tolls active, after the rules of section 11:
 
 1. Credit: for each asset input (any letter), credit[(name, base script of the coin)] += its amount. Coins without a
-   K, S or A base give no credit.
+   K, S or A base give no credit. **HTLC inputs (G4)**: an input whose coin has a P2SH base and whose scriptSig's last
+   push is a redeem script that hashes to that base and is byte for byte one of the two known HTLC templates
+   (asset-offers.md 2.1 `evrlight` and 2.2 `sisyphus`, below) adds to credit_any[name] instead.
 2. Walk the `t` outputs in output order. Skip owner tokens (`NAME!`), outputs whose base is the script of the chain's
    global burn address (`EXBurnXXXXXXXXXXXXXXXXXXXXXXZ8ZjfN`, `RXBurnXXXXXXXXXXXXXXXXXXXXXXWUo9FV`; regtest and testnet
-   theirs), and assets without toll data or with toll_amount 0, **in the state of the block's parent** (T-6).
-3. c = min(amount, credit[(name, base)]); credit -= c; tollable = amount - c. If tollable > 0:
+   theirs) or of its **burn-mint address** (G9: `EXBurnMintXXXXXXXXXXXXXXXXXXXbdK5E`, `RXBurnMintXXXXXXXXXXXXXXXXXXYqLr8T`;
+   regtest and testnet theirs), and assets without toll data or with toll_amount 0, **in the state of the block's
+   parent** (T-6).
+3. c = min(amount, credit[(name, base)]); credit -= c; then a = min(amount - c, credit_any[name]); credit_any -= a;
+   c += a; tollable = amount - c. If tollable > 0:
    required[holder] += toll(tollable, toll_amount). A sum above `MAX_MONEY`: `bad-txns-toll-out-of-range` (D-15).
 4. **T-7** For every holder, the sum of the values of the outputs whose script is byte for byte the holder must be at
    least required[holder]: else `bad-txns-toll-insufficient`. Coin outputs to other scripts, and outputs without a
    destination, are ignored, never refused (D-1). The toll is coin to the holder, not a fee: miners can't take it.
+
+**G9 (approved by the owner 2026-12-04): a burn is not a sale.** Both burn addresses are toll-free: the global
+one and the burn-mint one (what is burnt there can be reminted by the issuer, assets-v2-spec). A toll on a burn would make
+the holder pay to destroy units.
+
+**G4 (approved by the owner 2026-12-04): a swap pays the toll once**, when the asset is locked into the HTLC:
+that is an ordinary transfer to a new P2SH script and pays as any. The claim and the refund out of the HTLC pay none, for
+up to what the HTLC held, to any scripts and split as they like; more of the asset in the same transaction (from other
+inputs) pays as usual. The templates are recognised by their bytes only: direct pushes of exactly 1 (the `0x20` size),
+32 (the hash) and 33 bytes (the keys) and a locktime of `OP_1`..`OP_16` or a minimal positive number of 1 to 5 bytes:
+
+```
+evrlight: 82 01 20 88 a8 20 <H:32> 87 63 21 <recipient:33> 67 <locktime> b1 75 21 <refund:33> 68 ac
+sisyphus: 63 82 01 20 88 a8 20 <H:32> 88 21 <recipient:33> 67 <locktime> b1 75 21 <refund:33> 68 ac
+```
+Keys and hash are not looked at (a script that runs the same but is encoded otherwise is no template, and pays). Locking
+an asset into such a script costs a full toll, so the exemption gives nothing that a plain transfer doesn't: one toll per
+change of hands through an HTLC. Without it the asset paid twice per swap (funding, then claim), and a refund paid the
+seller's own toll for getting it back.
 
 T-6: the toll terms (and whether an asset has any) are those of the parent of the block. An asset issued earlier in the
 same block has none yet; an update earlier in the same block applies from the next block. The mempool uses the tip,
@@ -106,6 +130,13 @@ to a fresh one for free; a consolidation into one of the input scripts pays for 
 - Wallet: adds one coin output per holder with the exact toll; sends change of a tolled asset back to its input scripts,
   each up to what it brought (restricted: only scripts that pass the verifier), so change pays nothing; shows the tolls
   (`estimatetransfertoll`, `gettransaction` field `tolls`).
+- Every other builder (G3) uses one helper, `CWallet::AddTolls` (over `AddTollOutputs` in assets/tolls.cpp): given the
+  transaction and the coins it spends (or looking them up in the wallet, the mempool and the UTXO set), it adds a coin
+  output per holder for what isn't paid yet, by the tip's terms when tolls are active, and returns the sum, which the
+  builder funds. For HTLC claims and refunds before signing, the caller passes the redeem scripts. Used by
+  `spendassetauth`, `createassetauthtx` and `walletassetauthop` (paid with the fee: from the address or from the wallet,
+  reported as `tolls`); the PSBT funding, `createoffer`/`takeoffer`, `createhtlc`/`claimhtlc`/`refundhtlc` and
+  `sweepprivkey` call it on their branches.
 - RPC: existing positions stay. Toll terms are keys of `options` on `issue`, `issueunique`, `issuerestrictedasset`,
   `reissue`, `reissuerestrictedasset`, `updatemetadata`, `createrawtransaction`: `toll_amount`, `toll_address` (a K, S or A
   address), `toll_amount_mutable`, `toll_address_mutable` (both default true at issue), `version` 3. New: `updatetoll`,
@@ -123,8 +154,9 @@ reindex (it can't read the version 3 records: "asset record: unknown version").
 ## 7 Vectors
 
 tools/toll_vectors.json: `calculate_toll` (72: every branch, both clamps, the 10^9 bound, rounding), `issue` (24) and
-`update` (10) encodings with reject reasons, `record` (15) update rules, `tx` (24) whole-transaction cases (credit, order,
-burn, minimum per output, two assets one holder, P2SH/P2AH bases, the sum bound). Both chains' unit tests run all of them.
+`update` (10) encodings with reject reasons, `record` (15) update rules, `tx` (33) whole-transaction cases (credit, order,
+burn and burn-mint, minimum per output, two assets one holder, P2SH/P2AH bases, the sum bound, HTLC lock, claim, refund
+and their bound). Both chains' unit tests run all of them, and toll_htlc_templates the template bytes.
 
 ## 8 Corrections to v2.0.0test
 

@@ -6,6 +6,7 @@
 #include "rpc/rpcpsbt.h"
 
 #include "assets/assets.h"
+#include "assets/tolls.h"
 #include "assets/vault.h"
 #include "base58.h"
 #include "chain.h"
@@ -186,10 +187,10 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
     }
     UniValue vaults(UniValue::VARR);
     const CTransaction tx(mtx);
-    const int nAssetAuthHeight = GetAssetsV2Height(chainActive.Tip());
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     std::vector<CAssetAuthInputInfo> info;
     std::string strError;
-    const bool fAuthorised = CheckTxAssetAuthInputs(tx, view, nAssetAuthHeight, strError, &info);
+    const bool fAuthorised = CheckTxAssetAuthInputs(tx, view, nAssetsV2Height, strError, &info);
     for (unsigned int i = 0; i < tx.vin.size(); ++i) {
         const Coin& coin = view.AccessCoin(tx.vin[i].prevout);
         if (coin.IsSpent() || !coin.out.scriptPubKey.IsAssetAuthScript())
@@ -220,7 +221,7 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
                 tokens.push_back(name);
         }
         vault.pushKV("tokens", tokens);
-        vault.pushKV("authorised", UniValue(fInput && nAssetAuthHeight >= 0));
+        vault.pushKV("authorised", UniValue(fInput && nAssetsV2Height >= 0));
         vaults.push_back(vault);
         warnings.push_back(strprintf("Input %u spends from a token-controlled address, which has no signature of its own: %s", i, AmountToString(coin.out)));
     }
@@ -287,6 +288,10 @@ static std::string ScriptAddress(const CScript& script)
     return EncodeDestination(dest);
 }
 
+/**
+ * How consensus reads the output in the next block. Before assets_v2 the forms it brings (an asset on a P2SH base, the
+ * letters Q and R) are plain scripts that move no asset, so they are shown as such.
+ */
 static OutputOperation GetOutputOperation(const CTxOut& out)
 {
     const CScript& script = out.scriptPubKey;
@@ -294,15 +299,18 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
     op.type = "coin";
     op.address = ScriptAddress(script);
 
+    const bool fAssetsV2 = AreAssetsV2Deployed();
     int nType = 0;
+    int nScriptType = 0;
+    int nStart = 0;
     bool fIsOwner = false;
     std::string address;
-    if (script.IsAnyAssetScript(nType, fIsOwner)) {
+    if (script.IsAssetScript(nType, nScriptType, fIsOwner, nStart, fAssetsV2)) {
         op.type = "unreadable asset";
         CAssetTransfer transfer;
         CNewAsset asset;
         CReissueAsset reissue;
-        if (nType == TX_TRANSFER_ASSET && TransferAssetFromScript(script, transfer, address, true)) {
+        if (nType == TX_TRANSFER_ASSET && TransferAssetFromScript(script, transfer, address, fAssetsV2)) {
             op.type = "transfer";
             op.asset = transfer.strName;
             op.amount = transfer.nAmount;
@@ -311,10 +319,10 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
                 if (transfer.nExpireTime)
                     op.details.pushKV("expire_time", transfer.nExpireTime);
             }
-        } else if (nType == TX_NEW_ASSET && fIsOwner && OwnerAssetFromScript(script, op.asset, address, true)) {
+        } else if (nType == TX_NEW_ASSET && fIsOwner && OwnerAssetFromScript(script, op.asset, address, fAssetsV2)) {
             op.type = "issue owner token";
             op.amount = OWNER_ASSET_AMOUNT;
-        } else if (nType == TX_NEW_ASSET && !fIsOwner && AssetFromScript(script, asset, address, true)) {
+        } else if (nType == TX_NEW_ASSET && !fIsOwner && AssetFromScript(script, asset, address, fAssetsV2)) {
             op.type = "issue";
             op.asset = asset.strName;
             op.amount = asset.nAmount;
@@ -322,7 +330,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
             op.details.pushKV("reissuable", UniValue(asset.nReissuable != 0));
             if (asset.nHasIPFS)
                 op.details.pushKV("ipfs_hash", EncodeAssetData(asset.strIPFSHash));
-        } else if (nType == TX_REISSUE_ASSET && ReissueAssetFromScript(script, reissue, address, true)) {
+        } else if (nType == TX_REISSUE_ASSET && ReissueAssetFromScript(script, reissue, address, fAssetsV2)) {
             op.type = "reissue";
             op.asset = reissue.strName;
             op.amount = reissue.nAmount;
@@ -334,11 +342,11 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
         }
         return op;
     }
-    if (script.IsNullAsset() || (AreAssetsV2Deployed() && script.IsTypedNullAssetForm())) {
+    if (script.IsNullAsset() || (fAssetsV2 && script.IsTypedNullAssetForm())) {
         op.type = "unreadable asset data";
         CNullAssetTxData data;
         CNullAssetTxVerifierString verifier;
-        if (AnyAssetNullDataFromScript(script, data, address, true)) {
+        if (AnyAssetNullDataFromScript(script, data, address, fAssetsV2)) {
             const bool fQualifier = IsAssetNameAQualifier(data.asset_name);
             op.type = fQualifier ? (data.flag ? "tag address" : "untag address") : (data.flag ? "freeze address" : "unfreeze address");
             op.asset = data.asset_name;
@@ -505,6 +513,44 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     }
 
     // Outputs
+    // Tolls (tolls.md): what the transfer outputs owe their holders, by the tip's terms
+    std::map<std::string, CAmount> mapTollOwed;
+    UniValue tolls(UniValue::VARR);
+    if (fAllKnown && AreTollsDeployed()) {
+        std::vector<CTxOut> vPrevouts;
+        CMutableTransaction mtxTolls(tx);
+        for (unsigned int i = 0; i < tx.vin.size(); ++i) {
+            CTxOut utxo;
+            psbt.GetInputUTXO(utxo, i);
+            vPrevouts.push_back(utxo);
+            if (i < psbt.inputs.size() && !psbt.inputs[i].final_script_sig.empty())
+                mtxTolls.vin[i].scriptSig = psbt.inputs[i].final_script_sig; // an HTLC claim or refund owes none
+        }
+        std::vector<CTollLine> vLines;
+        CAmount nMissing = 0;
+        std::string strError;
+        LOCK(cs_main);
+        if (!AddTollOutputs(mtxTolls, vPrevouts, MakeTollLookup(GetCurrentAssetCache()), nMissing, strError, nullptr, &vLines)) {
+            warnings.push_back("The tolls of this transaction are out of range");
+        } else {
+            for (const CTollLine& line : vLines) {
+                UniValue entry(UniValue::VOBJ);
+                entry.pushKV("vout", (int)line.nOutput);
+                entry.pushKV("asset", line.name);
+                entry.pushKV("toll", ValueFromAmount(line.nToll));
+                entry.pushKV("holder", TollHolderToString(line.holder));
+                tolls.push_back(entry);
+                mapTollOwed[line.holder] += line.nToll;
+            }
+            for (const auto& owed : mapTollOwed) {
+                const CAmount nPaid = GetTollPaid(tx.vout, owed.first);
+                if (nPaid < owed.second)
+                    warnings.push_back(strprintf("The toll to %s is %s %s and the outputs pay it %s: the network refuses the transaction",
+                                                 TollHolderToString(owed.first), FormatMoney(owed.second), CURRENCY_UNIT, FormatMoney(nPaid)));
+            }
+        }
+    }
+
     UniValue operations(UniValue::VARR);
     UniValue change(UniValue::VARR);
     UniValue walletOutputs(UniValue::VARR);
@@ -512,6 +558,8 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     for (unsigned int i = 0; i < tx.vout.size(); ++i) {
         const CTxOut& out = tx.vout[i];
         const OutputOperation op = GetOutputOperation(out);
+        if (!out.scriptPubKey.IsAssetScript() && out.scriptPubKey.IsAnyAssetScript() && !AreAssetsV2Deployed())
+            warnings.push_back(strprintf("Output %u has the form of an asset that only assets_v2 brings, which is not active: the network reads it as a plain script, and no asset moves", i));
         fRange &= AddAmount(nCoinOut, out.nValue);
         const bool fBurn = GetParams().IsBurnAddress(op.address);
         if (fBurn && out.nValue > 0)
@@ -556,6 +604,8 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
             entry.pushKV("address", op.address);
         if (fBurn)
             entry.pushKV("burn", UniValue(true));
+        if (!out.scriptPubKey.IsAnyAssetScript() && mapTollOwed.count(std::string(out.scriptPubKey.begin(), out.scriptPubKey.end())))
+            entry.pushKV("toll", UniValue(true));
         entry.pushKVs(op.details);
         if (!strChange.empty())
             entry.pushKV("change", strChange);
@@ -665,7 +715,11 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     summary.pushKV("owner_tokens", owners);
     summary.pushKV("restricted_assets", restricted);
     summary.pushKV("token_controlled_inputs", vaults);
+    // Deprecated: the name in builds before the wording "token-controlled address"; goes in the release after the next
+    summary.pushKV("vaults", vaults);
     summary.pushKV("outputs", operations);
+    if (!tolls.empty())
+        summary.pushKV("tolls", tolls);
     summary.pushKV("change", change);
 #ifdef ENABLE_WALLET
     if (pwallet) {
@@ -827,7 +881,10 @@ static UniValue decodepsbt(const JSONRPCRequest& request)
             "    \"owner_tokens\" : [ ... ],      (array) Like assets\n"
             "    \"restricted_assets\" : [ ... ], (array) Names of restricted assets that are moved or changed\n"
             "    \"token_controlled_inputs\" : [ { \"input\", \"address\", \"spends\", \"required\", \"names\", \"tokens\", \"authorised\" } ],  (array) Inputs from token-controlled (P2AH) addresses\n"
-            "    \"outputs\" : [ { \"vout\", \"type\", \"asset\", \"asset_amount\", \"amount\", \"address\", \"burn\", \"change\", ... } ],\n"
+            "    \"vaults\" : [ ... ],            (array) Deprecated: the same as token_controlled_inputs, for one release\n"
+            "    \"outputs\" : [ { \"vout\", \"type\", \"asset\", \"asset_amount\", \"amount\", \"address\", \"burn\", \"toll\", \"change\", ... } ],\n"
+            "                                     (toll: true for a coin output to a holder that a transfer of this transaction owes a toll)\n"
+            "    \"tolls\" : [ { \"vout\", \"asset\", \"toll\", \"holder\" } ],  (array, if any) What each transfer output owes (tolls.md); a warning if short\n"
             "    \"change\" : [ n, ... ],         (array) Outputs that look like change; outputs[].change says why\n"
             "    \"wallet\" : { \"inputs\", \"outputs\", \"coins\", \"assets\" },  (json object) What the wallet gains or loses, if there is one\n"
             "    \"warnings\" : [ \"text\", ... ]   (array) What to look at before signing. Every owner token that a signature spends is there\n"

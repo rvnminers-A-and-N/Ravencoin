@@ -21,7 +21,10 @@ from decimal import Decimal
 from test_framework.blocktools import create_block, create_coinbase
 from test_framework.messages import CTransaction, CTxOut, from_hex, to_hex
 from test_framework.mininode import COutPoint, CTxIn
-from test_framework.script import CScript, hash160
+from test_framework.key import ECKey
+from test_framework.script import (CScript, OP_1, OP_CHECKLOCKTIMEVERIFY, OP_CHECKSIG, OP_DROP, OP_ELSE, OP_ENDIF, OP_EQUAL, OP_EQUALVERIFY,
+                                   OP_IF, OP_SHA256, OP_SIZE, SIGHASH_ALL, hash160, sha256)
+from test_framework.mininode import hash256
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import (assert_equal, assert_raises_rpc_error, bytes_to_hex_str, connect_nodes_bi, disconnect_nodes,
                                  hex_str_to_bytes, set_node_times, sync_blocks, sync_mempools, wait_until)
@@ -72,6 +75,14 @@ def transfer_data(name, amount):
 
 def asset_script(base, data):
     return base + b"\xc0" + push(b"rvn" + data) + b"\x75"
+
+
+def sighash_all(redeem, tx, n):
+    """Legacy SIGHASH_ALL of input n (the redeem script has no OP_CODESEPARATOR)"""
+    tmp = from_hex(CTransaction(), to_hex(tx))
+    for i, txin in enumerate(tmp.vin):
+        txin.scriptSig = redeem if i == n else b""
+    return hash256(tmp.serialize_without_witness() + SIGHASH_ALL.to_bytes(4, "little"))
 
 
 def p2sh(redeem):
@@ -449,6 +460,29 @@ class TollsTest(RavenTestFramework):
         sync_mempools(self.live)
         self.mine()
 
+        self.log.info("Frozen holders: a frozen address can't send, a frozen toll address still collects")
+        frozen, other = n1.getnewaddress(), n0.getnewaddress()
+        for address in (frozen, other):  # several tags in one block
+            n0.addtagtoaddress("#TOLLKYC", address)
+        self.mine()
+        n0.transfer("$RTOLL", 30, frozen)
+        n0.transfer("$RTOLL", 30, self.holder)
+        sync_mempools(self.live)
+        self.mine()
+        n0.freezeaddress("$RTOLL", frozen)
+        n0.freezeaddress("$RTOLL", self.holder)
+        sync_mempools(self.live)
+        self.mine()
+        self.tag_height = n0.getblockcount()
+        assert_raises_rpc_error(None, None, n1.transferfromaddress, "$RTOLL", frozen, 5, tagged)
+        before = n1.getreceivedbyaddress(self.holder, 0)
+        n0.transfer("$RTOLL", 10, tagged)  # to the script it came from: free
+        txid = n0.transfer("$RTOLL", 10, other)[0]
+        assert_equal(self.tolls_paid(txid, self.holder_script), 10 * COIN)
+        sync_mempools(self.live)
+        assert_equal(n1.getreceivedbyaddress(self.holder, 0) - before, 10)
+        self.mine()
+
     def test_updates(self):
         n0, n1, n2 = self.nodes
         self.log.info("updatetoll: lower, never raise, never from 0; one-way flags; parent's terms in a block")
@@ -539,6 +573,147 @@ class TollsTest(RavenTestFramework):
         sync_blocks(self.live)
         assert_equal(self.digest(n1), digest)
 
+    # ---- G3, G4, G9 (impact matrix gaps)
+
+    def terms(self, name="TOLLED"):
+        d = self.nodes[0].getassetdata(name)
+        return int(d["toll_amount"] * COIN), hex_str_to_bytes(d["toll_holder"])
+
+    def test_burn_mint(self):
+        n0, n1, n2 = self.nodes
+        self.log.info("G9: a burn is not a sale: the burn-mint address is toll-free too")
+        amount, holder = self.terms()
+        burn_mint = self.burn["burn_mint_address"]
+        txid = n0.transfer("TOLLED", 1, burn_mint)[0]
+        assert_equal(self.tolls_paid(txid, holder), 0)
+        assert_equal(n0.estimatetransfertoll("TOLLED", 1, burn_mint)["total_toll"], 0)
+        self.mine()
+        src = [o for o in self.outpoints("TOLLED") if o["amount"] > 2 * COIN][0]
+        src_base = hex_str_to_bytes(n0.getrawtransaction(src["txid"], True)["vout"][src["vout"]]["scriptPubKey"]["hex"])[:25]
+        outs = [self.transfer_out("TOLLED", COIN, self.script(burn_mint)), self.transfer_out("TOLLED", src["amount"] - COIN, src_base)]
+        txid = self.send(self.build(outs, [src]))
+        assert_equal(self.tolls_paid(txid, holder), 0)
+
+    def htlc(self, sisyphus, secret_hash, recipient, refund, locktime):
+        """asset-offers.md 2.1 (evrlight) and 2.2 (sisyphus)"""
+        if sisyphus:
+            return CScript([OP_IF, OP_SIZE, b"\x20", OP_EQUALVERIFY, OP_SHA256, secret_hash, OP_EQUALVERIFY, recipient,
+                            OP_ELSE, locktime, OP_CHECKLOCKTIMEVERIFY, OP_DROP, refund, OP_ENDIF, OP_CHECKSIG])
+        return CScript([OP_SIZE, b"\x20", OP_EQUALVERIFY, OP_SHA256, secret_hash, OP_EQUAL, OP_IF, recipient,
+                        OP_ELSE, locktime, OP_CHECKLOCKTIMEVERIFY, OP_DROP, refund, OP_ENDIF, OP_CHECKSIG])
+
+    def spend_htlc(self, redeem, key, unlock, outs, locktime=0):
+        """A coin input and the HTLC's asset coin; outs: (value, script). unlock: the pushes before the redeem script"""
+        n0 = self.nodes[0]
+        address = n0.decodescript(bytes_to_hex_str(redeem))["p2sh"]
+        utxo = n0.getaddressutxos({"addresses": [address], "assetName": "TOLLED"})[0]
+        coin = self.coin()
+        tx = CTransaction()
+        tx.nLockTime = locktime
+        tx.vin = [CTxIn(COutPoint(int(coin["txid"], 16), coin["vout"]), b"", 0xfffffffe),
+                  CTxIn(COutPoint(int(utxo["txid"], 16), utxo["outputIndex"]), b"", 0xfffffffe)]
+        tx.vout = [CTxOut(int(coin["amount"] * COIN) - COIN // 10 - sum(v for v, _ in outs), CScript(self.base()))]
+        tx.vout += [CTxOut(v, CScript(s)) for v, s in outs]
+        signed = from_hex(CTransaction(), n0.signrawtransaction(to_hex(tx))["hex"])
+        sighash = sighash_all(redeem, signed, 1)
+        sig = key.sign_ecdsa(sighash) + bytes([SIGHASH_ALL])
+        signed.vin[1].scriptSig = CScript([sig] + unlock + [redeem])
+        return to_hex(signed)
+
+    def test_htlc(self):
+        n0, n1, n2 = self.nodes
+        self.log.info("G4: a swap pays the toll once, when the asset is locked into the HTLC; claim and refund pay none")
+        amount, holder = self.terms()
+        recipient, refund = ECKey(), ECKey()
+        recipient.generate()
+        refund.generate()
+        height = n0.getblockcount()
+        for sisyphus in (False, True):
+            secret = os.urandom(32)
+            redeem = self.htlc(sisyphus, sha256(secret), recipient.get_pubkey().get_bytes(), refund.get_pubkey().get_bytes(), height + 1000)
+            address = n0.decodescript(bytes_to_hex_str(redeem))["p2sh"]
+            # locking it in: an ordinary transfer to a new script, the wallet adds the toll
+            txid = n0.transfer("TOLLED", 10, address)[0]
+            assert_equal(self.tolls_paid(txid, holder), calc_toll(10 * COIN, amount))
+            self.mine()
+            # the claim sends it on, split to two fresh scripts: no toll output, accepted
+            unlock = [secret, OP_1] if sisyphus else [secret]
+            outs = [self.transfer_out("TOLLED", 4 * COIN, self.base(n1.getnewaddress())), self.transfer_out("TOLLED", 6 * COIN, self.base(n1.getnewaddress()))]
+            claim = self.spend_htlc(redeem, recipient, unlock, outs)
+            assert_equal(n0.decoderawtransaction(claim)["vout"][-1]["scriptPubKey"]["asset"]["amount"], 6)
+            txid = self.send(claim)
+            assert_equal(self.tolls_paid(txid, holder), 0)
+
+        self.log.info("G4: the refund path out of an HTLC is free too; more out than the HTLC held pays")
+        secret = os.urandom(32)
+        redeem = self.htlc(False, sha256(secret), recipient.get_pubkey().get_bytes(), refund.get_pubkey().get_bytes(), height)
+        address = n0.decodescript(bytes_to_hex_str(redeem))["p2sh"]
+        n0.transfer("TOLLED", 10, address)
+        self.mine()
+        src = [o for o in self.outpoints("TOLLED") if o["amount"] >= 5 * COIN][0]
+        # with a wallet asset coin, all to one fresh script: only what didn't come out of the HTLC pays
+        need = calc_toll(src["amount"], amount)
+        for paid, reason in ((need - 1, "bad-txns-toll-insufficient"), (need, None)):
+            hextx = self.refund_with_extra(redeem, refund, height, src, paid, holder)
+            if reason:
+                self.refused(hextx, reason)
+            else:
+                txid = self.send(hextx)
+                assert_equal(self.tolls_paid(txid, holder), need)
+
+    def refund_with_extra(self, redeem, key, locktime, src, paid, holder):
+        """Refund of the HTLC plus a wallet asset coin, all to one fresh script"""
+        n0 = self.nodes[0]
+        address = n0.decodescript(bytes_to_hex_str(redeem))["p2sh"]
+        utxo = n0.getaddressutxos({"addresses": [address], "assetName": "TOLLED"})[0]
+        coin = self.coin()
+        tx = CTransaction()
+        tx.nLockTime = locktime
+        tx.vin = [CTxIn(COutPoint(int(coin["txid"], 16), coin["vout"]), b"", 0xfffffffe),
+                  CTxIn(COutPoint(int(utxo["txid"], 16), utxo["outputIndex"]), b"", 0xfffffffe),
+                  CTxIn(COutPoint(int(src["txid"], 16), src["vout"]), b"", 0xfffffffe)]
+        tx.vout = [CTxOut(int(coin["amount"] * COIN) - COIN // 10 - paid, CScript(self.base())),
+                   CTxOut(0, CScript(asset_script(self.base(), transfer_data("TOLLED", 10 * COIN + src["amount"])))), CTxOut(paid, CScript(holder))]
+        signed = from_hex(CTransaction(), n0.signrawtransaction(to_hex(tx))["hex"])
+        sighash = sighash_all(redeem, signed, 1)
+        signed.vin[1].scriptSig = CScript([key.sign_ecdsa(sighash) + bytes([SIGHASH_ALL]), bytes(32), redeem])
+        return to_hex(signed)
+
+    def test_assetauth(self):
+        n0, n1, n2 = self.nodes
+        self.log.info("G3: spends from a token-controlled address pay the tolls of what leaves it")
+        amount, holder = self.terms()
+        n0.transfer("TOLLED", 30, self.vault)
+        self.mine()
+        dest = n1.getnewaddress()
+        result = n0.spendassetauth(self.vault, {dest: {"transfer": {"TOLLED": 5}}})
+        need = calc_toll(5 * COIN, amount)
+        assert_equal(result["tolls"], Decimal(need) / COIN)
+        assert_equal(self.tolls_paid(result["txid"], holder), need)
+        self.mine()
+        assert_equal(n1.listassetbalancesbyaddress(dest)["TOLLED"], 5)
+
+        # createassetauthtx: the unsigned transaction has the toll output
+        created = n0.createassetauthtx(self.vault, {n1.getnewaddress(): {"transfer": {"TOLLED": 2}}})
+        need = calc_toll(2 * COIN, amount)
+        assert_equal(created["tolls"], Decimal(need) / COIN)
+        decoded = n0.decoderawtransaction(created["hex"])
+        assert_equal(sum(int(o["value"] * COIN) for o in decoded["vout"] if hex_str_to_bytes(o["scriptPubKey"]["hex"]) == holder), need)
+        signed = n0.signrawtransaction(created["hex"], created.get("prevtxs", []), None, "ALL", True)
+        assert signed["complete"], signed
+        self.send(signed["hex"])
+
+        # walletassetauthop moves only owner tokens and qualifiers (never tolled) and issues new units: nothing owed
+        n0.issue("TOLLAUTH", 100, "", "", 0, True, False, "", "", {"toll_amount": 1, "toll_address": self.holder})
+        self.mine()
+        n0.transfer("TOLLAUTH!", 1, self.vault)
+        self.mine()
+        txid = n0.walletassetauthop(self.vault, "reissue", {"asset_name": "TOLLAUTH", "qty": 5, "to_address": n1.getnewaddress()},
+                                    {"fee_from": "wallet"})
+        assert_equal(self.tolls_paid(txid, self.script(self.holder)), 0)
+        self.mine()
+        assert_equal(n0.getassetdata("TOLLAUTH")["amount"], 105)
+
     def test_old_node(self):
         n0, n1, n2 = self.nodes
         if self.old_binary:
@@ -564,6 +739,9 @@ class TollsTest(RavenTestFramework):
         self.test_updates()
         self.test_mempool()
         self.test_reorg_restart()
+        self.test_burn_mint()
+        self.test_htlc()
+        self.test_assetauth()
         self.test_old_node()
 
 
