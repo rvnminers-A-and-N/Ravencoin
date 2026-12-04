@@ -155,6 +155,8 @@ void ReceiveRequestDialog::update()
         html += "<b>"+tr("Label")+"</b>: " + GUIUtil::HtmlEscape(info.label) + "<br>";
     if(!info.message.isEmpty())
         html += "<b>"+tr("Message")+"</b>: " + GUIUtil::HtmlEscape(info.message) + "<br>";
+    if(info.nExpiry > 0 && info.nTime > 0)
+        html += "<b>"+tr("Expires")+"</b>: " + GUIUtil::HtmlEscape(GUIUtil::dateTimeStr(info.nTime + info.nExpiry)) + "<br>";
     if(model->isMultiwallet()) {
         html += "<b>"+tr("Wallet")+"</b>: " + GUIUtil::HtmlEscape(model->getWalletName()) + "<br>";
     }

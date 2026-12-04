@@ -187,6 +187,8 @@ public Q_SLOTS:
     void showAddressList();
     /** Name, type, seed ID, paths, key pool, encryption and file of this wallet */
     void showWalletInfo();
+    /** Payment requests of others to pay */
+    void showInvoices();
     /** Switch to the snapshots and rewards page, with the name of an asset filled in */
     void requestSnapshot(const QString& name);
 

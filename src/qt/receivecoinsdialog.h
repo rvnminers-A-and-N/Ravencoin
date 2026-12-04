@@ -24,6 +24,7 @@ namespace Ui {
 }
 
 QT_BEGIN_NAMESPACE
+class QComboBox;
 class QModelIndex;
 QT_END_NAMESPACE
 
@@ -56,6 +57,7 @@ protected:
     virtual void keyPressEvent(QKeyEvent *event);
 
 private:
+    QComboBox *expiryBox;
     Ui::ReceiveCoinsDialog *ui;
     WalletModel *model;
     QMenu *contextMenu;

@@ -518,6 +518,9 @@ void RavenGUI::createActions()
     walletInfoAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Wallet &information..."), this);
     walletInfoAction->setObjectName("walletInfoAction");
     walletInfoAction->setStatusTip(tr("Name, type, seed ID, key paths, encryption and file of this wallet"));
+    invoicesAction = new QAction(platformStyle->TextColorIcon(":/icons/send"), tr("&Invoices..."), this);
+    invoicesAction->setObjectName("invoicesAction");
+    invoicesAction->setStatusTip(tr("Payment requests of others to pay, with their status"));
     loadPsbtAction = new QAction(platformStyle->TextColorIcon(":/icons/open"), tr("Load PS&BT..."), this);
     loadPsbtAction->setObjectName("loadPsbtAction");
     loadPsbtAction->setStatusTip(tr("Check, sign, combine and send a partially signed transaction (PSBT)"));
@@ -566,6 +569,7 @@ void RavenGUI::createActions()
         connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
         connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
+        connect(invoicesAction, SIGNAL(triggered()), walletFrame, SLOT(showInvoices()));
         connect(assetUpgradeAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetUpgrade()));
         connect(signMessageAction, SIGNAL(triggered()), this, SLOT(gotoSignMessageTab()));
         connect(verifyMessageAction, SIGNAL(triggered()), this, SLOT(gotoVerifyMessageTab()));
@@ -600,6 +604,7 @@ void RavenGUI::createMenuBar()
         file->addAction(usedSendingAddressesAction);
         file->addAction(usedReceivingAddressesAction);
         file->addAction(addressListAction);
+        file->addAction(invoicesAction);
         file->addAction(assetDetailsAction);
         file->addAction(loadPsbtAction);
         file->addSeparator();
@@ -1126,6 +1131,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     loadPsbtAction->setEnabled(enabled);
     addressListAction->setEnabled(enabled);
     walletInfoAction->setEnabled(enabled);
+    invoicesAction->setEnabled(enabled);
     votingAction->setEnabled(enabled); // the page tells whether voting can be used
     restrictedAssetAction->setEnabled(false);
     /** RVN END */

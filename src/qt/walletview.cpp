@@ -9,6 +9,7 @@
 #include "corecall.h"
 #include "corepsbtbackend.h"
 #include "corewalletinfo.h"
+#include "invoicesdialog.h"
 
 #include "addressbookpage.h"
 #include "askpassphrasedialog.h"
@@ -388,7 +389,32 @@ void WalletView::gotoVerifyMessageTab(QString addr)
 
 bool WalletView::handlePaymentRequest(const SendCoinsRecipient& recipient)
 {
+    // Kept as an invoice, so that it can be paid later and its status followed
+    if (walletModel && !recipient.address.isEmpty() && !recipient.paymentRequest.IsInitialized()) {
+        CoreInvoiceBackend invoices(walletModel->getWallet());
+        InvoicesDialog store(platformStyle);
+        store.setBackend(&invoices);
+        store.addRequest(recipient);
+    }
     return sendCoinsPage->handlePaymentRequest(recipient);
+}
+
+void WalletView::showInvoices()
+{
+    InvoicesDialog* dialog = new InvoicesDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CoreInvoiceBackend* backend = new CoreInvoiceBackend(walletModel ? walletModel->getWallet() : nullptr);
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
+    WalletModel* model = walletModel;
+    dialog->setCoinFormatter([model](qint64 amount) { return FormatCoins(model, amount); });
+    dialog->setBackend(backend);
+    if (walletModel)
+        connect(walletModel, SIGNAL(balanceChanged(CAmount, CAmount, CAmount, CAmount, CAmount, CAmount)), dialog, SLOT(refresh()));
+    connect(dialog, &InvoicesDialog::payRequested, this, [this](const SendCoinsRecipient& request) {
+        gotoSendCoinsPage();
+        sendCoinsPage->pasteEntry(request);
+    });
+    dialog->show();
 }
 
 void WalletView::showOutOfSyncWarning(bool fShow)

@@ -11,6 +11,7 @@
 #include "qt/corepsbtbackend.h"
 #include "qt/corewalletinfo.h"
 #include "qt/guiutil.h"
+#include "qt/invoicesdialog.h"
 #include "qt/receivecoinsdialog.h"
 #include "qt/recentrequeststablemodel.h"
 #include "base58.h"
@@ -262,6 +263,7 @@ public:
     {
         list << Entry("RreceiveUsed", "Shop", false, 3, 12 * UNIT, {{"GOLD", 10 * UNIT}});
         list << Entry("RreceiveEmpty", "", false, 1, 0);
+        list << Entry("RreceiveNew", "Invoice 7", false, 0, 0);
         list << Entry("RchangeOne", "", true, 1, 3 * UNIT);
         list << Entry("RchangeSpent", "", true, 2, 0, {{"SILVER", UNIT / 2}});
         WalletAddressEntry watch = Entry("RwatchCold", "Cold storage", false, 1, 100 * UNIT);
@@ -377,6 +379,25 @@ public:
     }
 };
 
+class FakeInvoices : public InvoiceBackend
+{
+public:
+    QList<Invoice> list;
+    QList<Invoice> invoices() override { return list; }
+    bool save(Invoice& invoice, QString& error) override
+    {
+        invoice.id = list.size() + 1;
+        list.prepend(invoice);
+        return true;
+    }
+    bool remove(const Invoice& invoice) override
+    {
+        for (int i = 0; i < list.size(); i++)
+            if (list[i].id == invoice.id)
+                list.removeAt(i--);
+        return true;
+    }
+};
 
 
 
@@ -792,6 +813,7 @@ void WalletPlusTests::addressFilterTest()
     // Text: address, label or asset
     test.w.line("addressSearch")->setText("gold");
     QCOMPARE(test.shown(), QStringList("RreceiveUsed"));
+    test.w.line("addressSearch")->setText("invoice");
     QCOMPARE(test.shown(), QStringList("RreceiveNew"));
     test.w.line("addressSearch")->clear();
 
@@ -1027,9 +1049,188 @@ void WalletPlusTests::transactionDetailScreenshots()
     });
 }
 
+void WalletPlusTests::requestExpiryTest()
+{
+    // Status from what was asked, what came and the time
+    QCOMPARE(PaymentRequestStatus(10, 0, 1000, 0, 99999), QString("Waiting"));
+    QCOMPARE(PaymentRequestStatus(10, 4, 1000, 0, 99999), QString("Partly paid"));
+    QCOMPARE(PaymentRequestStatus(10, 10, 1000, 600, 99999), QString("Paid"));
+    QCOMPARE(PaymentRequestStatus(0, 1, 1000, 600, 1100), QString("Paid"));
+    QCOMPARE(PaymentRequestStatus(0, 0, 1000, 600, 1100), QString("Waiting"));
+    QCOMPARE(PaymentRequestStatus(10, 0, 1000, 600, 1601), QString("Expired"));
+    QCOMPARE(PaymentRequestStatus(10, 3, 1000, 600, 1601), QString("Expired, partly paid"));
 
+    // The URI carries time and expiry as Electrum writes them, and they are read back
+    SendCoinsRecipient request("RAddr", "Shop", 150000000, "Order 7");
+    request.nTime = 1796000000;
+    request.nExpiry = 3600;
+    const QString uri = GUIUtil::formatRavenURI(request);
+    QVERIFY2(uri.endsWith("?amount=1.50000000&label=Shop&message=Order%207&time=1796000000&exp=3600"), qPrintable(uri));
+    SendCoinsRecipient read;
+    QVERIFY(GUIUtil::parseRavenURI(uri, &read));
+    QCOMPARE(read.nTime, qint64(1796000000));
+    QCOMPARE(read.nExpiry, qint64(3600));
+    QVERIFY(read.isExpired(1796003601));
+    QVERIFY(!read.isExpired(1796003600));
+    QVERIFY(!GUIUtil::parseRavenURI(uri.left(uri.indexOf(':')) + ":RAddr?exp=soon", &read));
+    request.nExpiry = 0;
+    QVERIFY(!GUIUtil::formatRavenURI(request).contains("exp="));
 
+    // A request saved by the old version has no expiry; a new one keeps it
+    RecentRequestEntry old;
+    old.nVersion = 1;
+    old.id = 4;
+    old.date = QDateTime::fromTime_t(1796000000);
+    old.recipient = SendCoinsRecipient("RAddr", "Old", 1, "");
+    old.nExpiry = 999;  // not written by version 1
+    CDataStream oldStream(SER_DISK, CLIENT_VERSION);
+    oldStream << old;
+    RecentRequestEntry readOld;
+    oldStream >> readOld;
+    QCOMPARE(readOld.nVersion, 1);
+    QCOMPARE(readOld.nExpiry, qint64(0));
+    QCOMPARE(readOld.recipient.label, QString("Old"));
+    RecentRequestEntry current;
+    current.id = 5;
+    current.date = QDateTime::fromTime_t(1796000000);
+    current.recipient = SendCoinsRecipient("RAddr", "New", 1, "");
+    current.nExpiry = 86400;
+    CDataStream newStream(SER_DISK, CLIENT_VERSION);
+    newStream << current;
+    RecentRequestEntry readNew;
+    newStream >> readNew;
+    QCOMPARE(readNew.nVersion, 2);
+    QCOMPARE(readNew.nExpiry, qint64(86400));
+    QCOMPARE(readNew.recipient.nTime, qint64(1796000000));
+    QCOMPARE(readNew.recipient.nExpiry, qint64(86400));
 
+    // The Receive page has the choice, and its keys don't clash
+    ReceiveCoinsDialog receive(style());
+    receive.resize(900, 600);
+    receive.show();
+    QComboBox* expiry = receive.findChild<QComboBox*>("reqExpiry");
+    QVERIFY(expiry && expiry->isVisible());
+    QCOMPARE(expiry->count(), 5);
+    QCOMPARE(expiry->itemData(3).toLongLong(), qint64(86400));
+    QCOMPARE(shortcutProblem(&receive), QString());
+}
+
+void WalletPlusTests::invoiceRecordTest()
+{
+    Invoice invoice;
+    invoice.id = 12;
+    invoice.saved = 1796000100;
+    invoice.request = SendCoinsRecipient("RAddr", "Shop", 2 * UNIT, "Order 7");
+    invoice.request.nTime = 1796000000;
+    invoice.request.nExpiry = 600;
+    const std::string record = CoreInvoiceBackend::toRecord(invoice);
+    Invoice read;
+    QVERIFY(CoreInvoiceBackend::fromRecord(record, read));
+    QCOMPARE(read.id, qint64(12));
+    QCOMPARE(read.saved, qint64(1796000100));
+    QCOMPARE(read.request.address, QString("RAddr"));
+    QCOMPARE(read.request.amount, 2 * UNIT);
+    QCOMPARE(read.request.message, QString("Order 7"));
+    QCOMPARE(read.request.nExpiry, qint64(600));
+    QVERIFY(!CoreInvoiceBackend::fromRecord("12\nx", read));
+
+    QCOMPARE(invoice.status(1796000200), QString("Unpaid"));
+    QCOMPARE(invoice.status(1796000601), QString("Expired"));
+    invoice.paid = UNIT;
+    QCOMPARE(invoice.status(1796000200), QString("Partly paid"));
+    QCOMPARE(invoice.status(1796000601), QString("Expired, partly paid"));
+    invoice.paid = 2 * UNIT;
+    QCOMPARE(invoice.status(1796000601), QString("Paid"));
+}
+
+void WalletPlusTests::invoicesDialogTest()
+{
+    FakeInvoices backend;
+    InvoicesDialog dialog(style());
+    qint64 clock = 1796000100;
+    dialog.setClock([&clock]() { return clock; });
+    dialog.setBackend(&backend);
+    QCOMPARE(dialog.table()->rowCount(), 0);
+    QVERIFY(!dialog.findChild<QPushButton*>("buttonPayInvoice")->isEnabled());
+
+    // From a URI on the clipboard
+    SendCoinsRecipient request("RAddr", "Shop", 2 * UNIT, "Order 7");
+    request.nTime = 1796000000;
+    request.nExpiry = 600;
+    QApplication::clipboard()->setText(GUIUtil::formatRavenURI(request));
+    answerInput(GUIUtil::formatRavenURI(request));
+    dialog.findChild<QPushButton*>("buttonAddInvoice")->click();
+    QCOMPARE(dialog.table()->rowCount(), 1);
+    QCOMPARE(dialog.findChild<QLabel*>("invoiceResult")->text(), QString("Saved."));
+    QCOMPARE(dialog.table()->item(0, 1)->text(), QString("RAddr"));
+    QCOMPARE(dialog.table()->item(0, 2)->text(), QString("Shop - Order 7"));
+    QCOMPARE(dialog.table()->item(0, 5)->text(), QString("Unpaid"));
+    // The same request again is not added
+    QVERIFY(!dialog.addRequest(request));
+    answerInput("not a uri");
+    dialog.findChild<QPushButton*>("buttonAddInvoice")->click();
+    QCOMPARE(dialog.findChild<QLabel*>("invoiceResult")->text(), QString("This is not a payment URI of this chain."));
+
+    // Pay: the Send page gets the request
+    SendCoinsRecipient paid;
+    QObject::connect(&dialog, &InvoicesDialog::payRequested, [&paid](const SendCoinsRecipient& r) { paid = r; });
+    dialog.table()->selectRow(0);
+    dialog.findChild<QPushButton*>("buttonPayInvoice")->click();
+    QCOMPARE(paid.address, QString("RAddr"));
+    QCOMPARE(paid.amount, 2 * UNIT);
+
+    // Expired: asked first; refused, nothing happens
+    clock = 1796000700;
+    dialog.refresh();
+    QCOMPARE(dialog.table()->item(0, 5)->text(), QString("Expired"));
+    paid = SendCoinsRecipient();
+    QString question;
+    answerBox(QMessageBox::Cancel, &question);
+    dialog.findChild<QPushButton*>("buttonPayInvoice")->click();
+    QVERIFY2(question.contains("expired") && question.contains("Pay it anyway?"), qPrintable(question));
+    QVERIFY(paid.address.isEmpty());
+    answerBox(QMessageBox::Yes);
+    dialog.findChild<QPushButton*>("buttonPayInvoice")->click();
+    QCOMPARE(paid.address, QString("RAddr"));
+
+    // Partly paid shows what came
+    backend.list[0].paid = UNIT;
+    dialog.refresh();
+    QVERIFY(dialog.table()->item(0, 5)->text().startsWith("Expired, partly paid ("));
+
+    checkLooks([&backend, &clock]() {
+        InvoicesDialog* other = new InvoicesDialog(style());
+        other->setClock([&clock]() { return clock; });
+        other->setBackend(&backend);
+        other->table()->selectRow(0);
+        return other;
+    });
+
+    dialog.findChild<QPushButton*>("buttonRemoveInvoice")->click();
+    QCOMPARE(dialog.table()->rowCount(), 0);
+}
+
+void WalletPlusTests::invoicesScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("invoices", [](const QString& prefix) {
+        FakeInvoices backend;
+        InvoicesDialog dialog(style());
+        dialog.setClock([]() { return (qint64)1796000700; });
+        dialog.setBackend(&backend);
+        SendCoinsRecipient a("RshopAddress", "Shop", 2 * UNIT, "Order 7");
+        a.nTime = 1796000000;
+        a.nExpiry = 600;
+        dialog.addRequest(a);
+        SendCoinsRecipient b("RfriendAddress", "Dinner", UNIT / 2, "");
+        dialog.addRequest(b);
+        backend.list[0].paid = UNIT / 2;
+        dialog.refresh();
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
 
 
 

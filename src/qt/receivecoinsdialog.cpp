@@ -48,6 +48,31 @@ ReceiveCoinsDialog::ReceiveCoinsDialog(const PlatformStyle *_platformStyle, QWid
         ui->removeRequestButton->setIcon(_platformStyle->SingleColorIcon(":/icons/remove"));
     }
 
+    // How long the request is valid: shown in the list and written into the URI (BIP21 "time" and "exp", as Electrum does)
+    expiryBox = new QComboBox(this);
+    expiryBox->setObjectName("reqExpiry");
+    expiryBox->addItem(tr("Never"), 0);
+    expiryBox->addItem(tr("10 minutes"), 600);
+    expiryBox->addItem(tr("1 hour"), 3600);
+    expiryBox->addItem(tr("1 day"), 86400);
+    expiryBox->addItem(tr("1 week"), 7 * 86400);
+    expiryBox->setToolTip(tr("After this time the request shows as expired, and a wallet that opens its URI warns before paying."));
+    QLabel *expiryLabel = new QLabel(tr("E&xpires:"), this);
+    expiryLabel->setObjectName("reqExpiryLabel");
+    expiryLabel->setBuddy(expiryBox);
+    expiryLabel->setAlignment(Qt::AlignRight | Qt::AlignTrailing | Qt::AlignVCenter);
+    {
+        // A row above the buttons
+        int row = -1, column = 0, rowSpan = 0, columnSpan = 0;
+        ui->gridLayout->getItemPosition(ui->gridLayout->indexOf(ui->label_7), &row, &column, &rowSpan, &columnSpan);
+        ui->gridLayout->removeItem(ui->horizontalLayout);
+        ui->gridLayout->removeWidget(ui->label_7);
+        ui->gridLayout->addWidget(expiryLabel, row, 0);
+        ui->gridLayout->addWidget(expiryBox, row, 2, Qt::AlignLeft);
+        ui->gridLayout->addWidget(ui->label_7, row + 1, 0);
+        ui->gridLayout->addLayout(ui->horizontalLayout, row + 1, 2);
+    }
+
     // context menu actions
     QAction *copyURIAction = new QAction(tr("Copy URI"), this);
     QAction *copyLabelAction = new QAction(tr("Copy label"), this);
@@ -116,6 +141,7 @@ void ReceiveCoinsDialog::clear()
     ui->reqLabel->setText("");
     ui->reqMessage->setText("");
     ui->reuseAddress->setChecked(false);
+    expiryBox->setCurrentIndex(0);
     updateDisplayUnit();
 }
 
@@ -219,6 +245,7 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
     SendCoinsRecipient info(address, label,
         ui->reqAmount->value(), ui->reqMessage->text());
     info.nTime = QDateTime::currentDateTime().toTime_t();
+    info.nExpiry = expiryBox->currentData().toLongLong();
     ReceiveRequestDialog *dialog = new ReceiveRequestDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setModel(model);

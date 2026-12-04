@@ -289,6 +289,15 @@ bool parseRavenURI(const QUrl &uri, SendCoinsRecipient *out)
             rv.label = i->second;
             fShouldReturnFalse = false;
         }
+        if (i->first == "time" || i->first == "exp")
+        {
+            bool fOk = false;
+            const qint64 value = i->second.toLongLong(&fOk);
+            if (!fOk || value < 0)
+                return false;
+            (i->first == "time" ? rv.nTime : rv.nExpiry) = value;
+            continue;
+        }
         if (i->first == "message")
         {
             rv.message = i->second;
@@ -352,6 +361,12 @@ QString formatRavenURI(const SendCoinsRecipient &info)
     {
         QString msg(QUrl::toPercentEncoding(info.message));
         ret += QString("%1message=%2").arg(paramCount == 0 ? "?" : "&").arg(msg);
+        paramCount++;
+    }
+
+    if (info.nExpiry > 0 && info.nTime > 0)
+    {
+        ret += QString("%1time=%2&exp=%3").arg(paramCount == 0 ? "?" : "&").arg(info.nTime).arg(info.nExpiry);
         paramCount++;
     }
 

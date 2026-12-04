@@ -671,6 +671,9 @@ void SendCoinsDialog::pasteEntry(const SendCoinsRecipient &rv)
     if(!fNewRecipientAllowed)
         return;
 
+    if (rv.isExpired(QDateTime::currentDateTime().toTime_t()))
+        Q_EMIT message(tr("Payment request expired"), tr("This payment request expired on %1. The payee may not accept a payment any more.").arg(GUIUtil::dateTimeStr(rv.nTime + rv.nExpiry)), CClientUIInterface::MSG_WARNING);
+
     SendCoinsEntry *entry = 0;
     // Replace the first entry if it is still unused
     if(ui->entries->count() == 1)

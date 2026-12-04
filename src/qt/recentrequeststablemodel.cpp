@@ -26,7 +26,7 @@ RecentRequestsTableModel::RecentRequestsTableModel(CWallet *wallet, WalletModel 
         addNewRequest(request);
 
     /* These columns must match the indices in the ColumnIndex enumeration */
-    columns << tr("Date") << tr("Label") << tr("Message") << getAmountTitle() << getReceivedTitle();
+    columns << tr("Date") << tr("Label") << tr("Message") << getAmountTitle() << getReceivedTitle() << tr("Status");
 
     connect(walletModel->getOptionsModel(), SIGNAL(displayUnitChanged(int)), this, SLOT(updateDisplayUnit()));
     connect(walletModel, SIGNAL(balanceChanged(CAmount,CAmount,CAmount,CAmount,CAmount,CAmount)), this, SLOT(updateReceived()));
@@ -92,7 +92,16 @@ QVariant RecentRequestsTableModel::data(const QModelIndex &index, int role) cons
         case Received:
             return RavenUnits::format(walletModel->getOptionsModel()->getDisplayUnit(), received.value(rec->recipient.address), false,
                                       role == Qt::EditRole ? RavenUnits::separatorNever : RavenUnits::separatorStandard);
+        case Status:
+            return PaymentRequestStatus(rec->recipient.amount, received.value(rec->recipient.address), rec->date.toTime_t(), rec->nExpiry, QDateTime::currentDateTime().toTime_t());
         }
+    }
+    else if (role == Qt::ToolTipRole && index.column() == Status)
+    {
+        const RecentRequestEntry *rec = &list[index.row()];
+        if (rec->nExpiry <= 0)
+            return tr("This request doesn't expire.");
+        return tr("Expires %1").arg(GUIUtil::dateTimeStr(rec->date.toTime_t() + rec->nExpiry));
     }
     else if (role == Qt::ToolTipRole && index.column() == Received)
     {
@@ -148,7 +157,7 @@ void RecentRequestsTableModel::updateReceived()
     if (!walletModel->getReceivedByAddresses(map) || map == received)
         return;
     received = map;
-    Q_EMIT dataChanged(index(0, Received, QModelIndex()), index(list.size() - 1, Received, QModelIndex()));
+    Q_EMIT dataChanged(index(0, Received, QModelIndex()), index(list.size() - 1, Status, QModelIndex()));
 }
 
 /** Gets title for amount column including current display unit if optionsModel reference available. */
@@ -193,12 +202,24 @@ Qt::ItemFlags RecentRequestsTableModel::flags(const QModelIndex &index) const
 }
 
 // called when adding a request from the GUI
+QString PaymentRequestStatus(qint64 amount, qint64 received, qint64 created, qint64 expiry, qint64 now)
+{
+    if (received > 0 && received >= amount)
+        return QObject::tr("Paid");
+    if (expiry > 0 && now > created + expiry)
+        return received > 0 ? QObject::tr("Expired, partly paid") : QObject::tr("Expired");
+    if (received > 0)
+        return QObject::tr("Partly paid");
+    return QObject::tr("Waiting");
+}
+
 void RecentRequestsTableModel::addNewRequest(const SendCoinsRecipient &recipient)
 {
     RecentRequestEntry newEntry;
     newEntry.id = ++nReceiveRequestsMaxId;
-    newEntry.date = QDateTime::currentDateTime();
+    newEntry.date = recipient.nTime > 0 ? QDateTime::fromTime_t(recipient.nTime) : QDateTime::currentDateTime();
     newEntry.recipient = recipient;
+    newEntry.nExpiry = recipient.nExpiry;
 
     CDataStream ss(SER_DISK, CLIENT_VERSION);
     ss << newEntry;

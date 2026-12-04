@@ -297,6 +297,13 @@ void WalletFrame::showWalletInfo()
     if (walletView)
         walletView->showWalletInfo();
 }
+
+void WalletFrame::showInvoices()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showInvoices();
+}
 void WalletFrame::showAssetDetails()
 {
     WalletView* walletView = currentWalletView();

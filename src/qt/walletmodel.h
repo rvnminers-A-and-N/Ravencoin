@@ -65,6 +65,13 @@ public:
 
     bool fSubtractFeeFromAmount; // memory only
 
+    // Payment request time and expiry (BIP21 "time" and "exp", as Electrum writes them), memory only
+    qint64 nTime = 0;       //!< when the request was made, seconds since 1970; 0 if not known
+    qint64 nExpiry = 0;     //!< seconds after nTime; 0 for never
+
+    /** Expired at this time (seconds since 1970) */
+    bool isExpired(qint64 now) const { return nExpiry > 0 && nTime > 0 && now > nTime + nExpiry; }
+
     static const int CURRENT_VERSION = 1;
     int nVersion;
 

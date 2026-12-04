@@ -20,11 +20,12 @@ class RecentRequestEntry
 public:
     RecentRequestEntry() : nVersion(RecentRequestEntry::CURRENT_VERSION), id(0) { }
 
-    static const int CURRENT_VERSION = 1;
+    static const int CURRENT_VERSION = 2;
     int nVersion;
     int64_t id;
     QDateTime date;
     SendCoinsRecipient recipient;
+    int64_t nExpiry = 0;    //!< version 2: seconds after the date; 0 for never
 
     ADD_SERIALIZE_METHODS;
 
@@ -36,11 +37,19 @@ public:
         READWRITE(id);
         READWRITE(nDate);
         READWRITE(recipient);
+        if (this->nVersion >= 2)
+            READWRITE(nExpiry);
 
-        if (ser_action.ForRead())
+        if (ser_action.ForRead()) {
             date = QDateTime::fromTime_t(nDate);
+            recipient.nTime = nDate;
+            recipient.nExpiry = nExpiry;
+        }
     }
 };
+
+/** Paid, partly paid, waiting or expired, from what was asked, what came and the time */
+QString PaymentRequestStatus(qint64 amount, qint64 received, qint64 created, qint64 expiry, qint64 now);
 
 class RecentRequestEntryLessThan
 {
@@ -71,6 +80,7 @@ public:
         Message = 2,
         Amount = 3,
         Received = 4,
+        Status = 5,
         NUMBER_OF_COLUMNS
     };
 

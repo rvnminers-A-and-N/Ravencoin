@@ -34,6 +34,11 @@ private Q_SLOTS:
     // Transaction detail
     void transactionDetailTest();
     void transactionDetailScreenshots();
+    // Payment requests and invoices
+    void requestExpiryTest();
+    void invoiceRecordTest();
+    void invoicesDialogTest();
+    void invoicesScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H
