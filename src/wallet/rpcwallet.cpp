@@ -28,6 +28,7 @@
 #include "wallet/coincontrol.h"
 #include "wallet/rpcpq.h"
 #include "wallet/feebumper.h"
+#include "wallet/psbtwallet.h"
 #include "wallet/wallet.h"
 #include "wallet/walletdb.h"
 
@@ -3958,4 +3959,5 @@ void RegisterWalletRPCCommands(CRPCTable &t)
     for (unsigned int vcidx = 0; vcidx < ARRAYLEN(commands); vcidx++)
         t.appendCommand(commands[vcidx].name, &commands[vcidx]);
     RegisterPQWalletRPCCommands(t);
+    RegisterPSBTWalletRPCCommands(t);
 }
