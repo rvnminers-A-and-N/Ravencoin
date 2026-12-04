@@ -49,7 +49,11 @@ public:
         /** IPFS Decoration Role */
             AssetIPFSHashDecorationRole = 105,
         /** Time of the oldest output of the asset that the wallet still holds */
-            AssetDateRole = 106
+            AssetDateRole = 106,
+        /** Mined units that have not matured yet */
+            ImmatureRole = 107,
+        /** The amount, followed by the units that have not matured yet, if any */
+            FormattedAmountWithImmatureRole = 108
     };
 
     int rowCount(const QModelIndex &parent) const;
@@ -58,6 +62,8 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role) const;
     QModelIndex index(int row, int column, const QModelIndex & parent = QModelIndex()) const;
     QString formatTooltip(const AssetRecord *rec) const;
+    /** "5 + 2 immature", or the amount alone */
+    static QString formatWithImmature(const AssetRecord *rec);
     QString formatAssetData(const AssetRecord *wtx) const;
     QString formatAssetName(const AssetRecord *wtx) const;
     QString formatAssetQuantity(const AssetRecord *wtx) const;

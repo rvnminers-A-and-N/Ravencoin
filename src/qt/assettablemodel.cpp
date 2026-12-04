@@ -21,6 +21,35 @@
 #include <QDebug>
 #include <QStringList>
 
+#ifdef ENABLE_WALLET
+/** Units of assets that blocks of this wallet claimed (mineable assets) and that have not matured yet,
+ *  with the blocks until the first of them matures. They are not in GetAllMyAssetBalances. */
+static std::map<std::string, std::pair<CAmount, int>> ImmatureAssetBalances(CWallet* pwallet)
+{
+    AssertLockHeld(cs_main);
+    AssertLockHeld(pwallet->cs_wallet);
+    std::map<std::string, std::pair<CAmount, int>> result;
+    for (const auto& entry : pwallet->mapWallet) {
+        const CWalletTx& wtx = entry.second;
+        if (!wtx.IsCoinBase())
+            continue;
+        const int nToMaturity = wtx.GetBlocksToMaturity();
+        if (nToMaturity <= 0 || !wtx.IsInMainChain())
+            continue;
+        for (const CTxOut& txout : wtx.tx->vout) {
+            std::string strName;
+            CAmount nAmount;
+            if (!(pwallet->IsMine(txout) & ISMINE_SPENDABLE) || !GetAssetInfoFromScript(txout.scriptPubKey, strName, nAmount))
+                continue;
+            auto& balance = result[strName];
+            balance.first += nAmount;
+            balance.second = balance.second == 0 ? nToMaturity : std::min(balance.second, nToMaturity);
+        }
+    }
+    return result;
+}
+#endif
+
 
 
 class AssetTablePriv {
@@ -100,6 +129,23 @@ public:
                     }
                     refreshedBalances.append(AssetRecord(bal->first, bal->second, units, fIsAdministrator, EncodeAssetData(ipfsHash), assetTime));
                 }
+                // Mined units that are not spendable yet: next to the balance, or alone while none matured
+                for (const auto& immature : ImmatureAssetBalances(pwallet)) {
+                    AssetRecord* record = nullptr;
+                    for (AssetRecord& existing : refreshedBalances) {
+                        if (existing.name == immature.first)
+                            record = &existing;
+                    }
+                    if (!record) {
+                        CNewAsset assetData;
+                        if (!currentActiveAssetCache->GetAssetMetaDataIfExists(immature.first, assetData))
+                            continue;
+                        refreshedBalances.append(AssetRecord(immature.first, 0, assetData.units, false, EncodeAssetData(assetData.strIPFSHash), 0));
+                        record = &refreshedBalances.last();
+                    }
+                    record->immature = immature.second.first;
+                    record->nMaturesIn = immature.second.second;
+                }
                 cachedBalances = refreshedBalances;
             }
         }
@@ -174,6 +220,10 @@ QVariant AssetTableModel::data(const QModelIndex &index, int role) const
             return QString::fromStdString(rec->name);
         case FormattedAmountRole:
             return QString::fromStdString(rec->formattedQuantity());
+        case ImmatureRole:
+            return (qlonglong) rec->immature;
+        case FormattedAmountWithImmatureRole:
+            return formatWithImmature(rec);
         case AdministratorRole:
             return rec->fIsAdministrator;
         case AssetIPFSHashRole:
@@ -218,7 +268,7 @@ QVariant AssetTableModel::data(const QModelIndex &index, int role) const
             if (index.column() == Name)
                 return QString::fromStdString(rec->name);
             else if (index.column() == Quantity)
-                return QString::fromStdString(rec->formattedQuantity());
+                return formatWithImmature(rec);
         }
         case Qt::ToolTipRole:
             return formatTooltip(rec);
@@ -272,7 +322,18 @@ QModelIndex AssetTableModel::index(int row, int column, const QModelIndex &paren
 QString AssetTableModel::formatTooltip(const AssetRecord *rec) const
 {
     QString tooltip = formatAssetName(rec) + QString("\n") + formatAssetQuantity(rec) + QString("\n") + formatAssetData(rec);
+    if (rec->immature > 0)
+        tooltip += QString("\n") + tr("%1 more mined, not spendable yet; the first matures in %n block(s).", "", rec->nMaturesIn)
+                                        .arg(QString::fromStdString(rec->formattedImmature()));
     return tooltip;
+}
+
+QString AssetTableModel::formatWithImmature(const AssetRecord *rec)
+{
+    const QString amount = QString::fromStdString(rec->formattedQuantity());
+    if (rec->immature <= 0)
+        return amount;
+    return tr("%1 + %2 immature").arg(amount, QString::fromStdString(rec->formattedImmature()));
 }
 
 QString AssetTableModel::formatAssetName(const AssetRecord *wtx) const

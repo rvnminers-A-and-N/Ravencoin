@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include "assets/mineable.h"
 #include "transactionrecord.h"
 
 #include "transactionview.h"
@@ -243,7 +244,9 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
                 sub.credit = data.nAmount;
                 sub.involvesWatchAddress = mine & ISMINE_WATCH_ONLY;
 
-                if (data.type == TX_NEW_ASSET)
+                if (wtx.IsCoinBase())
+                    sub.type = TransactionRecord::MinedAsset;
+                else if (data.type == TX_NEW_ASSET)
                     sub.type = TransactionRecord::Issue;
                 else if (data.type == TX_REISSUE_ASSET)
                     sub.type = TransactionRecord::Reissue;
@@ -310,6 +313,22 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
                 parts.append(sub);
             }
         }
+    }
+
+    // A mineable asset's registration: what it burned, named after the asset; the payload line has no amount
+    CMineableAsset registration;
+    if (MineableRegistrationFromTx(*wtx.tx, registration)) {
+        QList<TransactionRecord> kept;
+        for (TransactionRecord& record : parts) {
+            if (record.isAsset()) {
+                kept.append(record);
+            } else if (record.credit + record.debit != 0) {
+                record.type = MineableRegistration;
+                record.address = registration.strName;
+                kept.append(record);
+            }
+        }
+        parts = kept;
     }
     /** RVN END */
 
@@ -551,7 +570,7 @@ void TransactionRecord::updateStatus(const CWalletTx &wtx)
         }
     }
     // For generated transactions, determine maturity
-    else if(type == TransactionRecord::Generated)
+    else if(type == TransactionRecord::Generated || type == TransactionRecord::MinedAsset)
     {
         if (wtx.GetBlocksToMaturity() > 0)
         {

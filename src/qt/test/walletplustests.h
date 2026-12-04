@@ -89,6 +89,8 @@ private Q_SLOTS:
     void uniqueBatchScreenshots();
     // Options: the asset index
     void assetIndexOptionTest();
+
+    void immatureAssetTest();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

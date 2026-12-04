@@ -449,6 +449,8 @@ void TransactionView::showAssets()
         typeWidget->addItem(tr("Asset Received"), TransactionFilterProxy::TYPE(TransactionRecord::TransferFrom));
         typeWidget->addItem(tr("Asset Sent"), TransactionFilterProxy::TYPE(TransactionRecord::TransferTo));
         typeWidget->addItem(tr("Fee for assets"), TransactionFilterProxy::TYPE(TransactionRecord::AssetFee));
+        typeWidget->addItem(tr("Mined asset"), TransactionFilterProxy::TYPE(TransactionRecord::MinedAsset));
+        typeWidget->addItem(tr("Mineable asset registered"), TransactionFilterProxy::TYPE(TransactionRecord::MineableRegistration));
 
         assetNameWidget->show();
 

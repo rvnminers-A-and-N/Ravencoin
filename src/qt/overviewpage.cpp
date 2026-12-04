@@ -252,7 +252,7 @@ public:
 
         /** Get the name and formatted amount from the data */
         QString name = index.data(AssetTableModel::AssetNameRole).toString();
-        QString amountText = index.data(AssetTableModel::FormattedAmountRole).toString();
+        QString amountText = index.data(AssetTableModel::FormattedAmountWithImmatureRole).toString();
 
         // Setup the pens
         QColor textColor = admin ? COLOR_ADMIN_CARD_TEXT : COLOR_WHITE;

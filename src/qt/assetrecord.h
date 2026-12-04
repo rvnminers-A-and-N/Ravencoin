@@ -18,18 +18,27 @@ class AssetRecord
 public:
 
     AssetRecord():
-            name(""), quantity(0), units(0), fIsAdministrator(false), ipfshash(""), nTime(0)
+            name(""), quantity(0), units(0), fIsAdministrator(false), ipfshash(""), nTime(0), immature(0), nMaturesIn(0)
     {
     }
 
     AssetRecord(const std::string _name, const CAmount& _quantity, const int _units, const bool _fIsAdministrator, const std::string _ipfshash, const int64_t _nTime):
-            name(_name), quantity(_quantity), units(_units), fIsAdministrator(_fIsAdministrator), ipfshash(_ipfshash), nTime(_nTime)
+            name(_name), quantity(_quantity), units(_units), fIsAdministrator(_fIsAdministrator), ipfshash(_ipfshash), nTime(_nTime), immature(0), nMaturesIn(0)
     {
     }
 
     std::string formattedQuantity() const {
-        bool sign = quantity < 0;
-        int64_t n_abs = (sign ? -quantity : quantity);
+        return formatted(quantity);
+    }
+
+    /** Mined units that are not spendable yet */
+    std::string formattedImmature() const {
+        return formatted(immature);
+    }
+
+    std::string formatted(const CAmount& amount) const {
+        bool sign = amount < 0;
+        int64_t n_abs = (sign ? -amount : amount);
         int64_t quotient = n_abs / COIN;
         int64_t remainder = n_abs % COIN;
         remainder = remainder / pow(10, 8 - units);
@@ -51,6 +60,9 @@ public:
     std::string ipfshash;
     int64_t nTime;
     /**@}*/
+    CAmount immature;   //!< units that blocks of this wallet claimed and that have not matured yet (mineable assets)
+    int nMaturesIn;     //!< blocks until the first of them matures
+
 
 };
 

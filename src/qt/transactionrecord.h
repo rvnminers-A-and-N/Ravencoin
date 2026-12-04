@@ -85,7 +85,9 @@ public:
         TransferFrom,
         Swap,
         SwapExecute,
-        AssetFee        //!< the coins that an asset transaction cost, when none were sent to anyone else
+        AssetFee,       //!< the coins that an asset transaction cost, when none were sent to anyone else
+        MinedAsset,     //!< units of a mineable asset that a block of this wallet claimed (matures like mined coins)
+        MineableRegistration //!< the coins burned to register a mineable asset
     };
 
     /** Number of confirmation recommended for accepting a transaction */

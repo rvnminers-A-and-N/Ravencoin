@@ -394,6 +394,10 @@ QString TransactionTableModel::formatTxType(const TransactionRecord *wtx) const
         return tr("Assets Sent");
     case TransactionRecord::AssetFee:
         return tr("Fee for assets");
+    case TransactionRecord::MinedAsset:
+        return tr("Mined asset");
+    case TransactionRecord::MineableRegistration:
+        return tr("Mineable asset registered");
     case TransactionRecord::Swap:
         return tr("Atomic Swap");
     case TransactionRecord::SwapExecute:
@@ -408,6 +412,7 @@ QVariant TransactionTableModel::txAddressDecoration(const TransactionRecord *wtx
     switch(wtx->type)
     {
     case TransactionRecord::Generated:
+    case TransactionRecord::MinedAsset:
         return QIcon(":/icons/tx_mined");
     case TransactionRecord::RecvWithAddress:
     case TransactionRecord::RecvFromOther:
@@ -443,12 +448,14 @@ QString TransactionTableModel::formatTxToAddress(const TransactionRecord *wtx, b
     case TransactionRecord::Reissue:
     case TransactionRecord::TransferTo:
     case TransactionRecord::TransferFrom:
+    case TransactionRecord::MineableRegistration:
         return QString::fromStdString(wtx->address) + watchAddress;
     case TransactionRecord::RecvFromOther:
         return QString::fromStdString(wtx->address) + watchAddress;
     case TransactionRecord::RecvWithAddress:
     case TransactionRecord::SendToAddress:
     case TransactionRecord::Generated:
+    case TransactionRecord::MinedAsset:
         return lookupAddress(wtx->address, tooltip) + watchAddress;
     case TransactionRecord::SendToOther:
         return QString::fromStdString(wtx->address) + watchAddress;
@@ -477,6 +484,7 @@ QVariant TransactionTableModel::addressColor(const TransactionRecord *wtx) const
     case TransactionRecord::RecvWithAddress:
     case TransactionRecord::SendToAddress:
     case TransactionRecord::Generated:
+    case TransactionRecord::MinedAsset:
         {
         QString label = walletModel->getAddressTableModel()->labelForAddress(QString::fromStdString(wtx->address));
         if(label.isEmpty())
@@ -499,6 +507,7 @@ QString TransactionTableModel::formatTxAmount(const TransactionRecord *wtx, bool
         case TransactionRecord::Reissue:
         case TransactionRecord::TransferTo:
         case TransactionRecord::TransferFrom:
+        case TransactionRecord::MinedAsset:
             {
             str = QString::fromStdString(ValueFromAmountString(wtx->credit, wtx->units));
             } break;

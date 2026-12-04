@@ -41,6 +41,8 @@
 #include "qt/transactiondetail.h"
 #include "qt/uniquebatchdialog.h"
 #include "qt/watchonlydialog.h"
+#include "qt/assettablemodel.h"
+#include "qt/assetrecord.h"
 
 #include <univalue.h>
 
@@ -2834,4 +2836,16 @@ void WalletPlusTests::uniqueBatchScreenshots()
         dialog.show();
         shot(&dialog, prefix + "1");
     });
+}
+
+void WalletPlusTests::immatureAssetTest()
+{
+    AssetRecord record("&GOLD", 5 * COIN, 2, false, "", 0);
+    QCOMPARE(AssetTableModel::formatWithImmature(&record), QString("5"));
+    record.immature = 250000000;
+    record.nMaturesIn = 12;
+    QCOMPARE(QString::fromStdString(record.formattedImmature()), QString("2.50"));
+    QCOMPARE(AssetTableModel::formatWithImmature(&record), QString("5 + 2.50 immature"));
+    record.quantity = 0;
+    QCOMPARE(AssetTableModel::formatWithImmature(&record), QString("0 + 2.50 immature"));
 }
