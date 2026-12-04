@@ -110,6 +110,8 @@ BASE_SCRIPTS= [
     'feature_assets_v2_metadata.py',
     'rpc_getassetsetinfo.py',
     'feature_restricted_assets.py',
+    'feature_restricted_qualifier_memory.py',
+    'rpc_addressindex_assets_mempool.py',
     'feature_raw_restricted_assets.py',
     'wallet_bip44.py',    
     'wallet_bip44_multilanguage.py',
