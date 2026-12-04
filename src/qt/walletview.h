@@ -187,6 +187,8 @@ public Q_SLOTS:
     void showAddressList();
     /** Name, type, seed ID, paths, key pool, encryption and file of this wallet */
     void showWalletInfo();
+    /** Issue several unique assets in one transaction (issueunique) */
+    void showUniqueBatch();
     /** Merge small coins (consolidateutxos), with a preview */
     void showConsolidate();
     /** Encrypt or decrypt a message (ECIES, Electrum compatible) */

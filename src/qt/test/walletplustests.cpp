@@ -21,6 +21,7 @@
 #include "qt/labelsdialog.h"
 #include "qt/receivecoinsdialog.h"
 #include "qt/recentrequeststablemodel.h"
+#include "assets/assets.h"
 #include "base58.h"
 #include "clientversion.h"
 #include "key.h"
@@ -33,6 +34,7 @@
 #include "qt/sendcoinsdialog.h"
 #include "qt/sweepdialog.h"
 #include "qt/transactiondetail.h"
+#include "qt/uniquebatchdialog.h"
 #include "qt/watchonlydialog.h"
 
 #include <univalue.h>
@@ -672,6 +674,33 @@ public:
         return true;
     }
 };
+
+class FakeUniques : public UniqueBatchBackend
+{
+public:
+    QStringList calls;
+    QString fail;
+    QMutex mutex;
+    bool ownedRoots(QStringList& roots, QString& error) override
+    {
+        roots = QStringList({"TICKETS", "TICKETS/VIP"});
+        return true;
+    }
+    qint64 burnPerAsset() override { return 5 * UNIT; }
+    QString checkTag(const QString& root, const QString& tag) override { return tag.contains('!') ? QString("bad tag %1").arg(tag) : QString(); }
+    bool issue(const QString& root, const QList<UniqueTag>& tags, const QString& address, QString& txid, QString& error) override
+    {
+        QMutexLocker lock(&mutex);
+        QStringList t;
+        for (const UniqueTag& u : tags)
+            t << u.tag + (u.ipfs.isEmpty() ? QString() : "=" + u.ipfs);
+        calls << root + " " + t.join(",") + " " + address;
+        error = fail;
+        txid = "un1q";
+        return fail.isEmpty();
+    }
+};
+
 class FakeEcies : public EciesBackend
 {
 public:
@@ -2508,6 +2537,102 @@ void WalletPlusTests::consolidateScreenshots()
         waitFor(&dialog);
         Widgets(&dialog).button("buttonPreviewConsolidate")->click();
         waitFor(&dialog);
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
+
+void WalletPlusTests::uniqueBatchTest()
+{
+    QList<UniqueTag> tags;
+    QString error;
+    QVERIFY(UniqueBatchDialog::parseTags("SEAT-1\n\n  SEAT-2  \n", tags, error));
+    QCOMPARE(tags.size(), 2);
+    QCOMPARE(tags.at(1).tag, QString("SEAT-2"));
+    QVERIFY(UniqueBatchDialog::parseTags("A QmA\nB QmB", tags, error));
+    QCOMPARE(tags.at(1).ipfs, QString("QmB"));
+    QVERIFY(!UniqueBatchDialog::parseTags("A QmA\nB", tags, error));
+    QCOMPARE(error, QString("Give a hash for every tag or for none."));
+    QVERIFY(!UniqueBatchDialog::parseTags("A\nA", tags, error));
+    QCOMPARE(error, QString("A is there twice."));
+    QVERIFY(!UniqueBatchDialog::parseTags("A b c", tags, error));
+
+    tags = {{"A", ""}, {"B", ""}};
+    QCOMPARE(QString::fromStdString(CoreUniqueBatchBackend::params("ROOT", tags, "").write()), QString("[\"ROOT\",[\"A\",\"B\"],null,\"\"]"));
+    tags = {{"A", "QmA"}, {"B", "QmB"}};
+    QCOMPARE(QString::fromStdString(CoreUniqueBatchBackend::params("ROOT", tags, " Rto ").write()), QString("[\"ROOT\",[\"A\",\"B\"],[\"QmA\",\"QmB\"],\"Rto\"]"));
+
+    // The names and burn come from the chain's rules
+    BasicTestingSetup setup(CBaseChainParams::REGTEST);
+    const CoreCaller caller = [](const std::string& method, const UniValue&, UniValue& out, QString&) {
+        return method == "listmyassets" && out.read("{\"GOLD!\":1,\"GOLD/SUB!\":1,\"GOLD\":100,\"#KYC\":1,\"$LIMIT!\":1}");
+    };
+    CoreUniqueBatchBackend backend(caller);
+    QStringList roots;
+    QVERIFY(backend.ownedRoots(roots, error));
+    QCOMPARE(roots, QStringList({"GOLD", "GOLD/SUB"}));
+    QCOMPARE(backend.burnPerAsset(), qint64(GetBurnAmount(AssetType::UNIQUE)));
+    QVERIFY(backend.checkTag("GOLD", "SEAT-1").isEmpty());
+    QVERIFY(!backend.checkTag("GOLD", "a b").isEmpty());
+    QVERIFY(!backend.checkTag("GOLD", "").isEmpty());
+}
+
+void WalletPlusTests::uniqueBatchDialogTest()
+{
+    FakeUniques backend;
+    UniqueBatchDialog dialog(style());
+    dialog.setBackend(&backend);
+    QVERIFY(waitFor(&dialog));
+    Widgets w(&dialog);
+    QCOMPARE(w.combo("uniqueBatchRoot")->count(), 2);
+    QVERIFY(!w.button("buttonIssueUniques")->isEnabled());
+    QPlainTextEdit* tags = w.find<QPlainTextEdit>("uniqueBatchTags");
+    tags->setPlainText("SEAT-1\nSEAT-2\nSEAT-3");
+    QCOMPARE(w.label("uniqueBatchSummary")->text(), QString("3 unique asset(s) of TICKETS, burning 15 (5 each) plus the fee."));
+    QVERIFY(w.button("buttonIssueUniques")->isEnabled());
+    tags->setPlainText("SEAT-1\nBAD!");
+    QCOMPARE(w.label("uniqueBatchSummary")->text(), QString("bad tag BAD!"));
+    QVERIFY(!w.button("buttonIssueUniques")->isEnabled());
+
+    tags->setPlainText("SEAT-1 QmA\nSEAT-2 QmB");
+    w.combo("uniqueBatchRoot")->setCurrentIndex(1);
+    w.line("uniqueBatchAddress")->setText("Rfan");
+    answerBox(QMessageBox::Cancel);
+    w.button("buttonIssueUniques")->click();
+    QVERIFY(backend.calls.isEmpty());
+    answerBox(QMessageBox::Yes);
+    w.button("buttonIssueUniques")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls, QStringList("TICKETS/VIP SEAT-1=QmA,SEAT-2=QmB Rfan"));
+    QCOMPARE(w.label("uniqueBatchResult")->text(), QString("Sent: un1q"));
+    QVERIFY(tags->toPlainText().isEmpty());
+
+    backend.fail = "Insufficient funds";
+    tags->setPlainText("SEAT-9");
+    answerBox(QMessageBox::Yes);
+    w.button("buttonIssueUniques")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("uniqueBatchResult")->text(), QString("Not sent: Insufficient funds"));
+    QCOMPARE(tags->toPlainText(), QString("SEAT-9"));
+
+    checkLooks([&backend]() {
+        UniqueBatchDialog* look = new UniqueBatchDialog(style());
+        look->setBackend(&backend);
+        waitFor(look);
+        return look;
+    });
+}
+
+void WalletPlusTests::uniqueBatchScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("uniquebatch", [](const QString& prefix) {
+        FakeUniques backend;
+        UniqueBatchDialog dialog(style());
+        dialog.setBackend(&backend);
+        waitFor(&dialog);
+        Widgets(&dialog).find<QPlainTextEdit>("uniqueBatchTags")->setPlainText("SEAT-1\nSEAT-2\nSEAT-3");
         dialog.show();
         shot(&dialog, prefix + "1");
     });

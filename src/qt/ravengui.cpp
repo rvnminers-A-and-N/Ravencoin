@@ -536,6 +536,9 @@ void RavenGUI::createActions()
     consolidateAction = new QAction(platformStyle->TextColorIcon(":/icons/send"), tr("Merge small coi&ns..."), this);
     consolidateAction->setObjectName("consolidateAction");
     consolidateAction->setStatusTip(tr("Merge many small coins of this wallet into few, with a preview of the transactions and the fee"));
+    uniqueBatchAction = new QAction(platformStyle->TextColorIcon(":/icons/asset_create"), tr("Issue many uni&que assets..."), this);
+    uniqueBatchAction->setObjectName("uniqueBatchAction");
+    uniqueBatchAction->setStatusTip(tr("Issue several unique assets (ROOT#tag) of one root in one transaction"));
     walletInfoAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Wallet &information..."), this);
     walletInfoAction->setObjectName("walletInfoAction");
     walletInfoAction->setStatusTip(tr("Name, type, seed ID, key paths, encryption and file of this wallet"));
@@ -593,6 +596,7 @@ void RavenGUI::createActions()
         connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
         connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
+        connect(uniqueBatchAction, SIGNAL(triggered()), walletFrame, SLOT(showUniqueBatch()));
         connect(consolidateAction, SIGNAL(triggered()), walletFrame, SLOT(showConsolidate()));
         connect(eciesAction, SIGNAL(triggered()), walletFrame, SLOT(showEcies()));
         connect(hardwareWalletAction, SIGNAL(triggered()), walletFrame, SLOT(showHardwareWallet()));
@@ -641,6 +645,7 @@ void RavenGUI::createMenuBar()
         file->addAction(labelsAction);
         file->addAction(sweepAction);
         file->addAction(assetDetailsAction);
+        file->addAction(uniqueBatchAction);
         file->addAction(loadPsbtAction);
         file->addSeparator();
     }
@@ -1171,6 +1176,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     loadPsbtAction->setEnabled(enabled);
     addressListAction->setEnabled(enabled);
     walletInfoAction->setEnabled(enabled);
+    uniqueBatchAction->setEnabled(enabled);
     consolidateAction->setEnabled(enabled);
     eciesAction->setEnabled(enabled);
     hardwareWalletAction->setEnabled(enabled);

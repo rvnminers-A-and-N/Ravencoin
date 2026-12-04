@@ -9,6 +9,7 @@
 #include "corecall.h"
 #include "corepsbtbackend.h"
 #include "corewalletinfo.h"
+#include "uniquebatchdialog.h"
 #include "consolidatedialog.h"
 #include "eciesdialog.h"
 #include "hardwarewalletdialog.h"
@@ -734,6 +735,19 @@ void WalletView::showConsolidate()
     dialog->setBackend(backend);
     dialog->show();
 }
+
+void WalletView::showUniqueBatch()
+{
+    UniqueBatchDialog* dialog = new UniqueBatchDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CoreUniqueBatchBackend* backend = new CoreUniqueBatchBackend(CoreCallerFor(walletModel ? walletModel->getWallet() : nullptr));
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
+    WalletModel* model = walletModel;
+    dialog->setCoinFormatter([model](qint64 amount) { return FormatCoins(model, amount); });
+    dialog->setBackend(backend);
+    dialog->show();
+}
+
 void WalletView::showWalletInfo()
 {
     OpenWalletInfoDialog(platformStyle, walletModel, this);

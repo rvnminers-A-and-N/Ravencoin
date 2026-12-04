@@ -79,6 +79,10 @@ private Q_SLOTS:
     void consolidateCallsTest();
     void consolidateDialogTest();
     void consolidateScreenshots();
+    // Several unique assets
+    void uniqueBatchTest();
+    void uniqueBatchDialogTest();
+    void uniqueBatchScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

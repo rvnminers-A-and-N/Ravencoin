@@ -339,6 +339,14 @@ void WalletFrame::showConsolidate()
     if (walletView)
         walletView->showConsolidate();
 }
+
+void WalletFrame::showUniqueBatch()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showUniqueBatch();
+}
+
 void WalletFrame::showWalletInfo()
 {
     WalletView* walletView = currentWalletView();

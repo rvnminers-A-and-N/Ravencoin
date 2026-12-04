@@ -186,6 +186,7 @@ QT_MOC_CPP = \
   qt/moc_corevotingbackend.cpp \
   qt/moc_voteproposalmodel.cpp \
   qt/moc_votingpage.cpp \
+  qt/moc_uniquebatchdialog.cpp \
   qt/moc_consolidatedialog.cpp \
   qt/moc_eciesdialog.cpp \
   qt/moc_hardwarewalletdialog.cpp \
@@ -317,6 +318,7 @@ RAVEN_QT_H = \
   qt/votingbackend.h \
   qt/corevotingbackend.h \
   qt/voteproposalmodel.h \
+  qt/uniquebatchdialog.h \
   qt/consolidatedialog.h \
   qt/eciesdialog.h \
   qt/hardwarewalletdialog.h \
@@ -573,6 +575,7 @@ RAVEN_QT_WALLET_CPP = \
   qt/corevotingbackend.cpp \
   qt/voteproposalmodel.cpp \
   qt/votingpage.cpp \
+  qt/uniquebatchdialog.cpp \
   qt/consolidatedialog.cpp \
   qt/eciesdialog.cpp \
   qt/hardwarewalletdialog.cpp \
