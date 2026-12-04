@@ -120,6 +120,7 @@ public Q_SLOTS:
     void showWalletInfo();
     void showUniqueBatch();
     void showTagLookup();
+    void showTokenAddressOp();
     void showConsolidate();
     void showEcies();
     void showHardwareWallet();

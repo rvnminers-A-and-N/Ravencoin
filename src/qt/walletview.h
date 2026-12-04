@@ -191,6 +191,7 @@ public Q_SLOTS:
     void showUniqueBatch();
     /** Look up the tags and freezes of restricted assets */
     void showTagLookup();
+    void showTokenAddressOp();
     /** Merge small coins (consolidateutxos), with a preview */
     void showConsolidate();
     /** Encrypt or decrypt a message (ECIES, Electrum compatible) */

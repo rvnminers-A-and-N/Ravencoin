@@ -94,6 +94,9 @@ namespace GUIUtil
 
     void setClipboard(const QString& str);
 
+    /** QSettings group of the settings of one wallet (by its name; the default wallet has an empty name) */
+    QString walletSettingsGroup(const QString& walletName);
+
     /** Get save filename, mimics QFileDialog::getSaveFileName, except that it appends a default suffix
         when no suffix is provided by the user.
 

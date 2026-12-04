@@ -28,6 +28,8 @@
 #include "walletframe.h"
 #include "walletmodel.h"
 #include "walletview.h"
+#include "walletmanagerdialog.h"
+#include "wallet/wallet.h"
 #include "mnemonicdialog.h"
 #endif // ENABLE_WALLET
 
@@ -536,9 +538,21 @@ void RavenGUI::createActions()
     consolidateAction = new QAction(platformStyle->TextColorIcon(":/icons/send"), tr("Merge small coi&ns..."), this);
     consolidateAction->setObjectName("consolidateAction");
     consolidateAction->setStatusTip(tr("Merge many small coins of this wallet into few, with a preview of the transactions and the fee"));
+    createWalletAction = new QAction(platformStyle->TextColorIcon(":/icons/add"), tr("C&reate wallet..."), this);
+    createWalletAction->setObjectName("createWalletAction");
+    createWalletAction->setStatusTip(tr("Add a new wallet; it is made when the program restarts"));
+    openWalletAction = new QAction(platformStyle->TextColorIcon(":/icons/open"), tr("O&pen wallet..."), this);
+    openWalletAction->setObjectName("openWalletAction");
+    openWalletAction->setStatusTip(tr("Choose the wallets of the data directory that open with the program"));
+    closeWalletAction = new QAction(platformStyle->TextColorIcon(":/icons/remove"), tr("Clo&se wallet..."), this);
+    closeWalletAction->setObjectName("closeWalletAction");
+    closeWalletAction->setStatusTip(tr("Stop opening this wallet with the program"));
     tagLookupAction = new QAction(platformStyle->TextColorIcon(":/icons/restricted_asset"), tr("Tags and &freezes..."), this);
     tagLookupAction->setObjectName("tagLookupAction");
     tagLookupAction->setStatusTip(tr("Which addresses have a tag, the tags of an address, and whether a restricted asset is frozen"));
+    tokenAddressOpAction = new QAction(platformStyle->TextColorIcon(":/icons/vaults"), tr("Use a to&ken at a token-controlled address..."), this);
+    tokenAddressOpAction->setObjectName("tokenAddressOpAction");
+    tokenAddressOpAction->setStatusTip(tr("Issue, reissue, tag, freeze or send a message with an owner token or tag held at a token-controlled address"));
     uniqueBatchAction = new QAction(platformStyle->TextColorIcon(":/icons/asset_create"), tr("Issue many uni&que assets..."), this);
     uniqueBatchAction->setObjectName("uniqueBatchAction");
     uniqueBatchAction->setStatusTip(tr("Issue several unique assets (ROOT#tag) of one root in one transaction"));
@@ -601,6 +615,10 @@ void RavenGUI::createActions()
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
         connect(uniqueBatchAction, SIGNAL(triggered()), walletFrame, SLOT(showUniqueBatch()));
         connect(tagLookupAction, SIGNAL(triggered()), walletFrame, SLOT(showTagLookup()));
+        connect(createWalletAction, &QAction::triggered, [this]() { showWalletManager(WalletManagerDialog::FocusCreate); });
+        connect(openWalletAction, &QAction::triggered, [this]() { showWalletManager(WalletManagerDialog::FocusList); });
+        connect(closeWalletAction, &QAction::triggered, [this]() { showWalletManager(WalletManagerDialog::FocusClose); });
+        connect(tokenAddressOpAction, SIGNAL(triggered()), walletFrame, SLOT(showTokenAddressOp()));
         connect(consolidateAction, SIGNAL(triggered()), walletFrame, SLOT(showConsolidate()));
         connect(eciesAction, SIGNAL(triggered()), walletFrame, SLOT(showEcies()));
         connect(hardwareWalletAction, SIGNAL(triggered()), walletFrame, SLOT(showHardwareWallet()));
@@ -650,6 +668,7 @@ void RavenGUI::createMenuBar()
         file->addAction(sweepAction);
         file->addAction(assetDetailsAction);
         file->addAction(tagLookupAction);
+        file->addAction(tokenAddressOpAction);
         file->addAction(uniqueBatchAction);
         file->addAction(loadPsbtAction);
         file->addSeparator();
@@ -669,6 +688,10 @@ void RavenGUI::createMenuBar()
         settings->addAction(multisigAction);
         settings->addAction(hardwareWalletAction);
         settings->addAction(consolidateAction);
+        settings->addSeparator();
+        settings->addAction(createWalletAction);
+        settings->addAction(openWalletAction);
+        settings->addAction(closeWalletAction);
         settings->addSeparator();
     }
     settings->addAction(optionsAction);
@@ -1183,6 +1206,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     walletInfoAction->setEnabled(enabled);
     uniqueBatchAction->setEnabled(enabled);
     tagLookupAction->setEnabled(enabled);
+    tokenAddressOpAction->setEnabled(enabled);
     consolidateAction->setEnabled(enabled);
     eciesAction->setEnabled(enabled);
     hardwareWalletAction->setEnabled(enabled);
@@ -1969,6 +1993,22 @@ void RavenGUI::toggleNetworkActive()
         clientModel->setNetworkActive(!clientModel->getNetworkActive());
     }
 }
+
+#ifdef ENABLE_WALLET
+void RavenGUI::showWalletManager(int focus)
+{
+    WalletView* view = walletFrame ? walletFrame->currentWalletView() : nullptr;
+    const QString current = view && view->getWalletModel() ? QString::fromStdString(view->getWalletModel()->getWallet()->GetName()) : QString();
+    CoreWalletManagerBackend* backend = new CoreWalletManagerBackend([this]() {
+        handleRestart(CoreWalletManagerBackend::restartArguments(QApplication::arguments()));
+    });
+    WalletManagerDialog* dialog = new WalletManagerDialog(backend, current, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
+    dialog->show();
+    dialog->setFocusOn(WalletManagerDialog::Focus(focus));
+}
+#endif
 
 /** Get restart command-line parameters and request restart */
 void RavenGUI::handleRestart(QStringList args)

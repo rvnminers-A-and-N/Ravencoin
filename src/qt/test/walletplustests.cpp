@@ -42,6 +42,10 @@
 #include "qt/uniquebatchdialog.h"
 #include "qt/watchonlydialog.h"
 #include "qt/qrreader.h"
+#include "qt/tokenaddressopdialog.h"
+#include "qt/walletmanagerdialog.h"
+#include "qt/watchonlydialog.h"
+#include "base58.h"
 #include "qt/sendcoinsentry.h"
 #include "qt/sendassetsentry.h"
 #include "qt/assettablemodel.h"
@@ -57,6 +61,7 @@
 
 #include <QClipboard>
 #include <QComboBox>
+#include <QListWidget>
 #include <QSpinBox>
 #include <QSettings>
 #include <QFile>
@@ -449,6 +454,21 @@ public:
         list << e;
         return true;
     }
+    bool isXpub(const QString& text) const override { return text.startsWith("xpub"); }
+    bool watchXpub(XpubWatch& watch, bool fRescan, QString& error) override
+    {
+        calls << QString("xpub %1 %2 gap %3 from %4/%5 %6").arg(watch.xpub, watch.label).arg(watch.gap).arg(watch.receive).arg(watch.change).arg(fRescan);
+        if (!fail.isEmpty()) {
+            error = fail;
+            return false;
+        }
+        if (fRescan)
+            watch.usedReceive = usedReceive;
+        watch.receive = qMax(watch.receive, watch.usedReceive + watch.gap);
+        watch.change = qMax(watch.change, watch.usedChange + watch.gap);
+        return true;
+    }
+    int usedReceive = 3;
     bool removeWatch(const QString& address, QString& error) override
     {
         calls << "remove " + address;
@@ -3013,4 +3033,365 @@ void WalletPlusTests::psbtTokenControlledTest()
     QVERIFY(!info.inputs[1].fAuthorised);
     QVERIFY(!info.inputs[2].fTokenControlled);
     QCOMPARE(info.warnings.size(), 1);
+}
+
+namespace {
+class FakeTokenOps : public TokenAddressOpBackend
+{
+public:
+    QStringList calls;
+    QString fail;
+    QMutex mutex;
+    bool holdings(QList<TokenAddressHolding>& result, QString& error) override
+    {
+        result = CoreTokenAddressOpBackend::fromList(Json(R"([
+            {"address": "Rtca1", "nrequired": 2, "owner_assets": ["KEYA!", "KEYB!"], "held_by_wallet": ["KEYA!"], "balance": 600, "assets": {"OPS!": 1, "#OPS": 10}},
+            {"address": "Rtca2", "nrequired": 1, "owner_assets": ["KEYC!"], "held_by_wallet": ["KEYC!"], "balance": 5, "assets": {}}
+        ])"));
+        return true;
+    }
+    bool run(const TokenAddressOp& op, bool fBroadcast, TokenAddressOpResult& result, QString& error) override
+    {
+        QMutexLocker lock(&mutex);
+        calls << QString::fromStdString(CoreTokenAddressOpBackend::params(op, fBroadcast).write());
+        error = fail;
+        if (fBroadcast)
+            result.txid = "op1d";
+        else
+            result = CoreTokenAddressOpBackend::fromResult(Json(R"({"hex": "0200ab", "prevtxs": [{"txid": "11", "vout": 0}], "required_tokens": ["KEYA!", "KEYB!"], "fee": 0.01, "complete": false})"));
+        return fail.isEmpty();
+    }
+};
+} // namespace
+
+void WalletPlusTests::tokenAddressOpCallsTest()
+{
+    TokenAddressOp op;
+    op.address = "Rtca";
+    op.op = "reissue";
+    op.name = "OPS";
+    op.qty = 5 * UNIT;
+    op.to = "Rto";
+    QCOMPARE(QString::fromStdString(CoreTokenAddressOpBackend::params(op, true).write()),
+             QString(R"(["Rtca","reissue",{"asset_name":"OPS","qty":5.00000000,"to_address":"Rto","reissuable":true},{}])"));
+    op.fFeeFromWallet = true;
+    op.roots["KEYB!"] = QString(64, 'a') + ":1";
+    QCOMPARE(QString::fromStdString(CoreTokenAddressOpBackend::params(op, false)[3].write()),
+             QString(R"({"fee_from":"wallet","roots":{"KEYB!":{"txid":"%1","vout":1}},"broadcast":false})").arg(QString(64, 'a')));
+    TokenAddressOp tag;
+    tag.address = "Rtca";
+    tag.op = "tag";
+    tag.name = "#KYC";
+    tag.to = "Rx";
+    QCOMPARE(QString::fromStdString(CoreTokenAddressOpBackend::params(tag, true)[2].write()), QString(R"({"tag_name":"#KYC","address":"Rx"})"));
+    TokenAddressOp unique;
+    unique.op = "issueunique";
+    unique.name = "OPS";
+    unique.tags = QStringList({"A", "B"});
+    unique.to = "Rto";
+    QCOMPARE(QString::fromStdString(CoreTokenAddressOpBackend::params(unique, true)[2].write()), QString(R"({"root_name":"OPS","asset_tags":["A","B"],"to_address":"Rto"})"));
+    TokenAddressOp all;
+    all.op = "freezeall";
+    all.name = "$SEC";
+    QCOMPARE(QString::fromStdString(CoreTokenAddressOpBackend::params(all, true)[2].write()), QString(R"({"asset_name":"$SEC"})"));
+    TokenAddressOp message;
+    message.op = "message";
+    message.name = "OPS!";
+    message.ipfs = "QmHash";
+    QCOMPARE(QString::fromStdString(CoreTokenAddressOpBackend::params(message, true)[2].write()), QString(R"({"channel":"OPS!","ipfs_hash":"QmHash"})"));
+
+    // Sent, or prepared in the form that Vaults > Co-sign reads
+    const TokenAddressOpResult sent = CoreTokenAddressOpBackend::fromResult(UniValue("abcd"));
+    QCOMPARE(sent.txid, QString("abcd"));
+    QVERIFY(sent.fComplete && sent.proposal.isEmpty());
+    const TokenAddressOpResult prepared = CoreTokenAddressOpBackend::fromResult(Json(R"({"hex": "02ff", "prevtxs": [{"txid": "11"}], "preimages": {"Rtca": "51"}, "required_tokens": ["KEYA!"], "fee": 0.5, "complete": false})"));
+    QCOMPARE(prepared.proposal, QString(R"({"hex":"02ff","prevtxs":[{"txid":"11"}]})"));
+    QVERIFY(!prepared.fComplete);
+    QCOMPARE(prepared.required, QStringList("KEYA!"));
+    QCOMPARE(prepared.fee, qint64(50000000));
+
+    // The token an operation uses
+    QCOMPARE(TokenAddressOpDialog::tokenFor("reissue", "OPS"), QString("OPS!"));
+    QCOMPARE(TokenAddressOpDialog::tokenFor("issue", "OPS/SUB/DEEP"), QString("OPS/SUB!"));
+    QCOMPARE(TokenAddressOpDialog::tokenFor("freeze", "$SEC"), QString("SEC!"));
+    QCOMPARE(TokenAddressOpDialog::tokenFor("tag", "#KYC"), QString("#KYC"));
+    QCOMPARE(TokenAddressOpDialog::tokenFor("issueunique", "OPS"), QString("OPS!"));
+
+    // Token places as Vaults > Co-sign copies them
+    QMap<QString, QString> roots;
+    QString error;
+    const QString place = QString(64, 'b') + ":2";
+    QVERIFY(TokenAddressOpDialog::parseRoots("Tokens of this wallet and their places:\nKEYB!  " + place + "\n...\n", roots, error));
+    QCOMPARE(roots.value("KEYB!"), place);
+    QVERIFY(!TokenAddressOpDialog::parseRoots("KEYB! nowhere", roots, error));
+    QVERIFY(error.contains("nowhere"));
+}
+
+void WalletPlusTests::tokenAddressOpDialogTest()
+{
+    FakeTokenOps backend;
+    TokenAddressOpDialog dialog(style());
+    dialog.setBackend(&backend);
+    QVERIFY(waitFor(&dialog));
+    Widgets w(&dialog);
+    // Only the address that holds something to use
+    QCOMPARE(w.combo("tokenOpAddress")->count(), 1);
+    QCOMPARE(w.combo("tokenOpAddress")->currentText(), QString("Rtca1"));
+    QVERIFY(w.label("tokenOpHolding")->text().contains("Opened by 2 of KEYA!, KEYB!; this wallet holds KEYA!. Held there: #OPS, OPS!."));
+    QVERIFY(!w.button("buttonTokenOpSend")->isEnabled());
+
+    w.line("tokenOpName")->setText("OPS");
+    w.line("tokenOpQty")->setText("5");
+    w.line("tokenOpTo")->setText("Rto");
+    QCOMPARE(w.label("tokenOpHint")->text(), QString("Uses OPS!, held at the address; it comes back to it."));
+    QVERIFY(w.button("buttonTokenOpSend")->isEnabled());
+
+    // Sent after the question
+    answerBox(QMessageBox::Cancel);
+    w.button("buttonTokenOpSend")->click();
+    QVERIFY(backend.calls.isEmpty());
+    answerBox(QMessageBox::Yes);
+    w.button("buttonTokenOpSend")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls.size(), 1);
+    QVERIFY(backend.calls[0].startsWith(R"(["Rtca1","reissue",{"asset_name":"OPS","qty":5.00000000,"to_address":"Rto")"));
+    QCOMPARE(w.label("tokenOpResult")->text(), QString("Sent: op1d"));
+
+    // Prepared for the other holder, with its token place; then shown in Co-sign
+    const QString place = QString(64, 'c') + ":0";
+    w.find<QPlainTextEdit>("tokenOpRoots")->setPlainText("KEYB! " + place);
+    w.button("buttonTokenOpPrepare")->click();
+    QVERIFY(waitFor(&dialog));
+    QVERIFY(backend.calls[1].contains(QString(R"("roots":{"KEYB!":{"txid":"%1","vout":0}},"broadcast":false)").arg(QString(64, 'c'))));
+    QPlainTextEdit* proposal = w.find<QPlainTextEdit>("tokenOpProposal");
+    QVERIFY(proposal->isVisible() || !dialog.isVisible());
+    QCOMPARE(proposal->toPlainText(), QString(R"({"hex":"0200ab","prevtxs":[{"txid":"11","vout":0}]})"));
+    QVERIFY(w.label("tokenOpResult")->text().contains("KEYA!, KEYB! must authorise it"));
+    QString cosigned;
+    connect(&dialog, &TokenAddressOpDialog::cosignRequested, [&cosigned](const QString& text) { cosigned = text; });
+    QVERIFY(w.button("buttonTokenOpCosign")->isEnabled());
+    w.button("buttonTokenOpCosign")->click();
+    QCOMPARE(cosigned, proposal->toPlainText());
+
+    // The fields follow the operation; refusals before any call
+    w.combo("tokenOpOperation")->setCurrentIndex(w.combo("tokenOpOperation")->findData("tag"));
+    QVERIFY(!w.line("tokenOpQty")->isVisibleTo(&dialog));
+    w.line("tokenOpName")->setText("KYC");
+    QCOMPARE(w.label("tokenOpHint")->text(), QString("A tag starts with #."));
+    QVERIFY(!w.button("buttonTokenOpSend")->isEnabled());
+    w.line("tokenOpName")->setText("#OPS");
+    QVERIFY(w.button("buttonTokenOpSend")->isEnabled());
+    w.combo("tokenOpOperation")->setCurrentIndex(w.combo("tokenOpOperation")->findData("freezeall"));
+    QVERIFY(!w.line("tokenOpTo")->isVisibleTo(&dialog));
+    w.line("tokenOpName")->setText("$SEC");
+    QCOMPARE(w.label("tokenOpHint")->text(), QString("Uses SEC!, held at the address; it comes back to it."));
+    w.find<QPlainTextEdit>("tokenOpRoots")->setPlainText("KEYB! x");
+    QVERIFY(!w.button("buttonTokenOpPrepare")->isEnabled());
+
+    backend.fail = "cannot authorize";
+    w.find<QPlainTextEdit>("tokenOpRoots")->clear();
+    answerBox(QMessageBox::Yes);
+    w.button("buttonTokenOpSend")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("tokenOpResult")->text(), QString("Not sent: cannot authorize"));
+
+    checkLooks([&backend]() {
+        TokenAddressOpDialog* look = new TokenAddressOpDialog(style());
+        look->setBackend(&backend);
+        waitFor(look);
+        return look;
+    });
+}
+
+void WalletPlusTests::tokenAddressOpScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("tokenaddressop", [](const QString& prefix) {
+        FakeTokenOps backend;
+        TokenAddressOpDialog dialog(style());
+        dialog.setBackend(&backend);
+        waitFor(&dialog);
+        Widgets w(&dialog);
+        w.line("tokenOpName")->setText("OPS");
+        w.line("tokenOpQty")->setText("5");
+        w.line("tokenOpTo")->setText("Rto");
+        dialog.show();
+        shot(&dialog, prefix + "1");
+        w.button("buttonTokenOpPrepare")->click();
+        waitFor(&dialog);
+        shot(&dialog, prefix + "2");
+    });
+}
+
+void WalletPlusTests::xpubDeriveTest()
+{
+    BasicTestingSetup setup(CBaseChainParams::MAIN);
+    // The addresses of an xpub are those of the private keys at m/0/i and m/1/i under it
+    std::vector<unsigned char> seed(32, 7);
+    CExtKey master, account, branch, child;
+    master.SetSeed(seed.data(), seed.size());
+    QVERIFY(master.Derive(account, 0x80000000));
+    const QString xpub = QString::fromStdString(CRavenExtPubKey(account.Neuter()).ToString());
+    QVERIFY(xpub.startsWith("xpub"));
+    CoreWatchOnlyBackend backend(nullptr, CoreCaller());
+    QVERIFY(backend.isXpub(xpub));
+    QVERIFY(!backend.isXpub(xpub.left(xpub.size() - 1) + (xpub.endsWith('a') ? "b" : "a")));
+    QVERIFY(!backend.isXpub(QString::fromStdString(CRavenExtKey(account).ToString())));   // a private key isn't taken
+    QVERIFY(!backend.isXpub("RAddressNotAnXpub"));
+    for (int chain = 0; chain < 2; chain++) {
+        QStringList pubkeys;
+        const QStringList addresses = CoreWatchOnlyBackend::deriveAddresses(xpub, chain, 3, 6, &pubkeys);
+        QCOMPARE(addresses.size(), 3);
+        QCOMPARE(pubkeys.size(), 3);
+        QVERIFY(account.Derive(branch, chain));
+        for (int i = 3; i < 6; i++) {
+            QVERIFY(branch.Derive(child, i));
+            QCOMPARE(addresses[i - 3], QString::fromStdString(EncodeDestination(child.key.GetPubKey().GetID())));
+            QCOMPARE(pubkeys[i - 3], QString::fromStdString(HexStr(child.key.GetPubKey())));
+        }
+    }
+    QVERIFY(CoreWatchOnlyBackend::deriveAddresses("xpubnonsense", 0, 0, 5).isEmpty());
+
+    // importmulti: watch-only with the key; change without a label
+    const UniValue requests = CoreWatchOnlyBackend::importRequests(QStringList({"Ra", "Rb"}), QStringList({"02aa", "02bb"}), false, "Cold");
+    QCOMPARE(QString::fromStdString(requests[1].write()),
+             QString(R"({"scriptPubKey":{"address":"Rb"},"pubkeys":["02bb"],"timestamp":0,"watchonly":true,"label":"Cold"})"));
+    const UniValue change = CoreWatchOnlyBackend::importRequests(QStringList("Rc"), QStringList("02cc"), true, "Cold");
+    QCOMPARE(QString::fromStdString(change[0].write()), QString(R"({"scriptPubKey":{"address":"Rc"},"pubkeys":["02cc"],"timestamp":0,"watchonly":true,"internal":true})"));
+
+    // Kept per wallet; a label may hold the separator
+    XpubWatch w;
+    w.xpub = xpub;
+    w.label = "a|b";
+    w.gap = 7;
+    w.receive = 30;
+    w.change = 9;
+    w.usedReceive = 23;
+    w.usedChange = 2;
+    XpubWatch back;
+    QVERIFY(XpubWatch::fromSetting(w.toSetting(), back));
+    QCOMPARE(back.toSetting(), w.toSetting());
+    QCOMPARE(back.label, QString("a|b"));
+    QVERIFY(!XpubWatch::fromSetting("xpub|1", back));
+    QVERIFY(GUIUtil::walletSettingsGroup("") != GUIUtil::walletSettingsGroup("cold.dat"));
+    QVERIFY(!GUIUtil::walletSettingsGroup("a/b").contains("a/b"));
+}
+
+void WalletPlusTests::xpubWatchDialogTest()
+{
+    QSettings().remove("wallets");
+    FakeWatch backend;
+    WatchOnlyDialog dialog(style());
+    dialog.setBackend(&backend);
+    dialog.setSettingsGroup(GUIUtil::walletSettingsGroup("cold.dat"));
+    Widgets w(&dialog);
+    QVERIFY(!w.button("buttonExtendXpubs")->isEnabled());
+    w.line("watchInput")->setText("xpubCOLD");
+    w.line("watchLabel")->setText("Cold");
+    w.find<QSpinBox>("watchGap")->setValue(5);
+    QVERIFY(w.find<QSpinBox>("watchGap")->isEnabled());
+    w.button("buttonImportWatch")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls, QStringList("xpub xpubCOLD Cold gap 5 from 0/0 1"));
+    QCOMPARE(w.label("watchResult")->text(), QString("Watching 13 more address(es); past payments are counted."));
+    QCOMPARE(dialog.savedXpubs().size(), 1);
+    QCOMPARE(dialog.savedXpubs()[0].receive, 8);
+    QVERIFY(w.label("watchXpubs")->text().contains("(Cold): 8 receiving addresses (3 used) and 5 change addresses (0 used), gap 5"));
+
+    // More used later: checking follows further; then nothing new
+    backend.usedReceive = 6;
+    QVERIFY(w.button("buttonExtendXpubs")->isEnabled());
+    w.button("buttonExtendXpubs")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls.last(), QString("xpub xpubCOLD Cold gap 5 from 8/5 1"));
+    QCOMPARE(dialog.savedXpubs()[0].receive, 11);
+    w.button("buttonExtendXpubs")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("watchResult")->text(), QString("No new addresses: the last ones followed are unused."));
+
+    // Another wallet keeps its own
+    WatchOnlyDialog other(style());
+    other.setBackend(&backend);
+    other.setSettingsGroup(GUIUtil::walletSettingsGroup("hot.dat"));
+    QVERIFY(other.savedXpubs().isEmpty());
+
+    backend.fail = "Rescan aborted";
+    w.line("watchInput")->setText("xpubOTHER");
+    w.button("buttonImportWatch")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("watchResult")->text(), QString("Not imported: Rescan aborted"));
+    QCOMPARE(dialog.savedXpubs().size(), 1);
+    QSettings().remove("wallets");
+}
+
+namespace {
+class FakeWalletManager : public WalletManagerBackend
+{
+public:
+    QStringList files = {"wallet.dat", "cold.dat", "savings.dat"};
+    QStringList open = {"wallet.dat"};
+    QStringList startup;
+    bool fromConfig = false;
+    int restarts = 0;
+    QStringList walletFiles() override { return files; }
+    QStringList openWallets() override { return open; }
+    QStringList startupWallets() override { return startup; }
+    void setStartupWallets(const QStringList& wallets) override { startup = wallets; }
+    bool walletsFromConfig() override { return fromConfig; }
+    void restart() override { restarts++; }
+};
+} // namespace
+
+void WalletPlusTests::walletManagerTest()
+{
+    QCOMPARE(WalletManagerDialog::checkName("cold", QStringList("cold.dat")), QString("There is a wallet called cold already."));
+    QVERIFY(!WalletManagerDialog::checkName("../x", QStringList()).isEmpty());
+    QVERIFY(!WalletManagerDialog::checkName("a b", QStringList()).isEmpty());
+    QVERIFY(WalletManagerDialog::checkName("trading-2", QStringList()).isEmpty());
+    QCOMPARE(CoreWalletManagerBackend::restartArguments(QStringList({"raven-qt", "-regtest", "-wallet=a.dat", "--wallet=b", "-server"})),
+             QStringList({"-regtest", "-server"}));
+
+    FakeWalletManager backend;
+    WalletManagerDialog dialog(&backend, "wallet.dat");
+    Widgets w(&dialog);
+    QListWidget* list = w.find<QListWidget>("walletManagerList");
+    QCOMPARE(list->count(), 3);
+    QCOMPARE(dialog.chosenWallets(), QStringList("wallet.dat"));
+    QCOMPARE(w.label("walletManagerStatus")->text(), QString("These are the wallets open now."));
+    // Open: tick another
+    list->item(1)->setCheckState(Qt::Checked);
+    QCOMPARE(w.label("walletManagerStatus")->text(), QString("At the restart: wallet.dat, cold.dat."));
+    // Create
+    w.line("walletManagerName")->setText("savings");
+    QVERIFY(!w.button("buttonCreateWallet")->isEnabled());
+    w.line("walletManagerName")->setText("trading");
+    w.button("buttonCreateWallet")->click();
+    QCOMPARE(dialog.chosenWallets(), QStringList({"wallet.dat", "cold.dat", "trading.dat"}));
+    QCOMPARE(backend.startup, dialog.chosenWallets());
+    QVERIFY(list->item(3)->text().contains("new, made at the restart"));
+    // Close the current one
+    dialog.setFocusOn(WalletManagerDialog::FocusClose);
+    QCOMPARE(dialog.chosenWallets(), QStringList({"cold.dat", "trading.dat"}));
+    answerBox(QMessageBox::Cancel);
+    w.button("buttonApplyWallets")->click();
+    QCOMPARE(backend.restarts, 0);
+    answerBox(QMessageBox::Yes);
+    w.button("buttonApplyWallets")->click();
+    QCOMPARE(backend.restarts, 1);
+    QCOMPARE(backend.startup, QStringList({"cold.dat", "trading.dat"}));
+
+    // The last open wallet isn't unticked by Close; -wallet in the configuration wins
+    FakeWalletManager config;
+    config.fromConfig = true;
+    WalletManagerDialog locked(&config, "wallet.dat");
+    locked.setFocusOn(WalletManagerDialog::FocusClose);
+    QCOMPARE(locked.chosenWallets(), QStringList("wallet.dat"));
+    QVERIFY(!Widgets(&locked).button("buttonApplyWallets")->isEnabled());
+    QVERIFY(Widgets(&locked).label("walletManagerStatus")->text().contains("configuration file"));
+
+    checkLooks([]() {
+        static FakeWalletManager looks;
+        return new WalletManagerDialog(&looks, "wallet.dat");
+    });
 }

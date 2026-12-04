@@ -43,6 +43,8 @@
 #include <boost/scoped_array.hpp>
 
 #include <QAbstractItemView>
+#include <QHash>
+#include <QRegExp>
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
@@ -890,6 +892,14 @@ bool GetStartOnSystemStartup() { return false; }
 bool SetStartOnSystemStartup(bool fAutoStart) { return false; }
 
 #endif
+
+QString walletSettingsGroup(const QString& walletName)
+{
+    // QSettings keys can't hold slashes as names: keep a name readable but safe
+    QString name = walletName.isEmpty() ? QString("default") : walletName;
+    name.replace(QRegExp("[^A-Za-z0-9_.-]"), "_");
+    return "wallets/" + name + "_" + QString::number(qHash(walletName), 16);
+}
 
 void setClipboard(const QString& str)
 {

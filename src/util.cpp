@@ -499,6 +499,18 @@ void ArgsManager::ForceSetArg(const std::string &strArg, const std::string &strV
     mapMultiArgs[strArg] = {strValue};
 }
 
+void ArgsManager::ForceSetMultiArg(const std::string &strArg, const std::vector<std::string> &values)
+{
+    LOCK(cs_args);
+    if (values.empty()) {
+        mapArgs.erase(strArg);
+        mapMultiArgs.erase(strArg);
+        return;
+    }
+    mapArgs[strArg] = values.back();
+    mapMultiArgs[strArg] = values;
+}
+
 void ArgsManager::ForceSetArg(const std::string &strArg, const int64_t &nValue)
 {
     LOCK(cs_args);

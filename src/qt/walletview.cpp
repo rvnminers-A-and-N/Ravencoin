@@ -11,6 +11,7 @@
 #include "corewalletinfo.h"
 #include "uniquebatchdialog.h"
 #include "taglookupdialog.h"
+#include "tokenaddressopdialog.h"
 #include "consolidatedialog.h"
 #include "eciesdialog.h"
 #include "hardwarewalletdialog.h"
@@ -68,6 +69,7 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QProgressDialog>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -421,8 +423,10 @@ void WalletView::showWatchOnly()
     WalletModel* model = walletModel;
     dialog->setCoinFormatter([model](qint64 amount) { return FormatCoins(model, amount); });
     dialog->setBackend(backend);
-    if (walletModel)
+    if (walletModel) {
+        dialog->setSettingsGroup(GUIUtil::walletSettingsGroup(walletModel->getWalletName()));
         connect(walletModel, SIGNAL(balanceChanged(CAmount, CAmount, CAmount, CAmount, CAmount, CAmount)), dialog, SLOT(refresh()));
+    }
     dialog->show();
 }
 
@@ -732,6 +736,25 @@ void WalletView::showConsolidate()
             return false;
         amount = value;
         return true;
+    });
+    dialog->setBackend(backend);
+    dialog->show();
+}
+
+void WalletView::showTokenAddressOp()
+{
+    TokenAddressOpDialog* dialog = new TokenAddressOpDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CoreTokenAddressOpBackend* backend = new CoreTokenAddressOpBackend(CoreCallerFor(walletModel ? walletModel->getWallet() : nullptr));
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
+    // The other holders sign in Vaults > Co-sign: show the prepared text there, reviewed
+    connect(dialog, &TokenAddressOpDialog::cosignRequested, this, [this](const QString& text) {
+        gotoVaultsPage();
+        vaultsPage->showTab(VaultsPage::TAB_COSIGN);
+        if (QPlainTextEdit* input = vaultsPage->findChild<QPlainTextEdit*>("cosignInput"))
+            input->setPlainText(text);
+        if (QPushButton* review = vaultsPage->findChild<QPushButton*>("buttonReview"))
+            review->click();
     });
     dialog->setBackend(backend);
     dialog->show();

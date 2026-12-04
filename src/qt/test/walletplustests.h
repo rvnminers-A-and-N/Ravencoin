@@ -94,6 +94,13 @@ private Q_SLOTS:
     void qrSendEntryTest();
     void immatureAssetTest();
     void psbtTokenControlledTest();
+
+    void tokenAddressOpCallsTest();
+    void tokenAddressOpDialogTest();
+    void tokenAddressOpScreenshots();
+    void xpubDeriveTest();
+    void xpubWatchDialogTest();
+    void walletManagerTest();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

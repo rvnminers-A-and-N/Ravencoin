@@ -25,6 +25,7 @@
 
 #ifdef ENABLE_WALLET
 #include "paymentserver.h"
+#include "walletmanagerdialog.h"
 #include "walletmodel.h"
 #endif
 
@@ -711,6 +712,11 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName(networkStyle->getAppName());
     // Re-initialize translations after changing application name (language in network-specific settings can be different)
     initTranslations(qtTranslatorBase, qtTranslator, translatorBase, translator);
+#ifdef ENABLE_WALLET
+    // The wallets chosen in Wallet > Create, Open, Close wallet (network-specific settings), unless -wallet is given
+    if (!gArgs.GetBoolArg("-disablewallet", DEFAULT_DISABLE_WALLET))
+        CoreWalletManagerBackend::applyStartupWallets();
+#endif
 
 #ifdef ENABLE_WALLET
     /// 8. URI IPC sending

@@ -340,6 +340,13 @@ void WalletFrame::showConsolidate()
         walletView->showConsolidate();
 }
 
+void WalletFrame::showTokenAddressOp()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showTokenAddressOp();
+}
+
 void WalletFrame::showTagLookup()
 {
     WalletView* walletView = currentWalletView();

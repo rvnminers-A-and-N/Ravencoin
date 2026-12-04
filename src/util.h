@@ -301,6 +301,9 @@ public:
     void ForceSetArg(const std::string &strArg, const std::string &strValue);
 
     void ForceSetArg(const std::string &strArg, const int64_t &nValue);
+
+    // Forces an argument that can be given several times (like -wallet) to these values
+    void ForceSetMultiArg(const std::string &strArg, const std::vector<std::string> &values);
 };
 
 extern ArgsManager gArgs;

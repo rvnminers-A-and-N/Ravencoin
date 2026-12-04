@@ -145,7 +145,11 @@ private:
     QAction *walletInfoAction = nullptr;
     QAction *uniqueBatchAction = nullptr;
     QAction *tagLookupAction = nullptr;
+    QAction *tokenAddressOpAction = nullptr;
     QAction *consolidateAction = nullptr;
+    QAction *createWalletAction = nullptr;
+    QAction *openWalletAction = nullptr;
+    QAction *closeWalletAction = nullptr;
     QAction *eciesAction = nullptr;
     QAction *hardwareWalletAction = nullptr;
     QAction *multisigAction = nullptr;
@@ -297,6 +301,10 @@ public Q_SLOTS:
 #endif // ENABLE_WALLET
 
 private Q_SLOTS:
+#ifdef ENABLE_WALLET
+    /** File > Create, Open, Close wallet: which wallets open at the next start (focus: WalletManagerDialog::Focus) */
+    void showWalletManager(int focus);
+#endif
 #ifdef ENABLE_WALLET
     /** Switch to overview (home) page */
     void gotoOverviewPage();

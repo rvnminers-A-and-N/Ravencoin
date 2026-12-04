@@ -186,6 +186,8 @@ QT_MOC_CPP = \
   qt/moc_corevotingbackend.cpp \
   qt/moc_voteproposalmodel.cpp \
   qt/moc_votingpage.cpp \
+  qt/moc_walletmanagerdialog.cpp \
+  qt/moc_tokenaddressopdialog.cpp \
   qt/moc_qrreader.cpp \
   qt/moc_uniquebatchdialog.cpp \
   qt/moc_taglookupdialog.cpp \
@@ -320,6 +322,8 @@ RAVEN_QT_H = \
   qt/votingbackend.h \
   qt/corevotingbackend.h \
   qt/voteproposalmodel.h \
+  qt/walletmanagerdialog.h \
+  qt/tokenaddressopdialog.h \
   qt/qrreader.h \
   qt/uniquebatchdialog.h \
   qt/taglookupdialog.h \
@@ -579,6 +583,8 @@ RAVEN_QT_WALLET_CPP = \
   qt/corevotingbackend.cpp \
   qt/voteproposalmodel.cpp \
   qt/votingpage.cpp \
+  qt/walletmanagerdialog.cpp \
+  qt/tokenaddressopdialog.cpp \
   qt/qrreader.cpp \
   qt/uniquebatchdialog.cpp \
   qt/taglookupdialog.cpp \
