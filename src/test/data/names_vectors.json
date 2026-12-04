@@ -1,0 +1,419 @@
+{
+ "comment": "Names test vectors (docs/proposals/names.md). The same file on Ravencoin and Evrmore: {S} stands for the chain's name suffix (.RVN or .EVR). Record hex is the record bytes (after OP_RETURN and its push). An address entry is given as its kind (0 key, 1 script, 2 asset auth) and hash160; the test turns it into this chain's address.",
+ "parse": [
+  {
+   "input": "alice{S}",
+   "canonical": "ALICE{S}"
+  },
+  {
+   "input": "  Alice_2{S} ",
+   "canonical": "ALICE_2{S}"
+  },
+  {
+   "input": "ALICE{S}/PAY",
+   "canonical": "ALICE{S}/PAY"
+  },
+  {
+   "input": "ALICE{S}/pay/tips",
+   "canonical": "ALICE{S}/PAY/TIPS"
+  },
+  {
+   "input": "A{S}",
+   "canonical": "A{S}"
+  },
+  {
+   "input": "A1_B2{S}",
+   "canonical": "A1_B2{S}"
+  },
+  {
+   "input": "ALICE",
+   "error_contains": "names end in {S}"
+  },
+  {
+   "input": "{S}",
+   "error_contains": "Not a name"
+  },
+  {
+   "input": "PAY.ALICE{S}",
+   "error_contains": "no dot, no _ at either end, no __"
+  },
+  {
+   "input": "_ALICE{S}",
+   "error_contains": "no dot, no _ at either end, no __"
+  },
+  {
+   "input": "ALICE_{S}",
+   "error_contains": "no dot, no _ at either end, no __"
+  },
+  {
+   "input": "AL__ICE{S}",
+   "error_contains": "no dot, no _ at either end, no __"
+  },
+  {
+   "input": "AL-ICE{S}",
+   "error_contains": "Not a name"
+  },
+  {
+   "input": "ALICE{S}/PAY.X",
+   "error_contains": "Not a name"
+  },
+  {
+   "input": "ALICE{S}/",
+   "error_contains": "Not a name"
+  },
+  {
+   "input": "ALICE{S}/_X",
+   "error_contains": "Not a name"
+  },
+  {
+   "input": "ALICE{S}!",
+   "error_contains": "Not a name"
+  },
+  {
+   "input": "ALICE{S}#X",
+   "error_contains": "Not a name"
+  }
+ ],
+ "non_ascii": [
+  {
+   "comment": "Cyrillic A (U+0410) and E (U+0415) in place of Latin",
+   "label_hex": "d0904c4943d095",
+   "lookalike": "ALICE",
+   "foreign": 2,
+   "error_contains": [
+    "2 character(s) are not A-Z, 0-9 or _ although they look like it",
+    "looks like ALICE{S}"
+   ]
+  },
+  {
+   "comment": "full-width B (U+FF22), Greek omicron, Latin b",
+   "label_hex": "efbca2cebf62",
+   "lookalike": "BOB",
+   "foreign": 2,
+   "error_contains": [
+    "looks like BOB{S}"
+   ]
+  },
+  {
+   "comment": "snowman (U+2603): no hint",
+   "label_hex": "e29883",
+   "lookalike": "",
+   "foreign": 0,
+   "error_contains": [
+    "only A-Z, 0-9, _ and one suffix are allowed"
+   ],
+   "error_lacks": [
+    "looks like"
+   ]
+  },
+  {
+   "comment": "broken UTF-8",
+   "label_hex": "d0",
+   "lookalike": "",
+   "foreign": 0,
+   "error_contains": [
+    "Not a name"
+   ],
+   "error_lacks": [
+    "looks like"
+   ]
+  }
+ ],
+ "skeleton": [
+  [
+   "B0B",
+   "BOB",
+   true
+  ],
+  [
+   "AL1CE",
+   "ALICE",
+   true
+  ],
+  [
+   "ALlCE",
+   "AIICE",
+   true
+  ],
+  [
+   "RNA",
+   "MA",
+   true
+  ],
+  [
+   "VVX",
+   "WX",
+   true
+  ],
+  [
+   "5Z8G",
+   "S2B6",
+   true
+  ],
+  [
+   "BOB",
+   "ROB",
+   false
+  ],
+  [
+   "ALICE",
+   "ALICIA",
+   false
+  ]
+ ],
+ "confusable": [
+  [
+   "ALICE{S}",
+   "AL1CE{S}",
+   true
+  ],
+  [
+   "MONEY{S}",
+   "RNONEY{S}",
+   true
+  ],
+  [
+   "ALICE{S}",
+   "ALICE{S}",
+   false
+  ],
+  [
+   "ALICE{S}",
+   "alice{S}",
+   false
+  ],
+  [
+   "ALICE{S}",
+   "ALICIA{S}",
+   false
+  ]
+ ],
+ "records": [
+  {
+   "record": {},
+   "hex": "4e4d5201"
+  },
+  {
+   "record": {
+    "address": {
+     "kind": 0,
+     "hash160": "483f7966863213fd49d6c756755ccc87bca7a54b"
+    }
+   },
+   "hex": "4e4d5201011500483f7966863213fd49d6c756755ccc87bca7a54b"
+  },
+  {
+   "record": {
+    "address": {
+     "kind": 1,
+     "hash160": "483f7966863213fd49d6c756755ccc87bca7a54b"
+    }
+   },
+   "hex": "4e4d5201011501483f7966863213fd49d6c756755ccc87bca7a54b"
+  },
+  {
+   "record": {
+    "address": {
+     "kind": 2,
+     "hash160": "483f7966863213fd49d6c756755ccc87bca7a54b"
+    }
+   },
+   "hex": "4e4d5201011502483f7966863213fd49d6c756755ccc87bca7a54b"
+  },
+  {
+   "record": {
+    "xaddr": {
+     "BTC": "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"
+    }
+   },
+   "hex": "4e4d5201022e4254433a62633171617230737272723778666b7679356c3634336c79646e77397265353967747a7a7766356d6471"
+  },
+  {
+   "record": {
+    "xaddr": {
+     "SIS": "S1example",
+     "BTC": "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+     "DOGE": "D8example"
+    }
+   },
+   "hex": "4e4d520102264254433a31426f6174534c5248744b4e6e676b645845656f625237366235334c455474707954020e444f47453a44386578616d706c65020d5349533a53316578616d706c65"
+  },
+  {
+   "record": {
+    "ipfs_hash": "QmVPETvPQ9aubE9D2W6BjZiGGQXSWvLAPGyS8owj4qMXmc"
+   },
+   "hex": "4e4d52010322122068ab2332147408c658113af8a62c734a409e9b518d5c49db1ba34c106d29e8d3"
+  },
+  {
+   "record": {
+    "txid": "e5eaed95681e6be850d819cbc7a2e8b344663a9214d0272e2342f3dc557592d4"
+   },
+   "hex": "4e4d52010320e5eaed95681e6be850d819cbc7a2e8b344663a9214d0272e2342f3dc557592d4"
+  },
+  {
+   "record": {
+    "address": {
+     "kind": 0,
+     "hash160": "483f7966863213fd49d6c756755ccc87bca7a54b"
+    },
+    "xaddr": {
+     "BTC": "bc1qexample"
+    },
+    "ipfs_hash": "QmVPETvPQ9aubE9D2W6BjZiGGQXSWvLAPGyS8owj4qMXmc"
+   },
+   "hex": "4e4d5201011500483f7966863213fd49d6c756755ccc87bca7a54b020f4254433a626331716578616d706c650322122068ab2332147408c658113af8a62c734a409e9b518d5c49db1ba34c106d29e8d3"
+  }
+ ],
+ "record_unknown_types": [
+  {
+   "hex": "4e4d52010400",
+   "record": {},
+   "unknown_types": [
+    4
+   ]
+  },
+  {
+   "hex": "4e4d52017f056c61746572020f4254433a626331716578616d706c65ff0100",
+   "record": {
+    "xaddr": {
+     "BTC": "bc1qexample"
+    }
+   },
+   "unknown_types": [
+    127,
+    255
+   ]
+  }
+ ],
+ "record_decode_errors": [
+  {
+   "hex": "",
+   "error": "no record magic"
+  },
+  {
+   "hex": "4e4d52",
+   "error": "no record magic"
+  },
+  {
+   "hex": "4e4d5101",
+   "error": "no record magic"
+  },
+  {
+   "hex": "4e4d5202",
+   "error": "record version 2 not known"
+  },
+  {
+   "hex": "4e4d5201044c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "error": "record too long"
+  },
+  {
+   "hex": "4e4d520101",
+   "error": "entry cut short"
+  },
+  {
+   "hex": "4e4d520101050000",
+   "error": "entry longer than the record"
+  },
+  {
+   "hex": "4e4d5201011500483f7966863213fd49d6c756755ccc87bca7a54b011500483f7966863213fd49d6c756755ccc87bca7a54b",
+   "error": "two address entries"
+  },
+  {
+   "hex": "4e4d5201011400483f7966863213fd49d6c756755ccc87bca7a5",
+   "error": "bad address entry"
+  },
+  {
+   "hex": "4e4d5201011503483f7966863213fd49d6c756755ccc87bca7a54b",
+   "error": "bad address entry"
+  },
+  {
+   "hex": "4e4d5201020742544362633171",
+   "error": "bad other-chain entry"
+  },
+  {
+   "hex": "4e4d52010206623a62633171",
+   "error": "bad other-chain entry"
+  },
+  {
+   "hex": "4e4d520102094254433a6263312071",
+   "error": "bad other-chain entry"
+  },
+  {
+   "hex": "4e4d520102044254433a",
+   "error": "bad other-chain entry"
+  },
+  {
+   "hex": "4e4d520102054254433a6102054254433a62",
+   "error": "two entries for chain BTC"
+  },
+  {
+   "hex": "4e4d52010320000000000000000000000000000000000000000000000000000000000000000003200000000000000000000000000000000000000000000000000000000000000000",
+   "error": "two hash entries"
+  },
+  {
+   "hex": "4e4d5201031f00000000000000000000000000000000000000000000000000000000000000",
+   "error": "bad hash entry"
+  },
+  {
+   "hex": "4e4d5201032212210000000000000000000000000000000000000000000000000000000000000000",
+   "error": "bad hash entry"
+  }
+ ],
+ "record_encode_errors": [
+  {
+   "record": {
+    "xaddr": {
+     "B": "x"
+    }
+   },
+   "error_contains": "a chain code is 2 to 10 of A-Z and 0-9: B"
+  },
+  {
+   "record": {
+    "xaddr": {
+     "btc": "x"
+    }
+   },
+   "error_contains": "a chain code is 2 to 10 of A-Z and 0-9: btc"
+  },
+  {
+   "record": {
+    "xaddr": {
+     "ABCDEFGHIJK": "x"
+    }
+   },
+   "error_contains": "a chain code is 2 to 10"
+  },
+  {
+   "record": {
+    "xaddr": {
+     "BTC": "bc1 q"
+    }
+   },
+   "error_contains": "the address for BTC must be printable ASCII without spaces"
+  },
+  {
+   "record": {
+    "xaddr": {
+     "BTC": ""
+    }
+   },
+   "error_contains": "the address for BTC must be printable ASCII without spaces"
+  },
+  {
+   "record": {
+    "ipfs_hash": "QmNotAHash"
+   },
+   "error_contains": "hash must be an IPFS CIDv0 (Qm...) or a txid"
+  },
+  {
+   "record": {
+    "xaddr": {
+     "BTC": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "ETH": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+    }
+   },
+   "error_contains": "at most 80 fit in one transaction"
+  }
+ ]
+}

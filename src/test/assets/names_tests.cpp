@@ -5,11 +5,13 @@
 #include <assets/assets.h>
 #include <assets/names.h>
 
+#include <test/data/names_vectors.json.h>
 #include <test/test_raven.h>
 
 #include <base58.h>
 #include <chainparams.h>
 #include <script/standard.h>
+#include <univalue.h>
 #include <utilstrencodings.h>
 
 #include <boost/test/unit_test.hpp>
@@ -327,6 +329,131 @@ BOOST_AUTO_TEST_CASE(names_record_in_transaction)
     CMutableTransaction moved = plain;
     moved.vout[1] = CTxOut(0, OwnerScript(owner, b));
     BOOST_CHECK(RecordFromTransaction(CTransaction(moved), 1, owner, &prev, got, detail) == RecordStatus::NONE);
+}
+
+
+// names_vectors.json: the same file on both chains, "{S}" standing for the name suffix
+
+static std::string Sub(std::string s)
+{
+    for (size_t pos; (pos = s.find("{S}")) != std::string::npos; ) s.replace(pos, 3, NameSuffix());
+    return s;
+}
+
+static NameRecord VectorRecord(const UniValue& v)
+{
+    NameRecord r;
+    const UniValue& a = find_value(v, "address");
+    if (!a.isNull()) {
+        uint160 h;
+        std::vector<unsigned char> b = ParseHex(find_value(a, "hash160").get_str());
+        BOOST_REQUIRE_EQUAL(b.size(), 20U);
+        std::copy(b.begin(), b.end(), h.begin());
+        int kind = find_value(a, "kind").get_int();
+        CTxDestination dest;
+        if (kind == 0) dest = CKeyID(h);
+        else if (kind == 1) dest = CScriptID(h);
+        else dest = CAssetAuthID(h);
+        r.fHasAddress = true;
+        r.address = EncodeDestination(dest);
+    }
+    const UniValue& x = find_value(v, "xaddr");
+    if (!x.isNull())
+        for (const std::string& chain : x.getKeys()) r.xaddr[chain] = x[chain].get_str();
+    if (!find_value(v, "ipfs_hash").isNull()) r.hash = find_value(v, "ipfs_hash").get_str();
+    if (!find_value(v, "txid").isNull()) { r.hash = find_value(v, "txid").get_str(); r.fHashIsTxid = true; }
+    return r;
+}
+
+static void CheckSameRecord(const NameRecord& got, const NameRecord& want, const std::string& id)
+{
+    BOOST_CHECK_MESSAGE(got.fHasAddress == want.fHasAddress && got.address == want.address, id);
+    BOOST_CHECK_MESSAGE(got.xaddr == want.xaddr, id);
+    BOOST_CHECK_MESSAGE(got.hash == want.hash && got.fHashIsTxid == want.fHashIsTxid, id);
+}
+
+BOOST_AUTO_TEST_CASE(names_vectors)
+{
+    SelectParams(CBaseChainParams::MAIN);
+    UniValue all;
+    BOOST_REQUIRE(all.read(std::string(json_tests::names_vectors, json_tests::names_vectors + sizeof(json_tests::names_vectors))));
+
+    for (const UniValue& v : all["parse"].getValues()) {
+        std::string input = Sub(v["input"].get_str()), c, err;
+        if (v.exists("canonical")) {
+            BOOST_CHECK_MESSAGE(ParseName(input, c, err), input + ": " + err);
+            BOOST_CHECK_EQUAL(c, Sub(v["canonical"].get_str()));
+        } else {
+            BOOST_CHECK_MESSAGE(!ParseName(input, c, err), input);
+            BOOST_CHECK_MESSAGE(err.find(Sub(v["error_contains"].get_str())) != std::string::npos, input + ": " + err);
+        }
+    }
+
+    for (const UniValue& v : all["non_ascii"].getValues()) {
+        std::vector<unsigned char> b = ParseHex(v["label_hex"].get_str());
+        std::string label(b.begin(), b.end()), c, err;
+        int nForeign = -1;
+        BOOST_CHECK_EQUAL(AsciiLookalike(label, nForeign), v["lookalike"].get_str());
+        if (!v["lookalike"].get_str().empty()) BOOST_CHECK_EQUAL(nForeign, v["foreign"].get_int());
+        BOOST_CHECK(!ParseName(label + NameSuffix(), c, err));
+        for (const UniValue& want : v["error_contains"].getValues())
+            BOOST_CHECK_MESSAGE(err.find(Sub(want.get_str())) != std::string::npos, v["comment"].get_str() + ": " + err);
+        if (v.exists("error_lacks"))
+            for (const UniValue& lack : v["error_lacks"].getValues())
+                BOOST_CHECK_MESSAGE(err.find(lack.get_str()) == std::string::npos, v["comment"].get_str() + ": " + err);
+    }
+
+    for (const UniValue& v : all["skeleton"].getValues()) {
+        const std::string a = v[0].get_str(), b = v[1].get_str();
+        BOOST_CHECK_MESSAGE((Skeleton(a) == Skeleton(b)) == v[2].get_bool(), a + " / " + b);
+    }
+    for (const UniValue& v : all["confusable"].getValues()) {
+        const std::string a = Sub(v[0].get_str()), b = Sub(v[1].get_str());
+        BOOST_CHECK_MESSAGE(AreConfusable(a, b) == v[2].get_bool(), a + " / " + b);
+    }
+
+    for (const UniValue& v : all["records"].getValues()) {
+        const std::string hex = v["hex"].get_str();
+        NameRecord want = VectorRecord(v["record"]), got;
+        std::vector<unsigned char> data;
+        std::string err;
+        BOOST_CHECK_MESSAGE(EncodeRecord(want, data, err), hex + ": " + err);
+        BOOST_CHECK_EQUAL(HexStr(data), hex);
+        BOOST_CHECK_MESSAGE(DecodeRecord(ParseHex(hex), got, err), hex + ": " + err);
+        CheckSameRecord(got, want, hex);
+        BOOST_CHECK(got.unknownTypes.empty());
+        CScript script;
+        BOOST_CHECK(RecordScript(want, script, err));
+        std::vector<unsigned char> payload;
+        BOOST_CHECK(IsRecordScript(script, payload));
+        BOOST_CHECK_EQUAL(HexStr(payload), hex);
+    }
+
+    for (const UniValue& v : all["record_unknown_types"].getValues()) {
+        const std::string hex = v["hex"].get_str();
+        NameRecord got;
+        std::string err;
+        BOOST_CHECK_MESSAGE(DecodeRecord(ParseHex(hex), got, err), hex + ": " + err);
+        CheckSameRecord(got, VectorRecord(v["record"]), hex);
+        std::vector<int> want;
+        for (const UniValue& t : v["unknown_types"].getValues()) want.push_back(t.get_int());
+        BOOST_CHECK_MESSAGE(got.unknownTypes == want, hex);
+    }
+
+    for (const UniValue& v : all["record_decode_errors"].getValues()) {
+        const std::string hex = v["hex"].get_str();
+        NameRecord got;
+        std::string err;
+        BOOST_CHECK_MESSAGE(!DecodeRecord(ParseHex(hex), got, err), hex);
+        BOOST_CHECK_EQUAL(err, v["error"].get_str());
+    }
+
+    for (const UniValue& v : all["record_encode_errors"].getValues()) {
+        std::vector<unsigned char> data;
+        std::string err;
+        BOOST_CHECK(!EncodeRecord(VectorRecord(v["record"]), data, err));
+        BOOST_CHECK_MESSAGE(err.find(v["error_contains"].get_str()) != std::string::npos, err);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
