@@ -115,6 +115,8 @@ BASE_SCRIPTS= [
     'feature_maxreorgdepth.py 4 --height=60 --tip_age=43400 --should_reorg=1',  # Reorg (not caught up)
     'feature_maxreorgdepth.py 4 --height=59 --tip_age=0 --should_reorg=1',      # Reorg (<60)
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 15s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+    'rpc_psbt.py',
+    'rpc_psbt_p2ah.py',
     'rpc_rawtransaction.py',
     'rpc_addressindex.py',
     'wallet_dump.py',
@@ -134,6 +136,7 @@ BASE_SCRIPTS= [
     'feature_rewards_resume.py',
     'feature_rewards_preview.py',
     'feature_rewards_multiwallet.py',
+    'wallet_assets_multiwallet.py',
     'rpc_transfermany.py',
     'rpc_spentindex.py',
     'feature_rawassettransactions.py',

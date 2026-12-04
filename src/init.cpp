@@ -2020,10 +2020,16 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
         bool found;
         if (!pmessagechanneldb->ReadFlag("init", found)) {
             uiInterface.InitMessage(_("Init Message Channels - Scanning Asset Transactions"));
-            std::string strLoadError;
-            if (!ScanForMessageChannels(vpwallets.empty() ? nullptr : vpwallets[0], strLoadError)) {
-                LogPrintf("%s : Failed to scan for message channels, %s\n", __func__, strLoadError);
-            } else {
+            // Channels are shared by all wallets: subscribe to those of each one
+            bool fScanned = !vpwallets.empty();
+            for (CWallet* pwallet : vpwallets) {
+                std::string strLoadError;
+                if (!ScanForMessageChannels(pwallet, strLoadError)) {
+                    LogPrintf("%s : Failed to scan for message channels in wallet %s, %s\n", __func__, pwallet->GetName(), strLoadError);
+                    fScanned = false;
+                }
+            }
+            if (fScanned) {
                 pmessagechanneldb->WriteFlag("init", true);
             }
         }
