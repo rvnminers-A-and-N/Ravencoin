@@ -230,6 +230,8 @@ class TollsTest(RavenTestFramework):
             assert_equal(n2.getbestblockhash(), n0.getblockhash(self.v2_height))
             self.live = [n0, n1]
         assert_equal(self.status(n0), "defined")
+        quote = n0.getcalculatedtoll("", 4, 0, Decimal("0.1"))
+        assert_equal((quote["deployed"], quote["est_calculated_toll"]), (False, Decimal("0.4")))
         assert_raises_rpc_error(-32600, "tolls are not active", n0.issue, "EARLY", 10, "", "", 0, True, False, "", "",
                                 {"toll_amount": 1, "toll_address": self.holder})
         early = self.issue_tx("EARLY", 10 * COIN, 0, 1, toll_section(COIN, self.holder_script))
@@ -330,6 +332,7 @@ class TollsTest(RavenTestFramework):
         assets = [o for o in tx["vout"] if o["scriptPubKey"].get("asset", {}).get("name") == "TOLLED"]
         assert_equal(sorted(o["scriptPubKey"]["asset"]["amount"] for o in assets), [30, 970])
         assert_equal(n0.getcalculatedtoll("TOLLED", 30)["est_calculated_toll"], Decimal("3"))
+        assert_equal(n0.getcalculatedtoll("TOLLED", 30)["deployed"], True)
         assert_equal(n0.getcalculatedtoll("TOLLED", 100, 70)["est_calculated_toll"], Decimal("3"))
         assert_equal(n0.getcalculatedtoll("", 1, 0, Decimal("0.00000001"))["est_calculated_toll"], Decimal("0.00005"))
 

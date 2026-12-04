@@ -3972,13 +3972,16 @@ UniValue getcalculatedtoll(const JSONRPCRequest& request)
                 "2. amount                  (numeric, optional, default=1) the amount of the asset being sent\n"
                 "3. change_amount           (numeric, optional, default=0) of that, what goes back to the script it came from\n"
                 "4. overwrite_toll_fee      (numeric, optional) use this toll per unit instead of the asset's\n"
+                "\nBefore the tolls deployment is active consensus asks no toll: then toll_fee and est_calculated_toll are 0\n"
+                "(unless overwrite_toll_fee is given) and deployed is false, as for the wallet's own transactions.\n"
                 "\nResult:\n"
                 "{\n"
                 "  \"asset_name\": \"s\",          (string) the asset\n"
                 "  \"toll_fee\": n,              (numeric) the toll per unit used\n"
                 "  \"toll_address\": \"s\",        (string) who gets the toll (\"\" if no asset)\n"
                 "  \"amount_sending\": n,        (numeric) amount - change_amount: what pays the toll\n"
-                "  \"est_calculated_toll\": n    (numeric) the toll\n"
+                "  \"est_calculated_toll\": n,   (numeric) the toll\n"
+                "  \"deployed\": b               (boolean) whether tolls is active for the next block\n"
                 "}\n"
                 "\nExamples:\n"
                 + HelpExampleCli("getcalculatedtoll", "\"ASSET_NAME\" 100 10")
@@ -3996,9 +3999,10 @@ UniValue getcalculatedtoll(const JSONRPCRequest& request)
 
     CAmount toll_fee = 0;
     std::string toll_address;
+    const bool fDeployed = AreTollsDeployed();
     if (!asset_name.empty()) {
         const CNewAsset record = GetAssetRecord(asset_name);
-        toll_fee = record.HasActiveToll() ? record.nTollAmount : 0;
+        toll_fee = fDeployed && record.HasActiveToll() ? record.nTollAmount : 0;
         toll_address = record.HasTollData() ? TollHolderToString(record.strTollHolder) : "";
     } else if (request.params[3].isNull()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "give asset_name or overwrite_toll_fee");
@@ -4012,6 +4016,7 @@ UniValue getcalculatedtoll(const JSONRPCRequest& request)
     result.pushKV("toll_address", toll_address);
     result.pushKV("amount_sending", ValueFromAmount(amount - change_amount));
     result.pushKV("est_calculated_toll", ValueFromAmount(toll_fee > 0 ? CalculateToll(amount - change_amount, toll_fee) : 0));
+    result.pushKV("deployed", fDeployed);
     return result;
 }
 
@@ -4052,7 +4057,9 @@ UniValue estimatetransfertoll(const JSONRPCRequest& request)
                 "{\n"
                 "  \"tolls\": [ { \"asset_name\", \"vout\", \"tollable\", \"toll\", \"toll_address\", \"paid\" } ],\n"
                 "  \"total_toll\": n,   (numeric) coin the transaction pays in tolls\n"
-                "  \"fee\": n           (numeric) the fee\n"
+                "  \"fee\": n,          (numeric) the fee\n"
+                "  \"deployed\": b      (boolean) whether tolls is active for the next block; before, no toll is owed and\n"
+                "                       tolls is empty\n"
                 "}\n"
                 "\nExamples:\n"
                 + HelpExampleCli("estimatetransfertoll", "\"ASSET_NAME\" 20 \"address\"")
@@ -4095,7 +4102,8 @@ UniValue estimatetransfertoll(const JSONRPCRequest& request)
     reservekey.ReturnKey();
 
     UniValue result(UniValue::VOBJ);
-    const UniValue tolls = TollsOfWalletTx(pwallet, *transaction.tx);
+    const bool fDeployed = AreTollsDeployed();
+    const UniValue tolls = fDeployed ? TollsOfWalletTx(pwallet, *transaction.tx) : UniValue(UniValue::VARR);
     CAmount nTotal = 0;
     std::set<std::string> setHolders;
     for (const UniValue& entry : tolls.getValues())
@@ -4104,6 +4112,7 @@ UniValue estimatetransfertoll(const JSONRPCRequest& request)
     result.pushKV("tolls", tolls);
     result.pushKV("total_toll", ValueFromAmount(nTotal));
     result.pushKV("fee", ValueFromAmount(nRequiredFee));
+    result.pushKV("deployed", fDeployed);
     return result;
 }
 
