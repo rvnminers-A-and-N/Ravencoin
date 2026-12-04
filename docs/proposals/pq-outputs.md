@@ -110,14 +110,27 @@ wallet gives no PQ address before then.
 
 | | sigop cost | verify on this machine | note |
 |---|---|---|---|
-| ECDSA (P2PKH) | 4 (1 × scale 4) | see section 10 | |
-| ML-DSA-44 leaf | 2 | see section 10 | #1330 also counts 2 |
-| SLH-DSA-SHA2-128s leaf | 40 | see section 10 | about 20× ML-DSA in the plan's sources |
+| ECDSA (P2PKH) | 4 (1 × scale 4) | 131–166 µs | libsecp256k1 as built by depends |
+| ML-DSA-44 leaf | 2 | 276–288 µs (1.7–2.2× ECDSA) | #1330 also counts 2 |
+| SLH-DSA-SHA2-128s leaf | 40 | 2.19–2.55 ms (15–17× ECDSA) | |
 
-The block limit of 80,000 sigop cost then bounds the verification work of a
-block of SLH-DSA spends (2,000 of them) to the same order as today's ECDSA
-worst case; the weight limit already bounds ML-DSA spends to about 2,000 per
-block.
+Measured on the test machine (Xeon E5-2660, 2.2 GHz, 2012; one thread, -O2,
+nice 19 under a load of 85–98 on 32 threads, so the numbers are pessimistic),
+through the same wrappers the node calls; median of 2,000 (ML-DSA), 200
+(SLH-DSA) and 5,000 (ECDSA) verifications. Program: `pq_timing.cpp` in the job
+scratch directory; section 10 has the full table.
+
+Worst case per block (8 MWU, 80,000 sigop cost):
+- ECDSA: 20,000 checks × ~140 µs ≈ 2.8 s;
+- ML-DSA: the weight limit allows about 2,000 inputs (≈ 3,935 WU each), the sigop
+  limit 40,000: ≈ 2,000 × 280 µs ≈ 0.6 s;
+- SLH-DSA: the sigop limit allows 2,000, the weight limit about 990
+  (≈ 8,090 WU each): ≈ 990 × 2.3 ms ≈ 2.3 s.
+
+Per unit of sigop cost ML-DSA is the most expensive (~140 µs per unit
+against ~35 for ECDSA and ~57 for SLH-DSA), but weight, not sigops, bounds
+it, so a block of PQ spends never needs more verification time than a block
+of ECDSA spends does today.
 
 ## 5. Weight and fees
 
@@ -185,9 +198,41 @@ activation.
 | `validateaddress` | also describes PQ addresses (`witness_version`, `witness_program`) |
 | `getblockchaininfo` | `bip9_softforks.pq_v2` |
 
-From the wallet slice (`feat/pq-wallet`, no consensus): `listexposedaddresses`,
-`importexposedhashes`, `dumpexposedhashes`, the exposure fields of
+From the wallet slice (`feat/pq-wallet`, no consensus): `listexposedaddresses`
+(with `exposed_by` and `received`), `importexposedhashes`,
+`dumpexposedhashes`, `moveexposed ( dryrun )` (all exposed coin to one fresh
+legacy address, exact size and fee in the dry run), the exposure fields of
 `listunspent`, `validateaddress` and `getwalletinfo`.
+
+`migrateexposed` and `moveexposed` share `CWallet::MoveExposedCoins`; their
+dry runs build the transaction with dummy signatures, so `fee`, `size` and
+`vsize` are exact (real signatures differ by at most a byte or two per input).
+
+## 8a. GUI (both chains)
+
+File > Quantum safety, also reached from the link in the overview's exposure
+warning. One dialog, talking to the wallet only through `QuantumBackend`
+(`qt/quantumbackend.h`; `CoreQuantumBackend` implements it, the tests use a
+fake):
+- **Exposed addresses** (wallet slice, every network): address, label, coin,
+  outputs, assets, why exposed (spent from, signed a message, sister chain),
+  payments received ("reused" above one); **Move to a fresh address** shows the
+  exact size, fee and what arrives, says that assets stay and that the move links
+  the addresses, and asks before sending.
+- Receive asks before reusing an address that already received or whose key
+  is known; Sign Message warns before signing (earlier commit).
+- **Post-quantum** tab, only while `pq_v2` is active (regtest and devnet; it
+  disappears again after a reorg below activation): a new PQ address, native
+  or P2SH-wrapped for assets, with copy; the size and fee explanation (output
+  43 bytes; spending 3,773 witness bytes, about 985 vbytes against 148); the
+  migration helper, which lists the assets, gives the exact size and fee of
+  the coin transaction and the later spending cost before anything is sent.
+- Send accepts bech32m addresses (the entry validator allowed only base58
+  characters), refuses a PQ address while `pq_v2` is not active, and its
+  confirmation says what a PQ receiver pays later.
+- Tests: `QuantumTests` (fake backend; hidden until active, new addresses,
+  move and migration flows, mnemonics and accessible names); screenshots of
+  the fake and of the real wallet window on Xvfb in the notes repository.
 
 `tools/compare_rpc_pq.py` (notes repository) runs the same calls on a Ravencoin
 and an Evrmore regtest node and compares help, arguments, results and errors.
@@ -209,7 +254,37 @@ HRPs and contexts of both).
 
 ## 10. Measurements and limits
 
-(Filled from the runs on the R620 test machine; see the job report.)
+Signature times (µs; median; three runs, lowest and highest shown; machine and
+load as in section 4):
+
+| | key generation | sign | verify |
+|---|---|---|---|
+| ML-DSA-44 (mldsa-native v2.1.0, C backend) | 261–288 | 827–1,552 | 276–288 |
+| SLH-DSA-SHA2-128s (slhdsa-c dbfe42e) | 270,570–451,369 | 2,479,892–3,412,643 | 2,191–2,547 |
+| secp256k1 ECDSA | — | 73–125 | 131–166 |
+
+SLH-DSA-SHA2-128s key generation and signing take 0.3–0.45 s and 2.5–3.4 s:
+the price of its small public key and signatures. Every new output needs the
+SLH-DSA public key for its root, so deriving the 20 lookahead programs costs
+5–9 s of key generation on this machine (when the wallet first hands out a PQ
+address, and in `recoverpqkeys`). Signing with the ML-DSA leaf skips the
+SLH-DSA key.
+
+Transaction sizes measured in `feature_pq_outputs.py` (regtest):
+
+| Transaction | size | vsize |
+|---|---|---|
+| 1 PQ input (ML-DSA leaf) → 2 outputs | 3,894 | 1,063 |
+| 2 ECDSA inputs + 1 PQ input (ML-DSA leaf) → 2 outputs | 4,192 | 1,360 |
+| 1 PQ input (SLH-DSA leaf, `-pqsignscheme=slhdsa`) → 2 outputs | 8,048 | 2,102 |
+
+Limits:
+- the PQ output is 43 bytes (P2PKH: 34); spending one takes 3,773 witness bytes
+  (ML-DSA leaf) or 7,927 bytes (SLH-DSA leaf), about 985 or 2,023 vbytes per
+  input. At the same fee rate a PQ spend costs about 6.7× (ML-DSA) or 13.7×
+  (SLH-DSA) a P2PKH spend;
+- a block holds at most about 2,000 ML-DSA or 990 SLH-DSA spends;
+- what is not covered is listed in section 13.
 
 ## 11. Relation to RIP-25 and PR #1330
 
@@ -257,4 +332,20 @@ Changed, with the reason:
 
 ## 13. Not done
 
-See the job report; listed again here once the prototype is reviewed.
+- **Main net and testnet:** `pq_v2` is `NEVER_ACTIVE` there; parameters are D-1.
+- **Cross-check against a second implementation:** the KATs are the upstream
+  ACVP and Wycheproof sets plus our own vectors (`src/test/data/pq_vectors.json`,
+  the same file on both chains). There is no signature-by-signature comparison
+  with liboqs or another library yet.
+- **PQ change:** change from a PQ spend goes to a legacy key hash (D-6).
+- **Native asset form on v2 outputs and address-index type 4** (D-10, D-12).
+  On Ravencoin, assets to P2SH-wrapped PQ holders also need `assets_v2`, because
+  the current rules refuse assets on P2SH addresses; the functional test checks
+  that and goes on. On Evrmore the P2SH-wrapped path runs end to end.
+- **Fuzzing:** no fuzz targets for the witness parser, the control block or the
+  Bech32m decoder.
+- **Hardware:** measured on one shared x86-64 server only (section 4); no ARM, no
+  slow hardware, so the SLH-DSA sigop cost (D-13) is not settled.
+- **Hardware wallets and other wallets:** none of them know the v2 program yet.
+- **Pinned SLH-DSA release:** slhdsa-c is pinned at an unreleased commit (D-3).
+- **Review:** none outside this prototype; this is not a release candidate.
