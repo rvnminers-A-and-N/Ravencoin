@@ -1067,12 +1067,37 @@ public:
     std::set< std::set<CTxDestination> > GetAddressGroupings();
 
     /**
+     * -avoidpartialspends: add the other coins and asset coins of every address the selected inputs spend
+     * from (addresses with at most AVOID_PARTIAL_SPENDS_MAX_GROUP coins), so nothing stays behind a public
+     * key the transaction reveals.
+     */
+    void SweepSpentAddresses(const std::vector<COutput>& vAvailableCoins,
+                             const std::map<std::string, std::vector<COutput> >& mapAvailableAssets,
+                             std::set<CInputCoin>& setCoins, CAmount& nValueIn,
+                             std::set<CInputCoin>& setAssets, std::map<std::string, CAmount>& mapAssetsIn) const;
+
+    /**
      * Destinations of this wallet whose public key (or script) is already on chain or in the mempool:
      * the wallet has spent from them, or they are pay-to-pubkey outputs. Coins still held there can be
      * spent by anyone who can derive the private key from the public key, for example with a large
      * enough quantum computer.
      */
     std::set<CTxDestination> GetExposedDestinations() const;
+
+    //! Hash160 values reported as exposed on the sister chain (importexposedhashes). A wallet key or
+    //! script with one of these hashes counts as exposed here too: one seed used on both chains shares
+    //! its exposure.
+    std::set<uint160> setImportedExposedHashes;
+    //! Keys whose public key this wallet revealed by signing a message (signmessage)
+    std::set<CKeyID> setSignedMessageKeys;
+    void LoadExposedHash(const uint160& hash) { AssertLockHeld(cs_wallet); setImportedExposedHashes.insert(hash); }
+    void LoadSignedMessageKey(const CKeyID& keyID) { AssertLockHeld(cs_wallet); setSignedMessageKeys.insert(keyID); }
+    //! Store an imported exposed hash; returns false if it was already known
+    bool AddExposedHash(const uint160& hash);
+    //! Remember that a message was signed with this key, so the key counts as exposed
+    void MarkSignedMessageKey(const CKeyID& keyID);
+    //! Exposed destinations found on chain only (spends and pay-to-pubkey), for export to the sister chain
+    std::set<CTxDestination> GetOnChainExposedDestinations() const;
     std::map<CTxDestination, CAmount> GetAddressBalances();
 
     std::set<CTxDestination> GetAccountAddresses(const std::string& strAccount) const;

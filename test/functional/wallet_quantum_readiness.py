@@ -9,10 +9,16 @@
 - -avoidpartialspends (default on): spending one coin of an address spends all of them
 - -avoidpartialspends=0: the coin left behind is reported as exposed
   (listunspent, validateaddress, getwalletinfo, listexposedaddresses), including assets
+- -avoidpartialspends also sweeps asset coins on a spent address, and the coins of an address spent
+  only for an asset
+- signmessage marks its key as exposed, and the wallet remembers that across a restart
+- importexposedhashes / dumpexposedhashes: hashes exposed on the sister chain (array, file, addresses)
 """
 
+import os
+
 from test_framework.test_framework import RavenTestFramework
-from test_framework.util import assert_equal, assert_greater_than, Decimal
+from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, Decimal
 
 
 class WalletQuantumReadinessTest(RavenTestFramework):
@@ -84,6 +90,127 @@ class WalletQuantumReadinessTest(RavenTestFramework):
         self.sync_all()
         exposed = {e["address"]: e for e in n1.listexposedaddresses()}
         assert_equal(exposed[self.exposed_addr]["assets"]["QREADY"], Decimal("1000"))
+
+        self.test_asset_sweep()
+        self.test_signmessage()
+        self.test_exposed_hashes()
+
+    def hash160_of(self, node, address):
+        spk = node.validateaddress(address)["scriptPubKey"]
+        assert spk.startswith("76a914") and spk.endswith("88ac")
+        return spk[6:46]
+
+    def lock_all_but(self, node, address):
+        others = [{"txid": u["txid"], "vout": u["vout"]} for u in node.listunspent(0) if u.get("address") != address]
+        node.lockunspent(False, others)
+        return others
+
+    def test_asset_sweep(self):
+        n0, n1, n2 = self.nodes
+        for node, label in ((n0, "default"), (n1, "-avoidpartialspends=0")):
+            self.log.info("Asset coins on a spent address are swept along (%s)" % label)
+            name = "QSWEEP" + ("A" if label == "default" else "B")
+            addr = node.getnewaddress()
+            node.issue(name, 100, addr)
+            n0.sendtoaddress(addr, 10)
+            n0.generate(1)
+            self.sync_all()
+            assert_equal(node.listassetbalancesbyaddress(addr)[name], Decimal("100"))
+            others = self.lock_all_but(node, addr)
+            node.sendtoaddress(n2.getnewaddress(), 1)
+            node.lockunspent(True, others)
+            n0.generate(1)
+            self.sync_all()
+            left = node.listassetbalancesbyaddress(addr)
+            assert_equal(node.listmyassets(name)[name], Decimal("100"))
+            if label == "default":
+                assert name not in left, left
+                assert_equal(self.utxos_at(node, addr), [])
+            else:
+                assert_equal(left[name], Decimal("100"))
+
+        self.log.info("Spending an asset from an address also sweeps that address's coins")
+        addr = n0.getnewaddress()
+        n0.transfer("QSWEEPA", 100, addr)
+        n0.generate(1)
+        n0.sendtoaddress(addr, 5)
+        n0.generate(1)
+        self.sync_all()
+        assert_equal(len(self.utxos_at(n0, addr)), 1)
+        n0.transfer("QSWEEPA", 10, n2.getnewaddress())
+        n0.generate(1)
+        self.sync_all()
+        assert_equal(self.utxos_at(n0, addr), [])
+        assert "QSWEEPA" not in n0.listassetbalancesbyaddress(addr)
+        assert_equal(n0.listmyassets("QSWEEPA")["QSWEEPA"], Decimal("90"))
+        assert_equal(n2.listmyassets("QSWEEPA")["QSWEEPA"], Decimal("10"))
+
+    def test_signmessage(self):
+        n0 = self.nodes[0]
+        self.log.info("signmessage marks the key as exposed, also after a restart")
+        addr = n0.getnewaddress()
+        assert_equal(n0.validateaddress(addr)["pubkey_exposed"], False)
+        sig = n0.signmessage(addr, "quantum")
+        assert n0.verifymessage(addr, sig, "quantum")
+        assert_equal(n0.validateaddress(addr)["pubkey_exposed"], True)
+        assert addr in [e["address"] for e in n0.listexposedaddresses(True)]
+        self.restart_node(0)
+        assert_equal(n0.validateaddress(addr)["pubkey_exposed"], True)
+        assert self.hash160_of(n0, addr) in n0.dumpexposedhashes()
+        self.signed_addr = addr
+
+    def test_exposed_hashes(self):
+        n0, n1, n2 = self.nodes
+        self.log.info("importexposedhashes: hashes exposed on the sister chain")
+        addr1 = n1.getnewaddress()
+        addr2 = n1.getnewaddress()
+        addr3 = n1.getnewaddress()
+        n0.sendtoaddress(addr1, 3)
+        n0.generate(1)
+        self.sync_all()
+        h1 = self.hash160_of(n1, addr1)
+        foreign = "00" * 20  # not in this wallet
+        assert_equal(n1.validateaddress(addr1)["pubkey_exposed"], False)
+        res = n1.importexposedhashes([h1, foreign])
+        assert_equal(res["imported"], 2)
+        assert_equal(res["known"], 0)
+        assert_equal(res["matching"], 1)
+        assert_equal(n1.validateaddress(addr1)["pubkey_exposed"], True)
+        u = [u for u in n1.listunspent() if u["address"] == addr1]
+        assert_equal(u[0]["pubkey_exposed"], True)
+        exposed = {e["address"]: e for e in n1.listexposedaddresses()}
+        assert_equal(exposed[addr1]["amount"], Decimal("3"))
+
+        self.log.info("importexposedhashes from a file: hex, addresses of either chain, comments")
+        path = os.path.join(self.options.tmpdir, "exposed.txt")
+        with open(path, "w") as f:
+            f.write("# from the sister chain\n%s\n\n%s\n %s \n" % (h1, addr2, self.hash160_of(n1, addr3)))
+        res = n1.importexposedhashes(path)
+        assert_equal(res["imported"], 2)
+        assert_equal(res["known"], 1)
+        assert_equal(res["matching"], 3)
+        assert_equal(n1.validateaddress(addr2)["pubkey_exposed"], True)
+        assert_equal(n1.validateaddress(addr3)["pubkey_exposed"], True)
+        res = n1.importexposedhashes('["%s"]' % foreign)
+        assert_equal(res["known"], 1)
+        assert_raises_rpc_error(-8, "Not a hash160 or an address", n1.importexposedhashes, ["xyz"])
+        assert_raises_rpc_error(-8, "Cannot open file", n1.importexposedhashes, path + ".missing")
+
+        self.log.info("Imported hashes survive a restart; dumpexposedhashes does not repeat them")
+        self.restart_node(1, ["-avoidpartialspends=0"])
+        assert_equal(n1.validateaddress(addr2)["pubkey_exposed"], True)
+        dumped = n1.dumpexposedhashes()
+        assert h1 not in dumped
+        assert self.hash160_of(n1, self.exposed_addr) in dumped
+        assert_equal(dumped, sorted(dumped))
+
+        self.log.info("dumpexposedhashes to a file, then import on another wallet")
+        out = os.path.join(self.options.tmpdir, "dumped.txt")
+        assert_equal(n0.dumpexposedhashes(out), n0.dumpexposedhashes())
+        assert_raises_rpc_error(-8, "already exists", n0.dumpexposedhashes, out)
+        res = n2.importexposedhashes(out)
+        assert_equal(res["imported"], len(n0.dumpexposedhashes()))
+        assert_equal(res["matching"], 0)
 
 
 if __name__ == '__main__':

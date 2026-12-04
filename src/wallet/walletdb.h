@@ -261,6 +261,11 @@ public:
     //! write the hdchain model (external chain child index counter)
     bool WriteHDChain(const CHDChain& chain);
 
+    //! Quantum readiness: a hash160 reported as exposed on the sister chain (importexposedhashes)
+    bool WriteExposedHash(const uint160& hash, int64_t nTime);
+    //! Quantum readiness: a key whose public key was revealed by signing a message
+    bool WriteSignedMessageKey(const CKeyID& keyID, int64_t nTime);
+
     //! Begin a new transaction
     bool TxnBegin();
     //! Commit current transaction

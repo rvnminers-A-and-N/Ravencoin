@@ -506,6 +506,22 @@ bool ReadKeyValue(CWallet* pwallet, CDataStream& ssKey, CDataStream& ssValue,
                 return false;
             }
         }
+        else if (strType == "exposedhash")
+        {
+            uint160 hash;
+            int64_t nTime;
+            ssKey >> hash;
+            ssValue >> nTime;
+            pwallet->LoadExposedHash(hash);
+        }
+        else if (strType == "signedmsg")
+        {
+            CKeyID keyID;
+            int64_t nTime;
+            ssKey >> keyID;
+            ssValue >> nTime;
+            pwallet->LoadSignedMessageKey(keyID);
+        }
         else if (strType == "hdchain")
         {
             CHDChain chain(pwallet);
@@ -981,6 +997,16 @@ bool CWalletDB::EraseDestData(const std::string &address, const std::string &key
 bool CWalletDB::WriteHDChain(const CHDChain& chain)
 {
     return WriteIC(std::string("hdchain"), chain);
+}
+
+bool CWalletDB::WriteExposedHash(const uint160& hash, int64_t nTime)
+{
+    return WriteIC(std::make_pair(std::string("exposedhash"), hash), nTime);
+}
+
+bool CWalletDB::WriteSignedMessageKey(const CKeyID& keyID, int64_t nTime)
+{
+    return WriteIC(std::make_pair(std::string("signedmsg"), keyID), nTime);
 }
 
 bool CWalletDB::TxnBegin()

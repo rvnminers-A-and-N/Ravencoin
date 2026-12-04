@@ -32,6 +32,7 @@
 #include <init.h>  // For StartShutdown
 
 #include <stdint.h>
+#include <fstream>
 
 #include <univalue.h>
 
@@ -781,6 +782,9 @@ UniValue signmessage(const JSONRPCRequest& request)
     std::vector<unsigned char> vchSig;
     if (!key.SignCompact(ss.GetHash(), vchSig))
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Sign failed");
+
+    // The signature reveals the public key: remember it, so the address is reported as exposed
+    pwallet->MarkSignedMessageKey(*keyID);
 
     return EncodeBase64(vchSig.data(), vchSig.size());
 }
@@ -2954,6 +2958,178 @@ UniValue listexposedaddresses(const JSONRPCRequest& request)
     return result;
 }
 
+static std::string TrimSpaces(const std::string& str)
+{
+    size_t b = str.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos)
+        return std::string();
+    size_t e = str.find_last_not_of(" \t\r\n");
+    return str.substr(b, e - b + 1);
+}
+
+/** Parse a hash160: 40 hex characters, or a base58check address of either chain (version byte ignored) */
+static bool ParseExposedHash(const std::string& str, uint160& hashRet)
+{
+    std::string s = TrimSpaces(str);
+    if (s.size() == 40 && IsHex(s)) {
+        std::vector<unsigned char> v = ParseHex(s);
+        memcpy(hashRet.begin(), v.data(), 20);
+        return true;
+    }
+    std::vector<unsigned char> data;
+    if (DecodeBase58Check(s, data) && data.size() == 21) {
+        memcpy(hashRet.begin(), data.data() + 1, 20);
+        return true;
+    }
+    return false;
+}
+
+UniValue importexposedhashes(const JSONRPCRequest& request)
+{
+    CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(pwallet, request.fHelp)) {
+        return NullUniValue;
+    }
+
+    if (request.fHelp || request.params.size() != 1)
+        throw std::runtime_error(
+            "importexposedhashes hashes|\"filename\"\n"
+            "\nImports key and script hashes (hash160) whose public key or script is already on the sister chain\n"
+            "(Ravencoin for an Evrmore wallet, Evrmore for a Ravencoin wallet). One seed used on both chains has\n"
+            "the same hashes on both, so an address exposed there is exposed here as well. Matching addresses of\n"
+            "this wallet are then reported by listexposedaddresses, listunspent, validateaddress and getwalletinfo.\n"
+            "Get the list on the other chain with dumpexposedhashes. Imported hashes are kept in the wallet.\n"
+            "\nArguments:\n"
+            "1. hashes           (array or string, required) An array of hashes, or the name of a file on the node's\n"
+            "                    machine with one per line (lines starting with # are skipped). Each entry is 40 hex\n"
+            "                    characters or an address of either chain.\n"
+            "\nResult:\n"
+            "{\n"
+            "  \"imported\" : n,    (numeric) hashes added\n"
+            "  \"known\" : n,       (numeric) hashes that were already imported\n"
+            "  \"matching\" : n     (numeric) imported hashes (new and old) that belong to this wallet\n"
+            "}\n"
+            "\nExamples:\n"
+            + HelpExampleCli("importexposedhashes", "\"/tmp/exposed.txt\"")
+            + HelpExampleCli("importexposedhashes", "\"[\\\"751e76e8199196d454941c45d1b3a323f1433bd6\\\"]\"")
+            + HelpExampleRpc("importexposedhashes", "[\"751e76e8199196d454941c45d1b3a323f1433bd6\"]")
+        );
+
+    std::vector<std::string> entries;
+    UniValue list = request.params[0];
+    if (list.isStr() && !list.get_str().empty() && list.get_str()[0] == '[') {
+        // From raven-cli the array arrives as text
+        UniValue parsed;
+        if (!parsed.read(list.get_str()) || !parsed.isArray())
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Cannot parse the array of hashes");
+        list = parsed;
+    }
+    if (list.isArray()) {
+        for (const UniValue& v : list.getValues())
+            entries.push_back(v.get_str());
+    } else {
+        std::ifstream file;
+        file.open(request.params[0].get_str());
+        if (!file.is_open())
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Cannot open file");
+        std::string line;
+        while (std::getline(file, line)) {
+            line = TrimSpaces(line);
+            if (line.empty() || line[0] == '#')
+                continue;
+            entries.push_back(line);
+        }
+    }
+
+    std::vector<uint160> hashes;
+    for (const std::string& entry : entries) {
+        uint160 hash;
+        if (!ParseExposedHash(entry, hash))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Not a hash160 or an address: " + entry);
+        hashes.push_back(hash);
+    }
+
+    LOCK2(cs_main, pwallet->cs_wallet);
+    int nImported = 0, nKnown = 0;
+    for (const uint160& hash : hashes) {
+        if (pwallet->AddExposedHash(hash))
+            nImported++;
+        else
+            nKnown++;
+    }
+    int nMatching = 0;
+    for (const uint160& hash : pwallet->setImportedExposedHashes) {
+        if (pwallet->HaveKey(CKeyID(hash)) || pwallet->HaveCScript(CScriptID(hash)) ||
+            pwallet->HaveWatchOnly(GetScriptForDestination(CKeyID(hash))))
+            nMatching++;
+    }
+
+    UniValue result(UniValue::VOBJ);
+    result.push_back(Pair("imported", nImported));
+    result.push_back(Pair("known", nKnown));
+    result.push_back(Pair("matching", nMatching));
+    return result;
+}
+
+UniValue dumpexposedhashes(const JSONRPCRequest& request)
+{
+    CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(pwallet, request.fHelp)) {
+        return NullUniValue;
+    }
+
+    if (request.fHelp || request.params.size() > 1)
+        throw std::runtime_error(
+            "dumpexposedhashes ( \"filename\" )\n"
+            "\nLists the hash160 of every address of this wallet whose public key or script this chain has seen\n"
+            "(spent from, pay-to-pubkey, or used for signmessage), for importexposedhashes on the sister chain.\n"
+            "Hashes imported from the sister chain are not repeated. The hashes are not secret, but together they\n"
+            "link this wallet's addresses: share the list only with your own wallets.\n"
+            "\nArguments:\n"
+            "1. \"filename\"       (string, optional) Also write the hashes to this file on the node's machine,\n"
+            "                    one per line. The file must not exist yet.\n"
+            "\nResult:\n"
+            "[ \"hash\", ... ]     (array) hex hash160 values, sorted\n"
+            "\nExamples:\n"
+            + HelpExampleCli("dumpexposedhashes", "")
+            + HelpExampleCli("dumpexposedhashes", "\"/tmp/exposed.txt\"")
+            + HelpExampleRpc("dumpexposedhashes", "")
+        );
+
+    std::set<std::string> setHex;
+    {
+        LOCK2(cs_main, pwallet->cs_wallet);
+        std::set<CTxDestination> setExposed = pwallet->GetOnChainExposedDestinations();
+        for (const CKeyID& keyID : pwallet->setSignedMessageKeys)
+            setExposed.insert(keyID);
+        for (const CTxDestination& dest : setExposed) {
+            if (const CKeyID* id = boost::get<CKeyID>(&dest))
+                setHex.insert(HexStr(id->begin(), id->end()));
+            else if (const CScriptID* sid = boost::get<CScriptID>(&dest))
+                setHex.insert(HexStr(sid->begin(), sid->end()));
+        }
+    }
+
+    if (!request.params[0].isNull()) {
+        fs::path filepath = fs::absolute(request.params[0].get_str());
+        if (fs::exists(filepath))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, filepath.string() + " already exists");
+        std::ofstream file;
+        file.open(filepath.string());
+        if (!file.is_open())
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Cannot open file");
+        file << "# exposed hash160 values, from dumpexposedhashes\n";
+        for (const std::string& hex : setHex)
+            file << hex << "\n";
+        file.close();
+    }
+
+    UniValue result(UniValue::VARR);
+    for (const std::string& hex : setHex)
+        result.push_back(hex);
+    return result;
+}
+
 UniValue listwallets(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 0)
@@ -3670,6 +3846,8 @@ static const CRPCCommand commands[] =
     { "wallet",             "getunconfirmedbalance",    &getunconfirmedbalance,    {} },
     { "wallet",             "getwalletinfo",            &getwalletinfo,            {} },
     { "wallet",             "listexposedaddresses",     &listexposedaddresses,     {"include_empty"} },
+    { "wallet",             "importexposedhashes",      &importexposedhashes,      {"hashes"} },
+    { "wallet",             "dumpexposedhashes",        &dumpexposedhashes,        {"filename"} },
     { "wallet",             "importmulti",              &importmulti,              {"requests","options"} },
     { "wallet",             "importprivkey",            &importprivkey,            {"privkey","label","rescan"} },
     { "wallet",             "importwallet",             &importwallet,             {"filename"} },
