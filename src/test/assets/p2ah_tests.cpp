@@ -285,7 +285,10 @@ BOOST_AUTO_TEST_CASE(vectors_envelopes)
         BOOST_CHECK_EQUAL(GetAssetAddressIndexType(CTxOut(0, script), true, hash, strName, nAmount), 3);
         BOOST_CHECK(CScript(script.begin(), script.begin() + 25) == base);
         BOOST_CHECK(hash == uint160(std::vector<unsigned char>(20, 0x11)));
-        BOOST_CHECK_EQUAL(GetAssetAddressIndexType(CTxOut(0, script), false, hash, strName, nAmount), 0);
+        // Before assets_v2 the same bytes are a key hash, as ExtractDestination and the vote token credit read them
+        hash.SetNull();
+        BOOST_CHECK_EQUAL(GetAssetAddressIndexType(CTxOut(0, script), false, hash, strName, nAmount), 1);
+        BOOST_CHECK(hash == uint160(std::vector<unsigned char>(20, 0x11)));
     }
 }
 

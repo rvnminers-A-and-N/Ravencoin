@@ -50,7 +50,8 @@ token-based (this document); wallets and Qt offer both and say which is which (s
 - **VA-2** Before that, a block is valid if and only if it is valid without this document: a registration payload is an `OP_RETURN`
   without meaning, and every transfer of a `^` name fails as it fails today (no such asset). A coin from before activation never
   becomes a vote token or a claim right of a vote registered later only because of its form; rights come from section 6 only.
-- **VA-3** The deployment is independent of assets_v2: it may lock in earlier, but its rules start only with both (VA-1). Bit 17 is free
+- **VA-3** The deployment is independent of assets_v2: it may lock in earlier, but its rules start only with both (VA-1). On main
+  and test it stays LOCKED_IN for 22 periods like assets_v2 (about a month to upgrade); regtest 1. Bit 17 is free
   on both chains (Ravencoin 6-11 spent, 12-13 claimed by open proposals, 14 assets_v2; Evrmore 6 spent); 15 (pq_v2), 16 (tolls) and 18
   (vault assets) are proposed by the other drafts.
 - **VA-4** No P2P version gate of its own (open decision D-10). A node without the deployment stops at the first block with a claim
@@ -247,7 +248,7 @@ Rights rows `(V, holder script) -> (credited, claimed)`. Live coin index `(V, ou
 - **VS-3** `getassetstatedigest` (U-6) adds, once a vote exists:
 
 ```
-W|name|source|S|E|units|num|den|options|quorum|threshold|hash|link|P|minted|credited|claimed|tally0,tally1,...|coins|pruned
+U|name|source|S|E|units|num|den|options|quorum|threshold|hash|link|P|minted|credited|claimed|tally0,tally1,...|coins|pruned
 X|name|holder hex|credited|claimed
 ```
 
@@ -426,6 +427,10 @@ kind choice and the token page; real-window screenshots under screenshots/vote-t
 - The address index (`-addressindex`) follows the pruning: a pruned coin leaves `getaddressutxos`, and the history gets a
   spending entry at the pruning block (the coin's own outpoint, after the block's last transaction), so `getaddressbalance`
   drops to 0; disconnecting the block puts both back. The wallet marks expired tokens; `listmyassets` leaves them out.
+- An asset coin from before assets_v2 on the base `OP_DUP OP_HASH160 <20> OP_EQUAL OP_NIP` is credited to the key hash of the
+  same 20 bytes (VoteTokenHolder), as ExtractDestination and the asset database read it. The address index files it there too
+  (type 1, P2PKH): `getaddressbalance`/`getaddressutxos` of that address show it, with its spend and the undo
+  (feature_vote_tokens_oldshape.py). After assets_v2 the base is a token-controlled address (type 3).
 - The wallet's `claimvotetokens` signs with every holder it controls; a holder that only has credited rights (its snapshot coin
   spent, no coin left) first gets 0.01 coin from the wallet, in a separate transaction, so it has an input to sign with.
 - The Qt page shows the activation box (BIP9 state of vote_tokens, plus assets_v2) instead of the votes until both are active.

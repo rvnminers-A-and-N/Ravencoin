@@ -354,7 +354,9 @@ BOOST_AUTO_TEST_CASE(deployment_parameters)
         for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++)
             if (i != Consensus::DEPLOYMENT_ASSETS_V2) {
                 BOOST_CHECK(GetParams().GetConsensus().vDeployments[i].bit != 14);
-                BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
+                // vote_tokens gives the same upgrade time as assets_v2 (vote tokens VA-3)
+                BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods,
+                                  i == Consensus::DEPLOYMENT_VOTE_TOKENS && !fRegtest ? 22U : 1U);
             }
     }
     BOOST_CHECK_EQUAL(ASSETS_V2_VERSION, 70031);
