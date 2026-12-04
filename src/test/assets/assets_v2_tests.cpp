@@ -354,7 +354,9 @@ BOOST_AUTO_TEST_CASE(deployment_parameters)
         for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++)
             if (i != Consensus::DEPLOYMENT_ASSETS_V2) {
                 BOOST_CHECK(GetParams().GetConsensus().vDeployments[i].bit != 14);
-                BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
+                // tolls have the same mechanics (toll_tests)
+                if (i != Consensus::DEPLOYMENT_TOLLS)
+                    BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
             }
     }
     BOOST_CHECK_EQUAL(ASSETS_V2_VERSION, 70031);
@@ -669,7 +671,7 @@ CScript RevealOf(const CAssetAuthPreimage& preimage)
 } // namespace
 
 //! P2AH with the other features: what is a key
-BOOST_AUTO_TEST_CASE(vault_keys)
+BOOST_AUTO_TEST_CASE(tca_keys)
 {
     // On Ravencoin's main net the rule covers coins from before too (P-8): an old coin of the form is no hash lock there
     SelectParams(CBaseChainParams::MAIN);
@@ -682,25 +684,25 @@ BOOST_AUTO_TEST_CASE(vault_keys)
     }
     SelectParams(CBaseChainParams::REGTEST);
     const CAssetAuthPreimage preimage(1, {"ACME#KEY"});
-    const CScript vault = GetScriptForDestination(CAssetAuthID(preimage.GetHash()));
+    const CScript tca = GetScriptForDestination(CAssetAuthID(preimage.GetHash()));
 
     // A unique issued with version 2, on every base, not spent since
     for (const CScript& base : {BaseK(), BaseS()}) {
         Spend spend;
-        spend.In(vault, RevealOf(preimage));
+        spend.In(tca, RevealOf(preimage));
         spend.In(IssueV2(base, "ACME#KEY", COIN, true));
         BOOST_CHECK_EQUAL(spend.Auth(), "");
-        BOOST_CHECK_EQUAL(spend.Auth(11), ""); // both coins are old: no vault, no rule
+        BOOST_CHECK_EQUAL(spend.Auth(11), ""); // both coins are old: no token-controlled address, no rule
         Spend mixed;
-        mixed.In(vault, RevealOf(preimage), 20);
+        mixed.In(tca, RevealOf(preimage), 20);
         mixed.In(IssueV2(base, "ACME#KEY", COIN, true), CScript(), 10);
         BOOST_CHECK_EQUAL(mixed.Auth(15), "bad-txns-assetauth-insufficient-owner-movement"); // Q before assets_v2 is no asset
     }
-    // Behind a vault itself
+    // Behind a token-controlled address itself
     {
         const CAssetAuthPreimage outer(1, {"ACME!"});
         Spend spend;
-        spend.In(vault, RevealOf(preimage));
+        spend.In(tca, RevealOf(preimage));
         spend.In(Transfer(GetScriptForDestination(CAssetAuthID(outer.GetHash())), "ACME#KEY"), RevealOf(outer));
         BOOST_CHECK_EQUAL(spend.Auth(), "bad-txns-assetauth-insufficient-owner-movement");
         spend.In(Transfer(BaseS(), "ACME!"));
@@ -709,7 +711,7 @@ BOOST_AUTO_TEST_CASE(vault_keys)
     // A metadata update carries no token (F-6). It can't be a coin, but if it were it would be no key
     {
         Spend spend;
-        spend.In(vault, RevealOf(preimage));
+        spend.In(tca, RevealOf(preimage));
         CReissueAsset update;
         update.strName = "ACME#KEY";
         update.nVersion = 2;
@@ -726,7 +728,7 @@ BOOST_AUTO_TEST_CASE(vault_keys)
     // An asset on P2SH from before isn't one
     {
         Spend spend;
-        spend.In(vault, RevealOf(preimage), 20);
+        spend.In(tca, RevealOf(preimage), 20);
         spend.In(Transfer(BaseS(), "ACME#KEY"), CScript(), 10);
         BOOST_CHECK_EQUAL(spend.Auth(15), "bad-txns-assetauth-insufficient-owner-movement");
     }
@@ -735,7 +737,7 @@ BOOST_AUTO_TEST_CASE(vault_keys)
     BOOST_CHECK(!CAssetAuthPreimage(1, {"&ACME"}).IsValid(strError));
 }
 
-//! Registration of a mineable asset whose owner token is at a script, at a vault, or was there before assets_v2
+//! Registration of a mineable asset whose owner token is at a script, at a token-controlled address, or was there before assets_v2
 BOOST_AUTO_TEST_CASE(mineable_on_every_base)
 {
     SelectParams(CBaseChainParams::REGTEST);

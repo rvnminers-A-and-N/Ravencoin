@@ -6,6 +6,7 @@
 #include <assets/assets.h>
 #include <assets/mineable.h>
 #include <assets/assetsv2.h>
+#include <assets/tolls.h>
 #include <script/standard.h>
 #include <util.h>
 #include <validation.h>
@@ -657,9 +658,13 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
 }
 
 //! Check to make sure that the inputs and outputs CAmount match exactly.
-bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData)
+bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData, bool fTolls, const TollLookup* pTollLookup)
 {
     const bool fAssetsV2 = nAssetsV2Height >= 0;
+
+    // T-1: version 3 data only with tolls (decided by the block's parent, as fAssetsV2)
+    if (!fTolls && TransactionNeedsTolls(tx))
+        return state.DoS(100, false, REJECT_INVALID, "tolls-not-active", false, "", tx.GetHash());
 
     // are the actual inputs available?
     if (!inputs.HaveInputs(tx)) {
@@ -1072,6 +1077,14 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
     // Check the input size and the output size
     if (totalOutputs.size() != totalInputs.size()) {
         return state.DoS(100, false, REJECT_INVALID, "bad-tx-asset-inputs-size-does-not-match-outputs-size", false, "", tx.GetHash());
+    }
+
+    // Tolls (T-4 to T-7), with the terms of the block's parent. Without a lookup the cache is that state (mempool)
+    if (fTolls && !totalOutputs.empty()) {
+        const TollLookup lookupCache = MakeTollLookup(assetCache ? assetCache : GetCurrentAssetCache());
+        std::string strReject;
+        if (!CheckTxTolls(tx, inputs, nAssetsV2Height, pTollLookup ? *pTollLookup : lookupCache, strReject))
+            return state.DoS(100, false, REJECT_INVALID, strReject, false, "", tx.GetHash());
     }
     return true;
 }

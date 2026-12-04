@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "assets/assetsv2.h"
+#include "assets/tolls.h"
 
 #include "assets/assets.h"
 #include "assets/mineable.h"
@@ -77,6 +78,13 @@ public:
         return EncodeAssetHashField(out) == std::string(1, type) + std::string(1, n) + value;
     }
 
+    //! A script as `str`: compact size below 253, then the bytes
+    bool Script(std::string& out)
+    {
+        unsigned char n;
+        return Byte(n) && n < 253 && Bytes(n, out);
+    }
+
     bool End() const { return pos == data.size(); }
 };
 
@@ -103,6 +111,42 @@ unsigned char Flags(bool fReissuable, bool fMetadataMutable, bool fRemintable, c
     return (fReissuable ? ASSET_V2_REISSUABLE : 0) | (fMetadataMutable ? ASSET_V2_METADATA_MUTABLE : 0) |
            (fRemintable ? ASSET_V2_REMINTABLE : 0) | (metadata.empty() ? 0 : ASSET_V2_HAS_METADATA) |
            (permanent.empty() ? 0 : ASSET_V2_HAS_PERMANENT);
+}
+
+//! The toll section of version 3 data (T-1, T-2): amount, holder, flags. nMinAmount: 1 for an issue, 0 for an update
+bool ReadTollSection(Reader& reader, CAmount& amount, std::string& holder, int8_t& fAmountMutable,
+                     int8_t& fHolderMutable, std::string& strReject)
+{
+    unsigned char flags;
+    if (!reader.Amount(amount) || !reader.Script(holder) || !reader.Byte(flags) || (flags & ~(TOLL_AMOUNT_MUTABLE | TOLL_HOLDER_MUTABLE)) ||
+        !reader.End()) {
+        strReject = "bad-asset-v2-payload";
+        return false;
+    }
+    fAmountMutable = (flags & TOLL_AMOUNT_MUTABLE) ? 1 : 0;
+    fHolderMutable = (flags & TOLL_HOLDER_MUTABLE) ? 1 : 0;
+    return true;
+}
+
+bool CheckTollSection(CAmount nMinAmount, CAmount amount, const std::string& holder, std::string& strReject)
+{
+    if (amount < nMinAmount || amount > MAX_MONEY) {
+        strReject = "bad-asset-toll-amount";
+        return false;
+    }
+    if (!IsTollHolderScript(holder)) {
+        strReject = "bad-asset-toll-holder";
+        return false;
+    }
+    return true;
+}
+
+void AppendTollSection(std::vector<unsigned char>& out, CAmount amount, const std::string& holder, bool fAmountMutable, bool fHolderMutable)
+{
+    AppendAmount(out, amount);
+    out.push_back((unsigned char)holder.size());
+    out.insert(out.end(), holder.begin(), holder.end());
+    out.push_back((fAmountMutable ? TOLL_AMOUNT_MUTABLE : 0) | (fHolderMutable ? TOLL_HOLDER_MUTABLE : 0));
 }
 
 //! Root, sub, unique or restricted
@@ -174,13 +218,15 @@ std::string DecodeAssetHashText(const std::string& text)
 std::vector<unsigned char> EncodeIssueV2(const CNewAsset& asset)
 {
     std::vector<unsigned char> out;
-    out.push_back(ASSET_V2_VERSION);
+    out.push_back(asset.HasTollData() ? ASSET_TOLL_VERSION : ASSET_V2_VERSION);
     out.push_back(Flags(asset.nReissuable != 0, asset.nMetadataMutable != 0, asset.nRemintable != 0, asset.GetMetadataHash(), asset.strPermanentIPFSHash));
     AppendName(out, asset.strName);
     AppendAmount(out, asset.nAmount);
     out.push_back((unsigned char)asset.units);
     AppendHash(out, asset.GetMetadataHash());
     AppendHash(out, asset.strPermanentIPFSHash);
+    if (asset.HasTollData())
+        AppendTollSection(out, asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable != 0, asset.nTollHolderMutable != 0);
     return out;
 }
 
@@ -191,15 +237,19 @@ bool DecodeIssueV2(const std::vector<unsigned char>& data, CNewAsset& asset, std
 
     Reader reader(data);
     unsigned char version, flags, units;
-    if (!reader.Byte(version) || version != ASSET_V2_VERSION || !reader.Byte(flags) || (flags & 0xe0) ||
+    if (!reader.Byte(version) || (version != ASSET_V2_VERSION && version != ASSET_TOLL_VERSION) || !reader.Byte(flags) || (flags & 0xe0) ||
         !reader.Name(asset.strName) || !reader.Amount(asset.nAmount) || !reader.Byte(units) || units > MAX_UNIT)
         return false;
     if ((flags & ASSET_V2_HAS_METADATA) && !reader.Hash(asset.strIPFSHash))
         return false;
     if ((flags & ASSET_V2_HAS_PERMANENT) && !reader.Hash(asset.strPermanentIPFSHash))
         return false;
-    if (!reader.End())
+    if (version == ASSET_TOLL_VERSION) {
+        if (!ReadTollSection(reader, asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable, asset.nTollHolderMutable, strReject))
+            return false;
+    } else if (!reader.End()) {
         return false;
+    }
 
     asset.units = (int8_t)units;
     asset.nReissuable = (flags & ASSET_V2_REISSUABLE) ? 1 : 0;
@@ -222,6 +272,8 @@ bool DecodeIssueV2(const std::vector<unsigned char>& data, CNewAsset& asset, std
         strReject = "bad-asset-v2-unique";
         return false;
     }
+    if (version == ASSET_TOLL_VERSION && !CheckTollSection(1, asset.nTollAmount, asset.strTollHolder, strReject))
+        return false;
 
     strReject.clear();
     return true;
@@ -230,7 +282,7 @@ bool DecodeIssueV2(const std::vector<unsigned char>& data, CNewAsset& asset, std
 std::vector<unsigned char> EncodeUpdateV2(const CReissueAsset& update)
 {
     std::vector<unsigned char> out;
-    out.push_back(ASSET_V2_VERSION);
+    out.push_back(update.fToll ? ASSET_TOLL_VERSION : ASSET_V2_VERSION);
     out.push_back((unsigned char)update.nOperation);
     out.push_back(Flags(update.nReissuable != 0, update.nMetadataMutable != 0, update.nRemintable != 0, update.strIPFSHash, update.strPermanentIPFSHash));
     AppendName(out, update.strName);
@@ -238,6 +290,8 @@ std::vector<unsigned char> EncodeUpdateV2(const CReissueAsset& update)
     out.push_back((unsigned char)update.nUnits);
     AppendHash(out, update.strIPFSHash);
     AppendHash(out, update.strPermanentIPFSHash);
+    if (update.fToll)
+        AppendTollSection(out, update.nTollAmount, update.strTollHolder, update.nTollAmountMutable != 0, update.nTollHolderMutable != 0);
     return out;
 }
 
@@ -248,7 +302,7 @@ bool DecodeUpdateV2(const std::vector<unsigned char>& data, CReissueAsset& updat
 
     Reader reader(data);
     unsigned char version, operation, flags, units;
-    if (!reader.Byte(version) || version != ASSET_V2_VERSION || !reader.Byte(operation) || operation < 1 || operation > 3 ||
+    if (!reader.Byte(version) || (version != ASSET_V2_VERSION && version != ASSET_TOLL_VERSION) || !reader.Byte(operation) || operation < 1 || operation > 3 ||
         !reader.Byte(flags) || (flags & 0xe0) || !reader.Name(update.strName) || !reader.Amount(update.nAmount) ||
         !reader.Byte(units) || (units > MAX_UNIT && units != 0xff))
         return false;
@@ -256,10 +310,15 @@ bool DecodeUpdateV2(const std::vector<unsigned char>& data, CReissueAsset& updat
         return false;
     if ((flags & ASSET_V2_HAS_PERMANENT) && !reader.Hash(update.strPermanentIPFSHash))
         return false;
-    if (!reader.End())
+    if (version == ASSET_TOLL_VERSION) {
+        if (!ReadTollSection(reader, update.nTollAmount, update.strTollHolder, update.nTollAmountMutable, update.nTollHolderMutable, strReject))
+            return false;
+    } else if (!reader.End()) {
         return false;
+    }
 
     update.nVersion = ASSET_V2_VERSION;
+    update.fToll = version == ASSET_TOLL_VERSION;
     update.nOperation = (int8_t)operation;
     update.nUnits = (int8_t)units; // ff is -1, as in the legacy reissue
     update.nReissuable = (flags & ASSET_V2_REISSUABLE) ? 1 : 0;
@@ -285,6 +344,15 @@ bool DecodeUpdateV2(const std::vector<unsigned char>& data, CReissueAsset& updat
     if (type == AssetType::UNIQUE && (op != AssetUpdateOperation::METADATA || update.nReissuable || update.nRemintable)) {
         strReject = "bad-asset-v2-unique";
         return false;
+    }
+    if (version == ASSET_TOLL_VERSION) {
+        // T-3: tolls change with a reissue or a metadata update, never with a remint
+        if (op == AssetUpdateOperation::REMINT) {
+            strReject = "bad-asset-v2-operation";
+            return false;
+        }
+        if (!CheckTollSection(0, update.nTollAmount, update.strTollHolder, strReject))
+            return false;
     }
 
     strReject.clear();
@@ -485,8 +553,28 @@ bool ApplyAssetUpdate(const CNewAsset& record, const CReissueAsset& update, CNew
     if (record.nIssueVersion == 1 && update.nMetadataMutable && !update.nReissuable)
         return Reject("bad-asset-v2-flag");
 
+    // T-3: the toll terms
+    if (update.fToll) {
+        if (!record.HasActiveToll())
+            return Reject("bad-asset-toll-none");
+        if ((update.nTollAmountMutable && !record.nTollAmountMutable) || (update.nTollHolderMutable && !record.nTollHolderMutable))
+            return Reject("bad-asset-v2-flag");
+        if (update.nTollAmount > record.nTollAmount)
+            return Reject("bad-asset-toll-raise");
+        if (update.nTollAmount != record.nTollAmount && !record.nTollAmountMutable)
+            return Reject("bad-asset-toll-amount-immutable");
+        if (update.strTollHolder != record.strTollHolder && !record.nTollHolderMutable)
+            return Reject("bad-asset-toll-holder-immutable");
+    }
+
     result = record;
     result.nRecordVersion = 2;
+    if (update.fToll) {
+        result.nTollAmount = update.nTollAmount;
+        result.strTollHolder = update.strTollHolder;
+        result.nTollAmountMutable = update.nTollAmountMutable ? 1 : 0;
+        result.nTollHolderMutable = update.nTollHolderMutable ? 1 : 0;
+    }
     result.nReissuable = update.nReissuable ? 1 : 0;
     result.nMetadataMutable = update.nMetadataMutable ? 1 : 0;
     result.nRemintable = update.nRemintable ? 1 : 0;
@@ -532,7 +620,9 @@ bool ApplyAssetUpdate(const CNewAsset& record, const CReissueAsset& update, CNew
         // M-6
         if (result.nReissuable == (fReissuable ? 1 : 0) && result.nMetadataMutable == (fMetadataMutable ? 1 : 0) &&
             result.nRemintable == (fRemintable ? 1 : 0) && result.GetMetadataHash() == metadata &&
-            result.strPermanentIPFSHash == record.strPermanentIPFSHash)
+            result.strPermanentIPFSHash == record.strPermanentIPFSHash && result.nTollAmount == record.nTollAmount &&
+            result.strTollHolder == record.strTollHolder && result.nTollAmountMutable == record.nTollAmountMutable &&
+            result.nTollHolderMutable == record.nTollHolderMutable)
             return Reject("bad-asset-v2-no-change");
         break;
 
@@ -635,6 +725,15 @@ static std::string DigestHash(const std::string& hash)
 }
 
 std::string AssetDigestLine(const CNewAsset& asset)
+{
+    // Tolls add a part only to assets that have toll data, so that digests without tolls don't change
+    if (asset.HasTollData())
+        return strprintf("%s|T|%d|%s|%d|%d", AssetDigestLineV2(asset), asset.nTollAmount, HexStr(asset.strTollHolder),
+                         (int)asset.nTollAmountMutable, (int)asset.nTollHolderMutable);
+    return AssetDigestLineV2(asset);
+}
+
+std::string AssetDigestLineV2(const CNewAsset& asset)
 {
     return strprintf("A|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s|%d|%d", asset.strName, asset.nAmount, (int)asset.units, asset.IsReissuable() ? 1 : 0,
                      (int)asset.nIssueVersion, (int)asset.nRecordVersion, asset.IsMetadataMutable() ? 1 : 0, asset.IsRemintable() ? 1 : 0,

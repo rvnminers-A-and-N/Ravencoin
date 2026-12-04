@@ -2174,6 +2174,9 @@ UniValue listsinceblock(const JSONRPCRequest& request)
     return ret;
 }
 
+//! rpc/assets.cpp
+UniValue TollsOfWalletTx(CWallet* const pwallet, const CTransaction& tx);
+
 UniValue gettransaction(const JSONRPCRequest& request)
 {
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
@@ -2229,6 +2232,8 @@ UniValue gettransaction(const JSONRPCRequest& request)
             "    ,...\n"
             "  ],\n"
 
+            "  \"tolls\" : [ { \"asset_name\", \"vout\", \"tollable\", \"toll\", \"toll_address\", \"paid\" } ],  (only for transfers\n"
+            "                    from this wallet of assets with a toll, by the present terms of the asset)\n"
             "  \"hex\" : \"data\"         (string) Raw data for transaction\n"
             "}\n"
 
@@ -2272,6 +2277,12 @@ UniValue gettransaction(const JSONRPCRequest& request)
     ListTransactions(pwallet, wtx, "*", 0, false, details, assetDetails, filter);
     entry.push_back(Pair("details", details));
     entry.push_back(Pair("asset_details", assetDetails));
+    // Tolls that this wallet's transfer owes, by the present terms of its assets (tolls)
+    if (wtx.IsFromMe(filter)) {
+        const UniValue tolls = TollsOfWalletTx(pwallet, *wtx.tx);
+        if (!tolls.empty())
+            entry.push_back(Pair("tolls", tolls));
+    }
 
     std::string strHex = EncodeHexTx(static_cast<CTransaction>(wtx), RPCSerializationFlags());
     entry.push_back(Pair("hex", strHex));
