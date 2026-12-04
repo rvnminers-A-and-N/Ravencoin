@@ -6,6 +6,7 @@
 
 #include "miner.h"
 #include "assets/mineable.h"
+#include "assets/feesplit.h"
 
 #include "amount.h"
 #include "chain.h"
@@ -191,8 +192,12 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     coinbaseTx.vout.resize(1);
     coinbaseTx.vout[0].scriptPubKey = scriptPubKeyIn;
     coinbaseTx.vout[0].nValue = nFees + GetBlockSubsidy(nHeight, chainparams.GetConsensus());
+    // fee_split: the future-miner pool's payout for this block (FP-1) and this node's vetoes (FG-6)
+    coinbaseTx.vout[0].nValue += FeeSplitNextPayout();
     coinbaseTx.vin[0].scriptSig = CScript() << nHeight << OP_0;
     coinbaseTx.vout.insert(coinbaseTx.vout.end(), vMineableOutputs.begin(), vMineableOutputs.end());
+    for (const CTxOut& veto : FundVetoOutputs(nHeight))
+        coinbaseTx.vout.push_back(veto);
     pblock->vtx[0] = MakeTransactionRef(std::move(coinbaseTx));
     pblocktemplate->vchCoinbaseCommitment = GenerateCoinbaseCommitment(*pblock, pindexPrev, chainparams.GetConsensus());
     pblocktemplate->vTxFees[0] = -nFees;

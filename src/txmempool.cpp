@@ -13,6 +13,7 @@
 #include "consensus/tx_verify.h"
 #include "consensus/validation.h"
 #include "validation.h"
+#include "assets/feesplit.h"
 #include "policy/policy.h"
 #include "script/interpreter.h"
 #include "policy/fees.h"
@@ -1170,7 +1171,9 @@ void CTxMemPool::clear()
 static void CheckInputsAndUpdateCoins(const CTransaction& tx, CCoinsViewCache& mempoolDuplicate, const int64_t spendheight) {
     CValidationState state;
     CAmount txfee = 0;
-    bool fCheckResult = tx.IsCoinBase() || Consensus::CheckTxInputs(tx, state, mempoolDuplicate, spendheight, txfee);
+    // fee_split: an EXECUTE takes its amount out of the fund, as in AcceptToMemoryPool and ConnectBlock
+    const CAmount nRelease = IsFeeSplitActiveAfter(chainActive.Tip()) ? FundClaimedRelease(tx) : 0;
+    bool fCheckResult = tx.IsCoinBase() || Consensus::CheckTxInputs(tx, state, mempoolDuplicate, spendheight, txfee, nRelease);
     /** RVN START */
     if (AreAssetsDeployed()) {
         std::vector<std::pair<std::string, uint256>> vReissueAssets;

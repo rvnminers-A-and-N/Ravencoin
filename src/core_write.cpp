@@ -20,6 +20,7 @@
 #include "utilstrencodings.h"
 #include "assets/assets.h"
 #include "assets/mineable.h"
+#include "assets/feesplit.h"
 #include "assets/assetsv2.h"
 
 std::string ValueFromAmountString(const CAmount& amount, const int8_t units)
@@ -207,6 +208,14 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         CMineableAsset mineable;
         if (type == TX_NULL_DATA && MineableRegistrationFromScript(scriptPubKey, mineable))
             out.pushKV("mineable_registration", MineableAssetToJSON(mineable));
+        if (IsFundPayloadScript(scriptPubKey)) {
+            CFundPayload fund;
+            std::string strFundReject;
+            if (FundPayloadFromScript(scriptPubKey, fund, strFundReject))
+                out.pushKV("fund", FundPayloadToJSON(fund));
+            else
+                out.pushKV("fund_error", strFundReject);
+        }
         return;
     }
 

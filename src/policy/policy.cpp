@@ -10,6 +10,7 @@
 
 #include "consensus/validation.h"
 #include "assets/mineable.h"
+#include "assets/feesplit.h"
 #include "validation.h"
 #include "coins.h"
 #include "tinyformat.h"
@@ -79,7 +80,10 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, txnouttype& 
         // A well-formed mineable asset registration (assets_v2, at most 102 bytes) is a protocol message, not
         // free-form data. Before activation the mempool refuses it (assets-v2-not-active).
         CMineableAsset asset;
-        if (!MineableRegistrationFromScript(scriptPubKey, asset))
+        CFundPayload fundPayload;
+        std::string strFundReject;
+        // A well-formed fee_split payload (at most 258 bytes of script) is standard too (FM-1)
+        if (!MineableRegistrationFromScript(scriptPubKey, asset) && !FundPayloadFromScript(scriptPubKey, fundPayload, strFundReject))
             return false;
     }
     else if (whichType == TX_RESTRICTED_ASSET_DATA &&

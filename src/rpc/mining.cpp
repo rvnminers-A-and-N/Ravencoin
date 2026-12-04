@@ -6,6 +6,7 @@
 
 #include "base58.h"
 #include "assets/mineable.h"
+#include "assets/feesplit.h"
 #include "amount.h"
 #include "chain.h"
 #include "chainparams.h"
@@ -385,6 +386,10 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
             "  \"curtime\" : ttt,                  (numeric) current timestamp in seconds since epoch (Jan 1 1970 GMT)\n"
             "  \"bits\" : \"xxxxxxxx\",              (string) compressed target of next block\n"
             "  \"height\" : n,                     (numeric) The height of the next block\n"
+            "  \"feesplit\" : {                    (object, once fee_split is active)\n"
+            "     \"pool_payout\" : n,             (numeric) future-miner pool payout in coinbasevalue (base units)\n"
+            "     \"veto_scripts\" : [\"hex\", ...]   (array) outputs (value 0) for this node's fund vetoes, to add to the coinbase\n"
+            "  },\n"
             "  \"mineable\" : {                    (object, once assets_v2 is active) mineable asset payouts the next block can claim.\n"
             "                                      Claims are optional, but a claim is for exactly the payouts listed; the rest stays claimable\n"
             "     \"claim_limit\" : n,              (numeric) most assets one coinbase may claim\n"
@@ -767,6 +772,16 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
         mineable.push_back(Pair("bases", bases));
         mineable.push_back(Pair("claims", claims));
         result.push_back(Pair("mineable", mineable));
+    }
+
+    if (IsFeeSplitActiveAfter(pindexPrev)) {
+        UniValue feesplit(UniValue::VOBJ);
+        feesplit.push_back(Pair("pool_payout", FeeSplitNextPayout()));
+        UniValue vetoes(UniValue::VARR);
+        for (const CTxOut& out : FundVetoOutputs(pindexPrev->nHeight + 1))
+            vetoes.push_back(HexStr(out.scriptPubKey.begin(), out.scriptPubKey.end()));
+        feesplit.push_back(Pair("veto_scripts", vetoes));
+        result.push_back(Pair("feesplit", feesplit));
     }
 
     if (!pblocktemplate->vchCoinbaseCommitment.empty() && fSupportsSegwit) {
