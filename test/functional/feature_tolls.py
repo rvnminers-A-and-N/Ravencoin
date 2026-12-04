@@ -460,6 +460,29 @@ class TollsTest(RavenTestFramework):
         sync_mempools(self.live)
         self.mine()
 
+        self.log.info("Frozen holders: a frozen address can't send, a frozen toll address still collects")
+        frozen, other = n1.getnewaddress(), n0.getnewaddress()
+        for address in (frozen, other):  # several tags in one block
+            n0.addtagtoaddress("#TOLLKYC", address)
+        self.mine()
+        n0.transfer("$RTOLL", 30, frozen)
+        n0.transfer("$RTOLL", 30, self.holder)
+        sync_mempools(self.live)
+        self.mine()
+        n0.freezeaddress("$RTOLL", frozen)
+        n0.freezeaddress("$RTOLL", self.holder)
+        sync_mempools(self.live)
+        self.mine()
+        self.tag_height = n0.getblockcount()
+        assert_raises_rpc_error(None, None, n1.transferfromaddress, "$RTOLL", frozen, 5, tagged)
+        before = n1.getreceivedbyaddress(self.holder, 0)
+        n0.transfer("$RTOLL", 10, tagged)  # to the script it came from: free
+        txid = n0.transfer("$RTOLL", 10, other)[0]
+        assert_equal(self.tolls_paid(txid, self.holder_script), 10 * COIN)
+        sync_mempools(self.live)
+        assert_equal(n1.getreceivedbyaddress(self.holder, 0) - before, 10)
+        self.mine()
+
     def test_updates(self):
         n0, n1, n2 = self.nodes
         self.log.info("updatetoll: lower, never raise, never from 0; one-way flags; parent's terms in a block")
