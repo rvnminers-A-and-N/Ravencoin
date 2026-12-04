@@ -147,6 +147,15 @@ class AssetTransferTest(RavenTestFramework):
         assert_raises_rpc_error(-8, "Unknown named parameter", n0.transferfromaddress, asset_name="TRANSFER_TEST", from_address=n0_asset_change,
                                 qty=1, to_address=n1_address, coin_change_address=n0.getnewaddress())
 
+        self.log.info("Testing sendfromaddress with both names of the destination...")
+        utxo = max(n0.listunspent(), key=lambda u: u["amount"])
+        for name in ("to_address", "address"):
+            dest = n1.getnewaddress()
+            n0.sendfromaddress(from_address=utxo["address"], amount=1, **{name: dest})
+            n0.generate(1)
+            self.sync_all()
+            assert_equal(n1.getreceivedbyaddress(dest), 1)
+
         self.log.info("All Tests Passed")
 
 
