@@ -1689,7 +1689,7 @@ UniValue transfermany(const JSONRPCRequest& request)
 
                 "\nArguments:\n"
                 "1. \"asset_name\"               (string, required) name of asset\n"
-                "2. \"amounts\"                  (string, required) a json object with addresses and quantities\n"
+                "2. \"amounts\"                  (object, required) a json object with addresses and quantities\n"
                 "    {\n"
                 "      \"address\":qty           (numeric or string) the raven address is the key, the quantity of the asset it gets is the value\n"
                 "      ,...\n"

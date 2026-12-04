@@ -383,7 +383,7 @@ UniValue createmultisig(const JSONRPCRequest& request)
 
             "\nArguments:\n"
             "1. nrequired      (numeric, required) The number of required signatures out of the n keys or addresses.\n"
-            "2. \"keys\"       (string, required) A json array of keys which are raven addresses or hex-encoded public keys\n"
+            "2. \"keys\"       (array, required) A json array of keys which are raven addresses or hex-encoded public keys\n"
             "     [\n"
             "       \"key\"    (string) raven address or hex-encoded public key\n"
             "       ,...\n"
