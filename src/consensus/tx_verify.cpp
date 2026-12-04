@@ -664,8 +664,10 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
 }
 
 //! Check to make sure that the inputs and outputs CAmount match exactly.
-bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData, bool fTolls, const TollLookup* pTollLookup, bool fVaultAssets)
+bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData, const AssetRuleFlags& rules)
 {
+    const bool fVaultAssets = rules.fVaultAssets, fTolls = rules.fTolls;
+    const TollLookup* pTollLookup = rules.pTollLookup;
     const bool fAssetsV2 = nAssetsV2Height >= 0;
 
     // T-1: version 3 data only with tolls (decided by the block's parent, as fAssetsV2)

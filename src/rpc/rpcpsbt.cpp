@@ -6,6 +6,7 @@
 #include "rpc/rpcpsbt.h"
 
 #include "assets/assets.h"
+#include "assets/vault.h"
 #include "base58.h"
 #include "chain.h"
 #include "chainparams.h"
@@ -391,6 +392,15 @@ static bool AddAmount(CAmount& total, CAmount amount)
     return true;
 }
 
+/** Coins a vault operation takes out of the escrow (melt, withdrawal; VE-2): they count with the inputs */
+static CAmount PSBTVaultRelease(const PartiallySignedTransaction& psbt)
+{
+    if (!psbt.tx)
+        return 0;
+    LOCK(cs_main);
+    return IsVaultAssetsActiveAfter(chainActive.Tip()) ? VaultClaimedRelease(CTransaction(*psbt.tx)) : 0;
+}
+
 UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet* pwallet)
 {
     AssertLockHeld(cs_main);
@@ -593,8 +603,11 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     coins.pushKV("out", ValueFromAmount(nCoinOut));
     if (nBurned)
         coins.pushKV("burned", ValueFromAmount(nBurned));
+    const CAmount nRelease = PSBTVaultRelease(psbt);
+    if (nRelease > 0)
+        coins.pushKV("vault_release", ValueFromAmount(nRelease));
     if (fAllKnown && fRange && !tx.vin.empty()) {
-        const CAmount nFee = nCoinIn - nCoinOut;
+        const CAmount nFee = nCoinIn + nRelease - nCoinOut;
         coins.pushKV("fee", ValueFromAmount(nFee));
         if (nFee < 0)
             warnings.push_back("The outputs have more coins than the inputs");
@@ -1163,7 +1176,7 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
         error = "PSBT is not valid. An amount is out of range";
 
     if (fAllUTXO && fRange && !psbt.inputs.empty()) {
-        const CAmount nFee = nIn - nOut;
+        const CAmount nFee = nIn + PSBTVaultRelease(psbt) - nOut;
         if (fAllSize) {
             const int64_t nSize = GetVirtualTransactionSize(CTransaction(mtx));
             result.pushKV("estimated_vsize", nSize);
@@ -1182,7 +1195,9 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
         const CTransaction tx(mtxRules);
         CValidationState state;
         std::vector<std::pair<std::string, uint256>> vReissue;
-        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetsV2Height(chainActive.Tip()));
+        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetsV2Height(chainActive.Tip()),
+                                                                           false, nullptr, 0, nullptr,
+                                                                           Consensus::AssetRuleFlags().VaultAssets(IsVaultAssetsActiveAfter(chainActive.Tip())).Tolls(AreTollsActiveAfter(chainActive.Tip())));
         std::string reason = state.GetRejectReason();
         if (fValid && nFee < 0) {
             fValid = false;

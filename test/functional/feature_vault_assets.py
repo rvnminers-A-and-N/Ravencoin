@@ -99,8 +99,8 @@ class VaultAssetsTest(RavenTestFramework):
         self.old_binary = os.getenv("RVN_OLD_RAVEND")
         indexes = ["-assetindex", "-addressindex", "-spentindex", "-timestampindex", "-txindex", "-fallbackfee=0.0001", "-acceptnonstdtxn=0"]
         self.extra_args = [
-            indexes + [vb],
-            ["-fallbackfee=0.0001", "-acceptnonstdtxn=0", vb],
+            indexes + [vb, "-checkmempool=1"],
+            ["-fallbackfee=0.0001", "-acceptnonstdtxn=0", vb, "-checkmempool=1"],
             [never],
             [] if self.old_binary else [never],
         ]
@@ -574,6 +574,29 @@ class VaultAssetsTest(RavenTestFramework):
         for n in self.nodes[0:2]:
             n.reconsiderblock(disconnect)
         sync_blocks(self.live)
+        assert_equal(self.digest(n0), self.digest(n1))
+        self.check_supply_loose()
+
+        # -checkmempool=1 rechecks the whole mempool under the vault rules after every change, the reorg included
+        self.log.info("Vault operations wait in the mempool through a reorg (-checkmempool=1)")
+        top = n0.topupvault("^DAO", 1)
+        self.mine()
+        melt = n0.meltvault("^ACME", 1)["txid"]
+        sync_mempools(self.live)
+        tip = n0.getbestblockhash()
+        for n in self.nodes[0:2]:
+            n.invalidateblock(tip)
+        for n in self.nodes[0:2]:
+            assert_equal(sorted(n.getrawmempool()), sorted([top, melt]))
+            assert_equal(n.getvaultinfo("^DAO")["pending_txid"], top)
+            assert_equal(n.getvaultinfo("^ACME")["pending_txid"], melt)
+        for n in self.nodes[0:2]:
+            n.reconsiderblock(tip)
+        sync_blocks(self.live)
+        for n in self.nodes[0:2]:
+            assert_equal(n.getrawmempool(), [melt])
+        self.mine()
+        assert_equal(n0.getrawmempool(), [])
         assert_equal(self.digest(n0), self.digest(n1))
         self.check_supply_loose()
 
