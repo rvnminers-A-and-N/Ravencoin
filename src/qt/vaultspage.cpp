@@ -52,8 +52,8 @@ VaultTransactionView::VaultTransactionView(const QString& name, QWidget* parent)
     view = AssetWidgets::table(name, tr("What the transaction does"), proxy, this);
     view->setSortingEnabled(false);
     const int nChar = view->fontMetrics().averageCharWidth();
-    view->setColumnWidth(TX_WHAT, nChar * 24);
-    view->setColumnWidth(TX_AMOUNT, nChar * 26);
+    view->setColumnWidth(TX_WHAT, nChar * 34);
+    view->setColumnWidth(TX_AMOUNT, nChar * 24);
     view->setColumnWidth(TX_WHERE, nChar * 40);
     view->setMinimumHeight(view->verticalHeader()->defaultSectionSize() * 6);
     view->setEmptyText(tr("The exact list of what is taken out of token-controlled addresses, and where it goes, is shown here before anything is signed or sent."));
