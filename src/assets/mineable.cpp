@@ -618,12 +618,15 @@ void CMineableRegistry::ApplyBlock(const CBlock& block, int nHeight, const uint2
                 CMineableSchedule& schedule = mapSchedules[strName];
                 CScript baseScript;
                 int n = FindOwnerOutput(tx, MineableFundToken(strName), baseScript);
-                if (n >= 0 && !baseScript.empty()) {
+                if (n >= 0) {
                     schedule.ownerOutpoint = COutPoint(tx.GetHash(), n);
-                    schedule.fundScript = baseScript;
                     mapOwners[schedule.ownerOutpoint] = strName;
+                    // A block may move the token to a script that is no destination for payouts. The fund share then
+                    // stays at the token's last destination, until the token moves to one again.
+                    if (!baseScript.empty())
+                        schedule.fundScript = baseScript;
                 } else {
-                    // Not possible under the asset rules (an owner token is always sent on); keep the last script
+                    // Not possible under the asset rules: an owner token that is spent is sent on
                     schedule.ownerOutpoint.SetNull();
                 }
             }
@@ -770,8 +773,47 @@ static bool MineableReplay(const CBlockIndex* pfrom)
         CBlock block;
         if (!ReadBlockFromDisk(block, pindex, GetParams().GetConsensus()))
             return error("%s: failed to read block %d to rebuild the mineable registry (try -reindex)", __func__, h);
+        // These blocks were connected before, but maybe by a version that doesn't know assets_v2 and takes any
+        // registration for plain data
+        for (size_t i = 1; i < block.vtx.size(); i++) {
+            CMineableAsset asset;
+            CMineableSchedule schedule;
+            if (MineableRegistrationFromTx(*block.vtx[i], asset) && (asset.strName.empty() || mineableRegistry.Get(asset.strName, schedule)))
+                return error("%s: block %d has an invalid registration", __func__, h);
+        }
         if (!MineableConnectBlock(block, pindex))
             return false;
+    }
+    return true;
+}
+
+/**
+ * The asset database must have a record for every schedule and no other for an "&" name. A record without a schedule
+ * is left by a version that disconnected the registration without knowing it, or by a crash between two writes: erase
+ * it. A schedule without a record, or with the record of another block, means that a version without assets_v2
+ * connected the registration; its checks were not made, so the chain state has to be rebuilt.
+ */
+static bool MineableCheckAssetRecords()
+{
+    std::vector<std::string> vNames;
+    if (!passetsdb->MineableAssetNames(vNames))
+        return false;
+    for (const std::string& strName : vNames) {
+        CMineableSchedule schedule;
+        if (mineableRegistry.Get(strName, schedule))
+            continue;
+        LogPrintf("%s: erasing the record of %s, which has no schedule\n", __func__, strName);
+        if (passetsCache)
+            passetsCache->Erase(strName);
+        if (!passetsdb->EraseAssetData(strName))
+            return false;
+    }
+    for (const auto& item : mineableRegistry.mapSchedules) {
+        CNewAsset asset;
+        int nHeight = 0;
+        uint256 hash;
+        if (!passetsdb->ReadAssetData(item.first, asset, nHeight, hash) || hash != item.second.registrationBlock)
+            return error("%s: %s was registered in a block connected by a version without assets_v2", __func__, item.first);
     }
     return true;
 }
@@ -869,6 +911,8 @@ bool MineableLoad()
                 fOk = MineableRebuild();
         }
     }
+    if (fOk)
+        fOk = MineableCheckAssetRecords();
     LogPrintf("Loaded %u mineable asset schedules\n", mineableRegistry.mapSchedules.size());
     return fOk;
 }

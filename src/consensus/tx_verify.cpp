@@ -612,7 +612,7 @@ bool ContextualCheckAssetForm(const CTransaction& tx, CValidationState& state, b
     return CheckTransactionImpl(tx, state, false, fMempoolCheck, fBlockCheck, fAssetsV2 ? AssetForm::V2 : AssetForm::LEGACY);
 }
 
-bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee)
+bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee, CAmount nRelease)
 {
     // are the actual inputs available?
     if (!inputs.HaveInputs(tx)) {
@@ -640,6 +640,12 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
         }
     }
 
+    // vault_assets (VE-2): coin a vault operation takes out of escrow counts as input. The caller passes it only where
+    // vault rules are active; the vault checks decide whether the transaction may take it.
+    if (nRelease < 0 || !MoneyRange(nRelease) || !MoneyRange(nValueIn + nRelease))
+        return state.DoS(100, false, REJECT_INVALID, "bad-txns-inputvalues-outofrange", false, "", tx.GetHash());
+    nValueIn += nRelease;
+
     const CAmount value_out = tx.GetValueOut(AreEnforcedValuesDeployed());
     if (nValueIn < value_out) {
         return state.DoS(100, false, REJECT_INVALID, "bad-txns-in-belowout", false,
@@ -657,7 +663,7 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
 }
 
 //! Check to make sure that the inputs and outputs CAmount match exactly.
-bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData)
+bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData, bool fVaultAssets)
 {
     const bool fAssetsV2 = nAssetsV2Height >= 0;
 
@@ -822,6 +828,11 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             if (!TransferAssetFromScript(txout.scriptPubKey, transfer, address, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-tx-asset-transfer-bad-deserialize", false, "", tx.GetHash());
 
+            // Vault names exist only with vault_assets (VA-3); with it, VaultProcessTx checks them
+            const bool fVaultName = !transfer.strName.empty() && transfer.strName[0] == '^';
+            if (fVaultName && !fVaultAssets)
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-transfer-asset-name-invalid", false, "", tx.GetHash());
+
             if (!ContextualCheckTransferAsset(assetCache, transfer, address, strError))
                 return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
 
@@ -855,6 +866,8 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                 if (IsAssetNameAnOwner(transfer.strName)) {
                     if (transfer.nAmount != OWNER_ASSET_AMOUNT)
                         return state.DoS(100, false, REJECT_INVALID, "bad-txns-transfer-owner-amount-was-not-1", false, "", tx.GetHash());
+                } else if (fVaultName) {
+                    // units and existence: VaultProcessTx (a MINT creates the name in the same transaction)
                 } else {
                     // For all other types of assets, make sure they are sending the right type of units
                     CNewAsset asset;
@@ -1053,6 +1066,15 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         }
         if (!tx.CheckAddingTagBurnFee(nCountTypedAddTagOuts))
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-tx-doesn't-contain-required-burn-fee-for-adding-tags", false, "", tx.GetHash());
+    }
+
+    // Vault units (vault_assets) are created and destroyed by vault operations: their balance is checked with the vault
+    // state (VaultProcessTx), not here
+    if (fVaultAssets) {
+        for (auto it = totalOutputs.begin(); it != totalOutputs.end();)
+            it = (!it->first.empty() && it->first[0] == '^') ? totalOutputs.erase(it) : std::next(it);
+        for (auto it = totalInputs.begin(); it != totalInputs.end();)
+            it = (!it->first.empty() && it->first[0] == '^') ? totalInputs.erase(it) : std::next(it);
     }
 
     for (const auto& outValue : totalOutputs) {

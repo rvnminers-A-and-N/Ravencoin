@@ -290,6 +290,9 @@ public :
     bool AddTransferAsset(const CAssetTransfer& transferAsset, const std::string& address, const COutPoint& out, const CTxOut& txOut);
     //! Count units sent to the burn-mint address (assets_v2). undo.prior becomes the record before
     bool AddAssetBurn(const std::string& assetName, const CAmount& nAmount, CAssetRecordUndo& undo);
+    //! vault_assets: write a vault's asset record, keeping the one before in undo (event VAULT), and the way back
+    bool SetVaultRecord(const CNewAsset& record, CAssetRecordUndo& undo);
+    bool RestoreVaultRecord(const CAssetRecordUndo& undo);
     bool AddOwnerAsset(const std::string& assetsName, const std::string address);
     bool AddReissueAsset(const CReissueAsset& reissue, const std::string address, const COutPoint& out);
     bool AddQualifierAddress(const std::string& assetName, const std::string& address, const QualifierType type);

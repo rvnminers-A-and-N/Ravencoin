@@ -55,6 +55,7 @@
 
 #include "assets/assets.h"
 #include "assets/mineable.h"
+#include "assets/vault.h"
 #include "assets/assetdb.h"
 #include "assets/assetsv2.h"
 #include "base58.h"
@@ -660,8 +661,13 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
 
         } // end LOCK(pool.cs)
 
+        // vault_assets for the next block (VA-4, VL-3)
+        const bool fVaultNext = IsVaultAssetsActiveAfter(chainActive.Tip());
+        if (!fVaultNext && TxHasVaultForm(tx))
+            return state.DoS(0, false, REJECT_NONSTANDARD, "vault-assets-not-active");
+
         CAmount nFees = 0;
-        if (!Consensus::CheckTxInputs(tx, state, view, GetSpendHeight(view), nFees)) {
+        if (!Consensus::CheckTxInputs(tx, state, view, GetSpendHeight(view), nFees, fVaultNext ? VaultClaimedRelease(tx) : 0)) {
             return error("%s: Consensus::CheckTxInputs: %s, %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
         }
 
@@ -674,7 +680,7 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         }
 
         if (AreAssetsDeployed()) {
-            if (!Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissueAssets, nAssetsV2Height))
+            if (!Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissueAssets, nAssetsV2Height, false, nullptr, 0, nullptr, fVaultNext))
                 return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                              FormatStateMessage(state));
         }
@@ -690,6 +696,25 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             LOCK(pool.cs);
             if (pool.mapAssetToHash.count(mineableReg.strName))
                 return state.DoS(0, false, REJECT_DUPLICATE, "mineable-registration-already-in-mempool");
+        }
+
+        // Vault operations, against the vault state for the next block (vault_assets)
+        CVaultTxEffects vaultFx;
+        std::vector<Coin> vSpentVault;
+        if (fVaultNext)
+            for (const CTxIn& in : tx.vin)
+                vSpentVault.push_back(view.AccessCoin(in.prevout));
+        if (fVaultNext && IsVaultRelevantTx(tx, vSpentVault)) {
+            const std::vector<Coin>& vSpent = vSpentVault;
+            CVaultView vaultView(&vaultRegistry);
+            std::string strVaultError;
+            if (!VaultProcessTx(tx, vSpent, chainActive.Tip(), chainActive.Height() + 1, nAssetsV2Height, GetCurrentAssetCache(), vaultView, vaultFx, strVaultError))
+                return state.DoS(0, false, REJECT_INVALID, strVaultError); // a peer one block behind may relay it
+            if (vaultFx.fPayload) {
+                LOCK(pool.cs);
+                if (pool.mapVaultToHash.count(vaultFx.payload.strName))
+                    return state.DoS(0, false, REJECT_DUPLICATE, "vault-op-already-in-mempool");
+            }
         }
         /** RVN END */
 
@@ -1011,6 +1036,10 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         if (!mineableReg.strName.empty()) {
             pool.mapAssetToHash[mineableReg.strName] = hash;
             pool.mapHashToAsset[hash] = mineableReg.strName;
+        }
+        if (vaultFx.fPayload) {
+            pool.mapVaultToHash[vaultFx.payload.strName] = hash;
+            pool.mapHashToVault[hash] = vaultFx.payload.strName;
         }
 
         {
@@ -1910,6 +1939,8 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
         return DISCONNECT_FAILED;
     }
 
+    const bool fVaultUndo = IsVaultAssetsActiveAfter(pindex->pprev);
+
     // assets_v2: the records as they were, used from the back
     std::vector<CAssetRecordUndo> vRecordUndo;
     if (fAssetsV2 && !passetsdb->ReadBlockRecordUndo(block.GetHash(), vRecordUndo)) {
@@ -2042,6 +2073,25 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                 }
                 if (assetsCache->ContainsAsset(asset) && !assetsCache->RemoveNewAsset(asset, strFundAddress)) {
                     error("%s : Failed to remove mineable asset %s", __func__, asset.strName);
+                    return DISCONNECT_FAILED;
+                }
+            }
+        }
+
+        // A vault operation's asset record (vault_assets): its event was the last of the transaction, so it is undone first
+        if (fVaultUndo && assetsCache && !is_coinbase) {
+            CVaultPayload vaultPayload;
+            std::string strVaultReject;
+            if (FindVaultPayload(tx, vaultPayload, strVaultReject) >= 0 &&
+                (vaultPayload.nOp == VAULT_OP_MINT || vaultPayload.nOp == VAULT_OP_REMINT ||
+                 (vaultPayload.nOp == VAULT_OP_EXECUTE && vaultPayload.action.nType == VAULT_ACTION_ZERO_REMINT))) {
+                CAssetRecordUndo recordUndo;
+                if (!TakeRecordUndo(CAssetRecordUndo::VAULT, i, vaultPayload.strName, recordUndo) || !assetsCache->RestoreVaultRecord(recordUndo)) {
+                    error("%s : Failed to undo the asset record of vault %s", __func__, vaultPayload.strName);
+                    return DISCONNECT_FAILED;
+                }
+                if (vaultPayload.nOp == VAULT_OP_MINT && !assetsCache->RemoveNewAsset(recordUndo.prior, VaultOwnerOutputAddress(tx, vaultPayload.strName))) {
+                    error("%s : Failed to remove vault asset %s", __func__, vaultPayload.strName);
                     return DISCONNECT_FAILED;
                 }
             }
@@ -2702,17 +2752,36 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                                  REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
     }
 
+    // Vault assets (vault_assets, docs/proposals/vault-assets.md). The registry before this block, as for mineable assets;
+    // the block's changes are collected in vaultView and applied to the registry in ConnectTip
+    const bool fVaultAssets = IsVaultAssetsActiveAfter(pindex->pprev);
+    CVaultRegistry vaultRegistryBefore;
+    const CVaultRegistry* pVaultRegistry = &vaultRegistry;
+    if (fVaultAssets && pindex->pprev && vaultRegistry.hashBestBlock != pindex->pprev->GetBlockHash() && !vaultRegistry.IsEmpty()) {
+        if (!VaultRegistryAt(pindex->pprev, vaultRegistryBefore))
+            return error("%s: no vault state for the parent of block %s", __func__, pindex->GetBlockHash().ToString());
+        pVaultRegistry = &vaultRegistryBefore;
+    }
+    CVaultView vaultView(pVaultRegistry);
+    if (fVaultAssets) {
+        CVaultTxEffects fxCoinbase;
+        std::string strVaultError;
+        if (!VaultProcessTx(*block.vtx[0], {}, pindex->pprev, pindex->nHeight, nAssetsV2Height, assetsCache, vaultView, fxCoinbase, strVaultError))
+            return state.DoS(100, error("%s: %s", __func__, strVaultError), REJECT_INVALID, strVaultError);
+    }
+
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         const CTransaction &tx = *(block.vtx[i]);
         const uint256 txhash = tx.GetHash();
+        CVaultTxEffects vaultFx;
 
         nInputs += tx.vin.size();
 
         if (!tx.IsCoinBase())
         {
             CAmount txfee = 0;
-            if (!Consensus::CheckTxInputs(tx, state, view, pindex->nHeight, txfee)) {
+            if (!Consensus::CheckTxInputs(tx, state, view, pindex->nHeight, txfee, fVaultAssets ? VaultClaimedRelease(tx) : 0)) {
                 state.SetFailedTransaction(tx.GetHash());
                 return error("%s: Consensus::CheckTxInputs: %s, %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
             }
@@ -2733,7 +2802,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
             if (AreAssetsDeployed()) {
                 std::vector<std::pair<std::string, uint256>> vReissueAssets;
-                if (!Consensus::CheckTxAssets(tx, state, view, assetsCache, false, vReissueAssets, nAssetsV2Height, false, &setMessages, block.nTime, &myNullAssetData)) {
+                if (!Consensus::CheckTxAssets(tx, state, view, assetsCache, false, vReissueAssets, nAssetsV2Height, false, &setMessages, block.nTime, &myNullAssetData, fVaultAssets)) {
                     state.SetFailedTransaction(tx.GetHash());
                     return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                                  FormatStateMessage(state));
@@ -2756,6 +2825,29 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     ExtractDestination(schedule.fundScript, fundDest);
                     if (!assetsCache->AddNewAsset(asset, EncodeDestination(fundDest), pindex->nHeight, block.GetHash()))
                         return state.DoS(100, error("%s: failed to add mineable asset %s", __func__, asset.strName), REJECT_INVALID, "bad-mineable-add");
+                }
+            }
+
+            // Vault operations, holder balances, binding proposals and ballots (vault_assets)
+            std::vector<Coin> vSpent;
+            if (fVaultAssets) {
+                vSpent.reserve(tx.vin.size());
+                for (const CTxIn& in : tx.vin)
+                    vSpent.push_back(view.AccessCoin(in.prevout));
+            }
+            if (fVaultAssets && IsVaultRelevantTx(tx, vSpent)) {
+                std::string strVaultError;
+                if (!VaultProcessTx(tx, vSpent, pindex->pprev, pindex->nHeight, nAssetsV2Height, assetsCache, vaultView, vaultFx, strVaultError)) {
+                    state.SetFailedTransaction(tx.GetHash());
+                    return state.DoS(100, error("%s: %s: %s", __func__, tx.GetHash().ToString(), strVaultError), REJECT_INVALID, strVaultError);
+                }
+                if (vaultFx.fMint && assetsCache) {
+                    CVaultState st;
+                    vaultView.GetVault(vaultFx.payload.strName, st);
+                    CNewAsset record = VaultAssetRecord(st);
+                    record.nAmount = 0; // the units arrive with the transfer outputs; the full record follows (VAULT event)
+                    if (!assetsCache->AddNewAsset(record, vaultFx.strOwnerAddress, pindex->nHeight, block.GetHash()))
+                        return state.DoS(100, error("%s: failed to add vault asset %s", __func__, record.strName), REJECT_INVALID, "bad-vault-add");
                 }
             }
 
@@ -2936,6 +3028,15 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         // The entries of this transaction are the last ones
         for (auto itUndo = vRecordUndo.rbegin(); itUndo != vRecordUndo.rend() && itUndo->nTx == 0; ++itUndo)
             itUndo->nTx = i;
+        // A vault operation that changed the vault's asset record: last event of the transaction
+        if (vaultFx.fRecordChanged && assetsCache) {
+            CVaultState st;
+            CAssetRecordUndo recordUndo;
+            if (!vaultView.GetVault(vaultFx.payload.strName, st) || !assetsCache->SetVaultRecord(VaultAssetRecord(st), recordUndo))
+                return AbortNode(state, "Failed to write the asset record of vault " + vaultFx.payload.strName);
+            recordUndo.nTx = i;
+            vRecordUndo.push_back(recordUndo);
+        }
         /** RVN END */
 
         vPos.push_back(std::make_pair(tx.GetHash(), pos));
@@ -3380,6 +3481,9 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
         // Mineable asset registry: back to the state before this block
         if (IsAssetsV2ActiveAfter(pindexDelete->pprev) && !MineableDisconnectBlock(pindexDelete))
             return AbortNode(state, "Failed to undo the mineable asset registry");
+        // Vault registry: back to the state before this block
+        if (IsVaultAssetsActiveAfter(pindexDelete->pprev) && !VaultDisconnectBlock(pindexDelete))
+            return AbortNode(state, "Failed to undo the vault registry");
     }
     LogPrint(BCLog::BENCH, "- Disconnect block: %.2fms\n", (GetTimeMicros() - nStart) * MILLI);
     // Write the chain state to disk, if necessary.
@@ -3568,6 +3672,9 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
         // Mineable asset registry: apply this block (validated in ConnectBlock)
         if (IsAssetsV2ActiveAfter(pindexNew->pprev) && !MineableConnectBlock(blockConnecting, pindexNew))
             return AbortNode(state, "Failed to update the mineable asset registry");
+        // Vault registry: apply this block (validated in ConnectBlock)
+        if (IsVaultAssetsActiveAfter(pindexNew->pprev) && !VaultConnectBlock(blockConnecting, pindexNew))
+            return AbortNode(state, "Failed to update the vault registry");
         int64_t nTimeAssetFlushFinished = GetTimeMicros(); nTimeAssetFlush += nTimeAssetFlushFinished - nTimeAssetsFlush;
         LogPrint(BCLog::BENCH, "  - Flush Assets: %.2fms [%.2fs (%.2fms/blk)]\n", (nTimeAssetFlushFinished - nTimeAssetsFlush) * MILLI, nTimeAssetFlush * MICRO, nTimeAssetFlush * MILLI / nBlocksTotal);
         /** RVN END */
@@ -3585,6 +3692,7 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
     UpdateTip(pindexNew, chainparams);
     if (GetAssetsV2Height(pindexNew) >= 0 && GetAssetsV2Height(pindexNew->pprev) < 0)
         mempool.removeForAssetsV2();
+    mempool.removeVaultInvalid();
 
     int64_t nTime6 = GetTimeMicros(); nTimePostConnect += nTime6 - nTime5; nTimeTotal += nTime6 - nTime1;
     LogPrint(BCLog::BENCH, "  - Connect postprocess: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime6 - nTime5) * MILLI, nTimePostConnect * MICRO, nTimePostConnect * MILLI / nBlocksTotal);
@@ -6232,6 +6340,19 @@ bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev)
 {
     LOCK(cs_main);
     return VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache) == THRESHOLD_ACTIVE;
+}
+
+bool ReadBlockUndoOf(CBlockUndo& blockundo, const CBlockIndex* pindex)
+{
+    return pindex && pindex->pprev && !pindex->GetUndoPos().IsNull() && UndoReadFromDisk(blockundo, pindex->GetUndoPos(), pindex->pprev->GetBlockHash());
+}
+
+bool IsVaultAssetsActiveAfter(const CBlockIndex* pindexPrev)
+{
+    LOCK(cs_main);
+    return pindexPrev != nullptr &&
+           VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache) == THRESHOLD_ACTIVE &&
+           VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_VAULT_ASSETS, versionbitscache) == THRESHOLD_ACTIVE;
 }
 
 CAssetsCache* GetCurrentAssetCache()

@@ -686,8 +686,8 @@ class AssetsV2Test(AssetsV2MetadataTest):
 
     def test_peers(self):
         n0, n1, n2 = self.nodes
-        self.log.info("Peers below protocol 70031 are refused (A-8)")
-        for version, kept in ((70030, False), (70031, True)):
+        self.log.info("Peers below protocol 70031 are refused (A-8), and below 70032 once vault_assets is active too (VA-2)")
+        for version, kept in ((70030, False), (70031, False), (70032, True)):
             msg = MsgVersion()
             msg.nVersion = version
             payload = msg.serialize()
@@ -854,6 +854,11 @@ class AssetsV2Test(AssetsV2MetadataTest):
         self.start_node(2, self.extra_args[0] + ["-mocktime=%d" % self.mocktime])
         assert_equal(self.digest(n2), final)
 
+    def add_options(self, parser):
+        super().add_options(parser)
+        parser.add_option("--crash", dest="crash", default=False, action="store_true",
+                          help="after the shared part: crashes during a flush and a late upgrade, instead of reorganisations and restarts")
+
     def run_test(self):
         self.used = set()
         self.live = self.nodes
@@ -868,8 +873,11 @@ class AssetsV2Test(AssetsV2MetadataTest):
         self.test_restricted()
         self.test_peers()
         self.test_everything()
-        self.test_reorg()
-        self.test_restart()
+        if not self.options.crash:
+            self.test_reorg()
+            self.test_restart()
+            return
+        # (a run of its own, to stay within the runner's 20 minutes)
         fork = self.nodes[0].getblockhash(self.nodes[0].getblockcount() - 25)
         self.nodes[0].invalidateblock(fork)
         self.fork_digest = self.digest()

@@ -34,7 +34,7 @@ from test_framework.siphash import siphash256
 from test_framework.util import hex_str_to_bytes, bytes_to_hex_str, x16_hash_block
 
 BIP0031_VERSION = 60000
-MY_VERSION = 70031  # Once assets_v2 is active, nodes refuse peers below ASSETS_V2_VERSION in version.h
+MY_VERSION = 70032  # Once assets_v2 / vault_assets are active, nodes refuse peers below ASSETS_V2_VERSION / VAULT_ASSETS_VERSION in version.h
 MY_SUBVERSION = b"/python-mininode-tester:0.0.3/"
 MY_RELAY = 1  # from version 70001 onwards, fRelay should be appended to version messages (BIP37)
 

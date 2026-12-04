@@ -283,6 +283,15 @@ bool IsAssetNameValid(const std::string& name, AssetType& assetType, std::string
 
         return ret;
     }
+    else if (name.size() > 1 && name[0] == '^')
+    {
+        // Vault asset (vault_assets): "^" + a valid root or sub-asset name. The vote form has its "^" inside.
+        bool ret = IsTypeCheckNameValid(AssetType::VAULT, name, error);
+        if (ret)
+            assetType = AssetType::VAULT;
+
+        return ret;
+    }
     else
     {
         auto type = IsAssetNameASubasset(name) ? AssetType::SUB : AssetType::ROOT;
@@ -385,6 +394,14 @@ bool IsTypeCheckNameValid(const AssetType type, const std::string& name, std::st
         const std::string base = name.substr(1);
         bool valid = IsTypeCheckNameValid(IsAssetNameASubasset(base) ? AssetType::SUB : AssetType::ROOT, base, baseError);
         if (!valid) { error = "Invalid mineable asset name: " + baseError; return false; }
+        return true;
+    } else if (type == AssetType::VAULT) {
+        // As for mineable names: the base is a root or sub-asset name that can have an owner token
+        std::string baseError;
+        if (name.size() < 2 || name[0] != '^') { error = "Vault asset names start with ^"; return false; }
+        const std::string base = name.substr(1);
+        bool valid = IsTypeCheckNameValid(IsAssetNameASubasset(base) ? AssetType::SUB : AssetType::ROOT, base, baseError);
+        if (!valid) { error = "Invalid vault asset name: " + baseError; return false; }
         return true;
     } else {
         if (name.size() > MAX_NAME_LENGTH - 1) { error = "Name is greater than max length of " + std::to_string(MAX_NAME_LENGTH - 1); return false; }  //Assets and sub-assets need to leave one extra char for OWNER indicator
@@ -2599,6 +2616,27 @@ bool CAssetsCache::AddAssetBurn(const std::string& assetName, const CAmount& nAm
     undo.prior = asset;
     ApplyAssetBurn(asset, nAmount);
     mapReissuedAssetData[assetName] = asset;
+    return true;
+}
+
+//! Changes Memory Only
+bool CAssetsCache::SetVaultRecord(const CNewAsset& record, CAssetRecordUndo& undo)
+{
+    CNewAsset prior;
+    if (!GetAssetMetaDataIfExists(record.strName, prior))
+        return error("%s : vault asset doesn't exist: %s", __func__, record.strName);
+    undo.nEvent = CAssetRecordUndo::VAULT;
+    undo.prior = prior;
+    mapReissuedAssetData[record.strName] = record;
+    return true;
+}
+
+//! Changes Memory Only
+bool CAssetsCache::RestoreVaultRecord(const CAssetRecordUndo& undo)
+{
+    if (!CheckIfAssetExists(undo.prior.strName))
+        return error("%s : vault asset doesn't exist: %s", __func__, undo.prior.strName);
+    mapReissuedAssetData[undo.prior.strName] = undo.prior;
     return true;
 }
 
@@ -6036,6 +6074,11 @@ bool CheckNewAsset(const CNewAsset& asset, std::string& strError)
 
     if (assetType == AssetType::MINEABLE) {
         strError = _("Invalid parameter: mineable assets are created by a mineable registration, not by issue");
+        return false;
+    }
+
+    if (assetType == AssetType::VAULT) {
+        strError = _("Invalid parameter: vault assets are created by issuevault, not by issue");
         return false;
     }
 
