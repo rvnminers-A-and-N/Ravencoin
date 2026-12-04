@@ -287,7 +287,7 @@ void NamesTests::registerTest()
     test.button("namesRegister")->click();
     QCOMPARE(test.backend.calls, QStringList("register " + ALICE + "/PAY RnewAddressOfThisWallet000000000"));
     QVERIFY2(question.contains("burned coins can't be had back"), qPrintable(question));
-    QVERIFY2(question.contains("the record of " + ALICE + " is cleared"), qPrintable(question));
+    QVERIFY2(question.contains(ALICE + " keeps pointing where it does"), qPrintable(question));
     test.backend.finish("register", ALICE + "/PAY");
     QVERIFY(test.label("namesRegisterInfo")->text().contains("Sent the registration"));
 }

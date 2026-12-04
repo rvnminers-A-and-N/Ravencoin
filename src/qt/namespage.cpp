@@ -552,7 +552,7 @@ void NamesPage::registerClicked()
     notes << tr("The burned coins can't be had back. The name is an asset of one unit, not reissuable.");
     notes << tr("Keep the owner token safe: whoever holds it decides where the name points.");
     if (name.contains('/'))
-        notes << tr("The owner token of %1 moves in this transaction and comes back to the same address: the record of %1 is cleared, set it again afterwards.").arg(name.left(name.indexOf('/')));
+        notes << tr("The owner token of %1 moves in this transaction and comes back to the same address, with the record of %1 if it has one: %1 keeps pointing where it does.").arg(name.left(name.indexOf('/')));
     if (!registerLookAlikes.isEmpty())
         notes << tr("Registered names that look alike: %1.").arg(registerLookAlikes.join(", "));
     SendConfirmationDialog confirmation(tr("Confirm registration"), question(tr("Register %1?").arg(name), rows, notes), confirmDelay, this);

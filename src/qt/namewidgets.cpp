@@ -49,6 +49,7 @@ NameLookup::NameLookup(QValidatedLineEdit* _field, QWidget* parent) :
     infoLabel->setObjectName("nameLookupInfo");
     infoLabel->setWordWrap(true);
     infoLabel->setTextFormat(Qt::RichText);
+    infoLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop); // right under the field even when the row is taller than the text
     infoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     infoLabel->setAccessibleName(tr("Where the name points"));
     infoLabel->hide();
