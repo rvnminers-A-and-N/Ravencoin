@@ -121,6 +121,9 @@ public:
     //! assets_v2: the first block that was connected with its rules. Not there if a release without them connected it
     bool WriteAssetsV2Start(const uint256& blockhash);
     bool ReadAssetsV2Start(uint256& blockhash);
+    //! assets_v2: the best block of the last flush by a release with its rules. Another one if a release without them went on
+    bool WriteAssetsV2Best(const uint256& blockhash);
+    bool ReadAssetsV2Best(uint256& blockhash);
 
     // Read from database functions
     bool ReadAssetData(const std::string& strName, CNewAsset& asset, int& nHeight, uint256& blockHash);
@@ -135,6 +138,10 @@ public:
 
     // Erase from database functions
     bool EraseAssetData(const std::string& assetName);
+    //! Names of the records of mineable ("&") assets
+    bool MineableAssetNames(std::vector<std::string>& vNames);
+    //! Erase every balance of an asset in the address index (-assetindex), both directions
+    bool EraseAssetAddressEntries(const std::string& assetName);
     bool EraseMyAssetData(const std::string& assetName);
     bool EraseAssetAddressQuantity(const std::string &assetName, const std::string &address);
     bool EraseAddressAssetQuantity(const std::string &address, const std::string &assetName);

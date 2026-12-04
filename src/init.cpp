@@ -1766,13 +1766,13 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 }
 
                 if (!AssetsV2BlocksConnectedWithRules()) {
-                    strLoadError = _("The chain contains blocks with assets_v2 that were connected by a version without it. You need to rebuild the database using -reindex");
+                    strLoadError = _("The chain contains blocks with assets_v2 that were connected by a version without it. You need to rebuild the database using -reindex-chainstate");
                     break;
                 }
 
                 // Mineable asset registry (assets_v2); brought to the chain tip, so it needs the tip loaded
                 if (!MineableLoad()) {
-                    strLoadError = _("Failed to load mineable asset schedules");
+                    strLoadError = _("The mineable asset data does not match the block chain, perhaps because a version without assets_v2 was used");
                     break;
                 }
 

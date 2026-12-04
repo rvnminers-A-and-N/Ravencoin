@@ -224,10 +224,11 @@ static bool CheckReceiveForRestricted(const std::string& name, const CTxDestinat
 }
 
 //! For a restricted asset: an address of the wallet that passes its verifier, for change and setup outputs. The preferred
-//! one if it passes, else one that holds the asset now. Needs cs_main and cs_wallet.
+//! one if it passes, else one that holds the asset now. Needs cs_main and cs_wallet. When the wallet holds the asset
+//! only at addresses that can't receive it (frozen, tag removed), the error is the reason for the first of them.
 static bool QualifiedAddressFor(CWallet* pwallet, const std::string& name, const CTxDestination& preferred, CTxDestination& found, std::string& strError)
 {
-    std::string strIgnored;
+    std::string strIgnored, strHeld;
     if (IsValidDestination(preferred) && CheckReceiveForRestricted(name, preferred, "The", strIgnored)) {
         found = preferred;
         return true;
@@ -240,13 +241,16 @@ static bool QualifiedAddressFor(CWallet* pwallet, const std::string& name, const
             if (!TradeLegFromTxOut(wtx.tx->vout[i], leg) || !leg.fAsset || leg.asset != name || pwallet->IsSpent(entry.first, i) ||
                 pwallet->IsMine(wtx.tx->vout[i]) != ISMINE_SPENDABLE || !ExtractDestination(wtx.tx->vout[i].scriptPubKey, dest))
                 continue;
-            if (CheckReceiveForRestricted(name, dest, "The", strIgnored)) {
+            std::string strReason;
+            if (CheckReceiveForRestricted(name, dest, "The", strReason)) {
                 found = dest;
                 return true;
             }
+            if (strHeld.empty())
+                strHeld = strReason;
         }
     }
-    strError = strprintf("No address of this wallet passes the verifier of %s; give one (address)", name);
+    strError = !strHeld.empty() ? strHeld : strprintf("No address of this wallet passes the verifier of %s; give one (address)", name);
     return false;
 }
 
@@ -260,6 +264,12 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
     if (req.give.fAsset && req.want.fAsset && req.give.asset == req.want.asset) {
         strError = "The same asset on both sides";
         return false;
+    }
+    for (const TradeLeg* leg : {&req.give, &req.want}) {
+        if (leg->fAsset && IsOfferVoteToken(leg->asset)) {
+            strError = strprintf("%s is a vote token and can't be offered: every signature of a transaction that moves one must be SIGHASH_ALL, and an offer is signed SINGLE|ANYONECANPAY", leg->asset);
+            return false;
+        }
     }
     if (req.nParts < 1 || req.nParts > OFFER_MAX_RUNGS) {
         strError = strprintf("parts must be 1 to %d", OFFER_MAX_RUNGS);
@@ -302,6 +312,11 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
         result.warnings.push_back(strprintf("The offer asks for the owner token %s", want.asset));
     if (give.fAsset && IsAssetNameAnOwner(give.asset))
         result.warnings.push_back(strprintf("The offer gives away the owner token %s", give.asset));
+    std::string strNameOf;
+    if (give.fAsset && IsOfferNameOwnerToken(give.asset, strNameOf))
+        result.warnings.push_back(OfferNameGiveWarning(give.asset, strNameOf));
+    if (want.fAsset && IsOfferNameOwnerToken(want.asset, strNameOf))
+        result.warnings.push_back(OfferNameWantWarning(want.asset, strNameOf));
 
     LOCK2(cs_main, pwallet->cs_wallet);
     if (!fDryRun && pwallet->IsLocked()) {
