@@ -111,6 +111,9 @@ bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::v
 //! T-7: coin paid to the holder: the values of the outputs whose script is exactly the holder
 CAmount GetTollPaid(const std::vector<CTxOut>& vout, const std::string& holder);
 
+//! A script from raw bytes
+CScript ScriptFromBytes(const std::string& bytes);
+
 //! The base script of an asset script (empty if it has none)
 std::string GetAssetBaseScript(const CScript& script);
 

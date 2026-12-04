@@ -24,7 +24,7 @@ from test_framework.mininode import COutPoint, CTxIn
 from test_framework.script import CScript, hash160
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import (assert_equal, assert_raises_rpc_error, bytes_to_hex_str, connect_nodes_bi, disconnect_nodes,
-                                 hex_str_to_bytes, set_node_times, sync_blocks, sync_mempools)
+                                 hex_str_to_bytes, set_node_times, sync_blocks, sync_mempools, wait_until)
 
 NEVER = 4102444800  # Jan 1 2100
 WINDOW = 144
@@ -115,10 +115,16 @@ class TollsTest(RavenTestFramework):
 
     def outpoints(self, name, node=None):
         node = node or self.nodes[0]
+        # only P2PKH coins: a coin on a token-controlled address needs its owner token in the same transaction
         return [{"txid": o["txid"], "vout": o["vout"], "amount": int(Decimal(str(o["amount"])) * COIN)}
-                for o in node.listmyassets(name, True)[name]["outpoints"]]
+                for o in node.listmyassets(name, True)[name]["outpoints"]
+                if self.plain(node.gettxout(o["txid"], o["vout"], True))]
 
-    def coin(self, amount=10):
+    @staticmethod
+    def plain(txout):
+        return txout is not None and hex_str_to_bytes(txout["scriptPubKey"]["hex"])[23:25] == b"\x88\xac"
+
+    def coin(self, amount=1000):
         for u in self.nodes[0].listunspent():
             if u["spendable"] and u["amount"] > amount and u["txid"] not in self.used:
                 self.used.add(u["txid"])
@@ -176,8 +182,14 @@ class TollsTest(RavenTestFramework):
         return (node or self.nodes[0]).getassetstatedigest()["digest"]
 
     def tolls_paid(self, txid, holder_script):
+        sync_mempools(self.live[0:2])
         tx = self.nodes[0].getrawtransaction(txid, True)
         return sum(int(Decimal(str(o["value"])) * COIN) for o in tx["vout"] if hex_str_to_bytes(o["scriptPubKey"]["hex"]) == holder_script)
+
+    def issue_tx(self, name, amount, units, flags, toll=None):
+        base = self.base()
+        return self.build([(500 * COIN, self.base(self.burn["issue_asset"])), (0, asset_script(base, b"o" + name_bytes(name + "!"))),
+                           (0, asset_script(base, issue_data(name, amount, units, flags, toll)))])
 
     def transfer_out(self, name, amount, script):
         return (0, asset_script(script, transfer_data(name, amount)))
@@ -196,11 +208,16 @@ class TollsTest(RavenTestFramework):
             set_node_times(self.nodes, mocktime)
             self.mine(WINDOW)
             mocktime += WINDOW
+        if self.old_binary:
+            # A released node has no assets_v2: the new nodes let it go at the activation (as in feature_assets_v2.py)
+            self.v2_height = n0.getblockcount()
+            wait_until(lambda: n2.getconnectioncount() == 0, err_msg="the released node let go", timeout=60)
+            assert_equal(n2.getbestblockhash(), n0.getbestblockhash())
+            self.live = [n0, n1]
         assert_equal(self.status(n0), "defined")
-        assert_raises_rpc_error(-8, "tolls are not active", n0.issue, "EARLY", 10, "", "", 0, True, False, "", "",
+        assert_raises_rpc_error(-32600, "tolls are not active", n0.issue, "EARLY", 10, "", "", 0, True, False, "", "",
                                 {"toll_amount": 1, "toll_address": self.holder})
-        early = self.build([(500 * COIN, self.base(self.burn["issue_asset"])), (0, asset_script(self.base(), b"o" + name_bytes("EARLY!"))),
-                            (0, asset_script(self.base(), issue_data("EARLY", 10 * COIN, 0, 1, toll_section(COIN, self.holder_script))))])
+        early = self.issue_tx("EARLY", 10 * COIN, 0, 1, toll_section(COIN, self.holder_script))
         self.refused(early, "tolls-not-active")
         self.mocktime = max(mocktime, self.toll_start + 60)
 
@@ -216,13 +233,13 @@ class TollsTest(RavenTestFramework):
             self.mine(left)
             mocktime += left
         self.mine(left - 1)
-        early = self.build([(500 * COIN, self.base(self.burn["issue_asset"])), (0, asset_script(self.base(), b"o" + name_bytes("EARLY!"))),
-                            (0, asset_script(self.base(), issue_data("EARLY", 10 * COIN, 0, 1, toll_section(COIN, self.holder_script))))])
+        early = self.issue_tx("EARLY", 10 * COIN, 0, 1, toll_section(COIN, self.holder_script))
         assert_raises_rpc_error(-26, "tolls-not-active", n0.sendrawtransaction, early)
         assert_equal(self.submit([]), None)  # the last block without tolls
         sync_blocks(self.live)
         assert_equal(self.status(n0), "active")
-        assert_equal(n0.getbestblockhash(), n2.getbestblockhash())
+        if not self.old_binary:
+            assert_equal(n0.getbestblockhash(), n2.getbestblockhash())
         self.mocktime = mocktime
         self.early = early
 
@@ -233,8 +250,9 @@ class TollsTest(RavenTestFramework):
         tip = n2.getbestblockhash()
         self.mine_to([n0, n1])
         assert_equal(n2.getbestblockhash(), tip)  # refused by the old rules
-        disconnect_nodes(n0, 2)
-        disconnect_nodes(n1, 2)
+        if not self.old_binary:
+            disconnect_nodes(n0, 2)
+            disconnect_nodes(n1, 2)
         self.live = [n0, n1]
         assert txid in n0.getblock(n0.getbestblockhash())["tx"]
 
@@ -321,7 +339,7 @@ class TollsTest(RavenTestFramework):
         n0, n1, n2 = self.nodes
         self.log.info("Consensus: the toll must be paid, to the holder's script, per output")
         h = self.holder_script
-        src = self.outpoints("TOLLED")[0]
+        src = [o for o in self.outpoints("TOLLED") if o["amount"] > 10 * COIN][0]
         dest = self.base(n1.getnewaddress())
         rest = src["amount"] - 10 * COIN
         # the change script: the script of the input
@@ -351,10 +369,10 @@ class TollsTest(RavenTestFramework):
         self.log.info("Two assets to one holder: the sum; the minimum per output")
         n0.issue("TOLLTWO", 100, "", "", 0, False, False, "", "", {"toll_amount": Decimal("0.00000001"), "toll_address": self.holder})
         self.mine()
-        a = [o for o in self.outpoints("TOLLED") if o["amount"] >= 10 * COIN][0]
+        a = min((o for o in self.outpoints("TOLLED") if o["amount"] >= 10 * COIN), key=lambda o: o["amount"])
         b = self.outpoints("TOLLTWO")[0]
-        outs = [self.transfer_out("TOLLED", a["amount"], dest), self.transfer_out("TOLLTWO", 1, self.base()), self.transfer_out("TOLLTWO", 1, self.base()),
-                self.transfer_out("TOLLTWO", b["amount"] - 2, dest)]
+        outs = [self.transfer_out("TOLLED", a["amount"], dest), self.transfer_out("TOLLTWO", COIN, self.base()), self.transfer_out("TOLLTWO", COIN, self.base()),
+                self.transfer_out("TOLLTWO", b["amount"] - 2 * COIN, dest)]
         need = calc_toll(a["amount"], COIN // 10) + 3 * MIN_TOLL
         self.refused(self.build(outs + [(need - 1, h)], [a, b]), "bad-txns-toll-insufficient")
         txid = self.send(self.build(outs + [(need, h)], [a, b]))
@@ -417,6 +435,7 @@ class TollsTest(RavenTestFramework):
         assert_raises_rpc_error(-8, None, n0.transfer, "$RTOLL", 5, to)  # untagged receiver
         n0.addtagtoaddress("#TOLLKYC", to)
         self.mine()
+        self.tag_height = n0.getblockcount()  # -checklevel=4 can't go over a block with a tag (as in 4.8.0, feature-findings.md)
         txid = n0.transfer("$RTOLL", 5, to)[0]
         assert_equal(self.tolls_paid(txid, self.holder_script), 5 * COIN)
         tx = n0.getrawtransaction(txid, True)
@@ -429,7 +448,7 @@ class TollsTest(RavenTestFramework):
     def test_updates(self):
         n0, n1, n2 = self.nodes
         self.log.info("updatetoll: lower, never raise, never from 0; one-way flags; parent's terms in a block")
-        assert_raises_rpc_error(-8, "bad-asset-toll-raise", n0.updatetoll, "TOLLED", {"toll_amount": 1})
+        assert_raises_rpc_error(-26, "bad-asset-toll-raise", n0.updatetoll, "TOLLED", {"toll_amount": 1})
         n0.updatetoll("TOLLED", {"toll_amount": Decimal("0.05")})
         self.mine()
         assert_equal(n0.getassetdata("TOLLED")["toll_amount"], Decimal("0.05"))
@@ -438,10 +457,10 @@ class TollsTest(RavenTestFramework):
         self.mine()
         d = n0.getassetdata("TOLLED")
         assert_equal((d["toll_address"], d["toll_address_mutable"]), (new_holder, False))
-        assert_raises_rpc_error(-8, "bad-asset-toll-holder-immutable", n0.updatetoll, "TOLLED", {"toll_address": self.holder})
-        assert_raises_rpc_error(-8, "bad-asset-v2-flag", n0.updatetoll, "TOLLED", {"toll_address_mutable": True})
+        assert_raises_rpc_error(-26, "bad-asset-toll-holder-immutable", n0.updatetoll, "TOLLED", {"toll_address": self.holder})
+        assert_raises_rpc_error(-26, "bad-asset-v2-flag", n0.updatetoll, "TOLLED", {"toll_address_mutable": True})
         assert_raises_rpc_error(-8, "bad-asset-toll-none", n0.updatetoll, "RTOLL", {"toll_amount": 0})
-        assert_raises_rpc_error(-8, "bad-asset-toll-holder-immutable", n0.updatetoll, "TOLLED#ART", {"toll_address": self.holder})
+        assert_raises_rpc_error(-26, "bad-asset-toll-holder-immutable", n0.updatetoll, "TOLLED#ART", {"toll_address": self.holder})
         n0.updatetoll("TOLLED#ART", {"toll_amount": 1})  # a unique, with the root's owner token
         self.mine()
         assert_equal(n0.getassetdata("TOLLED#ART")["toll_amount"], 1)
@@ -506,8 +525,10 @@ class TollsTest(RavenTestFramework):
         assert_equal(n0.getassetdata("TOLLED"), terms)
         assert_equal(self.digest(), digest)
         sync_blocks(self.live)
-        for args in ([], ["-reindex"], ["-checklevel=4", "-checkblocks=0"]):
+        height, best = n0.getblockcount(), n0.getbestblockhash()
+        for args in ([], ["-reindex"], ["-checklevel=4", "-checkblocks=%d" % (height - self.tag_height - 2)]):
             self.restart_node(0, self.extra_args[0] + args + ["-mocktime=%d" % self.mocktime])
+            wait_until(lambda: n0.getblockcount() == height and n0.getbestblockhash() == best, err_msg="node0 back at the tip", timeout=120)
             assert_equal(n0.getassetdata("TOLLED"), terms)
             assert_equal(self.digest(), digest)
         connect_nodes_bi(self.nodes, 0, 1)
@@ -516,7 +537,11 @@ class TollsTest(RavenTestFramework):
 
     def test_old_node(self):
         n0, n1, n2 = self.nodes
-        self.log.info("The node without tolls stays at the block before the first toll issuance")
+        if self.old_binary:
+            self.log.info("The released node stays at the assets_v2 activation, on the same chain")
+            assert_equal(n2.getblockcount(), self.v2_height)
+        else:
+            self.log.info("The node without tolls stays at the block before the first toll issuance")
         assert n2.getblockcount() < n0.getblockcount()
         assert_equal(n2.getblockhash(n2.getblockcount()), n0.getblockhash(n2.getblockcount()))
 

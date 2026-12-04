@@ -3786,11 +3786,11 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                                     break;
                                 std::string strVerifierError;
                                 CTxDestination baseDest;
-                                if (!verifier.empty() && (!ExtractDestination(CScript(base.begin(), base.end()), baseDest) ||
+                                if (!verifier.empty() && (!ExtractDestination(ScriptFromBytes(base), baseDest) ||
                                                           !ContextualCheckVerifierString(passets, verifier, EncodeDestination(baseDest), strVerifierError)))
                                     continue;
                                 const CAmount nBack = std::min(assetChange.second, mapBack[base]);
-                                CScript scriptBack(base.begin(), base.end());
+                                CScript scriptBack = ScriptFromBytes(base);
                                 CAssetTransfer(assetChange.first, nBack).ConstructTransaction(scriptBack);
                                 txNew.vout.emplace_back(0, scriptBack);
                                 assetChange.second -= nBack;
@@ -3900,7 +3900,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                             continue;
                         }
                         for (const auto& toll : mapTolls)
-                            txNew.vout.emplace_back(toll.second, CScript(toll.first.begin(), toll.first.end()));
+                            txNew.vout.emplace_back(toll.second, ScriptFromBytes(toll.first));
                         nChange += nTollReserve - nTolls;
                     }
                 }

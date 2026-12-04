@@ -1089,7 +1089,7 @@ UniValue issueunique(const JSONRPCRequest& request)
             asset.strIPFSHash = ipfsHashes.isNull() ? "" : ParseAssetHashParam(ipfsHashes[i], "ipfs_hashes");
             asset.nHasIPFS = asset.strIPFSHash.empty() ? 0 : 1;
             AssetV2Options assetOptions = options;
-            assetOptions.nVersion = 2;
+            assetOptions.nVersion = assetOptions.HasToll() ? 3 : 2;
             ApplyIssueOptions(asset, assetOptions, permanentHashes.isNull() ? "" : ParseAssetHashParam(permanentHashes[i], "permanent_ipfs_hashes"));
         }
 
@@ -4147,6 +4147,8 @@ UniValue updatetoll(const JSONRPCRequest& request)
     const AssetV2Options options(request.params[1]);
     if (!options.HasToll() || options.fHasMetadataMutable || options.fHasRemintable || (options.nVersion != 0 && options.nVersion != 3))
         throw JSONRPCError(RPC_INVALID_PARAMETER, "options takes toll_amount, toll_address, toll_amount_mutable and toll_address_mutable");
+    if (!record.HasActiveToll())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "bad-asset-toll-none: this asset has no toll, and none can be added");
 
     EnsureWalletIsUnlocked(pwallet);
     const std::string change_address = ParseUpdateAddress(pwallet, request.params[2], "change_address");

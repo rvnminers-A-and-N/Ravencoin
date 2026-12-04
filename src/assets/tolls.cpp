@@ -53,7 +53,7 @@ std::string TollHolderToString(const std::string& holder)
     const uint160 hash(std::vector<unsigned char>(holder.begin() + (holder.size() == 23 ? 2 : 3), holder.begin() + (holder.size() == 23 ? 22 : 23)));
     if (holder.size() == 23)
         return EncodeDestination(CScriptID(hash));
-    if ((unsigned char)holder[23] == OP_NIP)
+    if ((unsigned char)holder[24] == OP_NIP)
         return EncodeDestination(CAssetAuthID(hash));
     return EncodeDestination(CKeyID(hash));
 }
@@ -164,9 +164,15 @@ CAmount GetTollPaid(const std::vector<CTxOut>& vout, const std::string& holder)
 {
     CAmount nPaid = 0;
     for (const CTxOut& out : vout)
-        if (out.scriptPubKey.size() == holder.size() && std::equal(holder.begin(), holder.end(), out.scriptPubKey.begin()))
+        if (out.scriptPubKey.size() == holder.size() && std::equal(out.scriptPubKey.begin(), out.scriptPubKey.end(), (const unsigned char*)holder.data()))
             nPaid += out.nValue; // outputs are in range (CheckTransaction)
     return nPaid;
+}
+
+CScript ScriptFromBytes(const std::string& bytes)
+{
+    const unsigned char* p = (const unsigned char*)bytes.data();
+    return CScript(p, p + bytes.size());
 }
 
 std::string GetAssetBaseScript(const CScript& script)
