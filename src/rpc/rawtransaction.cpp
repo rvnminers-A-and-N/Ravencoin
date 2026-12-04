@@ -117,6 +117,27 @@ void TxToJSON(const CTransaction& tx, const uint256 hashBlock, UniValue& entry, 
     }
 }
 
+/** The asset keys of a decoded output (TxToUniv / ScriptPubKeyToUniv), for the help of the calls that show them */
+static const std::string ASSET_OUTPUT_HELP =
+    "         \"asset\" : {               (json object) only for an asset output\n"
+    "           \"name\" : \"name\",      (string) the asset name\n"
+    "           \"amount\" : n,           (numeric) the amount of the asset\n"
+    "           \"message\" : \"hash\",   (string, optional) the message (ipfs hash or txid) if one was sent\n"
+    "           \"expire_time\" : n,      (numeric, optional) the message expiration time if one was set\n"
+    "           \"units\", \"reissuable\", \"ipfs_hash\": of an issue or a reissue\n"
+    "           \"version\" : 2, \"operation\" : \"reissue|metadata|remint\" (updates only), \"metadata_mutable\", \"remintable\",\n"
+    "           \"ipfs_hash\"|\"txid\", \"permanent_ipfs_hash\"|\"permanent_txid\": of an issue or update in the version 2 form (assets_v2)\n"
+    "         },\n"
+    "         \"asset_script_type\" : \"type\", (string) only for an asset output: the script in front of the asset data,\n"
+    "                                     pubkeyhash, scripthash, assetauth or nonstandard (no address for nonstandard)\n"
+    "         \"asset_data\" : {          (json object) only for null asset data (tag, freeze, verifier string)\n"
+    "           \"asset_name\", \"qualifier_type\"|\"restricted_type\", \"address\", or \"restricted_name\" for a global freeze,\n"
+    "           or \"verifier_string\"; in the typed form of assets_v2 also \"name\", \"flag\", \"holder_type\" (scripthash|assetauth)\n"
+    "         },\n"
+    "         \"assetauth\" : { \"hash\", \"address\" }, (json object) only for a P2AH output, with or without an asset\n"
+    "         \"mineable_registration\" : {...}, (json object) only for the OP_RETURN of a mineable asset registration:\n"
+    "                                     name, total, per_block, interval, units, fund_amount, has_ipfs, ipfs_hash|txid\n";
+
 UniValue getrawtransaction(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() < 1 || request.params.size() > 2)
@@ -170,6 +191,7 @@ UniValue getrawtransaction(const JSONRPCRequest& request)
             "         \"hex\" : \"hex\",          (string) the hex\n"
             "         \"reqSigs\" : n,            (numeric) The required sigs\n"
             "         \"type\" : \"pubkeyhash\",  (string) The type, eg 'pubkeyhash'\n"
+            + ASSET_OUTPUT_HELP +
             "         \"addresses\" : [           (json array of string)\n"
             "           \"address\"        (string) raven address\n"
             "           ,...\n"
@@ -1581,11 +1603,7 @@ UniValue decoderawtransaction(const JSONRPCRequest& request)
             "         \"hex\" : \"hex\",          (string) the hex\n"
             "         \"reqSigs\" : n,            (numeric) The required sigs\n"
             "         \"type\" : \"pubkeyhash\",  (string) The type, eg 'pubkeyhash'\n"
-            "         \"asset\" : {               (json object) optional\n"
-            "           \"name\" : \"name\",      (string) the asset name\n"
-            "           \"amount\" : n,           (numeric) the amount of asset that was sent\n"
-            "           \"message\" : \"message\", (string optional) the message if one was sent\n"
-            "           \"expire_time\" : n,      (numeric optional) the message epoch expiration time if one was set\n"
+            + ASSET_OUTPUT_HELP +
             "         \"addresses\" : [           (json array of string)\n"
             "           \"12tvKAXCxZjSmdNbao16dKXC8tRWfcF5oc\"   (string) raven address\n"
             "           ,...\n"
@@ -1633,6 +1651,8 @@ UniValue decodescript(const JSONRPCRequest& request)
             "     \"amount\" : n,           (numeric) the amount of asset that was sent\n"
             "     \"message\" : \"message\", (string optional) the message if one was sent\n"
             "     \"expire_time\" : n,      (numeric optional ) the message epoch expiration time if one was set\n"
+            "  },\n"
+            "  \"asset_script_type\", \"asset_data\", \"assetauth\", \"mineable_registration\": as in decoderawtransaction\n"
             "  \"reqSigs\": n,    (numeric) The required signatures\n"
             "  \"addresses\": [   (json array of string)\n"
             "     \"address\"     (string) raven address\n"

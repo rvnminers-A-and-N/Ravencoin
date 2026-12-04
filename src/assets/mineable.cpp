@@ -884,7 +884,7 @@ UniValue MineableAssetToJSON(const CMineableAsset& asset)
     obj.push_back(Pair("fund_amount", ValueFromAmount(asset.nFundAmount)));
     obj.push_back(Pair("has_ipfs", !asset.strHash.empty()));
     if (!asset.strHash.empty())
-        obj.push_back(Pair("ipfs_hash", EncodeAssetData(asset.strHash)));
+        obj.push_back(Pair(asset.strHash.size() == 32 ? "txid" : "ipfs_hash", EncodeAssetData(asset.strHash)));
     return obj;
 }
 

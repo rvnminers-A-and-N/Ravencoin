@@ -322,6 +322,10 @@ class MineableIssueTest(RavenTestFramework):
         for node in (n0, n2):
             assert_equal(node.getassetdata("&IPFSCOIN")["ipfs_hash"], IPFS)
             assert_equal(node.getassetdata("&TXIDCOIN")["txid"], TXID)
+            # the same keys as getassetdata: ipfs_hash for an IPFS hash, txid for a transaction id
+            assert_equal(node.getmineableinfo("&TXIDCOIN")["txid"], TXID)
+            assert "ipfs_hash" not in node.getmineableinfo("&TXIDCOIN")
+            assert_equal(node.getmineableinfo("&IPFSCOIN")["ipfs_hash"], IPFS)
             assert_equal(node.getmineableinfo(long_name)["ipfs_hash"], IPFS)
             assert_equal(node.getassetdata(long_name)["units"], 8)
             assert_equal(node.getassetdata(long_name)["ipfs_hash"], IPFS)
