@@ -155,17 +155,19 @@ test_test_raven_fuzzy_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 test_test_raven_fuzzy_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS)
 
 test_test_raven_fuzzy_LDADD = \
-  $(LIBUNIVALUE) \
   $(LIBRAVEN_SERVER) \
   $(LIBRAVEN_COMMON) \
   $(LIBRAVEN_SERVER) \
   $(LIBRAVEN_UTIL) \
   $(LIBRAVEN_CONSENSUS) \
   $(LIBRAVEN_CRYPTO) \
-  $(LIBSECP256K1) \
-  $(LIBUNIVALUE)
+  $(LIBUNIVALUE) \
+  $(LIBLEVELDB) \
+  $(LIBLEVELDB_SSE42) \
+  $(LIBMEMENV) \
+  $(LIBSECP256K1)
 
-test_test_raven_fuzzy_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS)
+test_test_raven_fuzzy_LDADD += $(BOOST_LIBS) $(EVENT_LIBS) $(EVENT_PTHREADS_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS)
 #
 
 # test_raven_hash binary #

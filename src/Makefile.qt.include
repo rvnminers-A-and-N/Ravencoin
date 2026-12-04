@@ -170,6 +170,7 @@ QT_MOC_CPP = \
   qt/moc_pricefeed.cpp \
   qt/moc_rewardspage.cpp \
   qt/moc_assetrightsfields.cpp \
+  qt/moc_assettollfields.cpp \
   qt/moc_assetupdatebackend.cpp \
   qt/moc_assetupdatepage.cpp \
   qt/moc_assetupgrade.cpp \
@@ -284,6 +285,7 @@ RAVEN_QT_H = \
   qt/pricefeed.h \
   qt/rewardspage.h \
   qt/assetrightsfields.h \
+  qt/assettollfields.h \
   qt/assetupdatebackend.h \
   qt/assetupdatepage.h \
   qt/assetupgrade.h \
@@ -519,6 +521,7 @@ RAVEN_QT_WALLET_CPP = \
   qt/corerewardsbackend.cpp \
   qt/rewardspage.cpp \
   qt/assetrightsfields.cpp \
+  qt/assettollfields.cpp \
   qt/assetupdatepage.cpp \
   qt/assetupgrade.cpp \
   qt/assetwidgets.cpp \

@@ -25,7 +25,8 @@ public:
     enum Tab {
         TAB_METADATA,
         TAB_BURN,
-        TAB_REMINT
+        TAB_REMINT,
+        TAB_TOLL
     };
 
     explicit AssetUpdatePage(const PlatformStyle* platformStyle, QWidget* parent = nullptr);
@@ -40,6 +41,8 @@ public:
     /** What may still change, in words; nothing is said about an old fixed asset that wasn't promised */
     static QString metadataText(const AssetRecord& record);
     static QString remintText(const AssetRecord& record);
+    /** The toll in words: what every transfer pays, and what may still change */
+    static QString tollText(const AssetRecord& record, const QString& amount);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -74,15 +77,22 @@ private:
     QLineEdit* remintAmount;
     QLineEdit* remintTo;
     QCheckBox* remintLast;
+    QLabel* tollState;
+    QLineEdit* tollAmount;
+    QLineEdit* tollAddress;
+    QCheckBox* fixTollAmount;
+    QCheckBox* fixTollAddress;
 
     /** One per tab */
-    QLabel* problemText[3];
-    QLabel* warningText[3];
-    QPushButton* buttons[3];
+    QLabel* problemText[4];
+    QLabel* warningText[4];
+    QPushButton* buttons[4];
 
     QWidget* createMetadata();
     QWidget* createBurn();
     QWidget* createRemint();
+    QWidget* createToll();
+    static int tabOf(AssetChange::Operation operation);
     void addFooter(int tab, const QString& name, const QString& text, const QString& tip, QWidget* page, QLayout* layout);
     AssetChange formChange(int tab, QString& problem, QStringList& warnings) const;
     QString amountText(qint64 amount) const;

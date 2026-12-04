@@ -11,6 +11,7 @@
 #include <QDialog>
 
 class AssetRightsFields;
+class AssetTollFields;
 class PlatformStyle;
 class WalletModel;
 class ClientModel;
@@ -66,6 +67,7 @@ private:
     CNewAsset *asset;
 
     AssetRightsFields* rights;
+    AssetTollFields* toll;
     bool fAssetsV2Active = false;
     /** The reissue of the form; the new form if it or the asset needs it */
     CReissueAsset reissueFromForm() const;
@@ -106,6 +108,8 @@ protected:
 
 private Q_SLOTS:
     void rightsChanged();
+    /** Shows the toll box for an asset with a toll, once tolls are active */
+    void updateTollBox();
     void onAssetSelected(int index);
     void onQuantityChanged(double qty);
     void onIPFSStateChanged();

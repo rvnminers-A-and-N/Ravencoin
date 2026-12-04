@@ -4,6 +4,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "assetsdialog.h"
+
+#include "assets/tolls.h"
 #include "sendcoinsdialog.h"
 #include "tokenwarnings.h"
 #include "ui_assetsdialog.h"
@@ -458,6 +460,31 @@ void AssetsDialog::on_sendButton_clicked()
 //        questionString.append(tr("This transaction signals replaceability (optin-RBF)."));
 //        questionString.append("</span>");
 //    }
+
+    // Tolls (paid in coins to the toll addresses, on top of the fee): shown before anything is sent
+    {
+        std::vector<CTollLine> vTolls;
+        std::map<std::string, CAmount> mapPaid;
+        {
+            LOCK2(cs_main, model->getWallet()->cs_wallet);
+            model->getWallet()->GetTransactionTolls(*tx.tx, vTolls, mapPaid);
+        }
+        const int unit = model->getOptionsModel()->getDisplayUnit();
+        CAmount nTotal = 0;
+        for (const auto& paid : mapPaid)
+            nTotal += paid.second;
+        if (!vTolls.empty()) {
+            questionString.append(QString("<hr /><span style='color:%1;'>").arg(COLOR_NEGATIVE.name()));
+            questionString.append(RavenUnits::formatHtmlWithUnit(unit, nTotal));
+            questionString.append("</span> " + tr("paid in tolls") + ":");
+            for (const CTollLine& line : vTolls)
+                questionString.append("<br />" + tr("%1 for %2 %3 to %4")
+                                                     .arg(RavenUnits::formatHtmlWithUnit(unit, line.nToll),
+                                                          QString::fromStdString(ValueFromAmountString(line.nTollable, 8)),
+                                                          GUIUtil::HtmlEscape(QString::fromStdString(line.name)),
+                                                          "<span style='font-family: monospace;'>" + GUIUtil::HtmlEscape(QString::fromStdString(TollHolderToString(line.holder))) + "</span>"));
+        }
+    }
 
     questionString = questionString.arg(formatted.join("<br />"));
 

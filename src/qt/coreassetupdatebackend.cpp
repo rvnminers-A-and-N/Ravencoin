@@ -12,6 +12,7 @@
 #include "assets/assets.h"
 #include "assets/assetsv2.h"
 #include "assets/assettypes.h"
+#include "assets/tolls.h"
 #include "base58.h"
 #include "chainparams.h"
 #include "consensus/validation.h"
@@ -189,6 +190,11 @@ void CoreAssetUpdateBackend::fillRecord(const CNewAsset& asset, AssetRecord& rec
     record.units = asset.units;
     record.burnedTotal = asset.nBurnedTotal;
     record.currentlyBurned = asset.nCurrentlyBurned;
+    record.fTollData = asset.HasTollData();
+    record.tollAmount = asset.nTollAmount;
+    record.tollAddress = asset.HasTollData() ? QString::fromStdString(TollHolderToString(asset.strTollHolder)) : QString();
+    record.fTollAmountMutable = asset.nTollAmountMutable != 0;
+    record.fTollAddressMutable = asset.nTollHolderMutable != 0;
     record.ownerToken.clear();
     if (record.fUnique || record.fBurnable)
         record.ownerToken = QString::fromStdString(AssetUpdateOwnerToken(asset.strName));
@@ -240,10 +246,16 @@ bool CoreAssetUpdateBackend::isValidAddress(const QString& address) const
 qint64 CoreAssetUpdateBackend::cost(AssetChange::Operation operation) const
 {
     switch (operation) {
-    case AssetChange::Metadata: return AssetUpdateBurnAmount((int8_t)AssetUpdateOperation::METADATA);
+    case AssetChange::Metadata:
+    case AssetChange::Toll: return AssetUpdateBurnAmount((int8_t)AssetUpdateOperation::METADATA);
     case AssetChange::Remint: return AssetUpdateBurnAmount((int8_t)AssetUpdateOperation::REMINT);
     default: return 0;
     }
+}
+
+bool CoreAssetUpdateBackend::tollsActive() const
+{
+    return AreTollsDeployed();
 }
 
 QString CoreAssetUpdateBackend::burnAddress() const
@@ -261,7 +273,14 @@ CReissueAsset CoreAssetUpdateBackend::updateFromChange(const CNewAsset& asset, c
     update.nReissuable = asset.IsReissuable() ? 1 : 0;
     update.nMetadataMutable = asset.IsMetadataMutable() && !change.fFixMetadata ? 1 : 0;
     update.nRemintable = asset.IsRemintable() && !change.fFixRemint ? 1 : 0;
-    if (change.operation == AssetChange::Remint) {
+    if (change.operation == AssetChange::Toll) {
+        // The new terms; what the change doesn't give stays
+        update.fToll = true;
+        update.nTollAmount = change.tollAmount >= 0 ? change.tollAmount : asset.nTollAmount;
+        update.strTollHolder = change.tollAddress.isEmpty() ? asset.strTollHolder : TollHolderFromString(change.tollAddress.toStdString());
+        update.nTollAmountMutable = asset.nTollAmountMutable && !change.fFixTollAmount ? 1 : 0;
+        update.nTollHolderMutable = asset.nTollHolderMutable && !change.fFixTollAddress ? 1 : 0;
+    } else if (change.operation == AssetChange::Remint) {
         update.nAmount = change.amount;
     } else {
         update.strIPFSHash = hashFromText(change.hash);
@@ -320,6 +339,20 @@ QString CoreAssetUpdateBackend::reasonText(const QString& reason)
         return tr("A unique asset can only have its metadata changed.");
     if (reason == "bad-asset-v2-operation")
         return tr("This can't be changed in this way.");
+    if (reason == "bad-asset-toll-raise")
+        return tr("A toll can only be lowered.");
+    if (reason == "bad-asset-toll-none")
+        return tr("This asset has no toll, and one can't be added.");
+    if (reason == "bad-asset-toll-amount-immutable")
+        return tr("The toll amount of this asset is fixed.");
+    if (reason == "bad-asset-toll-holder-immutable")
+        return tr("The toll address of this asset is fixed.");
+    if (reason == "bad-asset-toll-holder")
+        return tr("The toll address must be a normal, script or token-controlled address.");
+    if (reason == "bad-asset-toll-amount")
+        return tr("This toll amount is not possible.");
+    if (reason == "tolls-not-active")
+        return tr("Tolls are not active yet.");
     if (reason == "asset-update-already-in-mempool")
         return tr("Another change of this asset is waiting for a block.");
     if (reason == "bad-reissue-v1-on-v2-asset")

@@ -7,6 +7,7 @@
 #include "assettesthelpers.h"
 
 #include "qt/assetrightsfields.h"
+#include "qt/assettollfields.h"
 #include "qt/assetupdatepage.h"
 #include "qt/assetupgrade.h"
 #include "qt/coreassetupdatebackend.h"
@@ -19,7 +20,11 @@
 #include "chainparams.h"
 #include "test/test_raven.h"
 
+#include <QCheckBox>
+#include <QLabel>
+#include <QLineEdit>
 #include <QSignalSpy>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 using namespace AssetTest;
@@ -38,11 +43,13 @@ public:
     bool fLocked = false;
     bool fUnlock = true;
     QString checkError;
+    bool fTolls = true;
     QStringList calls;
     AssetChange lastChange;
     std::weak_ptr<void> unlockHandle;
 
     AssetFeatureStatus status() const override { return currentStatus; }
+    bool tollsActive() const override { return fTolls; }
     QStringList assets() const override { return records.keys(); }
     bool record(const QString& name, AssetRecord& record, QString& error) const override
     {
@@ -71,12 +78,19 @@ public:
             after.balance -= change.amount;
         } else if (change.operation == AssetChange::Remint) {
             after.currentlyBurned -= change.amount;
+        } else if (change.operation == AssetChange::Toll) {
+            if (change.tollAmount >= 0)
+                after.tollAmount = change.tollAmount;
+            if (!change.tollAddress.isEmpty())
+                after.tollAddress = change.tollAddress;
+            after.fTollAmountMutable = after.fTollAmountMutable && !change.fFixTollAmount;
+            after.fTollAddressMutable = after.fTollAddressMutable && !change.fFixTollAddress;
         }
         return true;
     }
     bool checkHash(const QString& hash) const override { return hash.startsWith("Qm") || hash.startsWith("bafy"); }
     bool isValidAddress(const QString& address) const override { return address.startsWith("R"); }
-    qint64 cost(AssetChange::Operation operation) const override { return operation == AssetChange::Metadata ? UNIT : operation == AssetChange::Remint ? UNIT / 10 : 0; }
+    qint64 cost(AssetChange::Operation operation) const override { return operation == AssetChange::Metadata || operation == AssetChange::Toll ? UNIT : operation == AssetChange::Remint ? UNIT / 10 : 0; }
     QString burnAddress() const override { return "RXBurnMint"; }
     bool start(const QString& what) { if (fWorking) return false; calls << what; return fWorking = true; }
     bool startPrepare(const AssetChange& change) override { lastChange = change; return start("prepare"); }
@@ -142,6 +156,13 @@ struct TestPage : public Widgets
         backend.records["ALPHA#ONE"].units = 0;
         backend.records["ALPHA#ONE"].total = UNIT;
         backend.records["ALPHA#ONE"].ownerToken = "ALPHA!";
+        backend.records["TOLLED"] = Record("TOLLED", true, true, true, true);
+        backend.records["TOLLED"].fTollData = true;
+        backend.records["TOLLED"].tollAmount = UNIT / 10;
+        backend.records["TOLLED"].tollAddress = "Rholder";
+        backend.records["TOLLED"].fTollAmountMutable = true;
+        backend.records["TOLLED"].fTollAddressMutable = true;
+        backend.records["TOLLED"].ownerToken = "TOLLED!";
         page.setBackend(&backend);
         page.show();
         page.showAsset("ALPHA");
@@ -166,7 +187,7 @@ void AssetUpdateTests::initTestCase()
 void AssetUpdateTests::statesTest()
 {
     TestPage test;
-    QCOMPARE(test.combo("updateName")->count(), 6);
+    QCOMPARE(test.combo("updateName")->count(), 7);
     QString text = test.label("recordText")->text().remove(QChar(0x2009));
     QVERIFY(text.contains("Issued: 1000.00. Burned now: 100.00. In circulation: 900.00."));
     QVERIFY(text.contains("In this wallet: 400.00"));
@@ -381,6 +402,125 @@ void AssetUpdateTests::remintTest()
     QCOMPARE(test.label("remintText")->text(), QString("Sent: txid. It counts when it is in a block."));
     test.page.showAsset("FINAL");
     QVERIFY(test.label("remintText")->text().contains("can't be reminted"));
+}
+
+void AssetUpdateTests::tollTest()
+{
+    TestPage test;
+    test.page.showTab(AssetUpdatePage::TAB_TOLL);
+    // An asset without a toll: nothing to change, and none can be added
+    QVERIFY(test.label("tollState")->text().contains("no toll can be added"));
+    QVERIFY(!test.line("tollAmount")->isEnabled());
+    QVERIFY(!test.button("tollButton")->isEnabled());
+
+    test.page.showAsset("TOLLED");
+    QVERIFY(test.label("tollState")->text().contains("Every transfer pays 0.10000000 COIN per unit to Rholder"));
+    QVERIFY(test.label("tollState")->text().contains("can still be lowered, never raised"));
+    QVERIFY(test.label("tollText")->text().contains("Enter what is to change"));
+    test.line("tollAmount")->setText("0.2");
+    QVERIFY(test.label("tollText")->text().contains("can only be lowered"));
+    QVERIFY(!test.button("tollButton")->isEnabled());
+    test.line("tollAmount")->setText("0");
+    QVERIFY(test.label("tollWarning")->text().contains("no toll, for good"));
+    test.line("tollAmount")->setText("0.05");
+    test.line("tollAddress")->setText("X");
+    QVERIFY(test.label("tollText")->text().contains("not an address"));
+    test.line("tollAddress")->setText("Rnew");
+    test.box("fixTollAddress")->setChecked(true);
+    QVERIFY(test.label("tollWarning")->text().contains("can't be had back"));
+    QVERIFY(test.button("tollButton")->isEnabled());
+    test.button("tollButton")->click();
+    QCOMPARE((int)test.backend.lastChange.operation, (int)AssetChange::Toll);
+    QCOMPARE(test.backend.lastChange.tollAmount, UNIT / 20);
+    QCOMPARE(test.backend.lastChange.tollAddress, QString("Rnew"));
+    QVERIFY(test.backend.lastChange.fFixTollAddress && !test.backend.lastChange.fFixTollAmount);
+    QString text;
+    answerBox(QMessageBox::Yes, &text);
+    test.backend.finishPrepare(555);
+    for (const QString& part : {"0.10000000 COIN per unit to Rholder", "0.05000000 COIN per unit to Rnew", "The address is fixed", "1.00000000 COIN"})
+        QVERIFY2(text.contains(part), qPrintable(part));
+    test.backend.finishSend();
+    QCOMPARE(test.backend.calls, QStringList() << "prepare" << "send");
+
+    // Not the owner; tolls not active
+    test.backend.records["TOLLED"].fOwner = false;
+    test.page.showAsset("ALPHA");
+    test.page.showAsset("TOLLED");
+    QVERIFY(test.label("tollText")->text().contains("TOLLED!"));
+    test.backend.fTolls = false;
+    test.backend.records["TOLLED"].fOwner = true;
+    Q_EMIT test.backend.changed();
+    QVERIFY(!test.page.findChild<QTabWidget*>("updateTabs")->isTabEnabled(AssetUpdatePage::TAB_TOLL));
+    // Words for a toll that was lowered to 0
+    AssetRecord zero = test.backend.records["TOLLED"];
+    zero.tollAmount = 0;
+    QVERIFY(AssetUpdatePage::tollText(zero, "0").contains("lowered to 0, for good"));
+}
+
+void AssetUpdateTests::tollFieldsTest()
+{
+    AssetTollFields fields;
+    fields.show();
+    auto valid = [](const QString& address) { return address.startsWith("R"); };
+    QVERIFY(fields.problem(valid).isEmpty()); // off
+    QVERIFY(fields.confirmLines("x").isEmpty());
+    fields.setChecked(true);
+    QVERIFY(fields.problem(valid).contains("toll per unit"));
+    fields.findChild<QLineEdit*>("tollAmountNew")->setText("0.1");
+    QVERIFY(fields.problem(valid).contains("toll address"));
+    fields.findChild<QLineEdit*>("tollAddressNew")->setText("Xbad");
+    QVERIFY(fields.problem(valid).contains("normal, script or token-controlled"));
+    fields.findChild<QLineEdit*>("tollAddressNew")->setText("Rholder");
+    QVERIFY(fields.problem(valid).isEmpty());
+    QCOMPARE(fields.amount(), UNIT / 10);
+    QVERIFY(fields.isAmountMutable() && fields.isAddressMutable());
+    fields.findChild<QCheckBox*>("tollAmountMutable")->setChecked(false);
+    const QString lines = fields.confirmLines("0.1 RVN").join(" ");
+    QVERIFY(lines.contains("0.1 RVN per unit to Rholder") && lines.contains("amount can never change") && lines.contains("address can be changed"));
+    fields.findChild<QLineEdit*>("tollAmountNew")->setText("0");
+    QVERIFY(fields.problem(valid).contains("more than 0"));
+    fields.clear();
+    QVERIFY(!fields.isChecked() && fields.isAmountMutable());
+}
+
+void AssetUpdateTests::tollChangeFieldsTest()
+{
+    // The toll box of Reissue: changes the toll of an asset that has one
+    AssetTollFields fields;
+    fields.show();
+    auto valid = [](const QString& address) { return address.startsWith("R"); };
+    fields.setRecord(UNIT / 10, "Rholder", true, false, "0.1 RVN");
+    QVERIFY(fields.isChangeMode() && !fields.isChecked() && !fields.isChanged());
+    QVERIFY(fields.title().contains("Change"));
+    QVERIFY(fields.findChild<QLabel*>("tollHelp")->text().contains("0.1 RVN per unit to Rholder"));
+    QVERIFY(fields.findChild<QLabel*>("tollHelp")->text().contains("address is fixed"));
+    QVERIFY(fields.isAmountMutable() && !fields.isAddressMutable());
+    fields.setChecked(true);
+    // A right already given up stays disabled when the box is switched on
+    QVERIFY(fields.findChild<QLineEdit*>("tollAmountNew")->isEnabled());
+    QVERIFY(!fields.findChild<QLineEdit*>("tollAddressNew")->isEnabled());
+    QVERIFY(!fields.findChild<QCheckBox*>("tollAddressMutable")->isEnabled());
+    QVERIFY(fields.problem(valid).contains("Enter a new toll"));
+    QCOMPARE(fields.amount(), (qint64)-1);
+    fields.findChild<QLineEdit*>("tollAmountNew")->setText("0.2");
+    QVERIFY(fields.problem(valid).contains("only be lowered"));
+    fields.findChild<QLineEdit*>("tollAmountNew")->setText("0.05");
+    QVERIFY(fields.problem(valid).isEmpty() && fields.isChanged());
+    QString lines = fields.confirmLines("0.05 RVN").join(" ");
+    QVERIFY(lines.contains("lowered from 0.1 RVN to 0.05 RVN") && lines.contains("Rholder"));
+    fields.findChild<QLineEdit*>("tollAmountNew")->setText("0");
+    QVERIFY(fields.confirmLines("0 RVN").join(" ").contains("ends for good"));
+    fields.findChild<QLineEdit*>("tollAmountNew")->clear();
+    fields.findChild<QCheckBox*>("tollAmountMutable")->setChecked(false);
+    QVERIFY(fields.isChanged());
+    lines = fields.confirmLines("x").join(" ");
+    QVERIFY(lines.contains("stays 0.1 RVN") && lines.contains("amount becomes fixed"));
+    // Back to a new asset's toll
+    fields.setNew();
+    fields.setChecked(true);
+    QVERIFY(!fields.isChangeMode());
+    QCOMPARE(fields.title(), QString("Transfer toll"));
+    QVERIFY(fields.findChild<QLineEdit*>("tollAddressNew")->isEnabled());
 }
 
 void AssetUpdateTests::rightsFieldsTest()

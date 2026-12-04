@@ -7,6 +7,9 @@
 #include "reissueassetdialog.h"
 #include "ui_reissueassetdialog.h"
 #include "assetrightsfields.h"
+#include "assettollfields.h"
+#include "assetupdatepage.h"
+#include "assets/tolls.h"
 #include "coreassetupdatebackend.h"
 #include "platformstyle.h"
 #include "walletmodel.h"
@@ -66,6 +69,10 @@ ReissueAssetDialog::ReissueAssetDialog(const PlatformStyle *_platformStyle, QWid
     ui->verticalLayout_6->insertWidget(ui->verticalLayout_6->indexOf(ui->messageLabel), rights);
     rights->hide();
     connect(rights, SIGNAL(changed()), this, SLOT(rightsChanged()));
+    toll = new AssetTollFields(this);
+    ui->verticalLayout_6->insertWidget(ui->verticalLayout_6->indexOf(ui->messageLabel), toll);
+    toll->hide();
+    connect(toll, SIGNAL(changed()), this, SLOT(rightsChanged()));
     connect(ui->comboBox, SIGNAL(activated(int)), this, SLOT(onAssetSelected(int)));
     connect(ui->quantitySpinBox, SIGNAL(valueChanged(double)), this, SLOT(onQuantityChanged(double)));
     connect(ui->ipfsBox, SIGNAL(clicked()), this, SLOT(onIPFSStateChanged()));
@@ -288,6 +295,21 @@ void ReissueAssetDialog::setAssetsV2Active(bool fActive)
 {
     fAssetsV2Active = fActive;
     rights->setVisible(fActive && asset && !asset->strName.empty());
+    updateTollBox();
+}
+
+void ReissueAssetDialog::updateTollBox()
+{
+    // Tolls: only an asset that has one can change it (lower it, move it, give up a right)
+    const bool fShow = fAssetsV2Active && asset && !asset->strName.empty() && asset->HasActiveToll() && AreTollsDeployed();
+    if (fShow && (toll->isHidden() || !toll->isChangeMode())) {
+        const QString address = QString::fromStdString(TollHolderToString(asset->strTollHolder));
+        const QString formatted = model ? RavenUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), asset->nTollAmount) : QString::number(asset->nTollAmount);
+        toll->setRecord(asset->nTollAmount, address, asset->nTollAmountMutable != 0, asset->nTollHolderMutable != 0, formatted);
+    }
+    if (!fShow)
+        toll->clear();
+    toll->setVisible(fShow);
 }
 
 void ReissueAssetDialog::rightsChanged()
@@ -305,7 +327,8 @@ CReissueAsset ReissueAssetDialog::reissueFromForm() const
     const CAmount nAmount = AssetAmount::fromDouble(ui->quantitySpinBox->value(), asset->units);
     const int nUnits = ui->unitSpinBox->value() == asset->units ? -1 : ui->unitSpinBox->value();
     const bool fReissuable = ui->reissuableBox->isChecked();
-    if (!rights->isOn())
+    const bool fToll = toll->isChanged();
+    if (!rights->isOn() && !fToll)
         return CReissueAsset(asset->strName, nAmount, nUnits, fReissuable ? 1 : 0, fHash ? DecodeAssetData(hash) : "");
 
     CReissueAsset update;
@@ -317,9 +340,22 @@ CReissueAsset ReissueAssetDialog::reissueFromForm() const
     update.nVersion = 2;
     update.nOperation = (int8_t)AssetUpdateOperation::REISSUE;
     // An asset of the old form that becomes fixed gets fixed metadata too
-    update.nMetadataMutable = rights->isMetadataMutable() && (asset->nIssueVersion == 2 || fReissuable) ? 1 : 0;
-    update.nRemintable = rights->isRemintable() ? 1 : 0;
-    update.strPermanentIPFSHash = DecodeAssetHashText(rights->permanentHash().toStdString());
+    if (rights->isOn()) {
+        update.nMetadataMutable = rights->isMetadataMutable() && (asset->nIssueVersion == 2 || fReissuable) ? 1 : 0;
+        update.nRemintable = rights->isRemintable() ? 1 : 0;
+        update.strPermanentIPFSHash = DecodeAssetHashText(rights->permanentHash().toStdString());
+    } else {
+        // Only the toll changes: the other rights stay as they are
+        update.nMetadataMutable = asset->IsMetadataMutable() && (asset->nIssueVersion == 2 || fReissuable) ? 1 : 0;
+        update.nRemintable = asset->IsRemintable() ? 1 : 0;
+    }
+    if (fToll) {
+        update.fToll = true;
+        update.nTollAmount = toll->amount() >= 0 ? toll->amount() : asset->nTollAmount;
+        update.strTollHolder = toll->address().isEmpty() ? asset->strTollHolder : TollHolderFromString(toll->address().toStdString());
+        update.nTollAmountMutable = asset->nTollAmountMutable && toll->isAmountMutable() ? 1 : 0;
+        update.nTollHolderMutable = asset->nTollHolderMutable && toll->isAddressMutable() ? 1 : 0;
+    }
     return update;
 }
 
@@ -596,6 +632,12 @@ void ReissueAssetDialog::CheckFormState()
         return;
     }
 
+    const QString tollProblem = toll->problem([](const QString& address) { return !TollHolderFromString(address.toStdString()).empty(); });
+    if (!tollProblem.isEmpty()) {
+        showMessage(tollProblem);
+        return;
+    }
+
     if (fReissuingRestricted) {
 
         QString qVerifier = ui->lineEditVerifierString->text();
@@ -641,7 +683,7 @@ void ReissueAssetDialog::CheckFormState()
     }
 
     // Keep the button disabled if no changes have been made
-    if ((!ui->ipfsBox->isChecked() || (ui->ipfsBox->isChecked() && ui->ipfsText->text().isEmpty())) && ui->reissuableBox->isChecked() && ui->quantitySpinBox->value() == 0 && ui->unitSpinBox->value() == asset->units && ui->lineEditVerifierString->text().isEmpty() && !rights->isChanged()) {
+    if ((!ui->ipfsBox->isChecked() || (ui->ipfsBox->isChecked() && ui->ipfsText->text().isEmpty())) && ui->reissuableBox->isChecked() && ui->quantitySpinBox->value() == 0 && ui->unitSpinBox->value() == asset->units && ui->lineEditVerifierString->text().isEmpty() && !rights->isChanged() && !toll->isChanged()) {
         hideMessage();
         return;
     }
@@ -666,6 +708,8 @@ void ReissueAssetDialog::disableAll()
     asset->SetNull();
     rights->clear();
     rights->hide();
+    toll->clear();
+    toll->hide();
 }
 
 void ReissueAssetDialog::enableDataEntry()
@@ -700,9 +744,9 @@ void ReissueAssetDialog::buildUpdatedData()
 
     QString reissue;
     if (ui->reissuableBox->isChecked())
-        reissue = formatBlack.arg(tr("Can Reisssue"), ":", reissuable) + "\n";
+        reissue = formatBlack.arg(tr("Can Reissue"), ":", reissuable) + "\n";
     else
-        reissue = formatGreen.arg(tr("Can Reisssue"), ":", reissuable) + "\n";
+        reissue = formatGreen.arg(tr("Can Reissue"), ":", reissuable) + "\n";
 
     QString ipfs;
 
@@ -761,6 +805,9 @@ void ReissueAssetDialog::buildUpdatedData()
         ui->updatedAssetData->append(verifierString);
     if (!rightsText.isEmpty())
         ui->updatedAssetData->append(rightsText);
+    const QStringList tollLines = toll->confirmLines(model ? RavenUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), std::max<qint64>(toll->amount(), 0)) : QString());
+    if (!tollLines.isEmpty())
+        ui->updatedAssetData->append(tollLines.join("<br>"));
     ui->updatedAssetData->show();
     ui->updatedAssetData->setFixedHeight(ui->updatedAssetData->document()->size().height());
 }
@@ -799,6 +846,8 @@ void ReissueAssetDialog::onAssetSelected(int index)
         CoreAssetUpdateBackend::fillRecord(*asset, record);
         rights->setRecord(record);
         rights->setVisible(fAssetsV2Active);
+        toll->hide();
+        updateTollBox();
 
         bool fRestrictedAssetSelected = IsAssetNameAnRestricted(qstr_name.toStdString());
 
@@ -860,6 +909,10 @@ void ReissueAssetDialog::onAssetSelected(int index)
             ui->currentAssetData->append(assetdatahash);
         if (fRestrictedAssetSelected)
             ui->currentAssetData->append(verifierString);
+        if (asset->HasTollData()) {
+            const QString tollAmount = RavenUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), asset->nTollAmount);
+            ui->currentAssetData->append(formatBlack.arg(tr("Toll"), ":", AssetUpdatePage::tollText(record, tollAmount).toHtmlEscaped()));
+        }
         ui->currentAssetData->setFixedHeight(ui->currentAssetData->document()->size().height());
 
         buildUpdatedData();
@@ -1100,6 +1153,9 @@ void ReissueAssetDialog::onReissueAssetClicked()
     questionString = questionString.arg(formatted.join("<br />"));
     for (const QString& line : rights->confirmLines())
         questionString.append("<hr />" + line);
+    const QStringList tollLines = toll->confirmLines(RavenUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), std::max<qint64>(toll->amount(), 0)));
+    if (!tollLines.isEmpty())
+        questionString.append("<hr />" + tollLines.join("<br />"));
 
     SendConfirmationDialog confirmationDialog(tr("Confirm reissue assets"),
                                               questionString, SEND_CONFIRM_DELAY, this);

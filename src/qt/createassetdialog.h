@@ -11,6 +11,7 @@
 #include <QDialog>
 
 class AssetRightsFields;
+class AssetTollFields;
 class PlatformStyle;
 class WalletModel;
 class ClientModel;
@@ -72,9 +73,11 @@ private:
     bool checkedAvailablity = false;
 
     AssetRightsFields* rights;
+    AssetTollFields* toll;
     bool fAssetsV2Active = false;
     /** The rights fit the kind of asset that is chosen */
     void updateRights();
+    void updateTollBox();
 
     void toggleIPFSText();
     void setUpValues();
@@ -156,6 +159,8 @@ private Q_SLOTS:
 
 protected:
     bool eventFilter( QObject* sender, QEvent* event);
+    /** Tolls may have become active since the page was last shown */
+    void showEvent(QShowEvent* event) override;
 
 
 Q_SIGNALS:

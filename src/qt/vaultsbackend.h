@@ -105,6 +105,7 @@ struct VaultSpend
     QString to;
     bool fFeeFromWallet = false;
     QMap<QString, QString> roots;   //!< tokens of other holders, with their places (txid:n)
+    bool fPsbt = false;             //!< for co-signers: a partially signed transaction instead of the text with the raw one (not compared)
 
     bool operator==(const VaultSpend& other) const
     {
@@ -149,6 +150,7 @@ struct VaultTransaction
     QList<Output> outputs;
     qint64 fee = -1;        //!< -1 if it isn't known
     bool fComplete = false; //!< every input is signed
+    bool fPsbt = false;     //!< text is a partially signed transaction (base64); hex is the final one once it is complete
     QString problem;        //!< why it can't be valid; empty if nothing is known against it
 
     QString text;           //!< for the other holders: the transaction and what is needed to check it

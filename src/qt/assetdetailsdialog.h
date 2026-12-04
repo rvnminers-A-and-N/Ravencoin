@@ -95,6 +95,7 @@ private:
     QLabel* detailMetadata;
     QLabel* detailBurned;
     QLabel* detailRemint;
+    QLabel* detailToll;
     QLabel* detailControls;
     QWidget* recordButtons;
     QPushButton* buttonMetadata;

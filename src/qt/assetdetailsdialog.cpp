@@ -7,6 +7,7 @@
 #include "assetamount.h"
 #include "assetlistmodel.h"
 #include "assetupdatepage.h"
+#include "ravenunits.h"
 #include "guiutil.h"
 #include "messagingpage.h"
 #include "platformstyle.h"
@@ -145,6 +146,7 @@ QWidget* AssetDetailsPage::createDetails()
     detailMetadata = CreateDetail("detailMetadata", tr("Metadata:"), form, page);
     detailBurned = CreateDetail("detailBurned", tr("Burned:"), form, page);
     detailRemint = CreateDetail("detailRemint", tr("Reminting:"), form, page);
+    detailToll = CreateDetail("detailToll", tr("Toll:"), form, page);
     detailOwner = CreateDetail("detailOwner", tr("Owner token:"), form, page);
     detailRestrictions = CreateDetail("detailRestrictions", tr("Restrictions:"), form, page);
     detailControls = CreateDetail("detailControls", tr("Controls:"), form, page);
@@ -394,6 +396,7 @@ void AssetDetailsPage::reload()
     detailMetadata->setText(AssetUpdatePage::metadataText(record));
     detailBurned->setText(record.burnedTotal == 0 ? tr("Nothing since the chain counts it") :
         tr("%1 in all, %2 of it minted again. In circulation: %3").arg(amountText(record.burnedTotal), amountText(record.remintedTotal()), amountText(record.circulating())));
+    detailToll->setText(AssetUpdatePage::tollText(record, RavenUnits::formatWithUnit(RavenUnits::RVN, record.tollAmount)));
     detailRemint->setText(record.fRemintable ? tr("%1. At most now: %2").arg(AssetUpdatePage::remintText(record), amountText(record.currentlyBurned)) : AssetUpdatePage::remintText(record));
     QStringList controls;
     for (const QString& vault : asset.vaults)
@@ -411,6 +414,7 @@ void AssetDetailsPage::reload()
     setRowVisible(detailMetadata, fRecord);
     setRowVisible(detailBurned, fRecord && record.fBurnable);
     setRowVisible(detailRemint, fRecord && record.fBurnable);
+    setRowVisible(detailToll, fRecord && record.fTollData);
     setRowVisible(detailControls, fShown && !controls.isEmpty());
     recordButtons->setVisible(fRecord);
     buttonMetadata->setEnabled(fRecord && record.fOwner);

@@ -45,7 +45,7 @@ void ManageAssetsPage::setActive(bool fActive)
         return;
     if (fActive) {
         // Right after Reissue, so that Vault assets (shown by its own deployment) stays last whichever comes first
-        tabs->insertTab(1, assetUpdatePage, tr("Metadata, burning and reminting"));
+        tabs->insertTab(1, assetUpdatePage, tr("Metadata, burning, reminting and tolls"));
         tabs->insertTab(2, assetMineablePage, tr("Mineable assets"));
     } else {
         tabs->setCurrentIndex(0);
