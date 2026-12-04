@@ -64,6 +64,8 @@ EXTENDED_SCRIPTS = [
     # Longest test should go first, to favor running tests in parallel
     # Needs a binary of the base release (see the test); about 25 minutes on a busy machine
     'feature_mineable_upgrade.py',
+    # Needs a binary of the base release too
+    'feature_assets_v2_before.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 20m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_fee_estimation.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 5m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
@@ -122,6 +124,8 @@ BASE_SCRIPTS= [
     'rpc_psbt.py',
     'rpc_psbt_p2ah.py',
     'wallet_offers.py',
+    'feature_tolls_offers.py',
+    'feature_tolls_psbt.py',
     'rpc_rawtransaction.py',
     'rpc_addressindex.py',
     'wallet_dump.py',

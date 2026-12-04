@@ -110,7 +110,7 @@ class MineableUpgradeTest(RavenTestFramework):
     def rebuild(self):
         """The base release was at assets_v2's blocks: the new version says so, and rebuilds the chain state when told"""
         message = self.refused("new")
-        assert message is not None and "connected by a version without it" in message and "-reindex" in message, message
+        assert message is not None and "connected by a version without it" in message and "-reindex-chainstate" in message, message
         self.use("new", ["-reindex-chainstate"])
         # the rebuild goes on after the node answers
         def done():
@@ -354,7 +354,7 @@ class MineableUpgradeTest(RavenTestFramework):
         sync_blocks(self.nodes)
         self.save("registered-by-base")
         message = self.refused("new")
-        assert message is not None and "connected by a version without it" in message and "-reindex" in message, message
+        assert message is not None and "connected by a version without it" in message and "-reindex-chainstate" in message, message
         # Nothing is lost by trying: the base release still reads it
         self.use("base")
         assert_equal(n1.getbestblockhash(), n0.getbestblockhash())
@@ -453,6 +453,7 @@ class MineableUpgradeTest(RavenTestFramework):
         disconnect_nodes(n0, 1)
         n0.issuemineable("ROOT", 500, 100, 50)
         block = n0.generate(1)[0]
+        fund_address = n0.getmineableinfo("&ROOT")["fund_address"]
         assert_equal(n1.submitblock(n0.getblock(block, False)), None)
         for _ in range(8):
             raw = pool_block(n0, [], n0.getnewaddress())
@@ -471,6 +472,9 @@ class MineableUpgradeTest(RavenTestFramework):
         assert_raises_rpc_error(-8, "No mineable asset", n1.getmineableinfo, "&ROOT")
         assert_equal(n1.getassetdata("&ROOT"), None)
         assert_equal(n1.listassets("&*"), ["&OTHER"])
+        # Its balance in the address index went with it (-assetindex)
+        assert "&ROOT" not in n1.listassetbalancesbyaddress(fund_address)
+        assert_equal(n1.listaddressesbyasset("&ROOT"), {})
         n1.reconsiderblock(block)
         assert_equal(n1.getbestblockhash(), n0.getbestblockhash())
         assert_equal(n1.listmineableassets(), n0.listmineableassets())

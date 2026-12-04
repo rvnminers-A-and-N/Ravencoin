@@ -7,6 +7,8 @@
 #include <assets/assets.h>
 #include <assets/assetsv2.h>
 #include <assets/tolls.h>
+#include <base58.h>
+#include <script/standard.h>
 #include <test/data/toll_vectors.json.h>
 #include <test/test_raven.h>
 
@@ -60,7 +62,7 @@ std::vector<CTollAssetAmount> Amounts(const UniValue& list)
 {
     std::vector<CTollAssetAmount> out;
     for (const UniValue& e : list.getValues())
-        out.push_back({e[0].get_str(), e[1].get_int64(), Bytes(e[2].get_str())});
+        out.push_back({e[0].get_str(), e[1].get_int64(), Bytes(e[2].get_str()), e.size() > 3 && e[3].get_bool()});
     return out;
 }
 
@@ -223,7 +225,8 @@ BOOST_AUTO_TEST_CASE(toll_vectors_tx)
         std::map<std::string, CAmount> mapRequired;
         std::string strReject;
         const bool fRange = GetRequiredTolls(Amounts(find_value(v, "inputs")), Amounts(find_value(v, "outputs")), lookup,
-                                             Bytes(find_value(v, "burn").get_str()), mapRequired, strReject);
+                                             {Bytes(find_value(v, "burn").get_str()), Bytes(find_value(v, "burn_mint").get_str())},
+                                             mapRequired, strReject);
         std::vector<CTxOut> vout;
         for (const UniValue& c : find_value(v, "coins").getValues()) {
             const std::vector<unsigned char> script = ParseHex(c[0].get_str());
@@ -318,6 +321,152 @@ BOOST_AUTO_TEST_CASE(toll_record_forms)
     data2.insert(data2.end(), issue2.begin(), issue2.end());
     plain << OP_RVN_ASSET << data2 << OP_DROP;
     BOOST_CHECK(!OutputNeedsTolls(CTxOut(0, plain)));
+}
+
+namespace {
+std::vector<unsigned char> Push(size_t n, unsigned char fill) { return std::vector<unsigned char>(n, fill); }
+
+//! asset-offers.md 2.1 and 2.2
+CScript HTLCScript(bool fSisyphus, const CScript& lock)
+{
+    CScript s;
+    if (fSisyphus)
+        s << OP_IF << OP_SIZE << Push(1, 32) << OP_EQUALVERIFY << OP_SHA256 << Push(32, 0xaa) << OP_EQUALVERIFY << Push(33, 0x02);
+    else
+        s << OP_SIZE << Push(1, 32) << OP_EQUALVERIFY << OP_SHA256 << Push(32, 0xaa) << OP_EQUAL << OP_IF << Push(33, 0x02);
+    s << OP_ELSE;
+    s += lock;
+    s << OP_CHECKLOCKTIMEVERIFY << OP_DROP << Push(33, 0x03) << OP_ENDIF << OP_CHECKSIG;
+    return s;
+}
+
+std::string P2SHBase(const CScript& redeem)
+{
+    const CScript s = GetScriptForDestination(CScriptID(redeem));
+    return std::string(s.begin(), s.end());
+}
+} // namespace
+
+BOOST_AUTO_TEST_CASE(toll_htlc_templates)
+{
+    for (bool fSisyphus : {false, true}) {
+        BOOST_CHECK(IsHTLCTemplateScript(HTLCScript(fSisyphus, CScript() << CScriptNum(2880))));
+        BOOST_CHECK(IsHTLCTemplateScript(HTLCScript(fSisyphus, CScript() << CScriptNum(1700000000))));
+        BOOST_CHECK(IsHTLCTemplateScript(HTLCScript(fSisyphus, CScript() << OP_16)));
+        // OP_0, negative, not minimal, more than 5 bytes, not a number
+        BOOST_CHECK(!IsHTLCTemplateScript(HTLCScript(fSisyphus, CScript() << OP_0)));
+        BOOST_CHECK(!IsHTLCTemplateScript(HTLCScript(fSisyphus, CScript() << CScriptNum(-5))));
+        BOOST_CHECK(!IsHTLCTemplateScript(HTLCScript(fSisyphus, CScript() << std::vector<unsigned char>{0x05, 0x00})));
+        BOOST_CHECK(!IsHTLCTemplateScript(HTLCScript(fSisyphus, CScript() << Push(6, 0x01))));
+        BOOST_CHECK(!IsHTLCTemplateScript(HTLCScript(fSisyphus, CScript() << OP_DUP)));
+        // one more opcode; the hash pushed with OP_PUSHDATA1 (runs the same, other bytes)
+        BOOST_CHECK(!IsHTLCTemplateScript(HTLCScript(fSisyphus, CScript() << CScriptNum(2880)) << OP_NOP));
+        CScript script = HTLCScript(fSisyphus, CScript() << CScriptNum(2880));
+        std::vector<unsigned char> bytes(script.begin(), script.end());
+        const size_t at = fSisyphus ? 6 : 5;
+        BOOST_REQUIRE(bytes[at] == 32);
+        bytes.insert(bytes.begin() + at, OP_PUSHDATA1);
+        BOOST_CHECK(!IsHTLCTemplateScript(CScript(bytes.begin(), bytes.end())));
+        // the size check must be 32
+        bytes.assign(script.begin(), script.end());
+        bytes[at - 3] = 33;
+        BOOST_CHECK(!IsHTLCTemplateScript(CScript(bytes.begin(), bytes.end())));
+
+        // a spend: the last push is the redeem script of the base
+        const std::string base = P2SHBase(script);
+        const std::vector<unsigned char> redeem(script.begin(), script.end());
+        BOOST_CHECK(IsHTLCSpend(base, CScript() << Push(71, 0x30) << Push(32, 0x11) << redeem));
+        BOOST_CHECK(IsHTLCSpend(base, CScript() << Push(71, 0x30) << OP_0 << redeem));
+        BOOST_CHECK(!IsHTLCSpend(base, CScript() << Push(71, 0x30) << redeem << OP_1));
+        BOOST_CHECK(!IsHTLCSpend(base, CScript() << OP_DUP << redeem));
+        BOOST_CHECK(!IsHTLCSpend(P2SHBase(CScript() << OP_TRUE), CScript() << redeem));
+        // a script that hashes to the base but is no template
+        const CScript other = CScript() << OP_TRUE;
+        BOOST_CHECK(!IsHTLCSpend(P2SHBase(other), CScript() << std::vector<unsigned char>(other.begin(), other.end())));
+        // only P2SH bases
+        const CScript k = GetScriptForDestination(CKeyID(uint160(Push(20, 0x11))));
+        BOOST_CHECK(!IsHTLCSpend(std::string(k.begin(), k.end()), CScript() << redeem));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(toll_free_burns)
+{
+    for (const std::string& network : {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::REGTEST}) {
+        SelectParams(network);
+        const std::set<std::string> free = GetTollFreeBurnBases();
+        BOOST_CHECK_EQUAL(free.size(), 2U);
+        for (const std::string& address : {GetParams().GlobalBurnAddress(), GetParams().BurnMintAddress()}) {
+            const CScript s = GetScriptForDestination(DecodeDestination(address));
+            BOOST_CHECK(free.count(std::string(s.begin(), s.end())));
+        }
+    }
+    SelectParams(CBaseChainParams::MAIN);
+}
+
+BOOST_AUTO_TEST_CASE(toll_add_outputs)
+{
+    SelectParams(CBaseChainParams::REGTEST);
+    const CScript holder = GetScriptForDestination(CKeyID(uint160(Push(20, 0x44))));
+    CAssetToll terms;
+    terms.nAmount = COIN / 10;
+    terms.holder = std::string(holder.begin(), holder.end());
+    const TollLookup lookup = [&terms](const std::string& name, CAssetToll& toll) {
+        if (name != "TOLLED")
+            return false;
+        toll = terms;
+        return true;
+    };
+    const auto Transfer = [](const CScript& base, CAmount nAmount) {
+        CScript s = base;
+        CAssetTransfer("TOLLED", nAmount).ConstructTransaction(s);
+        return s;
+    };
+    const CScript a = GetScriptForDestination(CKeyID(uint160(Push(20, 0x11))));
+    const CScript b = GetScriptForDestination(CKeyID(uint160(Push(20, 0x22))));
+    CMutableTransaction mtx;
+    mtx.vin.resize(2);
+    mtx.vout.emplace_back(0, Transfer(b, 10 * COIN));
+    const std::vector<CTxOut> prevouts{CTxOut(0, Transfer(a, 10 * COIN)), CTxOut(COIN, a)};
+    CAmount nAdded;
+    std::string strError;
+    std::vector<CTollLine> vLines;
+    BOOST_CHECK(AddTollOutputs(mtx, prevouts, lookup, nAdded, strError, nullptr, &vLines));
+    BOOST_CHECK_EQUAL(nAdded, COIN);
+    BOOST_REQUIRE_EQUAL(mtx.vout.size(), 2U);
+    BOOST_CHECK(mtx.vout[1].scriptPubKey == holder && mtx.vout[1].nValue == COIN);
+    BOOST_REQUIRE_EQUAL(vLines.size(), 1U);
+    BOOST_CHECK_EQUAL(vLines[0].nOutput, 0U);
+    // paid now: nothing more
+    BOOST_CHECK(AddTollOutputs(mtx, prevouts, lookup, nAdded, strError));
+    BOOST_CHECK_EQUAL(nAdded, 0);
+    BOOST_CHECK_EQUAL(mtx.vout.size(), 2U);
+    // partly paid: tops up with a second output
+    mtx.vout[1].nValue = COIN / 4;
+    BOOST_CHECK(AddTollOutputs(mtx, prevouts, lookup, nAdded, strError));
+    BOOST_CHECK_EQUAL(nAdded, 3 * COIN / 4);
+    // to the burn-mint address: nothing
+    CMutableTransaction burn;
+    burn.vin.resize(1);
+    burn.vout.emplace_back(0, Transfer(GetScriptForDestination(DecodeDestination(GetParams().BurnMintAddress())), 10 * COIN));
+    BOOST_CHECK(AddTollOutputs(burn, prevouts, lookup, nAdded, strError));
+    BOOST_CHECK_EQUAL(nAdded, 0);
+    // out of an HTLC, by its redeem script before signing or by the signed input: nothing
+    const CScript htlc = HTLCScript(false, CScript() << CScriptNum(2880));
+    const CScript p2sh = GetScriptForDestination(CScriptID(htlc));
+    CMutableTransaction claim;
+    claim.vin.resize(1);
+    claim.vout.emplace_back(0, Transfer(b, 10 * COIN));
+    const std::vector<CTxOut> locked{CTxOut(0, Transfer(p2sh, 10 * COIN))};
+    BOOST_CHECK(AddTollOutputs(claim, locked, lookup, nAdded, strError));
+    BOOST_CHECK_EQUAL(nAdded, COIN); // unknown yet: the toll
+    claim.vout.pop_back();
+    const std::vector<CScript> redeem{htlc};
+    BOOST_CHECK(AddTollOutputs(claim, locked, lookup, nAdded, strError, &redeem));
+    BOOST_CHECK_EQUAL(nAdded, 0);
+    claim.vin[0].scriptSig = CScript() << Push(71, 0x30) << Push(32, 0x11) << std::vector<unsigned char>(htlc.begin(), htlc.end());
+    BOOST_CHECK(AddTollOutputs(claim, locked, lookup, nAdded, strError));
+    BOOST_CHECK_EQUAL(nAdded, 0);
+    SelectParams(CBaseChainParams::MAIN);
 }
 
 BOOST_AUTO_TEST_CASE(toll_deployment)

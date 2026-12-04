@@ -19,6 +19,7 @@ JSON_TEST_FILES = \
   test/data/tx_invalid.json \
   test/data/tx_valid.json \
   test/data/sighash.json \
+  test/data/htlc_vectors.json \
   test/data/assets_v2_mineable.json \
   test/data/assets_v2_record.json \
   test/data/toll_vectors.json \

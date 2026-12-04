@@ -731,17 +731,17 @@ static const unsigned long MAX_ASSET_AUTH_RESOLVE_STEPS = 8192;
 
 /**
  * Finds tokens that satisfy the preimages. A token exists once, so it is in one place: held by a key (or script) the
- * wallet can sign for, named by the caller, or at a token-controlled address of this wallet, which then has to be opened too. Selected
+ * wallet can sign for, named by the caller, or at a vault of this wallet, which then has to be opened too. Selected
  * tokens serve every preimage that names them, as in consensus.
  */
 struct AssetAuthResolver {
     CWallet* pwallet;
     std::map<std::string, AuthKeyInput> mapRoots;   // tokens that can be moved by signing
-    std::map<std::string, P2AHUtxo> mapVaultTokens; // tokens held at token-controlled addresses
+    std::map<std::string, P2AHUtxo> mapVaultTokens; // tokens held at vaults
     std::vector<AuthKeyInput> vKeyInputs;
     std::vector<AuthP2AHInput> vP2AHInputs;
     std::set<std::string> setSelected;
-    std::set<uint160> setOpening; // token-controlled addresses being resolved, to stop at rings
+    std::set<uint160> setOpening; // vaults being resolved, to stop at rings
     unsigned long nSteps = 0;
 
     AssetAuthResolver(CWallet* pwalletIn, const std::vector<P2AHUtxo>& vUtxos, const std::map<std::string, COutPoint>& mapGivenRoots) : pwallet(pwalletIn)
@@ -796,7 +796,7 @@ struct AssetAuthResolver {
         CAssetAuthPreimage preimage;
         if (held == mapVaultTokens.end() || !GetVaultPreimage(pwallet, held->second.vault, preimage))
             return false;
-        // All or nothing: a token-controlled address that can't be opened leaves nothing selected
+        // All or nothing: a vault that can't be opened leaves nothing selected
         const AssetAuthResolver saved(*this);
         if (Vault(held->second.vault, preimage, nDepth + 1)) {
             vP2AHInputs.push_back(AuthP2AHInput{held->second, preimage});
@@ -837,10 +837,10 @@ struct AssetAuthOptions {
 };
 
 static const std::string strAssetAuthOptionsHelp =
-    "       \"fee_from\": \"address|wallet\" (string, default address) Where the fee comes from: the token-controlled address or\n"
-    "                                  the wallet. If the address can't pay it, the wallet does. Change always goes back to\n"
-    "                                  its source: coin of the wallet never goes to the address. \"vault\" is an old name for\n"
-    "                                  \"address\" and still accepted\n"
+    "       \"fee_from\": \"address|wallet\" (string, default address) Where the fee comes from. If the token-controlled\n"
+    "                                  address can't pay it, the wallet does. Change always goes back to its source: coin\n"
+    "                                  of the wallet never goes to the token-controlled address. (\"vault\" is a deprecated\n"
+    "                                  name for \"address\")\n"
     "       \"root_change\": \"fresh|same\" or {\"NAME!\":\"address\"}  (string or object, default fresh) Where tokens held by\n"
     "                                  keys of this wallet go: a new address, or the address they came from\n"
     "       \"token_outputs\": {\"NAME!\":\"address\"}  (object) New holders for tokens that authorize this spend\n"
@@ -864,7 +864,7 @@ static AssetAuthOptions ParseAssetAuthOptions(const UniValue& value)
     for (const std::string& key : obj.getKeys()) {
         const UniValue& v = obj[key];
         if (key == "fee_from") {
-            // "vault" is the deprecated name of "address"
+            // "vault": the name before token-controlled addresses were called so; still accepted
             if (v.get_str() != "address" && v.get_str() != "vault" && v.get_str() != "wallet")
                 throw JSONRPCError(RPC_INVALID_PARAMETER, "fee_from must be \"address\" or \"wallet\"");
             options.fFeeFromWallet = v.get_str() == "wallet";
@@ -895,16 +895,17 @@ static AssetAuthOptions ParseAssetAuthOptions(const UniValue& value)
     return options;
 }
 
-/** A transaction that spends from a token-controlled address */
+/** A transaction that spends from a vault */
 struct AssetAuthTx {
     CMutableTransaction mtx;
     std::vector<CTxOut> vPrevouts; // by input
     UniValue tokensMoved{UniValue::VARR};
     UniValue tokenDestinations{UniValue::VARR};
     CAmount nFee = 0;
+    CAmount nTolls = 0; // coin to toll holders (G3), in the outputs
 };
 
-/** What the caller wants from the token-controlled address */
+/** What the caller wants from the vault */
 struct AssetAuthRequest {
     std::vector<CTxOut> vOuts;                  // first outputs
     std::vector<CTxOut> vLastOuts;              // last outputs: new assets and reissues
@@ -926,8 +927,8 @@ static size_t EstimateInputSize(CWallet* pwallet, const CTxOut& prevout, Signatu
 }
 
 /**
- * Build the unsigned transaction: the tokens that open the token-controlled address, the address's coins and assets, the outputs, and the
- * fee. Change goes back to where it came from: the address's to the token-controlled address (or the change address the caller gave), the
+ * Build the unsigned transaction: the tokens that open the vault, the vault's coins and assets, the outputs, and the
+ * fee. Change goes back to where it came from: the vault's to the vault (or the change address the caller gave), the
  * wallet's to a new wallet address.
  */
 static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault, const CAssetAuthPreimage& preimage,
@@ -1008,7 +1009,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s is in both the outputs and the options", item.first));
     }
 
-    // ---- Assets from the token-controlled address ----
+    // ---- Assets from the vault ----
     CAmount nVaultIn = 0;
     std::map<std::string, CAmount> mapAssetsIn;
     std::map<std::string, CAmount> mapAssetsNeeded = requested.mapAssetsOut;
@@ -1063,6 +1064,15 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             continue;
         if (!pwallet->CheckAssetAuthDeposit(out.scriptPubKey, strDepositError, options.fAllowUnissued, options.fAllowSelfLock))
             throw JSONRPCError(RPC_INVALID_PARAMETER, strDepositError);
+    }
+
+    // ---- Tolls (G3): coin to the holders of tolled assets that leave the address; paid with the fee ----
+    CAmount nTolls = 0;
+    {
+        std::string strTollError;
+        if (!pwallet->AddTolls(mtx, nTolls, strTollError, &result.vPrevouts))
+            throw JSONRPCError(RPC_WALLET_ERROR, strTollError);
+        result.nTolls = nTolls;
     }
 
     // ---- Coin: the outputs from the token-controlled address, the fee from the token-controlled address or the wallet ----
@@ -1135,8 +1145,8 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             result.vPrevouts.push_back(vWalletCoins[i].second);
             nWalletIn += vWalletCoins[i].second.nValue;
         }
-        const CAmount nVaultNeeded = (fOutsFromWallet ? 0 : nRvnOut) + (fFeeFromWallet ? 0 : nFee);
-        const CAmount nWalletNeeded = (fOutsFromWallet ? nRvnOut : 0) + (fFeeFromWallet ? nFee : 0);
+        const CAmount nVaultNeeded = (fOutsFromWallet ? 0 : nRvnOut) + (fFeeFromWallet ? 0 : nFee + nTolls);
+        const CAmount nWalletNeeded = (fOutsFromWallet ? nRvnOut : 0) + (fFeeFromWallet ? nFee + nTolls : 0);
         if (nVaultIn < nVaultNeeded) {
             if (nVaultCoins < vVaultCoins.size()) {
                 nVaultCoins++;
@@ -1149,7 +1159,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             }
             if (nVaultIn < nRvnOut)
                 throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("Insufficient funds at the P2AH address: need %s, have %s", FormatMoney(nRvnOut), FormatMoney(nVaultIn)));
-            // The token-controlled address can pay the outputs but not the fee
+            // The vault can pay the outputs but not the fee
             fFeeFromWallet = true;
             continue;
         }
@@ -1224,7 +1234,7 @@ static std::string CommitAssetAuthTx(CWallet* pwallet, AssetAuthTx& tx, CReserve
     return wtxNew.GetHash().GetHex();
 }
 
-/** The token-controlled address to spend from and its preimage: given, or known to the wallet */
+/** The vault to spend from and its preimage: given, or known to the wallet */
 static CAssetAuthID ParseVault(CWallet* pwallet, const UniValue& address, const UniValue& preimageHex, CAssetAuthPreimage& preimage)
 {
     CTxDestination dest = DecodeDestination(address.get_str());
@@ -1330,6 +1340,7 @@ UniValue spendassetauth(const JSONRPCRequest& request)
             "  \"owner_assets_moved\": [...],       (array) The tokens used to authorize the spend\n"
             "  \"owner_asset_destinations\": [...], (array) Where each of them was sent\n"
             "  \"fee\": x.xxx                       (numeric) The transaction fee\n"
+            "  \"tolls\": x.xxx                     (numeric, if any) Coin paid to toll holders, in the outputs (tolls.md)\n"
             "}\n"
 
             "\nExamples:\n"
@@ -1367,6 +1378,8 @@ UniValue spendassetauth(const JSONRPCRequest& request)
     result.push_back(Pair("owner_assets_moved", tx.tokensMoved));
     result.push_back(Pair("owner_asset_destinations", tx.tokenDestinations));
     result.push_back(Pair("fee", ValueFromAmount(tx.nFee)));
+    if (tx.nTolls > 0)
+        result.push_back(Pair("tolls", ValueFromAmount(tx.nTolls)));
     return result;
 }
 
@@ -1404,6 +1417,7 @@ UniValue createassetauthtx(const JSONRPCRequest& request)
             "  \"preimages\": {\"address\":\"hex\"}  (object) The preimages of the P2AH inputs\n"
             "  \"required_tokens\": [...],    (array) The tokens whose holders must sign\n"
             "  \"fee\": x.xxx                 (numeric) The transaction fee\n"
+            "  \"tolls\": x.xxx               (numeric, if any) Coin paid to toll holders, in the outputs (tolls.md)\n"
             "}\n"
 
             "\nExamples:\n"
@@ -1461,6 +1475,8 @@ UniValue createassetauthtx(const JSONRPCRequest& request)
     result.push_back(Pair("preimages", preimages));
     result.push_back(Pair("required_tokens", tx.tokensMoved));
     result.push_back(Pair("fee", ValueFromAmount(tx.nFee)));
+    if (tx.nTolls > 0)
+        result.push_back(Pair("tolls", ValueFromAmount(tx.nTolls)));
     return result;
 }
 
@@ -1730,7 +1746,7 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
             AddBurn(requested, AssetType::NULL_ADD_QUALIFIER);
     }
 
-    // The token returns to the token-controlled address
+    // The token returns to the vault
     for (const P2AHUtxo& utxo : CollectVaultUtxos(pwallet)) {
         if (utxo.vault == vault && utxo.assetName == token) {
             nTokenAmount = utxo.assetAmount; // all of one output, for qualifiers
