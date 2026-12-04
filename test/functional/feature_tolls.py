@@ -206,13 +206,17 @@ class TollsTest(RavenTestFramework):
         mocktime = self.v2_start + 60
         while self.status(n0, "assets_v2") != "active":
             set_node_times(self.nodes, mocktime)
-            self.mine(WINDOW)
+            n0.generate(WINDOW)
+            # a released node can be let go before it has the last blocks of the window: only the new nodes must agree here
+            sync_blocks(self.live[0:2] if self.old_binary else self.live)
             mocktime += WINDOW
         if self.old_binary:
-            # A released node has no assets_v2: the new nodes let it go at the activation (as in feature_assets_v2.py)
-            self.v2_height = n0.getblockcount()
+            # A released node has no assets_v2: the new nodes let it go at the activation (as in feature_assets_v2.py).
+            # It keeps what it had of the same chain, at most up to the activation.
             wait_until(lambda: n2.getconnectioncount() == 0, err_msg="the released node let go", timeout=60)
-            assert_equal(n2.getbestblockhash(), n0.getbestblockhash())
+            self.v2_height = n2.getblockcount()
+            assert self.v2_height <= n0.getblockcount()
+            assert_equal(n2.getbestblockhash(), n0.getblockhash(self.v2_height))
             self.live = [n0, n1]
         assert_equal(self.status(n0), "defined")
         assert_raises_rpc_error(-32600, "tolls are not active", n0.issue, "EARLY", 10, "", "", 0, True, False, "", "",
@@ -538,7 +542,7 @@ class TollsTest(RavenTestFramework):
     def test_old_node(self):
         n0, n1, n2 = self.nodes
         if self.old_binary:
-            self.log.info("The released node stays at the assets_v2 activation, on the same chain")
+            self.log.info("The released node stays where the new nodes let it go (at most the assets_v2 activation), on the same chain")
             assert_equal(n2.getblockcount(), self.v2_height)
         else:
             self.log.info("The node without tolls stays at the block before the first toll issuance")
