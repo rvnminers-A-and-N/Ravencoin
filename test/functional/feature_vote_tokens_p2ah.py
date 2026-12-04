@@ -128,6 +128,28 @@ class VoteTokensP2AHTest(RavenTestFramework):
         assert_equal([o["votes"] for o in n0.getvotetokentally("ACME^AUDIT")["options"]], [0, 40])
         assert_equal(self.balance(one, "ACME"), 40)
 
+        self.log.info("Uniques at the address, the address named without from_address: the answer points to from_address")
+        n0.issue("ART", 1)
+        self.mine()
+        n0.issueunique("ART", ["A", "B", "C"])
+        self.mine()
+        n0.transfer("ART#A", 1, one)
+        n0.transfer("ART#B", 1, one)
+        self.mine()
+        n0.issuevotetoken("ART#", "CUR", 2)
+        self.mine()
+        assert_equal(n0.getvotetokenrights("ART^CUR", one)["claimable"], 2)
+        assert_raises_rpc_error(-6, "is a token-controlled address: claim for it with the option from_address",
+                                n0.claimvotetokens, "ART^CUR", None, None, [one])
+        assert_equal(n0.claimvotetokens("ART^CUR")["minted"], 1)  # the wallet's own unique only
+        # Again with the wallet's claim still in the mempool (the order of the integration join)
+        assert_raises_rpc_error(-6, "is a token-controlled address: claim for it with the option from_address",
+                                n0.claimvotetokens, "ART^CUR", None, None, [one])
+        self.mine()
+        assert_raises_rpc_error(-6, "is a token-controlled address: claim for it with the option from_address",
+                                n0.claimvotetokens, "ART^CUR", None, None, [one])
+        assert_equal(n0.claimvotetokens("ART^CUR", None, None, None, {"from_address": one})["minted"], 2)
+
 
 if __name__ == '__main__':
     VoteTokensP2AHTest().main()
