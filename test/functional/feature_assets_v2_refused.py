@@ -65,23 +65,31 @@ class AssetsV2RefusedTest(AssetsV2BeforeTest):
         height = n0.getblockcount() + 1
 
         self.log.info("The first block with assets_v2 has a form that node1 refuses")
-        chosen = None
+        # A release refuses some forms without context (CheckBlock): then the block isn't in its index and there is no mark
+        # to clear. Take a form that it marks invalid if there is one.
+        chosen, marked = None, False
         for label, (script, redeem) in self.forms().items():
             for kind in ("transfer", "coinbase"):
                 raw = self.block([self.signed([script], keep_one=True)]) if kind == "transfer" else self.block(coinbase_scripts=[script])
                 proposal = {"mode": "proposal", "data": raw}
-                if n0.getblocktemplate(proposal) is None and n1.getblocktemplate(proposal) is not None:
+                if n0.getblocktemplate(proposal) is not None or n1.getblocktemplate(proposal) is None:
+                    continue
+                assert n1.submitblock(raw) is not None
+                marked = any(t["status"] == "invalid" for t in n1.getchaintips())
+                if marked or chosen is None:
                     chosen = (kind + ": " + label, raw)
+                if marked:
                     break
-            if chosen:
+            if marked:
                 break
         assert chosen, "no form that this version takes and node1 refuses"
-        self.log.info("... %s" % chosen[0])
+        self.log.info("... %s (%s)" % (chosen[0], "marked invalid by node1" if marked else "not in node1's index"))
         assert_equal(n0.submitblock(chosen[1]), None)
-        assert n1.submitblock(chosen[1]) is not None
         first = n0.getbestblockhash()
         assert_equal(n0.getblockcount(), height)
         assert_equal(n1.getblockcount(), height - 1)
+        if marked:
+            assert_equal({t["hash"]: t["status"] for t in n1.getchaintips()}.get(first), "invalid")
         n0.generate(2)
         tip = n0.getbestblockhash()
         assert self.log_lines(n1, MESSAGE) == []
@@ -89,17 +97,21 @@ class AssetsV2RefusedTest(AssetsV2BeforeTest):
         self.log.info("Upgraded on the same data directory, node1 checks the block again and follows the chain")
         self.stop_node(1)
         n1.binary = n0.binary
+        n1.args[0] = n0.args[0]  # the program is the first argument
         self.start_node(1, self.extra_args[0] + ["-mocktime=%d" % mocktime])
         lines = self.log_lines(n1, MESSAGE)
-        assert_equal(len(lines), 1)
-        assert first in lines[0] and "at height %d" % height in lines[0], lines[0]
+        if marked:
+            assert_equal(len(lines), 1)
+            assert first in lines[0] and "at height %d" % height in lines[0], lines[0]
+        else:
+            assert_equal(lines, [])
         connect_nodes_bi(self.nodes, 0, 1)
         wait_until(lambda: n1.getbestblockhash() == tip, err_msg="node1 follows the chain", timeout=120)
         assert_equal(n1.getblock(first)["confirmations"], 3)
 
         self.log.info("Once a block was connected with the rules, nothing is checked again at start")
         self.restart_node(1, self.extra_args[0] + ["-mocktime=%d" % mocktime])
-        assert_equal(len(self.log_lines(n1, MESSAGE)), 1)
+        assert_equal(len(self.log_lines(n1, MESSAGE)), 1 if marked else 0)
         assert_equal(n1.getbestblockhash(), tip)
 
 
