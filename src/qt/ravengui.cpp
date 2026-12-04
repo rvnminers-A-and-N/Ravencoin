@@ -415,6 +415,15 @@ void RavenGUI::createActions()
     vaultsAction->setVisible(false); // until the rules they need are active
     tabGroup->addAction(vaultsAction);
 
+    governanceAction = new QAction(platformStyle->SingleColorIconOnOff(":/icons/governance_selected", ":/icons/governance"), tr("&Governance"), this);
+    governanceAction->setStatusTip(tr("Where asset fees go, and proposals to pay from the community fund"));
+    governanceAction->setToolTip(governanceAction->statusTip());
+    governanceAction->setCheckable(true);
+    governanceAction->setShortcut(QKeySequence(Qt::ALT + Qt::SHIFT + Qt::Key_G));
+    governanceAction->setFont(font);
+    governanceAction->setVisible(false); // until fee_split is active
+    tabGroup->addAction(governanceAction);
+
     votingAction = new QAction(platformStyle->SingleColorIcon(":/icons/edit"), tr("&Voting"), this);
     votingAction->setStatusTip(tr("Coming Soon"));
     votingAction->setToolTip(votingAction->statusTip());
@@ -462,6 +471,8 @@ void RavenGUI::createActions()
     connect(rewardsAction, SIGNAL(triggered()), this, SLOT(gotoRewardsPage()));
     connect(vaultsAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
     connect(vaultsAction, SIGNAL(triggered()), this, SLOT(gotoVaultsPage()));
+    connect(governanceAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
+    connect(governanceAction, SIGNAL(triggered()), this, SLOT(gotoGovernancePage()));
     // TODO add voting actions to go to voting page when clicked
 #endif // ENABLE_WALLET
 
@@ -670,6 +681,7 @@ void RavenGUI::createToolBars()
         m_toolbar->addAction(messagingAction);
         m_toolbar->addAction(rewardsAction);
         m_toolbar->addAction(vaultsAction);
+        m_toolbar->addAction(governanceAction);
 //        m_toolbar->addAction(votingAction);
 
         QString openSansFontString = "font: normal 22pt \"Open Sans\";";
@@ -1105,6 +1117,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     messagingAction->setEnabled(enabled); // the page tells whether messaging can be used
     rewardsAction->setEnabled(enabled);
     vaultsAction->setEnabled(enabled);
+    governanceAction->setEnabled(enabled);
     assetUpgradeAction->setEnabled(enabled);
     assetDetailsAction->setEnabled(enabled);
     votingAction->setEnabled(false);
@@ -1301,6 +1314,19 @@ void RavenGUI::gotoVaultsPage()
 {
     vaultsAction->setChecked(true);
     if (walletFrame) walletFrame->gotoVaultsPage();
+}
+
+void RavenGUI::gotoGovernancePage()
+{
+    governanceAction->setChecked(true);
+    if (walletFrame) walletFrame->gotoGovernancePage();
+}
+
+void RavenGUI::setFeeSplitActive(bool fActive)
+{
+    governanceAction->setVisible(fActive);
+    if (!fActive && governanceAction->isChecked())
+        gotoOverviewPage(); // after a reorganisation to before the activation
 }
 
 void RavenGUI::setAssetsV2Active(bool fActive)

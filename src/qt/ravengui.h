@@ -138,6 +138,7 @@ private:
     QAction *messagingAction = nullptr;
     QAction *rewardsAction = nullptr;
     QAction *vaultsAction = nullptr;
+    QAction *governanceAction = nullptr;
     QAction *assetUpgradeAction = nullptr;
     QAction *assetDetailsAction = nullptr;
     QAction *networkActiveAction = nullptr;
@@ -273,6 +274,8 @@ public Q_SLOTS:
 
     /** Show the entries that need the next asset rules, or hide them */
     void setAssetsV2Active(bool fActive);
+    /** Show the Governance entry once fee_split is active, or hide it */
+    void setFeeSplitActive(bool fActive);
     /** Show the number of unread messages at the messaging button */
     void setUnreadMessages(int count);
 
@@ -311,6 +314,8 @@ private Q_SLOTS:
     void gotoMessagingPage();
     /** Switch to the vaults page */
     void gotoVaultsPage();
+    /** Switch to the governance page */
+    void gotoGovernancePage();
     /** Switch to the snapshots and rewards page */
     void gotoRewardsPage();
     /** RVN END */

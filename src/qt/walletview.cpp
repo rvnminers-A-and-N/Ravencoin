@@ -19,6 +19,8 @@
 #include "coremineablebackend.h"
 #include "corerewardsbackend.h"
 #include "corevaultsbackend.h"
+#include "coregovernancebackend.h"
+#include "governancepage.h"
 #include "guiutil.h"
 #include "manageassetspage.h"
 #include "messagingpage.h"
@@ -95,6 +97,9 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     vaultsBackend = new CoreVaultsBackend(this);
     vaultsPage = new VaultsPage(platformStyle);
     vaultsPage->setBackend(vaultsBackend);
+    governanceBackend = new CoreGovernanceBackend(this);
+    governancePage = new GovernancePage(platformStyle);
+    governancePage->setBackend(governanceBackend);
     managePage = new ManageAssetsPage(platformStyle, manageAssetsPage);
     mineableBackend = new CoreMineableBackend(this);
     managePage->mineablePage()->setBackend(mineableBackend);
@@ -117,6 +122,7 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     addWidget(messagingPage);
     addWidget(rewardsPage);
     addWidget(vaultsPage);
+    addWidget(governancePage);
     /** RVN END */
 
     // Clicking on a transaction on the overview pre-selects the transaction on the transaction history page
@@ -199,6 +205,10 @@ void WalletView::setRavenGUI(RavenGUI *gui)
         connect(this, SIGNAL(assetsV2ActiveChanged(bool)), gui, SLOT(setAssetsV2Active(bool)));
         gui->setAssetsV2Active(assetUpgradeBackend->state().isActive());
 
+        // The Governance entry, once fee_split is active
+        connect(governanceBackend, SIGNAL(activeChanged(bool)), gui, SLOT(setFeeSplitActive(bool)));
+        gui->setFeeSplitActive(governanceBackend->status().usable());
+
         // Another page asks for the manage assets page
         connect(this, SIGNAL(manageAssetsPageRequested()), gui, SLOT(gotoManageAssetsPage()));
 
@@ -221,6 +231,7 @@ void WalletView::setClientModel(ClientModel *_clientModel)
     rewardsBackend->setClientModel(_clientModel);
     assetDetailsBackend->setClientModel(_clientModel);
     vaultsBackend->setClientModel(_clientModel);
+    governanceBackend->setClientModel(_clientModel);
     mineableBackend->setClientModel(_clientModel);
     assetUpdateBackend->setClientModel(_clientModel);
     assetUpgradeBackend->setClientModel(_clientModel);
@@ -247,6 +258,7 @@ void WalletView::setWalletModel(WalletModel *_walletModel)
     rewardsBackend->setWalletModel(_walletModel);
     assetDetailsBackend->setWalletModel(_walletModel);
     vaultsBackend->setWalletModel(_walletModel);
+    governanceBackend->setWalletModel(_walletModel);
     mineableBackend->setWalletModel(_walletModel);
     assetUpdateBackend->setWalletModel(_walletModel);
 
@@ -549,6 +561,11 @@ void WalletView::gotoRewardsPage()
 void WalletView::gotoVaultsPage()
 {
     setCurrentWidget(vaultsPage);
+}
+
+void WalletView::gotoGovernancePage()
+{
+    setCurrentWidget(governancePage);
 }
 
 void WalletView::showAssetUpgrade()

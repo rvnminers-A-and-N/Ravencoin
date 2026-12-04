@@ -177,6 +177,9 @@ QT_MOC_CPP = \
   qt/moc_coreassetupgrade.cpp \
   qt/moc_coremineablebackend.cpp \
   qt/moc_corevaultsbackend.cpp \
+  qt/moc_coregovernancebackend.cpp \
+  qt/moc_governancebackend.cpp \
+  qt/moc_governancepage.cpp \
   qt/moc_manageassetspage.cpp \
   qt/moc_mineablebackend.cpp \
   qt/moc_mineablepage.cpp \
@@ -290,6 +293,9 @@ RAVEN_QT_H = \
   qt/corecall.h \
   qt/coremineablebackend.h \
   qt/corevaultsbackend.h \
+  qt/coregovernancebackend.h \
+  qt/governancebackend.h \
+  qt/governancepage.h \
   qt/manageassetspage.h \
   qt/mineablebackend.h \
   qt/mineablepage.h \
@@ -403,6 +409,8 @@ RES_ICONS = \
   qt/res/icons/rewards.png \
   qt/res/icons/rewards_selected.png \
   qt/res/icons/vaults.png \
+  qt/res/icons/governance.png \
+  qt/res/icons/governance_selected.png \
   qt/res/icons/vaults_selected.png \
   qt/res/icons/restricted_asset.png \
   qt/res/icons/restricted_asset_selected.png \
@@ -521,6 +529,8 @@ RAVEN_QT_WALLET_CPP = \
   qt/corecall.cpp \
   qt/coremineablebackend.cpp \
   qt/corevaultsbackend.cpp \
+  qt/coregovernancebackend.cpp \
+  qt/governancepage.cpp \
   qt/manageassetspage.cpp \
   qt/mineablepage.cpp \
   qt/tokenwarnings.cpp \
