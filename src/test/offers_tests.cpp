@@ -584,4 +584,13 @@ BOOST_AUTO_TEST_CASE(htlc_vectors)
     BOOST_CHECK(nWallet >= 3);
 }
 
+BOOST_AUTO_TEST_CASE(offer_vote_token_names)
+{
+    // Vote tokens (ROOT^VOTE) can't be offered; vault assets (^ROOT, ^ROOT/SUB) can
+    BOOST_CHECK(IsOfferVoteToken("ACME^BOARD"));
+    BOOST_CHECK(!IsOfferVoteToken("^ACME"));
+    BOOST_CHECK(!IsOfferVoteToken("^ACME/SUB"));
+    BOOST_CHECK(!IsOfferVoteToken("ACME"));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

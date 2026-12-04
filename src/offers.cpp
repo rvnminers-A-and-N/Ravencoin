@@ -186,7 +186,8 @@ CTxOut TradeLegToTxOut(const TradeLeg& leg, const CScript& script)
 
 bool IsOfferVoteToken(const std::string& name)
 {
-    return name.find('^') != std::string::npos;
+    // ROOT^VOTE; a leading "^" is a vault asset (vault_assets), which offers trade like any asset
+    return name.find('^', 1) != std::string::npos;
 }
 
 bool IsOfferNameOwnerToken(const std::string& asset, std::string& strName)
