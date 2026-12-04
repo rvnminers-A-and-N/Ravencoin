@@ -166,9 +166,9 @@ struct TestPage : public Widgets
 };
 
 /** Close the dialog with this name when it opens, after keeping its texts */
-void closeDialog(const QString& name, QString* text = nullptr, bool fTick = false)
+void closeDialog(const QString& name, QString* text = nullptr, bool fTick = false, const QString& fill = QString())
 {
-    QTimer::singleShot(0, qApp, [name, text, fTick]() {
+    QTimer::singleShot(0, qApp, [name, text, fTick, fill]() {
         for (QWidget* widget : QApplication::topLevelWidgets()) {
             QDialog* dialog = qobject_cast<QDialog*>(widget);
             if (!dialog || dialog->objectName() != name || !dialog->isVisible())
@@ -181,6 +181,11 @@ void closeDialog(const QString& name, QString* text = nullptr, bool fTick = fals
                 QDialogButtonBox* box = dialog->findChild<QDialogButtonBox*>();
                 if (box && box->button(QDialogButtonBox::Ok))
                     *text += box->button(QDialogButtonBox::Ok)->isEnabled() ? "ok-enabled\n" : "ok-disabled\n";
+            }
+            if (!fill.isEmpty()) {
+                for (QLineEdit* line : dialog->findChildren<QLineEdit*>())
+                    if (!line->isReadOnly())
+                        line->setText(fill);
             }
             if (fTick) {
                 for (QCheckBox* box : dialog->findChildren<QCheckBox*>())
@@ -509,16 +514,18 @@ void TradeTests::swapTest()
     test.backend.changed();
     QVERIFY(test.select("htlcView", "rContractB"));
     QString secret;
-    closeDialog("htlcClaimDialog", &secret);
+    closeDialog("htlcClaimDialog", &secret, false, QString(64, '7'));
     test.button("buttonClaim")->click();
     QVERIFY(secret.contains("Look it up"));
     QCOMPARE(test.backend.calls.last(), QString("claim-dry"));
+    QCOMPARE(test.backend.lastSecret, QString(64, '7'));
     QString question;
     answerBox(QMessageBox::Yes, &question);
     test.backend.done();
     Q_EMIT test.backend.htlcSpent(test.backend.htlcList[1].script, false, QString(), 1000, true, QString());
     QVERIFY(question.contains("shows the secret to everybody"));
     QCOMPARE(test.backend.calls.last(), QString("claim"));
+    QCOMPARE(test.backend.lastSecret, QString(64, '7')); // the typed secret, not only for the preview
     test.backend.done();
     Q_EMIT test.backend.htlcSpent(test.backend.htlcList[1].script, false, "cl1", 1000, false, QString());
     QVERIFY(test.label("htlcDetails")->text().contains("cl1"));

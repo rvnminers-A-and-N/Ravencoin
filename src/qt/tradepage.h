@@ -163,6 +163,7 @@ private:
     HTLCRequest previewedHTLC;
     bool fHTLCPreviewed;
     QList<HTLCView> lookedUp;   //!< contracts of others that were looked up, shown with those of the wallet
+    QString claimSecret;        //!< the secret typed for a claim, from its preview to the claim itself
     QTimer* timer;
     std::shared_ptr<void> unlock;   //!< keeps the wallet unlocked from a confirmation until its result
     qint64 nListsTime;  //!< when the lists were read, for the countdown of time locks

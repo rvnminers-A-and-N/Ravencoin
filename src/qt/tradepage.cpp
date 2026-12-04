@@ -1216,6 +1216,7 @@ void TradePage::claimSelected()
             return;
         secret = field->text().trimmed();
     }
+    claimSecret = secret;
     if (!backend->startSpendHTLC(h->script, secret, h->fundTxid, false, true))
         busy();
 }
@@ -1248,7 +1249,7 @@ void TradePage::onHTLCSpent(const QString& script, bool fRefund, const QString& 
         unlock = backend->unlockWallet();
         if (!unlock)
             return;
-        if (!backend->startSpendHTLC(script, h->secret, h->fundTxid, fRefund, false))
+        if (!backend->startSpendHTLC(script, fRefund ? QString() : claimSecret, h->fundTxid, fRefund, false))
             busy();
         return;
     }
