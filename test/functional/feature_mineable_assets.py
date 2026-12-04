@@ -128,19 +128,20 @@ class MineableAssetsTest(RavenTestFramework):
             block.vtx.append(tx)
             block.hashMerkleRoot = block.calc_merkle_root()
             block.solve()
-            assert_equal(n0.submitblock(block.serialize().hex()), None)
-            return n0.getbestblockhash(), tx.hash
+            result = n0.submitblock(block.serialize().hex())
+            return result, n0.getbestblockhash(), tx.hash
 
+        # With assets_v2 an asset after 25 bytes that are neither a key hash nor a P2AH script is refused (S-5), so the
+        # token can't get to such a script; MineableRegistry handles it anyway (mineable_owner_without_destination_test)
         odd = "51" + "61" * 24  # OP_TRUE and no-ops: anyone can spend it
-        signed = send_token(script=odd)
-        away_block, away_tx = mine(signed)
-        info = n0.getmineableinfo("&ODD")
-        assert_equal((info["fund_address"], info["owner_outpoint"]), (first, away_tx + ":0"))
-        n0.generate(1)
-        assert any(o[0] == first and o[1] == "&ODD" for o in self.coinbase_assets(n0, n0.getblockcount()))
+        before, tip = n0.getmineableinfo("&ODD"), n0.getbestblockhash()
+        result, best, _ = mine(send_token(script=odd))
+        assert_equal((result, best), ("bad-txns-asset-base", tip))
+        assert_equal(n0.getmineableinfo("&ODD"), before)
 
         second = n0.getnewaddress()
-        back_block, back_tx = mine(send_token(address=second))
+        result, back_block, back_tx = mine(send_token(address=second))
+        assert_equal(result, None)
         info = n0.getmineableinfo("&ODD")
         assert_equal((info["fund_address"], info["owner_outpoint"]), (second, back_tx + ":0"))
         n0.generate(1)
@@ -148,15 +149,10 @@ class MineableAssetsTest(RavenTestFramework):
         tip = n0.getbestblockhash()
         after = n0.getmineableinfo("&ODD")
 
-        self.log.info("... over a reorg of each move, a restart, -checklevel=4 and -reindex")
+        self.log.info("... over a reorg of the move, a restart, -checklevel=4 and -reindex")
         n0.invalidateblock(back_block)
         info = n0.getmineableinfo("&ODD")
-        assert_equal((info["fund_address"], info["owner_outpoint"]), (first, away_tx + ":0"))
-        n0.invalidateblock(away_block)
-        info = n0.getmineableinfo("&ODD")
-        assert_equal(info["fund_address"], first)
-        assert info["owner_outpoint"] != away_tx + ":0"
-        n0.reconsiderblock(away_block)
+        assert_equal((info["fund_address"], info["owner_outpoint"]), (before["fund_address"], before["owner_outpoint"]))
         n0.reconsiderblock(back_block)
         assert_equal(n0.getbestblockhash(), tip)
         assert_equal(n0.getmineableinfo("&ODD"), after)
