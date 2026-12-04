@@ -185,10 +185,10 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
     }
     UniValue vaults(UniValue::VARR);
     const CTransaction tx(mtx);
-    const int nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     std::vector<CAssetAuthInputInfo> info;
     std::string strError;
-    const bool fAuthorised = CheckTxAssetAuthInputs(tx, view, nAssetAuthHeight, strError, &info);
+    const bool fAuthorised = CheckTxAssetAuthInputs(tx, view, nAssetsV2Height, strError, &info);
     for (unsigned int i = 0; i < tx.vin.size(); ++i) {
         const Coin& coin = view.AccessCoin(tx.vin[i].prevout);
         if (coin.IsSpent() || !coin.out.scriptPubKey.IsAssetAuthScript())
@@ -219,7 +219,7 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
                 tokens.push_back(name);
         }
         vault.pushKV("tokens", tokens);
-        vault.pushKV("authorised", UniValue(fInput && nAssetAuthHeight >= 0));
+        vault.pushKV("authorised", UniValue(fInput && nAssetsV2Height >= 0));
         vaults.push_back(vault);
         warnings.push_back(strprintf("Input %u spends a vault without a signature of its own: %s", i, AmountToString(coin.out)));
     }
@@ -333,7 +333,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
         }
         return op;
     }
-    if (script.IsNullAsset() || (AreAssetAuthDeployed() && script.IsTypedNullAssetForm())) {
+    if (script.IsNullAsset() || (AreAssetsV2Deployed() && script.IsTypedNullAssetForm())) {
         op.type = "unreadable asset data";
         CNullAssetTxData data;
         CNullAssetTxVerifierString verifier;
@@ -1176,7 +1176,7 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
         const CTransaction tx(mtxRules);
         CValidationState state;
         std::vector<std::pair<std::string, uint256>> vReissue;
-        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetAuthHeight(chainActive.Tip()));
+        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetsV2Height(chainActive.Tip()));
         std::string reason = state.GetRejectReason();
         if (fValid && nFee < 0) {
             fValid = false;
