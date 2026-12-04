@@ -177,11 +177,11 @@ bool CoreVaultAssetsBackend::RequestToCall(const VaultAssetRequest& r, std::stri
         o.pushKV("units", r.units);
         if (r.reserve) o.pushKV("reserve", Coins(r.reserve));
         if (!r.address.isEmpty()) o.pushKV("to_address", r.address.toStdString());
-        o.pushKV("remintable", r.fRemintable);
-        o.pushKV("unmelt_by_vote", r.fUnmeltByVote);
-        o.pushKV("zero_remint_by_vote", r.fZeroRemintByVote);
-        o.pushKV("terms_by_vote", r.fTermsByVote);
-        o.pushKV("metadata_mutable", r.fMetadataMutable);
+        o.pushKV("remintable", UniValue(r.fRemintable));  // UniValue has no bool pushKV: a bare bool becomes a number
+        o.pushKV("unmelt_by_vote", UniValue(r.fUnmeltByVote));  // UniValue has no bool pushKV: a bare bool becomes a number
+        o.pushKV("zero_remint_by_vote", UniValue(r.fZeroRemintByVote));  // UniValue has no bool pushKV: a bare bool becomes a number
+        o.pushKV("terms_by_vote", UniValue(r.fTermsByVote));  // UniValue has no bool pushKV: a bare bool becomes a number
+        o.pushKV("metadata_mutable", UniValue(r.fMetadataMutable));  // UniValue has no bool pushKV: a bare bool becomes a number
         if (!r.ipfsHash.isEmpty()) o.pushKV("ipfs_hash", r.ipfsHash.toStdString());
         o.pushKV("period", r.period);
         o.pushKV("rate", (int64_t)r.rate);

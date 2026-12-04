@@ -313,6 +313,7 @@ void VaultAssetsTests::coreCallsTest()
     QCOMPARE(QString::fromStdString(params[2].getValStr()), QString("500.00000000"));
     QCOMPARE(QString::fromStdString(params[3]["fixed"].getValStr()), QString("-1.00000000"));
     QCOMPARE(params[3]["rate"].get_int64(), (int64_t)-5000000);
+    QVERIFY(params[3]["remintable"].isBool()); // the RPC refuses a number for a flag
     r.op = VaultAssetRequest::Melt;
     r.amount = 2 * UNIT;
     r.coins = UNIT;

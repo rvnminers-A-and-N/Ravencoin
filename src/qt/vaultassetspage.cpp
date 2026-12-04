@@ -682,8 +682,12 @@ void VaultAssetsPage::act(VaultAssetRequest::Operation op)
         if (kind != "none")
             rows << qMakePair(tr("Interest:"), tr("%1% and %2 per %3 blocks").arg(PercentText(r.rate), backend->formatCoins(r.fixed)).arg(r.period));
         notes << tr("The fund and the reserve are held by the network: no key can spend them. Coins leave the fund only when units are melted, and the reserve only as interest or to the interest address.");
-        notes << tr("The interest terms can only change by a holder vote, and only if you allow it now. Rights can only be made stricter later.");
-        notes << tr("Interest is paid from the reserve only: when it is empty, nothing is paid. Paying interest on a token may have legal consequences where you live.");
+        if (kind != "none") {
+            notes << tr("The interest terms can only change by a holder vote, and only if you allow it now. Rights can only be made stricter later.");
+            notes << tr("Interest is paid from the reserve only: when it is empty, nothing is paid. Paying interest on a token may have legal consequences where you live.");
+        } else {
+            notes << tr("Rights can only be made stricter later.");
+        }
     } else if (op == VaultAssetRequest::Propose) {
         const int n = selectedEntry();
         if (n < 0)
