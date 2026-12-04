@@ -131,6 +131,22 @@ class AssetTransferTest(RavenTestFramework):
         assert_equal(n1.listassetbalancesbyaddress(n1_address)["TRANSFER_TEST"], 450)
         assert_equal(n1.listassetbalancesbyaddress(n0_asset_change)["TRANSFER_TEST"], 150)
 
+        self.log.info("Testing that both names of the coin change address are accepted...")
+        left = 150
+        for name in ("rvn_change_address", "evr_change_address"):
+            coin_change = n0.getnewaddress()
+            asset_change = n0.getnewaddress()
+            n0.transferfromaddress(asset_name="TRANSFER_TEST", from_address=n0_asset_change, qty=1, to_address=n1_address,
+                                   message='', expire_time=0, asset_change_address=asset_change, **{name: coin_change})
+            n0.generate(1)
+            self.sync_all()
+            assert n0.getreceivedbyaddress(coin_change) > 0, name
+            left -= 1
+            assert_equal(n0.listassetbalancesbyaddress(asset_change)["TRANSFER_TEST"], left)
+            n0_asset_change = asset_change
+        assert_raises_rpc_error(-8, "Unknown named parameter", n0.transferfromaddress, asset_name="TRANSFER_TEST", from_address=n0_asset_change,
+                                qty=1, to_address=n1_address, coin_change_address=n0.getnewaddress())
+
         self.log.info("All Tests Passed")
 
 
