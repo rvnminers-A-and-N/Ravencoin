@@ -50,6 +50,8 @@ class VaultAssetsP2AHTest(RavenTestFramework):
         assert_equal(result["complete"], False)
         assert "txid" not in result
         assert_equal(sorted(result["required_tokens"]), NAMES)
+        warnings = n2.decodepsbt(result["psbt"])["summary"]["warnings"]
+        assert not any("which chain" in w for w in warnings), warnings
         # Without consent node1 refuses: signing KEYB! spends the token-controlled address
         assert_raises_rpc_error(-8, "KEYB! authorises this transaction to spend", n1.walletprocesspsbt, result["psbt"])
         signed = n1.walletprocesspsbt(result["psbt"], *CONSENT)
