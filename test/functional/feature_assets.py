@@ -56,6 +56,10 @@ class AssetTest(RavenTestFramework):
         assert_equal(assetdata["reissuable"], 1)
         assert_equal(assetdata["has_ipfs"], 1)
         assert_equal(assetdata["ipfs_hash"], ipfs_hash)
+        # the block of the issue, as listassets verbose has it
+        issued = n0.listassets("MY_ASSET", True)["MY_ASSET"]
+        assert_equal((assetdata["block_height"], assetdata["blockhash"]), (issued["block_height"], issued["blockhash"]))
+        assert_equal(n0.getblockhash(assetdata["block_height"]), assetdata["blockhash"])
 
         self.log.info("Checking listmyassets()...")
         myassets = n0.listmyassets(asset="MY_ASSET*", verbose=True)

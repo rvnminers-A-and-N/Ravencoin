@@ -1169,6 +1169,8 @@ UniValue getassetdata(const JSONRPCRequest& request)
                 "  units: (number),\n"
                 "  reissuable: (number),\n"
                 "  has_ipfs: (number),\n"
+                "  block_height: (number), the height of the block of the issue\n"
+                "  blockhash: (hash), the hash of the block of the issue\n"
                 "  ipfs_hash: (hash), (only if has_ipfs = 1 and that data is a ipfs hash)\n"
                 "  txid: (hash), (only if has_ipfs = 1 and that data is a txid hash)\n"
                 "  verifier_string: (string)\n"
@@ -1198,7 +1200,9 @@ UniValue getassetdata(const JSONRPCRequest& request)
     auto currentActiveAssetCache = GetCurrentAssetCache();
     if (currentActiveAssetCache) {
         CNewAsset asset;
-        if (!currentActiveAssetCache->GetAssetMetaDataIfExists(asset_name, asset))
+        int nHeight = 0;
+        uint256 blockHash;
+        if (!currentActiveAssetCache->GetAssetMetaDataIfExists(asset_name, asset, nHeight, blockHash))
             return NullUniValue;
 
         // A mineable asset's supply is what its schedule has minted (tracked by the mineable registry)
@@ -1211,6 +1215,8 @@ UniValue getassetdata(const JSONRPCRequest& request)
         result.push_back(Pair("units", asset.units));
         result.push_back(Pair("reissuable", asset.nReissuable));
         result.push_back(Pair("has_ipfs", asset.nHasIPFS));
+        result.push_back(Pair("block_height", nHeight));
+        result.push_back(Pair("blockhash", blockHash.GetHex()));
 
         if (asset.nHasIPFS) {
             PushAssetHash(result, "ipfs_hash", "txid", asset.strIPFSHash);
