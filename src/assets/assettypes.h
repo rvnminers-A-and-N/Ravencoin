@@ -5,6 +5,8 @@
 #ifndef RAVENCOIN_NEWASSET_H
 #define RAVENCOIN_NEWASSET_H
 
+#include <cstring>
+#include <ios>
 #include <string>
 #include <sstream>
 #include <list>
@@ -31,7 +33,8 @@ enum class AssetType
     REISSUE = 8,
     OWNER = 9,
     NULL_ADD_QUALIFIER = 10,
-    INVALID = 11
+    INVALID = 11,
+    MINEABLE = 12 // "&" + root or sub-asset name, created by a mineable registration (assets_v2, issue #1120)
 };
 
 enum class QualifierType
@@ -50,6 +53,14 @@ enum class RestrictedType
 
 int IntFromAssetType(AssetType type);
 AssetType AssetTypeFromInt(int nType);
+
+//! What an assets_v2 update does
+enum class AssetUpdateOperation : int8_t
+{
+    REISSUE = 1,
+    METADATA = 2,
+    REMINT = 3
+};
 
 const char IPFS_SHA2_256 = 0x12;
 const char TXID_NOTIFIER = 0x54;
@@ -104,6 +115,23 @@ public:
     int8_t nHasIPFS;     // 1 Byte
     std::string strIPFSHash; // MAX 40 Bytes
 
+    // assets_v2 (docs/proposals/assets-v2-metadata.md). The legacy issue data and the legacy database record don't
+    // have these fields; an asset that only ever saw legacy forms keeps the values of SetNull().
+    int8_t nIssueVersion;    // 1 or 2, never changes
+    int8_t nRecordVersion;   // 1 until the first version 2 form (issue or update), then 2
+    int8_t nMetadataMutable; // only with nRecordVersion 2, see IsMetadataMutable()
+    int8_t nRemintable;      // only with nRecordVersion 2, see IsRemintable()
+    std::string strPermanentIPFSHash;
+    CAmount nBurnedTotal;     // sent to the burn-mint address, ever
+    CAmount nCurrentlyBurned; // of that, not reminted
+
+    // Tolls (version 3 issue data, docs/proposals/tolls.md). An asset has toll data if it was issued with a toll; the
+    // amount may later be 0, which is no toll for good.
+    CAmount nTollAmount;         // coin per whole unit
+    std::string strTollHolder;   // base script (raw bytes); empty: no toll data
+    int8_t nTollAmountMutable;
+    int8_t nTollHolderMutable;
+
     CNewAsset()
     {
         SetNull();
@@ -112,8 +140,8 @@ public:
     CNewAsset(const std::string& strName, const CAmount& nAmount, const int& units, const int& nReissuable, const int& nHasIPFS, const std::string& strIPFSHash);
     CNewAsset(const std::string& strName, const CAmount& nAmount);
 
-    CNewAsset(const CNewAsset& asset);
-    CNewAsset& operator=(const CNewAsset& asset);
+    CNewAsset(const CNewAsset& asset) = default;
+    CNewAsset& operator=(const CNewAsset& asset) = default;
 
     void SetNull()
     {
@@ -123,7 +151,32 @@ public:
         nReissuable = int8_t(0);
         nHasIPFS = int8_t(0);
         strIPFSHash = "";
+        nIssueVersion = int8_t(1);
+        nRecordVersion = int8_t(1);
+        nMetadataMutable = int8_t(0);
+        nRemintable = int8_t(0);
+        strPermanentIPFSHash = "";
+        nBurnedTotal = 0;
+        nCurrentlyBurned = 0;
+        nTollAmount = 0;
+        strTollHolder = "";
+        nTollAmountMutable = 0;
+        nTollHolderMutable = 0;
     }
+
+    //! Was the asset issued with a toll (version 3)? Its terms may since have dropped to no toll
+    bool HasTollData() const { return !strTollHolder.empty(); }
+    //! Does a transfer of it pay a toll?
+    bool HasActiveToll() const { return HasTollData() && nTollAmount > 0; }
+
+    //! The effective flags: a version 1 record has them only through reissuable, nothing is stored for them
+    bool IsReissuable() const { return nReissuable != 0; }
+    bool IsMetadataMutable() const { return nRecordVersion == 1 ? IsReissuable() : nMetadataMutable != 0; }
+    bool IsRemintable() const { return nRecordVersion == 1 ? IsReissuable() : nRemintable != 0; }
+    //! The metadata hash, empty if there is none
+    std::string GetMetadataHash() const { return nHasIPFS ? strIPFSHash : std::string(); }
+    //! Is there anything the legacy record has no room for?
+    bool HasV2Data() const { return nIssueVersion != 1 || nRecordVersion != 1 || nBurnedTotal != 0 || HasTollData(); }
 
     bool IsNull() const;
     std::string ToString();
@@ -131,6 +184,7 @@ public:
     void ConstructTransaction(CScript& script) const;
     void ConstructOwnerTransaction(CScript& script) const;
 
+    // The legacy form (letter q). The version 2 issue data (letter Q) is EncodeIssueV2() in assetsv2.h
     ADD_SERIALIZE_METHODS;
 
     template <typename Stream, typename Operation>
@@ -146,6 +200,110 @@ public:
         }
     }
 };
+
+/**
+ * The database form of an asset. An asset without assets_v2 data has the legacy form, byte for byte. Otherwise it is
+ * the bytes below, then every field. The first nine read as a string length above MAX_SIZE, so that a release that
+ * doesn't know this form refuses the record instead of reading part of it. The last one is the version.
+ */
+static const unsigned char ASSET_RECORD_V2[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02};
+//! The same with version 3: the toll fields follow the others. Only assets with toll data are written so
+static const unsigned char ASSET_RECORD_TOLL_VERSION = 0x03;
+
+template <typename Stream>
+void WriteFullAssetRecord(Stream& s, const CNewAsset& asset)
+{
+    s.write((const char*)ASSET_RECORD_V2, sizeof(ASSET_RECORD_V2) - 1);
+    const unsigned char version = asset.HasTollData() ? ASSET_RECORD_TOLL_VERSION : ASSET_RECORD_V2[8];
+    s.write((const char*)&version, 1);
+    ::Serialize(s, asset.strName);
+    ::Serialize(s, asset.nAmount);
+    ::Serialize(s, asset.units);
+    ::Serialize(s, asset.nReissuable);
+    ::Serialize(s, asset.nHasIPFS);
+    ::Serialize(s, asset.strIPFSHash);
+    ::Serialize(s, asset.nIssueVersion);
+    ::Serialize(s, asset.nRecordVersion);
+    ::Serialize(s, asset.nMetadataMutable);
+    ::Serialize(s, asset.nRemintable);
+    ::Serialize(s, asset.strPermanentIPFSHash);
+    ::Serialize(s, asset.nBurnedTotal);
+    ::Serialize(s, asset.nCurrentlyBurned);
+    if (asset.HasTollData()) {
+        ::Serialize(s, asset.nTollAmount);
+        ::Serialize(s, asset.strTollHolder);
+        ::Serialize(s, asset.nTollAmountMutable);
+        ::Serialize(s, asset.nTollHolderMutable);
+    }
+}
+
+template <typename Stream>
+void WriteAssetRecord(Stream& s, const CNewAsset& asset)
+{
+    if (asset.HasV2Data())
+        WriteFullAssetRecord(s, asset);
+    else
+        ::Serialize(s, asset);
+}
+
+template <typename Stream>
+void ReadAssetRecord(Stream& s, CNewAsset& asset)
+{
+    asset.SetNull();
+    unsigned char first;
+    ::Unserialize(s, first);
+    if (first != ASSET_RECORD_V2[0]) {
+        // Legacy: first is the length of the name
+        if (first >= 253)
+            throw std::ios_base::failure("asset record: name too long");
+        asset.strName.resize(first);
+        if (first > 0)
+            s.read(&asset.strName[0], first);
+        ::Unserialize(s, asset.nAmount);
+        ::Unserialize(s, asset.units);
+        ::Unserialize(s, asset.nReissuable);
+        ::Unserialize(s, asset.nHasIPFS);
+        if (asset.nHasIPFS == 1)
+            ReadWriteAssetHash(s, CSerActionUnserialize(), asset.strIPFSHash);
+        return;
+    }
+    unsigned char rest[sizeof(ASSET_RECORD_V2) - 1];
+    s.read((char*)rest, sizeof(rest));
+    const bool fToll = rest[sizeof(rest) - 1] == ASSET_RECORD_TOLL_VERSION;
+    if (memcmp(rest, ASSET_RECORD_V2 + 1, sizeof(rest) - 1) != 0 || (rest[sizeof(rest) - 1] != ASSET_RECORD_V2[8] && !fToll))
+        throw std::ios_base::failure("asset record: unknown version");
+    ::Unserialize(s, asset.strName);
+    ::Unserialize(s, asset.nAmount);
+    ::Unserialize(s, asset.units);
+    ::Unserialize(s, asset.nReissuable);
+    ::Unserialize(s, asset.nHasIPFS);
+    ::Unserialize(s, asset.strIPFSHash);
+    ::Unserialize(s, asset.nIssueVersion);
+    ::Unserialize(s, asset.nRecordVersion);
+    ::Unserialize(s, asset.nMetadataMutable);
+    ::Unserialize(s, asset.nRemintable);
+    ::Unserialize(s, asset.strPermanentIPFSHash);
+    ::Unserialize(s, asset.nBurnedTotal);
+    ::Unserialize(s, asset.nCurrentlyBurned);
+    if (fToll) {
+        ::Unserialize(s, asset.nTollAmount);
+        ::Unserialize(s, asset.strTollHolder);
+        ::Unserialize(s, asset.nTollAmountMutable);
+        ::Unserialize(s, asset.nTollHolderMutable);
+        if (asset.strTollHolder.empty())
+            throw std::ios_base::failure("asset record: toll without holder");
+    }
+}
+
+template <typename Stream>
+inline void ReadWriteAssetRecord(Stream& s, CSerActionSerialize, const CNewAsset& asset) { WriteAssetRecord(s, asset); }
+template <typename Stream>
+inline void ReadWriteAssetRecord(Stream& s, CSerActionUnserialize, CNewAsset& asset) { ReadAssetRecord(s, asset); }
+//! The same with the full form for every asset
+template <typename Stream>
+inline void ReadWriteFullAssetRecord(Stream& s, CSerActionSerialize, const CNewAsset& asset) { WriteFullAssetRecord(s, asset); }
+template <typename Stream>
+inline void ReadWriteFullAssetRecord(Stream& s, CSerActionUnserialize, CNewAsset& asset) { ReadAssetRecord(s, asset); }
 
 class AssetComparator
 {
@@ -178,7 +336,7 @@ public:
     template <typename Stream, typename Operation>
     inline void SerializationOp(Stream& s, Operation ser_action)
     {
-        READWRITE(asset);
+        ReadWriteAssetRecord(s, ser_action, asset);
         READWRITE(nHeight);
         READWRITE(blockHash);
     }
@@ -242,6 +400,20 @@ public:
     int8_t nReissuable;
     std::string strIPFSHash;
 
+    // assets_v2 update (letter R). nVersion 1 is the legacy reissue, which has none of the fields below
+    int8_t nVersion;
+    int8_t nOperation; // AssetUpdateOperation
+    int8_t nMetadataMutable;
+    int8_t nRemintable;
+    std::string strPermanentIPFSHash;
+
+    // Tolls: fToll is version 3 data (nVersion stays 2), with the new toll terms
+    bool fToll;
+    CAmount nTollAmount;
+    std::string strTollHolder;
+    int8_t nTollAmountMutable;
+    int8_t nTollHolderMutable;
+
     CReissueAsset()
     {
         SetNull();
@@ -254,8 +426,19 @@ public:
         nUnits = 0;
         nReissuable = 1;
         strIPFSHash = "";
+        nVersion = 1;
+        nOperation = 0;
+        nMetadataMutable = 0;
+        nRemintable = 0;
+        strPermanentIPFSHash = "";
+        fToll = false;
+        nTollAmount = 0;
+        strTollHolder = "";
+        nTollAmountMutable = 0;
+        nTollHolderMutable = 0;
     }
 
+    // The legacy form (letter r). The version 2 update data (letter R) is EncodeUpdateV2() in assetsv2.h
     ADD_SERIALIZE_METHODS;
 
     template <typename Stream, typename Operation>
@@ -302,6 +485,61 @@ public:
     bool IsValid(std::string& strError, CAssetsCache& assetCache, bool fForceCheckPrimaryAssetExists) const;
     void ConstructTransaction(CScript& script) const;
     void ConstructGlobalRestrictionTransaction(CScript &script) const;
+};
+
+/** The maximum number of asset names that a P2AH preimage may commit to */
+#define MAX_ASSET_AUTH_NAMES 15
+
+/**
+ * Pay-to-asset-hash (P2AH) preimage.
+ *
+ * Commits to an m-of-n set of owner ("ASSET!") and unique ("ROOT#TAG") asset names. A P2AH
+ * output's script contains Hash160 of the serialization of this object. To spend a P2AH output,
+ * the spending transaction reveals this preimage in the input's scriptSig and must transfer
+ * (move through inputs and outputs) at least nRequired of the named assets.
+ *
+ * Serialized: nRequired (1 byte), then the names as a vector of strings (counts are CompactSize,
+ * always one byte at these limits). A first byte of 0x10 or more can't be valid (at most 15 names)
+ * and is reserved for later forms.
+ */
+class CAssetAuthPreimage
+{
+public:
+    uint8_t nRequired;                          // m: how many of the named owner assets must move
+    std::vector<std::string> vOwnerAssetNames;  // n: owner asset names, sorted ascending and unique
+
+    CAssetAuthPreimage()
+    {
+        SetNull();
+    }
+
+    CAssetAuthPreimage(const uint8_t& nRequired, const std::vector<std::string>& vOwnerAssetNames);
+
+    void SetNull()
+    {
+        nRequired = 0;
+        vOwnerAssetNames.clear();
+    }
+
+    bool IsNull() const
+    {
+        return nRequired == 0 && vOwnerAssetNames.empty();
+    }
+
+    ADD_SERIALIZE_METHODS;
+
+    template <typename Stream, typename Operation>
+    inline void SerializationOp(Stream& s, Operation ser_action)
+    {
+        READWRITE(nRequired);
+        READWRITE(vOwnerAssetNames);
+    }
+
+    bool IsValid(std::string& strError) const;
+    /** Hash160 of the serialization of this preimage. Only call on valid preimages */
+    uint160 GetHash() const;
+    /** Construct the 25 byte P2AH base scriptPubKey that commits to this preimage */
+    void ConstructTransaction(CScript& script) const;
 };
 
 class CNullAssetTxVerifierString {

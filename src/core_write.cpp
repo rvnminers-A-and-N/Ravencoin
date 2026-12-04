@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include "assets/tolls.h"
 #include "core_io.h"
 
 #include "base58.h"
@@ -19,6 +20,8 @@
 #include "utilmoneystr.h"
 #include "utilstrencodings.h"
 #include "assets/assets.h"
+#include "assets/mineable.h"
+#include "assets/assetsv2.h"
 
 std::string ValueFromAmountString(const CAmount& amount, const int8_t units)
 {
@@ -155,10 +158,57 @@ std::string EncodeHexTx(const CTransaction& tx, const int serializeFlags)
     return HexStr(ssTx.begin(), ssTx.end());
 }
 
+/** RVN START */
+static void AddAssetHashToUniv(const std::string& hash, const char* keyHash, const char* keyTxid, UniValue& out)
+{
+    if (!hash.empty())
+        out.pushKV(hash.size() == 32 ? keyTxid : keyHash, EncodeAssetHashText(hash));
+}
+
+void AddTollToUniv(CAmount amount, const std::string& holder, bool fAmountMutable, bool fHolderMutable, UniValue& out)
+{
+    out.pushKV("toll_amount", ValueFromAmount(amount));
+    out.pushKV("toll_address", TollHolderToString(holder));
+    out.pushKV("toll_holder", HexStr(holder));
+    out.pushKV("toll_amount_mutable", UniValue(fAmountMutable));
+    out.pushKV("toll_address_mutable", UniValue(fHolderMutable));
+}
+
+void AddIssueV2ToUniv(const CNewAsset& asset, UniValue& out)
+{
+    out.pushKV("version", (int)asset.nIssueVersion);
+    out.pushKV("units", (int)asset.units);
+    out.pushKV("reissuable", UniValue(asset.IsReissuable()));
+    out.pushKV("metadata_mutable", UniValue(asset.IsMetadataMutable()));
+    out.pushKV("remintable", UniValue(asset.IsRemintable()));
+    AddAssetHashToUniv(asset.GetMetadataHash(), "ipfs_hash", "txid", out);
+    AddAssetHashToUniv(asset.strPermanentIPFSHash, "permanent_ipfs_hash", "permanent_txid", out);
+    if (asset.HasTollData())
+        AddTollToUniv(asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable != 0, asset.nTollHolderMutable != 0, out);
+}
+
+void AddUpdateV2ToUniv(const CReissueAsset& update, UniValue& out)
+{
+    static const char* const operations[] = {"", "reissue", "metadata", "remint"};
+    out.pushKV("version", (int)update.nVersion);
+    out.pushKV("operation", operations[update.nOperation]);
+    if (update.nUnits >= 0)
+        out.pushKV("units", (int)update.nUnits);
+    out.pushKV("reissuable", UniValue(update.nReissuable != 0));
+    out.pushKV("metadata_mutable", UniValue(update.nMetadataMutable != 0));
+    out.pushKV("remintable", UniValue(update.nRemintable != 0));
+    AddAssetHashToUniv(update.strIPFSHash, "ipfs_hash", "txid", out);
+    AddAssetHashToUniv(update.strPermanentIPFSHash, "permanent_ipfs_hash", "permanent_txid", out);
+    if (update.fToll)
+        AddTollToUniv(update.nTollAmount, update.strTollHolder, update.nTollAmountMutable != 0, update.nTollHolderMutable != 0, out);
+}
+/** RVN END */
+
 void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                         UniValue& out, bool fIncludeHex)
 {
     txnouttype type;
+    txnouttype scriptType;
     std::vector<CTxDestination> addresses;
     int nRequired;
 
@@ -166,8 +216,11 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
     if (fIncludeHex)
         out.pushKV("hex", HexStr(scriptPubKey.begin(), scriptPubKey.end()));
 
-    if (!ExtractDestinations(scriptPubKey, type, addresses, nRequired)) {
+    if (!ExtractDestinations(scriptPubKey, type, scriptType, addresses, nRequired)) {
         out.pushKV("type", GetTxnOutputType(type));
+        CMineableAsset mineable;
+        if (type == TX_NULL_DATA && MineableRegistrationFromScript(scriptPubKey, mineable))
+            out.pushKV("mineable_registration", MineableAssetToJSON(mineable));
         return;
     }
 
@@ -181,7 +234,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         std::string _assetAddress;
 
         CAssetOutputEntry data;
-        if (GetAssetData(scriptPubKey, data)) {
+        if (GetAssetData(scriptPubKey, data, true)) {
             assetInfo.pushKV("name", data.assetName);
             assetInfo.pushKV("amount", ValueFromAmount(data.nAmount));
             if (!data.message.empty())
@@ -206,7 +259,9 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                         // pwnd n00b
                     } else {
                         CNewAsset asset;
-                        if (AssetFromScript(scriptPubKey, asset, _assetAddress)) {
+                        if (AssetFromScript(scriptPubKey, asset, _assetAddress, true) && asset.nIssueVersion == 2) {
+                            AddIssueV2ToUniv(asset, assetInfo);
+                        } else if (AssetFromScript(scriptPubKey, asset, _assetAddress, true)) {
                             assetInfo.pushKV("units", asset.units);
                             assetInfo.pushKV("reissuable", asset.nReissuable > 0 ? true : false);
                             if (asset.nHasIPFS > 0) {
@@ -219,7 +274,9 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                     break;
                 case TX_REISSUE_ASSET:
                     CReissueAsset asset;
-                    if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress)) {
+                    if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress, true) && asset.nVersion >= 2) {
+                        AddUpdateV2ToUniv(asset, assetInfo);
+                    } else if (ReissueAssetFromScript(scriptPubKey, asset, _assetAddress, true)) {
                         if (asset.nUnits >= 0) {
                             assetInfo.pushKV("units", asset.nUnits);
                         }
@@ -233,6 +290,13 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         }
 
         out.pushKV("asset", assetInfo);
+
+        // The script in front of the asset data: "pubkeyhash", "scripthash" (assets on P2SH), or
+        // "nonstandard" for any other 25 bytes. Consensus accepts the last kind, but nothing proves
+        // that bytes 3-22 belong to whoever can spend it, so no address is reported for it.
+        out.pushKV("asset_script_type", GetTxnOutputType(scriptType));
+        if (scriptType != TX_PUBKEYHASH && scriptType != TX_SCRIPTHASH && scriptType != TX_ASSET_AUTH)
+            addresses.clear();
     }
 
     if (type == TX_RESTRICTED_ASSET_DATA) {
@@ -240,7 +304,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
         CNullAssetTxData data;
         CNullAssetTxVerifierString verifierData;
         std::string address;
-        if (AssetNullDataFromScript(scriptPubKey, data, address)) {
+        if (AnyAssetNullDataFromScript(scriptPubKey, data, address, true)) {
             AssetType type;
             IsAssetNameValid(data.asset_name, type);
             if (type == AssetType::QUALIFIER || type == AssetType::SUB_QUALIFIER) {
@@ -252,15 +316,33 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                 assetInfo.pushKV("restricted_type", data.flag ? "freezing address" : "unfreezing address");
                 assetInfo.pushKV("address", address);
             }
+            if (scriptPubKey.IsTypedNullAssetForm()) {
+                // Only of effect when mined with assets_v2 active
+                assetInfo.pushKV("name", data.asset_name);
+                assetInfo.pushKV("flag", (int)data.flag);
+                assetInfo.pushKV("holder_type", scriptPubKey[2] == (unsigned char)NullAssetDataDestType::P2AH ? "assetauth" : "scripthash");
+            }
         } else if (GlobalAssetNullDataFromScript(scriptPubKey, data)) {
             assetInfo.pushKV("restricted_name", data.asset_name);
             assetInfo.pushKV("restricted_type", data.flag ? "freezing" : "unfreezing");
             assetInfo.pushKV("address", "all addresses");
-        } else if (AssetNullVerifierDataFromScript(scriptPubKey, verifierData)) {
+        } else if (AssetNullVerifierDataFromScript(scriptPubKey, verifierData, scriptPubKey.HasAssetV2Form())) {
             assetInfo.pushKV("verifier_string", verifierData.verifier_string);
         }
 
         out.pushKV("asset_data", assetInfo);
+    }
+
+    // Pay-to-asset-hash (P2AH): show the committed preimage hash for both bare P2AH outputs
+    // and P2AH outputs that carry asset data
+    if (scriptPubKey.IsAssetAuthScript()) {
+        UniValue authInfo(UniValue::VOBJ);
+        uint160 hash;
+        if (AssetAuthHashFromScript(scriptPubKey, hash)) {
+            authInfo.pushKV("hash", HexStr(hash.begin(), hash.end()));
+            authInfo.pushKV("address", EncodeDestination(CAssetAuthID(hash)));
+        }
+        out.pushKV("assetauth", authInfo);
     }
      /** RVN END */
 
@@ -302,6 +384,25 @@ void TxToUniv(const CTransaction& tx, const uint256& hashBlock, UniValue& entry,
                 }
                 in.pushKV("txinwitness", txinwitness);
             }
+
+            /** RVN START */
+            // Pay-to-asset-hash (P2AH): if the scriptSig decodes as a P2AH preimage, show its contents
+            {
+                CAssetAuthPreimage preimage;
+                if (AssetAuthPreimageFromScriptSig(txin.scriptSig, preimage)) {
+                    UniValue p(UniValue::VOBJ);
+                    p.pushKV("nrequired", preimage.nRequired);
+                    p.pushKV("total", (int)preimage.vOwnerAssetNames.size());
+                    UniValue assets(UniValue::VARR);
+                    for (const std::string& name : preimage.vOwnerAssetNames)
+                        assets.push_back(name);
+                    p.pushKV("owner_assets", assets);
+                    const uint160 preimageHash = preimage.GetHash();
+                    p.pushKV("hash", HexStr(preimageHash.begin(), preimageHash.end()));
+                    in.pushKV("assetAuthPreimage", p);
+                }
+            }
+            /** RVN END */
         }
         in.pushKV("sequence", (int64_t)txin.nSequence);
         vin.push_back(in);

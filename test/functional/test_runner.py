@@ -62,6 +62,8 @@ TEST_EXIT_SKIPPED = 77
 EXTENDED_SCRIPTS = [
     # These tests are not run by the build process.
     # Longest test should go first, to favor running tests in parallel
+    # Needs a binary of the base release (see the test); about 25 minutes on a busy machine
+    'feature_mineable_upgrade.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 20m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_fee_estimation.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 5m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
@@ -85,9 +87,25 @@ BASE_SCRIPTS= [
     'wallet_basic.py',
     'mempool_limit.py',
     'feature_assets.py',
+    'feature_mineable_assets.py',
+    'feature_mineable_issue.py',
+    'feature_mineable_base_node.py',
+    'feature_mineable_pow.py',
+    'feature_assets_p2sh.py',
+    'feature_assets_p2sh_wallet.py',
+    'feature_assetauth.py',
+    'feature_assetauth_fixes.py',
+    'feature_assetauth_crossfix.py',
+    'feature_assetauth_stress.py',
+    'feature_assetauth_restricted_p2ah.py',
+    'feature_p2ah.py',
     'feature_messaging.py',
     'feature_assets_reorg.py',
     'feature_assets_mempool.py',
+    'feature_assets_v2.py',
+    'feature_assets_v2.py --crash',
+    'feature_assets_v2_metadata.py',
+    'feature_tolls.py',
     'feature_restricted_assets.py',
     'feature_raw_restricted_assets.py',
     'wallet_bip44.py',    

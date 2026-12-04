@@ -6,6 +6,7 @@
 #ifndef RAVEN_CONSENSUS_TX_VERIFY_H
 #define RAVEN_CONSENSUS_TX_VERIFY_H
 
+#include "assets/tolls.h"
 #include "amount.h"
 
 #include <stdint.h>
@@ -28,6 +29,15 @@ class CNullAssetTxData;
 /** Context-independent validity checks */
 bool CheckTransaction(const CTransaction& tx, CValidationState& state, bool fCheckDuplicateInputs=true, bool fMempoolCheck = false, bool fBlockCheck = false);
 
+/** RVN START */
+/**
+ * assets_v2: what depends on the state for the block the transaction is in (or is to be in). When active, the form of
+ * every output (CheckAssetV2Output). And CheckTransaction() has no context (its result is cached), so it leaves a
+ * transaction with an output that is read differently before and after (CTransaction::HasAssetV2Form) to this function.
+ */
+bool ContextualCheckAssetForm(const CTransaction& tx, CValidationState& state, bool fAssetsV2, bool fMempoolCheck, bool fBlockCheck);
+/** RVN END */
+
 namespace Consensus {
 /**
  * Check whether all inputs of this transaction are valid (no double spends and amounts)
@@ -38,7 +48,8 @@ namespace Consensus {
 bool CheckTxInputs(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee);
 
 /** RVN START */
-bool CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const bool fRunningUnitTests = false, std::set<CMessage>* setMessages = nullptr, int64_t nBlocktime = 0,  std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData = nullptr);
+//! nAssetsV2Height: GetAssetsV2Height() of the parent of the block being checked (the tip for the mempool)
+bool CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests = false, std::set<CMessage>* setMessages = nullptr, int64_t nBlocktime = 0,  std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData = nullptr, bool fTolls = false, const TollLookup* pTollLookup = nullptr);
 /** RVN END */
 } // namespace Consensus
 
@@ -58,7 +69,7 @@ unsigned int GetLegacySigOpCount(const CTransaction& tx);
  * @return maximum number of sigops required to validate this transaction's inputs
  * @see CTransaction::FetchInputs
  */
-unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& mapInputs);
+unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& mapInputs, int nAssetsV2Height = 0);
 
 /**
  * Compute total signature operation cost of a transaction.
@@ -67,7 +78,7 @@ unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& ma
  * @param[out] flags Script verification flags
  * @return Total signature operation cost of tx
  */
-int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags);
+int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags, int nAssetsV2Height = 0);
 
 /**
  * Check if transaction is final and can be included in a block with the

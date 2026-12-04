@@ -18,6 +18,10 @@ static const char ADDRESS_ASSET_QUANTITY_FLAG = 'C';
 static const char MY_ASSET_FLAG = 'M';
 static const char BLOCK_ASSET_UNDO_DATA = 'U';
 static const char MEMPOOL_REISSUED_TX = 'Z';
+static const char BLOCK_RECORD_UNDO = 'W';
+static const char FLUSH_MARKER = 'F';
+static const char ASSETS_V2_START = 'S';
+static const char ASSETS_V2_BEST = 's';
 
 static size_t MAX_DATABASE_RESULTS = 50000;
 
@@ -68,6 +72,22 @@ bool CAssetsDB::EraseAssetData(const std::string& assetName)
     return Erase(std::make_pair(ASSET_FLAG, assetName));
 }
 
+bool CAssetsDB::MineableAssetNames(std::vector<std::string>& vNames)
+{
+    vNames.clear();
+    std::unique_ptr<CDBIterator> pcursor(NewIterator());
+    // A key has the length of the name before the name, so there is one range for each length
+    for (size_t nSize = 2; nSize <= MAX_ASSET_LENGTH; nSize++) {
+        std::pair<char, std::string> key;
+        for (pcursor->Seek(std::make_pair(ASSET_FLAG, "&" + std::string(nSize - 1, '\0'))); pcursor->Valid(); pcursor->Next()) {
+            if (!pcursor->GetKey(key) || key.first != ASSET_FLAG || key.second.size() != nSize || key.second[0] != '&')
+                break;
+            vNames.push_back(key.second);
+        }
+    }
+    return true;
+}
+
 bool CAssetsDB::EraseMyAssetData(const std::string& assetName)
 {
     return Erase(std::make_pair(MY_ASSET_FLAG, assetName));
@@ -96,6 +116,58 @@ bool CAssetsDB::ReadBlockUndoAssetData(const uint256 &blockhash, std::vector<std
 
     // If it doesn't exist, we just return true because we don't want to fail just because it didn't exist in the db
     return true;
+}
+
+bool CAssetsDB::WriteBlockRecordUndo(const uint256& blockhash, const std::vector<CAssetRecordUndo>& vUndo)
+{
+    return Write(std::make_pair(BLOCK_RECORD_UNDO, blockhash), vUndo);
+}
+
+bool CAssetsDB::ReadBlockRecordUndo(const uint256& blockhash, std::vector<CAssetRecordUndo>& vUndo)
+{
+    vUndo.clear();
+    const auto key = std::make_pair(BLOCK_RECORD_UNDO, blockhash);
+    return !Exists(key) || Read(key, vUndo);
+}
+
+bool CAssetsDB::WriteFlushMarker(const uint256& blockhash)
+{
+    return Write(FLUSH_MARKER, blockhash, true);
+}
+
+bool CAssetsDB::EraseFlushMarker()
+{
+    return Erase(FLUSH_MARKER, true);
+}
+
+bool CAssetsDB::WriteAssetsV2Start(const uint256& blockhash)
+{
+    return Write(ASSETS_V2_START, blockhash);
+}
+
+bool CAssetsDB::ReadAssetsV2Start(uint256& blockhash)
+{
+    return Read(ASSETS_V2_START, blockhash);
+}
+
+bool CAssetsDB::WriteAssetsV2Best(const uint256& blockhash)
+{
+    return Write(ASSETS_V2_BEST, blockhash);
+}
+
+bool CAssetsDB::ReadAssetsV2Best(uint256& blockhash)
+{
+    return Read(ASSETS_V2_BEST, blockhash);
+}
+
+bool CAssetsDB::ReadFlushMarker(uint256& blockhash)
+{
+    return Read(FLUSH_MARKER, blockhash);
+}
+
+bool CAssetsDB::HasFlushMarker()
+{
+    return Exists(FLUSH_MARKER);
 }
 
 bool CAssetsDB::WriteReissuedMempoolState()

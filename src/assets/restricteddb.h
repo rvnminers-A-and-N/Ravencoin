@@ -50,6 +50,11 @@ public:
     bool GetAddressRestrictions(std::string& address, std::vector<std::string>& restrictions);
     bool GetGlobalRestrictions(std::vector<std::string>& restrictions);
 
+    // Everything, as (asset name, address) and (asset name, verifier). For the state digest of the tests
+    void GetAllQualifierAddresses(std::vector<std::pair<std::string, std::string> >& entries);
+    void GetAllRestrictedAddresses(std::vector<std::pair<std::string, std::string> >& entries);
+    void GetAllVerifiers(std::vector<std::pair<std::string, std::string> >& entries);
+
     bool CheckForAddressRootQualifier(const std::string& address, const std::string& qualifier);
 
     bool Flush();
