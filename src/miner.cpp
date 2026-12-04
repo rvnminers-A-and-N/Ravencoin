@@ -5,6 +5,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "miner.h"
+#include "assets/mineable.h"
 
 #include "amount.h"
 #include "chain.h"
@@ -161,6 +162,19 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     // transaction (which in most cases can be a no-op).
     fIncludeWitness = IsWitnessEnabled(pindexPrev, chainparams.GetConsensus()) && fMineWitnessTx;
 
+    // Mineable assets (assets_v2): claim what can be claimed in this block, up to the per-block cap. Reserve
+    // their room in the block before selecting transactions.
+    std::vector<CTxOut> vMineableOutputs;
+    if (IsAssetsV2ActiveAfter(pindexPrev)) {
+        vMineableOutputs = MineableClaimOutputs(mineableRegistry, scriptPubKeyIn, nHeight);
+        // Also when this template's own coinbase claims nothing (getblocktemplate): the pool may claim
+        size_t nBytes;
+        unsigned int nSigOps;
+        MineableClaimReserve(mineableRegistry, nHeight, nBytes, nSigOps);
+        nBlockWeight += nBytes * WITNESS_SCALE_FACTOR;
+        nBlockSigOpsCost += nSigOps * WITNESS_SCALE_FACTOR;
+    }
+
     int nPackagesSelected = 0;
     int nDescendantsUpdated = 0;
     addPackageTxs(nPackagesSelected, nDescendantsUpdated);
@@ -178,6 +192,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     coinbaseTx.vout[0].scriptPubKey = scriptPubKeyIn;
     coinbaseTx.vout[0].nValue = nFees + GetBlockSubsidy(nHeight, chainparams.GetConsensus());
     coinbaseTx.vin[0].scriptSig = CScript() << nHeight << OP_0;
+    coinbaseTx.vout.insert(coinbaseTx.vout.end(), vMineableOutputs.begin(), vMineableOutputs.end());
     pblock->vtx[0] = MakeTransactionRef(std::move(coinbaseTx));
     pblocktemplate->vchCoinbaseCommitment = GenerateCoinbaseCommitment(*pblock, pindexPrev, chainparams.GetConsensus());
     pblocktemplate->vTxFees[0] = -nFees;

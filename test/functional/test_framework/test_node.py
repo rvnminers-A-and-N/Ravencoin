@@ -86,6 +86,10 @@ class TestNode:
             extra_args = self.extra_args
         if stderr is None:
             stderr = self.stderr
+        # A node that crashed leaves its cookie behind, and the next one may answer before it has written its own
+        cookie = os.path.join(self.datadir, "regtest", ".cookie")
+        if os.path.isfile(cookie):
+            os.remove(cookie)
         self.process = subprocess.Popen(self.args + extra_args, stderr=stderr)
         self.running = True
         AuthServiceProxy.running = True

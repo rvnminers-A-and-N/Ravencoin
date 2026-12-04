@@ -479,6 +479,25 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
             "             }\n"
             "         }\n"
             "           or\n"
+            "         {                                 (object) A json object describing an update (assets_v2; burns 100, 1 or 0.1 RVN)\n"
+            "           \"update\":\n"
+            "             {\n"
+            "               \"asset_name\":\"asset-name\", (string, required) root, sub, unique or restricted asset\n"
+            "               \"operation\":\"text\",       (string, required) reissue, metadata or remint\n"
+            "               \"asset_quantity\":n,          (number, optional, default=0) units to issue or to mint again\n"
+            "               \"units\":[0-8],              (number, optional) default is unchanged\n"
+            "               \"reissuable\":[0-1],          (number, optional) default is unchanged\n"
+            "               \"ipfs_hash\":\"hash\",        (string, optional) new metadata\n"
+            "               \"permanent_ipfs_hash\":\"hash\", (string, optional) can be set once\n"
+            "               \"verifier_string\":\"text\",  (string, optional) restricted assets, operation reissue\n"
+            "               \"options\":{},               (object, optional) metadata_mutable, remintable (default: unchanged)\n"
+            "               \"owner_change_address\"       (string, optional) the address where the owner token will be sent to. \n"
+            "                                                If not given, it will be sent to the output address\n"
+            "             }\n"
+            "         }\n"
+            "           or\n"
+            "           (issue, issue_unique and issue_restricted also take \"options\" (version, metadata_mutable, remintable) and\n"
+            "           \"permanent_ipfs_hash\", issue_unique \"permanent_ipfs_hashes\", see help issue; assets_v2)\n"
             "         {                                 (object) A json object describing how restricted asset to issue\n"
             "           \"issue_restricted\":\n"
             "             {\n"
@@ -703,6 +722,7 @@ static void AddOutputs(CMutableTransaction& rawTx, const UniValue& sendTo, std::
 
                     // Create a new asset
                     CNewAsset asset(asset_name.get_str(), nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), DecodeAssetData(ipfs_hash.get_str()));
+                    ApplyRawIssueOptions(asset, find_value(assetData, "options"), find_value(assetData, "permanent_ipfs_hash"), ipfs_hash);
 
                     // Verify that data
                     std::string strError = "";
@@ -779,6 +799,12 @@ static void AddOutputs(CMutableTransaction& rawTx, const UniValue& sendTo, std::
                                               UNIQUE_ASSET_AMOUNT, UNIQUE_ASSET_UNITS, UNIQUE_ASSETS_REISSUABLE,
                                               1, DecodeAssetData(ipfs_hashes[i].get_str()));
                         }
+                        const UniValue& permanent_hashes = find_value(assetData, "permanent_ipfs_hashes");
+                        if (!permanent_hashes.isNull() && (!permanent_hashes.isArray() || permanent_hashes.size() != asset_tags.size()))
+                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, permanent_ipfs_hashes needs one entry per tag (\"\" for none)");
+                        ApplyRawIssueOptions(asset, find_value(assetData, "options"),
+                                             permanent_hashes.isNull() ? NullUniValue : permanent_hashes[i],
+                                             ipfs_hashes.isNull() ? NullUniValue : ipfs_hashes[i]);
 
                         // Verify that data
                         std::string strError = "";
@@ -881,6 +907,12 @@ static void AddOutputs(CMutableTransaction& rawTx, const UniValue& sendTo, std::
                     // Create the CTxOut for the reissue asset
                     CTxOut out2(0, scriptReissueAsset);
                     rawTx.vout.push_back(out2);
+
+                } else if (assetKey_ == "update") {
+                    if (asset_[0].type() != UniValue::VOBJ)
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameter, the format must follow { \"update\": {\"key\": value}, ...}"));
+                    for (const CTxOut& out : RawAssetUpdateOutputs(asset_[0].get_obj(), EncodeDestination(destination)))
+                        rawTx.vout.push_back(out);
 
                 } else if (assetKey_ == "transfer") {
                     if (asset_[0].type() != UniValue::VOBJ)
@@ -1040,6 +1072,7 @@ static void AddOutputs(CMutableTransaction& rawTx, const UniValue& sendTo, std::
 
                     // Create a new asset
                     CNewAsset asset(strAssetName, nAmount, units.get_int(), reissuable.get_int(), has_ipfs.get_int(), DecodeAssetData(ipfs_hash.get_str()));
+                    ApplyRawIssueOptions(asset, find_value(assetData, "options"), find_value(assetData, "permanent_ipfs_hash"), ipfs_hash);
 
                     // Verify the new asset data
                     if (!ContextualCheckNewAsset(currentActiveAssetCache, asset, strError)) {
@@ -1346,7 +1379,7 @@ static void AddOutputs(CMutableTransaction& rawTx, const UniValue& sendTo, std::
                     // tagging
                     for (int i = 0; i < (int)addresses.size(); i++) {
                         CTxDestination tag_dest = DecodeDestination(addresses[i].get_str());
-                        CScript tag_string_script = GetScriptForNullAssetDataDestination(tag_dest, AreAssetAuthDeployed());
+                        CScript tag_string_script = GetScriptForNullAssetDataDestination(tag_dest, AreAssetsV2Deployed());
                         if (tag_string_script.empty())
                             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid address, or a P2AH address before activation: ") + addresses[i].get_str());
                         CNullAssetTxData tagString(strQualifier, tag_op);
@@ -1386,7 +1419,7 @@ static void AddOutputs(CMutableTransaction& rawTx, const UniValue& sendTo, std::
                     // freezing
                     for (int i = 0; i < (int)addresses.size(); i++) {
                         CTxDestination freeze_dest = DecodeDestination(addresses[i].get_str());
-                        CScript freeze_string_script = GetScriptForNullAssetDataDestination(freeze_dest, AreAssetAuthDeployed());
+                        CScript freeze_string_script = GetScriptForNullAssetDataDestination(freeze_dest, AreAssetsV2Deployed());
                         if (freeze_string_script.empty())
                             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid address, or a P2AH address before activation: ") + addresses[i].get_str());
                         CNullAssetTxData freezeString(strAssetName, freeze_op);
@@ -1647,7 +1680,7 @@ UniValue decodescript(const JSONRPCRequest& request)
         CAssetTransfer transfer;
         std::string address;
 
-        if (!TransferAssetFromScript(script, transfer, address))
+        if (!TransferAssetFromScript(script, transfer, address, true))
             throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Failed to deserialize the transfer asset script");
 
         r.push_back(Pair("asset_name", transfer.strName));
@@ -1664,8 +1697,11 @@ UniValue decodescript(const JSONRPCRequest& request)
         CReissueAsset reissue;
         std::string address;
 
-        if (!ReissueAssetFromScript(script, reissue, address))
+        if (!ReissueAssetFromScript(script, reissue, address, true))
             throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Failed to deserialize the reissue asset script");
+
+        if (reissue.nVersion == 2) // every field is in "asset"
+            return r;
 
         r.push_back(Pair("asset_name", reissue.strName));
         r.push_back(Pair("amount", ValueFromAmount(reissue.nAmount)));
@@ -1684,7 +1720,9 @@ UniValue decodescript(const JSONRPCRequest& request)
         std::string ownerAsset;
         std::string address;
 
-        if(AssetFromScript(script, asset, address)) {
+        if (AssetFromScript(script, asset, address, true) && asset.nIssueVersion == 2) {
+            // every field is in "asset"
+        } else if (AssetFromScript(script, asset, address, true)) {
             r.push_back(Pair("asset_name", asset.strName));
             r.push_back(Pair("amount", ValueFromAmount(asset.nAmount)));
             r.push_back(Pair("units", asset.units));
@@ -1698,7 +1736,7 @@ UniValue decodescript(const JSONRPCRequest& request)
             if (hasIPFS)
                 r.push_back(Pair("ipfs_hash", EncodeAssetData(asset.strIPFSHash)));
         }
-        else if (OwnerAssetFromScript(script, ownerAsset, address))
+        else if (OwnerAssetFromScript(script, ownerAsset, address, true))
         {
             r.push_back(Pair("asset_name", ownerAsset));
             r.push_back(Pair("amount", ValueFromAmount(OWNER_ASSET_AMOUNT)));
@@ -2066,7 +2104,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
      *  boundary and during the completion verification instead of returning a
      *  "complete" transaction that consensus will reject. */
     bool fHasP2AHPrevout = false;
-    for (unsigned int i = 0; i < mtx.vin.size() && AreAssetAuthDeployed(); i++) {
+    for (unsigned int i = 0; i < mtx.vin.size() && AreAssetsV2Deployed(); i++) {
         if (view.AccessCoin(mtx.vin[i].prevout).out.scriptPubKey.IsAssetAuthScript()) {
             fHasP2AHPrevout = true;
             break;
@@ -2122,7 +2160,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
     }
     /** RVN START - P2AH: signing for a token that a spent token-controlled address names is the authority to spend that token-controlled address, so it
      *  needs the caller's consent. Compared after signing, so every way of signing is covered. */
-    if (AreAssetAuthDeployed() && !fAllowAssetAuth) {
+    if (AreAssetsV2Deployed() && !fAllowAssetAuth) {
         std::set<std::string> setNamed; // tokens that the spent token-controlled addresses name
         bool fUnknown = false;          // a token-controlled address whose preimage isn't known here, or an input this node doesn't know
         std::string strVaults;
@@ -2141,7 +2179,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             CAmount nAmount = 0;
             CTxDestination dest;
             ExtractDestination(coin.out.scriptPubKey, dest);
-            const bool fAsset = coin.out.scriptPubKey.IsAssetScript() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount);
+            const bool fAsset = coin.out.scriptPubKey.IsAnyAssetScript() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount);
             strVaults += strprintf("%s%s %s from %s", strVaults.empty() ? "" : ", ", FormatMoney(fAsset ? nAmount : coin.out.nValue),
                                    fAsset ? strName : "RVN", EncodeDestination(dest));
         }
@@ -2149,7 +2187,7 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             const Coin& coin = view.AccessCoin(mtx.vin[i].prevout);
             std::string strName;
             CAmount nAmount = 0;
-            if (coin.IsSpent() || coin.out.scriptPubKey.IsAssetAuthScript() || !coin.out.scriptPubKey.IsAssetScript() ||
+            if (coin.IsSpent() || coin.out.scriptPubKey.IsAssetAuthScript() || !coin.out.scriptPubKey.IsAnyAssetScript() ||
                 !GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
                 continue;
             if (mtx.vin[i].scriptSig == mtxUnsigned.vin[i].scriptSig &&

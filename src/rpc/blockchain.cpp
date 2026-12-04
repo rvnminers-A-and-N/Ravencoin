@@ -191,7 +191,7 @@ UniValue blockToDeltasJSON(const CBlock& block, const CBlockIndex* blockindex)
                 std::vector<unsigned char> hashBytes(out.scriptPubKey.begin()+3, out.scriptPubKey.begin()+23);
                 delta.push_back(Pair("address", CRavenAddress(CKeyID(uint160(hashBytes))).ToString()));
             } else if (out.scriptPubKey.IsAssetAuthScript() &&
-                       IsAssetAuthCoin(blockindex->nHeight, GetAssetAuthHeight(blockindex->pprev))) {
+                       IsAssetsV2Coin(blockindex->nHeight, GetAssetsV2Height(blockindex->pprev))) {
                 /** RVN START - decided by this block, not by the current tip */
                 std::vector<unsigned char> hashBytes(out.scriptPubKey.begin()+3, out.scriptPubKey.begin()+23);
                 delta.push_back(Pair("address", CRavenAddress(CAssetAuthID(uint160(hashBytes))).ToString()));
@@ -1515,7 +1515,6 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
     BIP9SoftForkDescPushBack(bip9_softforks, "enforce", consensusParams, Consensus::DEPLOYMENT_ENFORCE_VALUE);
     BIP9SoftForkDescPushBack(bip9_softforks, "coinbase", consensusParams, Consensus::DEPLOYMENT_COINBASE_ASSETS);
     BIP9SoftForkDescPushBack(bip9_softforks, "transfer_overflow", consensusParams, Consensus::DEPLOYMENT_TRANSFER_OVERFLOW);
-    BIP9SoftForkDescPushBack(bip9_softforks, "p2sh_assets", consensusParams, Consensus::DEPLOYMENT_P2SH_ASSETS);
     BIP9SoftForkDescPushBack(bip9_softforks, "assets_v2", consensusParams, Consensus::DEPLOYMENT_ASSETS_V2);
     obj.push_back(Pair("softforks",             softforks));
     obj.push_back(Pair("bip9_softforks", bip9_softforks));

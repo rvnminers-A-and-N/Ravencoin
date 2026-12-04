@@ -88,7 +88,7 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, txnouttype& script
     int nType = 0;
     int nScriptType = 0;
     bool fIsOwner = false;
-    if (scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner)) {
+    if (scriptPubKey.IsAnyAssetScript(nType, nScriptType, fIsOwner)) { // for wallet and policy; validation decides by height what it is
         typeRet = (txnouttype)nType;
         scriptTypeRet = (txnouttype)nScriptType;
 
@@ -239,7 +239,7 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
     return ExtractDestination(scriptPubKey, addressRet, true);
 }
 
-bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet, bool fAssetAuth)
+bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet, bool fAssetsV2)
 {
     std::vector<valtype> vSolutions;
     txnouttype whichType;
@@ -268,14 +268,16 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet,
         return true;
     /** RVN START */
     } else if (whichType == TX_ASSET_AUTH) {
-        if (!fAssetAuth)
+        if (!fAssetsV2)
             return false;
         addressRet = CAssetAuthID(uint160(vSolutions[0]));
         return true;
     } else if (whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET || whichType == TX_TRANSFER_ASSET) {
+        if (!fAssetsV2 && scriptPubKey.IsAssetV2Script())
+            return false; // no asset then, and no script with an address
         if (scriptType == TX_SCRIPTHASH) {
             addressRet = CScriptID(uint160(vSolutions[0]));
-        } else if (scriptType == TX_ASSET_AUTH && fAssetAuth) {
+        } else if (scriptType == TX_ASSET_AUTH && fAssetsV2) {
             // Asset data appended to a P2AH base script: asset balances at P2AH addresses
             // are tracked under the P2AH address
             addressRet = CAssetAuthID(uint160(vSolutions[0]));
@@ -284,7 +286,7 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet,
         }
         return true;
     } else if (whichType == TX_RESTRICTED_ASSET_DATA) {
-        if (fAssetAuth && TypedNullAssetDataDestination(scriptPubKey, addressRet))
+        if (fAssetsV2 && TypedNullAssetDataDestination(scriptPubKey, addressRet))
             return true;
         if (vSolutions.size()) {
             addressRet = CKeyID(uint160(vSolutions[0]));

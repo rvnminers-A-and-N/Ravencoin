@@ -15,7 +15,7 @@ Allow asset outputs (transfer, issue, ownership and reissue scripts) to
 be locked by a pay-to-script-hash script. The asset data follows the
 23-byte P2SH script directly, as it does on Evrmore. Spending such an
 output runs the redeem script, as for any P2SH output. The change is
-activated with a BIP9 versionbits deployment, `p2sh_assets`, the same
+activated with the shared BIP9 versionbits deployment `assets_v2`, the same
 way earlier asset rules were activated.
 
 ## Motivation
@@ -100,15 +100,16 @@ mines but can never be spent.
 
 | | |
 |---|---|
-| Name | `p2sh_assets` |
-| Enum | `Consensus::DEPLOYMENT_P2SH_ASSETS` |
-| Bit | 13 |
-| Main net | start and timeout to be set (placeholders 2100-01-01 / 2101-01-01 in the branch); threshold 1714 of 2016 (85%) |
-| Testnet | to be set; threshold 1310 of 2016 |
+| Name | `assets_v2` (shared with mineable assets) |
+| Enum | `Consensus::DEPLOYMENT_ASSETS_V2` |
+| Bit | 14 |
+| Main net | start and timeout to be set (placeholders 2100-01-01 / 2101-01-01 in the branch); threshold 1815 of 2016 (90%) |
+| Testnet | to be set; threshold 1815 of 2016 |
 | Regtest | start 0, no timeout, 108 of 144 |
 
-Bit 11 was used by PR #873 but is now `transfer_overflow`. Bit 12 is
-used by the P2AH proposal (PR #1283), so this deployment takes 13.
+Bit 11 was used by PR #873 but is now `transfer_overflow`; bits 12 and 13
+are claimed by open proposals. This text first used bit 13 of its own; it
+now shares `assets_v2`, bit 14, with mineable assets.
 
 All rules below apply when the deployment is `ACTIVE` for the block being
 validated (for the mempool: for the next block).
@@ -122,6 +123,10 @@ An output script is an asset script in one of two forms:
   usual push of `rvn` + type + data, with `rvn` at byte 25 or 26.
 - **Legacy form (unchanged):** `OP_RVN_ASSET` at byte 25 and `rvn` at
   byte 27 or 28, after any 25 bytes.
+
+The P2SH form exists only in blocks with `assets_v2`, and only in the one
+encoding ([assets-v2.md](assets-v2.md)); an output of that shape in an
+earlier block is a coin without meaning, as for v4.8.0.
 
 The P2SH form is tried first. If it does not parse, the legacy form is
 tried. The two cannot both parse for the same script (the `rvn` marker
@@ -137,19 +142,15 @@ meaning.
 ### Consensus rules
 
 1. **Validity.** An output in the P2SH form is valid only when the
-   deployment is active (`bad-txns-p2sh-assets-not-active` otherwise).
+   deployment is active (`assets-v2-not-active` otherwise).
    The `CheckTransaction` and `CheckTxAssets` location checks accept it
    because `IsAssetScript` recognises it; the activation check is in
    `CheckTxAssets`, which runs in `ConnectBlock`.
 2. **All asset operations.** Transfer, new asset, ownership token and
    reissue scripts may use the P2SH form, as on Evrmore.
-3. **No restricted assets on P2SH.** An output in the P2SH form that
-   carries a restricted asset (`$NAME`) is invalid
-   (`bad-txns-p2sh-restricted-asset`). Qualifier tags and freezes are
-   written against a 20-byte key hash (null asset data `OP_RVN_ASSET
-   <20 bytes> ...`, src/script/script.cpp line 331), so a P2SH holder
-   could be neither tagged nor frozen. Qualifier assets (`#TAG`) are
-   allowed.
+3. **Restricted assets may be on P2SH.** Script hash holders have a tag and
+   freeze form of their own (typed null asset data, [p2ah.md](p2ah.md)), and
+   verifiers see them by their own address.
 4. **Script evaluation.** For a P2SH-form output, `VerifyScript` performs
    the BIP16 step exactly as for a plain P2SH output: the scriptSig must
    be push-only, the output script (evaluated up to `OP_RVN_ASSET`, i.e.
@@ -243,17 +244,17 @@ the choice is open.
 | Point | Evrmore | This proposal | Why |
 |---|---|---|---|
 | Script form | `OP_HASH160 <20> OP_EQUAL OP_EVR_ASSET ...` | same with `OP_RVN_ASSET` | compatibility |
-| Activation | always on (`AreP2SHAssetsAllowed()` returns true) | BIP9 `p2sh_assets` | Ravencoin has existing chain and nodes |
+| Activation | always on (`AreP2SHAssetsAllowed()` returns true) | BIP9 `assets_v2` | Ravencoin has existing chain and nodes |
 | Prefix `OP_HASH160 <20> OP_EQUAL` + 2 bytes + asset at byte 25 | treated as P2SH (redeem script runs) | legacy form, unchanged | must not change the meaning of scripts valid under v4.8.0 |
 | P2SH form whose `rvn` marker does not parse at byte 25/26 | not an asset (the byte-25 form is not tried) | byte-25 form is tried | same reason |
 | Redeem-script sigops | not counted for P2SH asset inputs | counted | block sigop limit should cover them |
-| Restricted assets on P2SH | allowed | refused | no way to tag or freeze a P2SH holder |
-| Nonstandard 25-byte prefixes | standard, credited to bytes 3-22 | valid, non-standard, not indexed, reported with no address | misattribution |
+| Restricted assets on P2SH | allowed | allowed, with typed tags | |
+| Nonstandard 25-byte prefixes | standard, credited to bytes 3-22 | refused in new outputs (S-5); older ones valid, not indexed, reported with no address | misattribution |
 | Mempool address-index delta for P2SH asset outputs | n/a | positive (PR #873 had the sign inverted) | bug fix |
 
 Swap and wallet software that builds P2SH asset outputs for Evrmore
 produces outputs that are valid on Ravencoin under this proposal, and
-the other way round, except for restricted assets.
+the other way round.
 
 ## Test plan
 
@@ -264,7 +265,7 @@ On the implementation branch:
   prefixes; `Solver`, `IsStandard`, `ExtractDestination`,
   `ParseAssetScript`; `VerifyScript` running the redeem script (right
   secret, wrong secret, wrong redeem script, non-push scriptSig); sigop
-  counting; the activation gate and the restricted-asset refusal in
+  counting; the activation gate in
   `CheckTxAssets`; the location rule still refusing other forms.
 - Functional test test/functional/feature_assets_p2sh.py, three nodes
   (one with main-net relay policy and the address index, one with
@@ -275,19 +276,17 @@ On the implementation branch:
   non-final, refund after the locktime); a 2-of-3 multisig holding an
   asset, signed by two wallets; attribution in `decoderawtransaction`,
   `listassetbalancesbyaddress`, `getaddressbalance` and
-  `getaddressutxos`; restricted assets refused; nonstandard prefix
-  refused by policy, accepted by consensus, not credited by the address
-  index.
+  `getaddressutxos`; restricted assets; nonstandard prefix refused by
+  policy, accepted before activation, refused after it.
 - test/functional/feature_assets_p2sh_wallet.py: the PR #873 functional
   test (wallet issue to P2SH, 1-of-2 and 2-of-3 transfers, RPC console
   path, mutated signature).
 - `make check` and the existing asset functional tests.
 
-Not done yet: a reorg back across the activation height in a functional
-test, a sync test against a v4.8.0 binary (the functional test uses a
-node whose deployment never starts as a stand-in), a P2SH-P2WSH asset
-spend, and a main net scan for existing legacy-form outputs whose prefix
-is not P2PKH.
+The reorg back across the activation, the real v4.8.0 node and the wrapped
+witness spends are in the combined tests ([assets-v2.md](assets-v2.md)). Open:
+a main net scan for existing legacy-form outputs whose prefix is not
+P2PKH.
 
 ## Reference implementation
 

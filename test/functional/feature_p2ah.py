@@ -71,8 +71,19 @@ class P2AHTest(RavenTestFramework):
 
     def mine(self, n=1, nodes=None):
         hashes = self.nodes[0].generate(n)
-        sync_blocks(nodes or self.live)
+        self.sync_blocks(nodes or self.live)
         return hashes
+
+    def sync_blocks(self, nodes):
+        """A real old node isn't a peer any more after activation: hand it the blocks"""
+        n0, n2 = self.nodes[0], self.nodes[2]
+        if self.old_binary and n2 in nodes:
+            height = n2.getblockcount()
+            while n2.getblockhash(height) != n0.getblockhash(height):
+                height -= 1
+            for h in range(height + 1, n0.getblockcount() + 1):
+                n2.submitblock(n0.getblock(n0.getblockhash(h), False))
+        sync_blocks(nodes)
 
     def status(self, node):
         return node.getblockchaininfo()["bip9_softforks"]["assets_v2"]["status"]
@@ -187,7 +198,7 @@ class P2AHTest(RavenTestFramework):
     def coinbase_to(self, address):
         n0 = self.nodes[0]
         block = n0.generatetoaddress(1, address)[0]
-        sync_blocks(self.live)
+        self.sync_blocks(self.live)
         txid = n0.getblock(block)["tx"][0]
         return {"txid": txid, "vout": 0, "amount": n0.gettxout(txid, 0)["value"]}
 
@@ -309,7 +320,7 @@ class P2AHTest(RavenTestFramework):
 
     def refuse_block(self, hextx):
         n0, n1, n2 = self.nodes
-        sync_blocks(self.nodes)
+        self.sync_blocks(self.nodes)
         disconnect_nodes(n1, 2)
         tip = n0.getbestblockhash()
         n2.sendrawtransaction(hextx, True)
@@ -322,7 +333,7 @@ class P2AHTest(RavenTestFramework):
         # the same height again without it
         self.mine(2, self.nodes[0:2])
         connect_nodes_bi(self.nodes, 1, 2)
-        sync_blocks(self.nodes)
+        self.sync_blocks(self.nodes)
 
     def test_thresholds(self):
         n0, n1, n2 = self.nodes
@@ -609,7 +620,7 @@ class P2AHTest(RavenTestFramework):
         assert_equal(n0.checkaddresstag(twin, "#KYC"), False)
         assert_equal(n1.checkaddresstag(vault, "#KYC"), True)
         # the node without the deployment read the same blocks and recorded nothing
-        sync_blocks(self.nodes)
+        self.sync_blocks(self.nodes)
         assert_equal(n2.checkaddresstag(twin, "#KYC"), False)
 
         self.log.info("A block with a restricted asset on a tagged vault stops the old node")
@@ -811,7 +822,7 @@ class P2AHTest(RavenTestFramework):
         for node in (n0, n1):
             node.reconsiderblock(fork)
         connect_nodes_bi(self.nodes, 0, 1)
-        sync_blocks(self.live)
+        self.sync_blocks(self.live)
         assert_equal(self.snapshot(n0, addresses, ["#KYC"]), before)
 
         # (level 4 over a block with a tag of any kind stops v4.8.0 too, so only the last blocks)
@@ -879,7 +890,7 @@ class P2AHTest(RavenTestFramework):
         n0.reconsiderblock(bad)
         assert_equal(n0.getblockcount(), height)
         connect_nodes_bi(self.nodes, 0, 1)
-        sync_blocks(self.live)
+        self.sync_blocks(self.live)
 
     def run_test(self):
         self.live = self.nodes

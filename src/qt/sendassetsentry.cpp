@@ -435,7 +435,7 @@ void SendAssetsEntry::onAssetSelected(int index)
     // Go through all of the mapAssets to get the total count of assets
     for (auto txout : vec) {
         CAssetOutputEntry data;
-        if (GetAssetData(txout.tx->tx->vout[txout.i].scriptPubKey, data))
+        if (GetAssetData(txout.tx->tx->vout[txout.i].scriptPubKey, data, true))
             amount += data.nAmount;
     }
 

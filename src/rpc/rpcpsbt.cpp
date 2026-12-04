@@ -185,7 +185,7 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
     }
     UniValue vaults(UniValue::VARR);
     const CTransaction tx(mtx);
-    const int nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
+    const int nAssetAuthHeight = GetAssetsV2Height(chainActive.Tip());
     std::vector<CAssetAuthInputInfo> info;
     std::string strError;
     const bool fAuthorised = CheckTxAssetAuthInputs(tx, view, nAssetAuthHeight, strError, &info);
@@ -333,7 +333,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
         }
         return op;
     }
-    if (script.IsNullAsset() || (AreAssetAuthDeployed() && script.IsTypedNullAssetForm())) {
+    if (script.IsNullAsset() || (AreAssetsV2Deployed() && script.IsTypedNullAssetForm())) {
         op.type = "unreadable asset data";
         CNullAssetTxData data;
         CNullAssetTxVerifierString verifier;
@@ -1182,7 +1182,7 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
         const CTransaction tx(mtxRules);
         CValidationState state;
         std::vector<std::pair<std::string, uint256>> vReissue;
-        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetAuthHeight(chainActive.Tip()));
+        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetsV2Height(chainActive.Tip()));
         std::string reason = state.GetRejectReason();
         if (fValid && nFee < 0) {
             fValid = false;

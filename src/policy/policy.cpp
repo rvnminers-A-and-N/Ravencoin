@@ -9,6 +9,7 @@
 #include "policy/policy.h"
 
 #include "consensus/validation.h"
+#include "assets/mineable.h"
 #include "validation.h"
 #include "coins.h"
 #include "tinyformat.h"
@@ -53,7 +54,7 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
 bool IsDust(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
 {
 
-    if (txout.scriptPubKey.IsAssetScript())
+    if (txout.scriptPubKey.IsAnyAssetScript())
         return false;
     else
         return (txout.nValue < GetDustThreshold(txout, dustRelayFeeIn));
@@ -74,15 +75,21 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, txnouttype& 
         if (m < 1 || m > n)
             return false;
     } else if (whichType == TX_NULL_DATA &&
-               (!fAcceptDatacarrier || scriptPubKey.size() > nMaxDatacarrierBytes))
-        return false;
-    else if (whichType == TX_RESTRICTED_ASSET_DATA && scriptPubKey.size() > MAX_OP_RETURN_RELAY)
+               (!fAcceptDatacarrier || scriptPubKey.size() > nMaxDatacarrierBytes)) {
+        // A well-formed mineable asset registration (assets_v2, at most 102 bytes) is a protocol message, not
+        // free-form data. Before activation the mempool refuses it (assets-v2-not-active).
+        CMineableAsset asset;
+        if (!MineableRegistrationFromScript(scriptPubKey, asset))
+            return false;
+    }
+    else if (whichType == TX_RESTRICTED_ASSET_DATA &&
+             scriptPubKey.size() > (scriptPubKey.IsNullAssetVerifierTxDataScript() && AreAssetsV2Deployed() ? MAX_VERIFIER_RELAY : MAX_OP_RETURN_RELAY))
         return false;
     else if (!witnessEnabled && (whichType == TX_WITNESS_V0_KEYHASH || whichType == TX_WITNESS_V0_SCRIPTHASH))
         return false;
     // Pay-to-asset-hash (P2AH) outputs, with or without asset data, are only standard once active
     else if (whichType == TX_ASSET_AUTH || scriptType == TX_ASSET_AUTH)
-        return AreAssetAuthDeployed();
+        return AreAssetsV2Deployed();
     else if ((whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET || whichType == TX_TRANSFER_ASSET) &&
              scriptType != TX_PUBKEYHASH && scriptType != TX_SCRIPTHASH)
         // Asset data after 25 bytes that are not a P2PKH script: consensus-valid, but the script that
@@ -215,7 +222,7 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
         else if (whichType == TX_ASSET_AUTH || scriptType == TX_ASSET_AUTH)
         {
             // Before activation: as before P2AH (the bare base was nonstandard, asset data after it was not)
-            if (!AreAssetAuthDeployed()) {
+            if (!AreAssetsV2Deployed()) {
                 if (whichType == TX_ASSET_AUTH)
                     return false;
                 continue;

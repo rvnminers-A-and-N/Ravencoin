@@ -59,8 +59,9 @@ static CBlock CreateGenesisBlock(uint32_t nTime, uint32_t nNonce, uint32_t nBits
     return CreateGenesisBlock(pszTimestamp, genesisOutputScript, nTime, nNonce, nBits, nVersion, genesisReward);
 }
 
-void CChainParams::UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)
+void CChainParams::UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods)
 {
+    consensus.vDeployments[d].nLockedInPeriods = nLockedInPeriods;
     consensus.vDeployments[d].nStartTime = nStartTime;
     consensus.vDeployments[d].nTimeout = nTimeout;
 }
@@ -132,6 +133,8 @@ public:
         consensus.fPowNoRetargeting = false;
         consensus.nRuleChangeActivationThreshold = 1613; // Approx 80% of 2016
         consensus.nMinerConfirmationWindow = 2016; // nPowTargetTimespan / nPowTargetSpacing
+        // P-8: no output of the P2AH form in 4,653,023 blocks (scan of 2026-12-03), so the P2AH rule covers every coin
+        consensus.fAssetAuthEarlyCoins = true;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = 1199145601; // January 1, 2008
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = 1230767999; // December 31, 2008
@@ -167,21 +170,14 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 1812844799; // UTC: Sat June 12 2027 23:59:59
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 1411; // Approx 70% of 2016
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 2016;
-        // Assets on P2SH outputs (docs/proposals/assets-on-p2sh.md). Bit 12 is left free for the
-        // P2AH proposal (RavenProject/Ravencoin PR #1283); bit 11 was used by upstream PR #873 and is
-        // now taken by transfer_overflow.
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].bit = 13;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nStartTime = 4102444800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideRuleChangeActivationThreshold = 1714;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideMinerConfirmationWindow = 2016;
-        // Not scheduled on mainnet: start and timeout are placeholders (Jan 1 2100 / Jan 1 2101) until a date is agreed.
-        // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2). Bit 14 on both Ravencoin
-        // and Evrmore. Not scheduled: the start time is set at release. Threshold 1815 of 2016 (90%).
+        // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2): assets on P2SH, P2AH, mineable assets, version 2 records. Bit 14 on
+        // both Ravencoin and Evrmore. Not scheduled: the start time is set at release (release + 8 weeks,
+        // timeout start + 12 months). Threshold 1815 of 2016 (90%).
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
 
 
@@ -277,9 +273,16 @@ public:
         strIssueSubQualifierAssetBurnAddress = "RXissueSubQuaLifierXXXXXXXXXVTzvv5";
         strIssueRestrictedAssetBurnAddress = "RXissueRestrictedXXXXXXXXXXXXzJZ1q";
         strAddNullQualifierTagBurnAddress = "RXaddTagBurnXXXXXXXXXXXXXXXXZQm5ya";
+        // Mineable asset registrations (assets_v2). Derived like the others: the text padded with X to 34
+        // characters, its first 21 bytes kept, the checksum recomputed (docs/proposals/mineable-assets.md).
+        strIssueMineableAssetBurnAddress = "RXissueMineabLeAssetXXXXXXXXaxx3ut";
 
             //Global Burn Address
         strGlobalBurnAddress = "RXBurnXXXXXXXXXXXXXXXXXXXXXXWUo9FV";
+
+        // Burn-mint address (assets_v2), derived like the others: the text padded with X to 34 characters, its
+        // first 21 bytes kept, the checksum recomputed
+        strBurnMintAddress = "RXBurnMintXXXXXXXXXXXXXXXXXXYqLr8T";
 
         // DGW Activation
         nDGWActivationBlock = 338778;
@@ -356,21 +359,14 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 1812844799; // UTC: Sat June 12 2027 23:59:59
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 1411; // Approx 70% of 2016
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 2016;
-        // Assets on P2SH outputs (docs/proposals/assets-on-p2sh.md). Bit 12 is left free for the
-        // P2AH proposal (RavenProject/Ravencoin PR #1283); bit 11 was used by upstream PR #873 and is
-        // now taken by transfer_overflow.
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].bit = 13;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nStartTime = 4102444800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideRuleChangeActivationThreshold = 1310;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideMinerConfirmationWindow = 2016;
-        // Not scheduled on testnet yet: placeholder dates as on mainnet.
-        // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2). Bit 14 on both Ravencoin
-        // and Evrmore. Not scheduled: the start time is set at release. Threshold 1815 of 2016 (90%).
+        // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2): assets on P2SH, P2AH, mineable assets, version 2 records. Bit 14 on
+        // both Ravencoin and Evrmore. Not scheduled: the start time is set at release (release + 8 weeks,
+        // timeout start + 12 months). Threshold 1815 of 2016 (90%).
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
@@ -522,9 +518,16 @@ public:
         strIssueSubQualifierAssetBurnAddress = "n1issueSubQuaLifierXXXXXXXXXYffPLh";
         strIssueRestrictedAssetBurnAddress = "n1issueRestrictedXXXXXXXXXXXXZVT9V";
         strAddNullQualifierTagBurnAddress = "n1addTagBurnXXXXXXXXXXXXXXXXX5oLMH";
+        // Mineable asset registrations (assets_v2). Derived like the others: the text padded with X to 34
+        // characters, its first 21 bytes kept, the checksum recomputed (docs/proposals/mineable-assets.md).
+        strIssueMineableAssetBurnAddress = "n1issueMineabLeAssetXXXXXXXXYecPzM";
 
         // Global Burn Address
         strGlobalBurnAddress = "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP";
+
+        // Burn-mint address (assets_v2), derived like the others: the text padded with X to 34 characters, its
+        // first 21 bytes kept, the checksum recomputed
+        strBurnMintAddress = "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY";
 
         // DGW Activation
         nDGWActivationBlock = 1;
@@ -600,16 +603,7 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 400;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 500;
-        // Assets on P2SH outputs (docs/proposals/assets-on-p2sh.md). Bit 12 is left free for the
-        // P2AH proposal (RavenProject/Ravencoin PR #1283); bit 11 was used by upstream PR #873 and is
-        // now taken by transfer_overflow.
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].bit = 13;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nStartTime = 0;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nTimeout = 999999999999ULL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideRuleChangeActivationThreshold = 108;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideMinerConfirmationWindow = 144;
-        // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2). Bit 14 on both Ravencoin
-        // and Evrmore. Always started on regtest.
+        // assets_v2 (assets on P2SH, P2AH, mineable assets, version 2 records). Always started on regtest.
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 0;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 999999999999ULL;
@@ -746,9 +740,16 @@ public:
         strIssueSubQualifierAssetBurnAddress = "n1issueSubQuaLifierXXXXXXXXXYffPLh";
         strIssueRestrictedAssetBurnAddress = "n1issueRestrictedXXXXXXXXXXXXZVT9V";
         strAddNullQualifierTagBurnAddress = "n1addTagBurnXXXXXXXXXXXXXXXXX5oLMH";
+        // Mineable asset registrations (assets_v2). Derived like the others: the text padded with X to 34
+        // characters, its first 21 bytes kept, the checksum recomputed (docs/proposals/mineable-assets.md).
+        strIssueMineableAssetBurnAddress = "n1issueMineabLeAssetXXXXXXXXYecPzM";
 
         // Global Burn Address
         strGlobalBurnAddress = "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP";
+
+        // Burn-mint address (assets_v2), derived like the others: the text padded with X to 34 characters, its
+        // first 21 bytes kept, the checksum recomputed
+        strBurnMintAddress = "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY";
 
         // DGW Activation
         nDGWActivationBlock = 200;
@@ -802,9 +803,9 @@ void UpdateAssetAuthEarlyCoins(bool fEarlyCoins)
     globalChainParams->UpdateAssetAuthEarlyCoins(fEarlyCoins);
 }
 
-void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)
+void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods)
 {
-    globalChainParams->UpdateVersionBitsParameters(d, nStartTime, nTimeout);
+    globalChainParams->UpdateVersionBitsParameters(d, nStartTime, nTimeout, nLockedInPeriods);
 }
 
 void TurnOffSegwit(){

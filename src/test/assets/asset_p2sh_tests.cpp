@@ -2,11 +2,12 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-// Assets on P2SH outputs (DEPLOYMENT_P2SH_ASSETS, docs/proposals/assets-on-p2sh.md).
+// Assets on P2SH outputs (DEPLOYMENT_ASSETS_V2, docs/proposals/assets-on-p2sh.md).
 // The first two cases come from the upstream P2SH assets work (PR #873); the rest cover the
 // classification rules, the interpreter, sigop counting, policy and the activation gate.
 
 #include <assets/assets.h>
+#include <assets/assetsv2.h>
 
 #include <test/test_raven.h>
 
@@ -119,15 +120,17 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
 
         // P2SH form: "rvnt" starts at byte 25 (23 + OP_RVN_ASSET + push length), data at byte 29
         CScript p2sh = P2SHAssetScript(redeem, "P2SHTEST", 5 * COIN);
-        BOOST_CHECK(p2sh.IsAssetScript(nType, nScriptType, fOwner, nStart));
+        BOOST_CHECK(p2sh.IsAssetScript(nType, nScriptType, fOwner, nStart, true));
         BOOST_CHECK_EQUAL(nType, (int)TX_TRANSFER_ASSET);
         BOOST_CHECK_EQUAL(nScriptType, (int)TX_SCRIPTHASH);
         BOOST_CHECK_EQUAL(nStart, 29);
-        BOOST_CHECK(p2sh.IsTransferAsset());
+        // Before assets_v2 it is no asset
+        BOOST_CHECK(!p2sh.IsAssetScript());
+        BOOST_CHECK(!p2sh.IsAssetScript(nType, nScriptType, fOwner, nStart, false));
 
         // P2PKH form: unchanged, data at byte 31
         CScript p2pkh = P2PKHAssetScript(key.GetPubKey().GetID(), "P2SHTEST", 5 * COIN);
-        BOOST_CHECK(p2pkh.IsAssetScript(nType, nScriptType, fOwner, nStart));
+        BOOST_CHECK(p2pkh.IsAssetScript(nType, nScriptType, fOwner, nStart, true));
         BOOST_CHECK_EQUAL(nType, (int)TX_TRANSFER_ASSET);
         BOOST_CHECK_EQUAL(nScriptType, (int)TX_PUBKEYHASH);
         BOOST_CHECK_EQUAL(nStart, 31);
@@ -135,7 +138,7 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
 
         // Any other 25 bytes: still an asset for consensus, script type nonstandard
         CScript odd = OddPrefixAssetScript("P2SHTEST", 5 * COIN);
-        BOOST_CHECK(odd.IsAssetScript(nType, nScriptType, fOwner, nStart));
+        BOOST_CHECK(odd.IsAssetScript(nType, nScriptType, fOwner, nStart, true));
         BOOST_CHECK_EQUAL(nType, (int)TX_TRANSFER_ASSET);
         BOOST_CHECK_EQUAL(nScriptType, (int)TX_NONSTANDARD);
         BOOST_CHECK_EQUAL(nStart, 31);
@@ -148,21 +151,21 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         p2shThenLegacy << OP_NOP << OP_NOP;
         BOOST_CHECK_EQUAL(p2shThenLegacy.size(), 25U);
         CAssetTransfer("P2SHTEST", COIN).ConstructTransaction(p2shThenLegacy);
-        BOOST_CHECK(p2shThenLegacy.IsAssetScript(nType, nScriptType, fOwner, nStart));
+        BOOST_CHECK(p2shThenLegacy.IsAssetScript(nType, nScriptType, fOwner, nStart, true));
         BOOST_CHECK_EQUAL(nScriptType, (int)TX_NONSTANDARD);
         BOOST_CHECK(!p2shThenLegacy.IsP2SHAssetScript());
 
         // Ownership scripts are recognised on P2SH too
         CScript owner = GetScriptForDestination(CScriptID(redeem));
         CNewAsset("P2SHTEST", OWNER_ASSET_AMOUNT).ConstructOwnerTransaction(owner);
-        BOOST_CHECK(owner.IsAssetScript(nType, nScriptType, fOwner, nStart));
+        BOOST_CHECK(owner.IsAssetScript(nType, nScriptType, fOwner, nStart, true));
         BOOST_CHECK(fOwner);
         BOOST_CHECK_EQUAL(nScriptType, (int)TX_SCRIPTHASH);
 
         // Wrong marker: not an asset, which makes the output invalid (OP_RVN_ASSET in the wrong place)
         CScript broken = p2sh;
         broken[26] = 'x';
-        BOOST_CHECK(!broken.IsAssetScript());
+        BOOST_CHECK(!broken.IsAnyAssetScript());
         BOOST_CHECK(!broken.IsP2SHAssetScript());
     }
 
@@ -204,7 +207,7 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         int nScriptType = -1;
         std::string name;
         CAmount amount = 0;
-        BOOST_CHECK(ParseAssetScript(p2sh, hashBytes, nScriptType, name, amount, false));
+        BOOST_CHECK(ParseAssetScript(p2sh, hashBytes, nScriptType, name, amount, true));
         BOOST_CHECK_EQUAL(nScriptType, (int)TX_SCRIPTHASH);
         BOOST_CHECK(hashBytes == CScriptID(redeem));
         BOOST_CHECK_EQUAL(name, "P2SHTEST");
@@ -271,7 +274,10 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         CMutableTransaction mtx;
         mtx.vin.emplace_back(prevout, scriptSig);
         mtx.vout.emplace_back(0, CScript() << OP_1);
-        BOOST_CHECK_EQUAL(GetP2SHSigOpCount(CTransaction(mtx), coins), 3U);
+        BOOST_CHECK_EQUAL(GetP2SHSigOpCount(CTransaction(mtx), coins, 1), 3U);
+        // The coin is from before assets_v2: a hash lock, not P2SH
+        BOOST_CHECK_EQUAL(GetP2SHSigOpCount(CTransaction(mtx), coins, 2), 0U);
+        BOOST_CHECK_EQUAL(GetP2SHSigOpCount(CTransaction(mtx), coins, -1), 0U);
     }
 
     BOOST_AUTO_TEST_CASE(asset_p2sh_activation_gate_test)
@@ -294,41 +300,35 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         mutTx.vout.emplace_back(CTxOut(0, p2shOut));
         CTransaction tx(mutTx);
 
-        // Context-free checks accept the P2SH form (the location rule now knows it)
+        // Context-free checks leave it to those with the state of the block
         CValidationState stateCheck;
         BOOST_CHECK_MESSAGE(CheckTransaction(tx, stateCheck), stateCheck.GetRejectReason());
+        BOOST_CHECK_MESSAGE(ContextualCheckAssetForm(tx, stateCheck, true, false, true), stateCheck.GetRejectReason());
+        BOOST_CHECK(!ContextualCheckAssetForm(tx, stateCheck, false, false, true));
+        BOOST_CHECK_EQUAL(stateCheck.GetRejectReason(), "bad-txns-op-rvn-asset-not-in-right-script-location"); // as v4.8.0
 
         std::vector<std::pair<std::string, uint256>> vReissueAssets;
 
-        // Before activation the output is refused
-        SetP2SHAssetsForTesting(0);
+        // Before activation the output is refused, as v4.8.0 refuses it
         CValidationState state;
         BOOST_CHECK(!Consensus::CheckTxAssets(tx, state, coins, nullptr, false, vReissueAssets, -1, true));
-        BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-p2sh-assets-not-active");
+        BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-tx-asset-inputs-size-does-not-match-outputs-size");
+        BOOST_CHECK(OutputNeedsAssetsV2(tx.vout[0]) && TransactionNeedsAssetsV2(tx));
 
         // After activation the same transaction passes
-        SetP2SHAssetsForTesting(1);
         CValidationState state2;
-        BOOST_CHECK_MESSAGE(Consensus::CheckTxAssets(tx, state2, coins, nullptr, false, vReissueAssets, -1, true), state2.GetRejectReason());
+        BOOST_CHECK_MESSAGE(Consensus::CheckTxAssets(tx, state2, coins, nullptr, false, vReissueAssets, 1, true), state2.GetRejectReason());
 
-        // A restricted asset is refused on P2SH even after activation. (The input is not restricted:
-        // restricted inputs need an asset cache for the freeze check; the output check comes first.)
-        CScript restrictedIn = P2PKHAssetScript(key.GetPubKey().GetID(), "P2SHTEST", 1000);
+        // Restricted assets too: script hash holders can be tagged and frozen (typed null asset data). The input is not
+        // restricted (that needs an asset cache for the freeze check), so the amounts don't match.
         CScript restrictedOut = P2SHAssetScript(redeem, "$P2SHTEST", 1000);
-        COutPoint outpoint2(uint256S("CF50CB9A63BE0019171456252989A459A7D0A5F494735278290079D22AB704A2"), 0);
-        coins.AddCoin(outpoint2, Coin(CTxOut(0, restrictedIn), 10, 0), true);
         CMutableTransaction mutTx2;
-        mutTx2.vin.emplace_back(CTxIn(outpoint2));
+        mutTx2.vin.emplace_back(CTxIn(outpoint));
         mutTx2.vout.emplace_back(CTxOut(0, restrictedOut));
-        CValidationState state3;
-        BOOST_CHECK(!Consensus::CheckTxAssets(CTransaction(mutTx2), state3, coins, nullptr, false, vReissueAssets, -1, true));
-        BOOST_CHECK_EQUAL(state3.GetRejectReason(), "bad-txns-p2sh-restricted-asset");
-        // assets_v2 lifts that: script hash holders can then be tagged and frozen (typed null asset data)
         CValidationState state4;
-        BOOST_CHECK(!Consensus::CheckTxAssets(CTransaction(mutTx2), state4, coins, nullptr, false, vReissueAssets, 1, true));
-        BOOST_CHECK(state4.GetRejectReason() != "bad-txns-p2sh-restricted-asset");
-
-        SetP2SHAssetsForTesting(-1);
+        BOOST_CHECK(ContextualCheckAssetForm(CTransaction(mutTx2), state4, true, false, true));
+        std::string strReject;
+        BOOST_CHECK_MESSAGE(CheckAssetV2Output(mutTx2.vout[0], strReject), strReject);
     }
 
     BOOST_AUTO_TEST_CASE(asset_wrong_location_still_refused_test)
@@ -347,7 +347,7 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         CAssetTransfer("P2SHTEST", COIN).ConstructTransaction(p2sh24);
 
         for (const CScript& script : {multisig, p2sh24}) {
-            BOOST_CHECK(!script.IsAssetScript());
+            BOOST_CHECK(!script.IsAnyAssetScript());
             CMutableTransaction mtx;
             mtx.vin.emplace_back(COutPoint(uint256S("01"), 0));
             mtx.vout.emplace_back(0, script);

@@ -79,8 +79,9 @@ public:
         return out.IsNull();
     }
 
-    bool IsAsset() const {
-        return out.scriptPubKey.IsAssetScript();
+    //! fAssetsV2: IsAssetsV2Coin() of this coin
+    bool IsAsset(bool fAssetsV2 = false) const {
+        return out.scriptPubKey.IsAssetScript() || (fAssetsV2 && out.scriptPubKey.IsAssetV2Script());
     }
 
     size_t DynamicMemoryUsage() const {
@@ -204,18 +205,18 @@ public:
 };
 
 
-/** CCoinsView that adds a memory cache for transactions to another CCoinsView */
 /**
- * Is a coin that has the P2AH form (CScript::IsAssetAuthScript) P2AH? Only when its block had assets_v2 active.
- * Older coins of the same bytes stay the hash locks they were. nAssetAuthHeight is GetAssetAuthHeight() of the
- * block the coin is spent in (its parent), -1 when assets_v2 is not active there. Mempool coins have
- * MEMPOOL_HEIGHT, which counts as the next block.
+ * Was the coin created in a block in which assets_v2 is active? Only then is it what assets_v2 makes of its script: a P2AH
+ * coin, an asset on P2SH, an asset with letter Q or R. Older coins of the same bytes stay what they were. nAssetsV2Height
+ * is GetAssetsV2Height() of the block the coin is spent in (its parent), -1 when assets_v2 is not active there. Mempool
+ * coins have MEMPOOL_HEIGHT, which counts as the next block.
  */
-inline bool IsAssetAuthCoin(int64_t nCoinHeight, int nAssetAuthHeight)
+inline bool IsAssetsV2Coin(int64_t nCoinHeight, int nAssetsV2Height)
 {
-    return nAssetAuthHeight >= 0 && nCoinHeight >= nAssetAuthHeight;
+    return nAssetsV2Height >= 0 && nCoinHeight >= nAssetsV2Height;
 }
 
+/** CCoinsView that adds a memory cache for transactions to another CCoinsView */
 class CCoinsViewCache : public CCoinsViewBacked
 {
 protected:
@@ -277,7 +278,7 @@ public:
      * If no unspent output exists for the passed outpoint, this call
      * has no effect.
      */
-    bool SpendCoin(const COutPoint &outpoint, Coin* moveto = nullptr, CAssetsCache* assetsCache = nullptr, int nAssetAuthHeight = -1);
+    bool SpendCoin(const COutPoint &outpoint, Coin* moveto = nullptr, CAssetsCache* assetsCache = nullptr, int nAssetsV2Height = -1);
 
     /**
      * Push the modifications applied to this cache to its base.
@@ -321,7 +322,7 @@ private:
 // an overwrite.
 // TODO: pass in a boolean to limit these possible overwrites to known
 // (pre-BIP34) cases.
-void AddCoins(CCoinsViewCache& cache, const CTransaction& tx, int nHeight, uint256 blockHash, bool check = false, CAssetsCache* assetsCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr, int nAssetAuthHeight = -1);
+void AddCoins(CCoinsViewCache& cache, const CTransaction& tx, int nHeight, uint256 blockHash, bool check = false, CAssetsCache* assetsCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr, int nAssetsV2Height = -1, std::vector<CAssetRecordUndo>* vRecordUndo = nullptr);
 
 //! Utility function to find any unspent output with a given txid.
 // This function can be quite expensive because in the event of a transaction
