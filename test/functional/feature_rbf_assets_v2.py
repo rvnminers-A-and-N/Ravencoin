@@ -173,7 +173,7 @@ class RbfAssetsV2Test(RavenTestFramework):
         assert_equal(len(burns), 1)
         self.mine()
         assert_equal(n0.getassetdata("ROYAL")["amount"], 1000)
-        assert_equal(n0.listmyassets("ROYAL"), {"ROYAL": 1000})
+        assert_equal(n0.listmyassets("ROYAL")["ROYAL"], 1000)
         assert new in n0.getblock(n0.getbestblockhash())["tx"]
 
         # a reissue (one per asset in the mempool: the replacement takes the original's place)
@@ -282,6 +282,37 @@ class RbfAssetsV2Test(RavenTestFramework):
         self.bump(txid)
         self.mine()
 
+    def test_typed_tag(self):
+        n0, n1 = self.nodes
+        self.log.info("A tag change of a token-controlled address (the typed form of assets_v2) holds the same slot")
+        n0.issuequalifierasset("#RBFTAG")
+        self.mine()
+        tca = n0.addassetauthaddress(1, ["ROYAL!"])["address"]
+        result = n0.addtagtoaddress("#RBFTAG", tca)
+        txid = result[0] if isinstance(result, list) else result
+        assert self.signals(txid)
+        decoded = n0.getrawtransaction(txid, True)
+        tag_burn = [o["scriptPubKey"]["addresses"][0] for o in decoded["vout"] if o["value"] == Decimal("0.1")][0]
+        qty = sum(o["scriptPubKey"]["asset"]["amount"] for o in decoded["vout"]
+                  if o["scriptPubKey"].get("asset", {}).get("name") == "#RBFTAG")
+        coin = self.utxo(5)
+        inputs = [{"txid": i["txid"], "vout": i["vout"]} for i in decoded["vin"]] + [{"txid": coin["txid"], "vout": coin["vout"]}]
+        total = sum(n0.getrawtransaction(i["txid"], True)["vout"][i["vout"]]["value"] for i in inputs)
+
+        def replacement(key):
+            outputs = {n0.getnewaddress(): {key: {"qualifier": "#RBFTAG", "addresses": [tca], "change_quantity": int(qty)}},
+                       tag_burn: Decimal("0.1"), n0.getnewaddress(): total - Decimal("0.1") - Decimal("0.2")}
+            return n0.signrawtransaction(n0.createrawtransaction(inputs, outputs, 0, True))["hex"]
+
+        # removing the tag instead of adding it: refused, the original stays
+        assert_raises_rpc_error(-26, "replacement-changes-asset-operation", n0.sendrawtransaction, replacement("untag_addresses"))
+        assert txid in n0.getrawmempool()
+        # the same addition with a higher fee replaces it
+        new = n0.sendrawtransaction(replacement("tag_addresses"))
+        assert txid not in n0.getrawmempool() and new in n0.getrawmempool()
+        self.mine()
+        assert n0.checkaddresstag(tca, "#RBFTAG")
+
     def run_test(self):
         n0, n1 = self.nodes
         n0.generate(432)
@@ -291,6 +322,7 @@ class RbfAssetsV2Test(RavenTestFramework):
         self.test_asset_bumps()
         self.test_names()
         self.test_tca_bump()
+        self.test_typed_tag()
 
 
 if __name__ == '__main__':

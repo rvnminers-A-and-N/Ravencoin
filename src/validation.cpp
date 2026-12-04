@@ -534,7 +534,8 @@ std::map<std::string, std::string> GetMempoolAssetSlots(const CTransaction& tx)
         }
         CNullAssetTxData nullData;
         std::string strAddress;
-        if (script.IsNullAssetTxDataScript() && AssetNullDataFromScript(script, nullData, strAddress))
+        // the typed form of assets_v2 (tags and freezes of P2SH and P2AH addresses) holds the same slot
+        if ((script.IsNullAssetTxDataScript() || script.IsTypedNullAssetForm()) && AnyAssetNullDataFromScript(script, nullData, strAddress, true))
             slots["address " + nullData.asset_name + " " + strAddress] = nullData.flag ? "add or freeze" : "remove or unfreeze";
         else if (script.IsNullGlobalRestrictionAssetTxDataScript() && GlobalAssetNullDataFromScript(script, nullData))
             slots["global " + nullData.asset_name] = nullData.flag ? "freeze" : "unfreeze";
@@ -695,7 +696,8 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                 const auto itHolders = mapHolders.find(nullData.asset_name);
                 if (itHolders != mapHolders.end() && fHeldByOther(itHolders->second))
                     return state.DoS(0, false, REJECT_INVALID, nullData.flag == 1 ? "bad-txns-global-freeze-already-in-mempool" : "bad-txns-global-unfreeze-already-in-mempool");
-            } else if (out.scriptPubKey.IsNullAssetTxDataScript() && AssetNullDataFromScript(out.scriptPubKey, nullData, strAddress) &&
+            } else if ((out.scriptPubKey.IsNullAssetTxDataScript() || (nAssetsV2Height >= 0 && out.scriptPubKey.IsTypedNullAssetForm())) &&
+                       AnyAssetNullDataFromScript(out.scriptPubKey, nullData, strAddress, nAssetsV2Height >= 0) &&
                        IsAssetNameAQualifier(nullData.asset_name)) {
                 const bool fAdd = nullData.flag == (int) QualifierType::ADD_QUALIFIER;
                 const auto& mapHolders = fAdd ? pool.mapAddressAddedTag : pool.mapAddressRemoveTag;
