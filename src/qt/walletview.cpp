@@ -9,6 +9,7 @@
 #include "corecall.h"
 #include "corepsbtbackend.h"
 #include "corewalletinfo.h"
+#include "labelsdialog.h"
 #include "invoicesdialog.h"
 #include "watchonlydialog.h"
 
@@ -643,6 +644,16 @@ void WalletView::showPsbtDialog(const QString& psbt)
 void WalletView::showAddressList()
 {
     OpenAddressListDialog(platformStyle, walletModel, this);
+}
+
+void WalletView::showLabels()
+{
+    LabelsDialog* dialog = new LabelsDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CoreLabelBackend* backend = new CoreLabelBackend(walletModel ? walletModel->getWallet() : nullptr);
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
+    dialog->setBackend(backend);
+    dialog->show();
 }
 
 void WalletView::showWalletInfo()

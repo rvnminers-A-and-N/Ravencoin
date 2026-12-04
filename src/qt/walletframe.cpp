@@ -291,6 +291,13 @@ void WalletFrame::showAddressList()
         walletView->showAddressList();
 }
 
+void WalletFrame::showLabels()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showLabels();
+}
+
 void WalletFrame::showWalletInfo()
 {
     WalletView* walletView = currentWalletView();

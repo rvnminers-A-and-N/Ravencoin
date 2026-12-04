@@ -47,6 +47,10 @@ private Q_SLOTS:
     void cpfpFeeTest();
     void cpfpDialogTest();
     void cpfpScreenshots();
+    // Labels (BIP329)
+    void bip329Test();
+    void labelsDialogTest();
+    void labelsScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

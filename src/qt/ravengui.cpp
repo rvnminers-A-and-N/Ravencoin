@@ -515,6 +515,9 @@ void RavenGUI::createActions()
     addressListAction = new QAction(platformStyle->TextColorIcon(":/icons/address-book"), tr("Wallet &addresses..."), this);
     addressListAction->setObjectName("addressListAction");
     addressListAction->setStatusTip(tr("Every address of this wallet: receiving and change, used and unused, with their balances"));
+    labelsAction = new QAction(platformStyle->TextColorIcon(":/icons/edit"), tr("&Labels (BIP329)..."), this);
+    labelsAction->setObjectName("labelsAction");
+    labelsAction->setStatusTip(tr("Export and import address and transaction labels in the format of Electrum, Sparrow and others"));
     walletInfoAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Wallet &information..."), this);
     walletInfoAction->setObjectName("walletInfoAction");
     walletInfoAction->setStatusTip(tr("Name, type, seed ID, key paths, encryption and file of this wallet"));
@@ -572,6 +575,7 @@ void RavenGUI::createActions()
         connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
         connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
+        connect(labelsAction, SIGNAL(triggered()), walletFrame, SLOT(showLabels()));
         connect(invoicesAction, SIGNAL(triggered()), walletFrame, SLOT(showInvoices()));
         connect(watchOnlyAction, SIGNAL(triggered()), walletFrame, SLOT(showWatchOnly()));
         connect(assetUpgradeAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetUpgrade()));
@@ -609,6 +613,7 @@ void RavenGUI::createMenuBar()
         file->addAction(usedReceivingAddressesAction);
         file->addAction(addressListAction);
         file->addAction(invoicesAction);
+        file->addAction(labelsAction);
         file->addAction(assetDetailsAction);
         file->addAction(loadPsbtAction);
         file->addSeparator();
@@ -1136,6 +1141,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     loadPsbtAction->setEnabled(enabled);
     addressListAction->setEnabled(enabled);
     walletInfoAction->setEnabled(enabled);
+    labelsAction->setEnabled(enabled);
     invoicesAction->setEnabled(enabled);
     watchOnlyAction->setEnabled(enabled);
     votingAction->setEnabled(enabled); // the page tells whether voting can be used

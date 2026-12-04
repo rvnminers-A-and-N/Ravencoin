@@ -13,6 +13,7 @@
 #include "qt/cpfpdialog.h"
 #include "qt/guiutil.h"
 #include "qt/invoicesdialog.h"
+#include "qt/labelsdialog.h"
 #include "qt/receivecoinsdialog.h"
 #include "qt/recentrequeststablemodel.h"
 #include "base58.h"
@@ -476,6 +477,40 @@ public:
     }
 };
 
+class FakeLabels : public LabelBackend
+{
+public:
+    QList<Bip329Label> list;
+    QList<Bip329Label> applied;
+    bool fOverwrite = false;
+    QList<Bip329Label> labels() override { return list; }
+    Bip329Counts apply(const QList<Bip329Label>& labels, bool overwrite) override
+    {
+        applied = labels;
+        fOverwrite = overwrite;
+        Bip329Counts counts;
+        for (const Bip329Label& l : labels) {
+            if (l.type == "addr")
+                l.ref.startsWith("R") ? counts.addresses++ : counts.unknown++;
+            else if (l.type == "tx")
+                counts.transactions++;
+            else if (l.type == "output")
+                counts.outputs++;
+            else
+                counts.unsupported++;
+        }
+        return counts;
+    }
+    static Bip329Label Label(const QString& type, const QString& ref, const QString& label, int spendable = -1)
+    {
+        Bip329Label l;
+        l.type = type;
+        l.ref = ref;
+        l.label = label;
+        l.spendable = spendable;
+        return l;
+    }
+};
 
 
 
@@ -1476,8 +1511,96 @@ void WalletPlusTests::cpfpScreenshots()
     });
 }
 
+void WalletPlusTests::bip329Test()
+{
+    // The examples of BIP329, and lines that are not records
+    const QString text = "{\"type\": \"tx\", \"ref\": \"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd\", \"label\": \"Transaction\", \"origin\": \"wpkh([d34db33f/84'/0'/0'])\"}\n"
+                         "{\"type\": \"addr\", \"ref\": \"bc1q34aq5drpuwy3wgl9lhup9892qp6svr8ldzyy7c\", \"label\": \"Address\"}\n"
+                         "\n"
+                         "{\"type\": \"output\", \"ref\": \"f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd:1\", \"label\": \"Output\", \"spendable\": false}\n"
+                         "{\"type\": \"xpub\", \"ref\": \"xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8\", \"label\": \"Extended Public Key\"}\n"
+                         "not json\n"
+                         "{\"type\": \"coin\", \"ref\": \"x\", \"label\": \"unknown type\"}\n"
+                         "{\"type\": \"addr\", \"label\": \"no ref\"}\n"
+                         "{\"type\": \"output\", \"ref\": \"aa:0\", \"spendable\": \"no\"}\n";
+    int skipped = 0;
+    const QList<Bip329Label> labels = Bip329::parse(text, skipped);
+    QCOMPARE(labels.size(), 4);
+    QCOMPARE(skipped, 4);
+    QCOMPARE(labels[0].origin, QString("wpkh([d34db33f/84'/0'/0'])"));
+    QCOMPARE(labels[2].spendable, 0);
+    QCOMPARE(labels[1].spendable, -1);
+    QCOMPARE(labels[3].type, QString("xpub"));
 
+    // Written back the same; a frozen coin without a label has no label key
+    int again = 0;
+    QCOMPARE(Bip329::parse(Bip329::format(labels), again), labels);
+    QCOMPARE(again, 0);
+    QCOMPARE(Bip329::format({FakeLabels::Label("output", "aa:1", "", 0)}), QString("{\"type\":\"output\",\"ref\":\"aa:1\",\"spendable\":false}\n"));
+    QCOMPARE(Bip329::format({FakeLabels::Label("addr", "Rx", "Caf\u00e9")}), QString::fromUtf8("{\"type\":\"addr\",\"ref\":\"Rx\",\"label\":\"Caf\u00e9\"}\n"));
+}
 
+void WalletPlusTests::labelsDialogTest()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    FakeLabels backend;
+    backend.list << FakeLabels::Label("addr", "Rsavings", "Savings") << FakeLabels::Label("tx", QString(64, 'a'), "Rent")
+                 << FakeLabels::Label("output", QString(64, 'a') + ":0", "", 0);
+    LabelsDialog dialog(style());
+    Widgets w(&dialog);
+    QVERIFY(!w.button("buttonExportLabels")->isEnabled());
+    dialog.setBackend(&backend);
+    QCOMPARE(w.label("labelsSummary")->text(), QString("This wallet has 1 address labels, 1 transaction labels and 1 locked coins."));
+
+    const QString path = dir.filePath("labels.jsonl");
+    QVERIFY(dialog.exportTo(path));
+    QCOMPARE(w.label("labelsResult")->text(), QString("Wrote 3 labels."));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    int skipped = 0;
+    QCOMPARE(Bip329::parse(QString::fromUtf8(file.readAll()), skipped), backend.list);
+    file.close();
+    QVERIFY(!dialog.exportTo(dir.filePath("missing/labels.jsonl")));
+    QVERIFY(w.label("labelsResult")->text().startsWith("The file can't be written"));
+
+    // Import: counts what changed and what the wallet has nothing for
+    QFile other(dir.filePath("electrum.jsonl"));
+    QVERIFY(other.open(QIODevice::WriteOnly));
+    other.write("{\"type\":\"addr\",\"ref\":\"Rnew\",\"label\":\"Shop\"}\n{\"type\":\"addr\",\"ref\":\"bc1q\",\"label\":\"x\"}\n"
+                "{\"type\":\"xpub\",\"ref\":\"xpub1\",\"label\":\"k\"}\nbroken\n");
+    other.close();
+    QVERIFY(dialog.importFrom(other.fileName(), true));
+    QVERIFY(backend.fOverwrite);
+    QCOMPARE(backend.applied.size(), 3);
+    QCOMPARE(w.label("labelsResult")->text(), QString("Changed 1 address labels, 0 transaction labels and 0 coins. 1 are for addresses or transactions that this wallet doesn't have. "
+                                                      "1 are of kinds this wallet keeps no label for (keys, inputs, xpubs). 1 lines are not valid records."));
+    QFile empty(dir.filePath("empty.jsonl"));
+    QVERIFY(empty.open(QIODevice::WriteOnly));
+    empty.close();
+    QVERIFY(!dialog.importFrom(empty.fileName(), false));
+    QCOMPARE(w.label("labelsResult")->text(), QString("There is no BIP329 label in this file."));
+
+    checkLooks([&backend]() {
+        LabelsDialog* other = new LabelsDialog(style());
+        other->setBackend(&backend);
+        return other;
+    });
+}
+
+void WalletPlusTests::labelsScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("labels", [](const QString& prefix) {
+        FakeLabels backend;
+        backend.list << FakeLabels::Label("addr", "Rsavings", "Savings") << FakeLabels::Label("tx", QString(64, 'a'), "Rent");
+        LabelsDialog dialog(style());
+        dialog.setBackend(&backend);
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
 
 
 
