@@ -61,6 +61,7 @@ private Q_SLOTS:
     void updateRequestForm();
     void requestClicked();
     void cancelSnapshotClicked();
+    void purgeSnapshotClicked();
     void showHolders();
     void distributeSnapshot();
     void showSnapshotMenu(const QPoint& pos);
@@ -105,6 +106,7 @@ private:
     QPushButton* buttonHolders;
     QPushButton* buttonDistribute;
     QPushButton* buttonCancelSnapshot;
+    QPushButton* buttonPurgeSnapshot;
     QComboBox* requestAsset;
     QSpinBox* requestHeight;
     QLabel* requestText;

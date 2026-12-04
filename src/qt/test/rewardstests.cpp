@@ -76,6 +76,17 @@ public:
         snapshotList.append(entry);
         return true;
     }
+    bool purgeSnapshot(const QString& asset, int height, QString& error) override
+    {
+        for (SnapshotEntry& entry : snapshotList) {
+            if (entry.asset == asset && entry.height == height && entry.state == SnapshotEntry::Taken) {
+                entry.state = SnapshotEntry::Missed;
+                return true;
+            }
+        }
+        error = "no snapshot";
+        return false;
+    }
     bool cancelSnapshot(const QString& asset, int height, QString& error) override
     {
         error = cancelError;
@@ -413,6 +424,35 @@ void RewardsTests::cancelTest()
     QCOMPARE(test.view("snapshotView")->model()->rowCount(), 1);
     test.find<QLineEdit>("snapshotText")->setText("nothing");
     QVERIFY(test.view("snapshotView")->shownEmptyText().contains("No snapshot matches"));
+}
+
+void RewardsTests::purgeTest()
+{
+    TestPage test;
+    QVERIFY(!test.button("buttonPurgeSnapshot")->isEnabled());
+    test.select("snapshotView", "900:ALPHA");
+    QVERIFY(!test.button("buttonPurgeSnapshot")->isEnabled()); // a reward from it is under way
+    QVERIFY(test.button("buttonPurgeSnapshot")->toolTip().contains("under way"));
+    test.select("snapshotView", "1020:BETA");
+    QVERIFY(!test.button("buttonPurgeSnapshot")->isEnabled()); // not taken yet
+    test.select("snapshotView", "980:ALPHA");
+    QVERIFY(test.button("buttonPurgeSnapshot")->isEnabled());
+
+    QString text;
+    QMessageBox::StandardButton defaultButton;
+    AnswerBox(QMessageBox::No, &text, &defaultButton);
+    test.button("buttonPurgeSnapshot")->click();
+    QCOMPARE(defaultButton, QMessageBox::No);
+    QVERIFY(text.contains("ALPHA at block 980"));
+    QCOMPARE(test.backend.snapshotList[1].state, SnapshotEntry::Taken);
+
+    AnswerBox(QMessageBox::Yes);
+    test.button("buttonPurgeSnapshot")->click();
+    QCOMPARE(test.backend.snapshotList[1].state, SnapshotEntry::Missed);
+    // Then the request can go
+    test.select("snapshotView", "980:ALPHA");
+    QVERIFY(!test.button("buttonPurgeSnapshot")->isEnabled());
+    QVERIFY(test.button("buttonCancelSnapshot")->isEnabled());
 }
 
 void RewardsTests::holdersTest()

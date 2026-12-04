@@ -19,6 +19,7 @@ private Q_SLOTS:
     void statesTest();
     void requestTest();
     void cancelTest();
+    void purgeTest();
     void holdersTest();
     void formTest();
     void previewTest();

@@ -39,6 +39,7 @@ public:
     QList<SnapshotEntry> snapshots() const override;
     bool requestSnapshot(const QString& asset, int height, QString& error) override;
     bool cancelSnapshot(const QString& asset, int height, QString& error) override;
+    bool purgeSnapshot(const QString& asset, int height, QString& error) override;
     int rewardHeight(int snapshotHeight) const override;
     QList<RewardSource> rewardSources() const override;
     QList<DistributionEntry> distributions() const override;

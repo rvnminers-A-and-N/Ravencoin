@@ -130,6 +130,8 @@ public:
     virtual QList<SnapshotEntry> snapshots() const = 0;
     virtual bool requestSnapshot(const QString& asset, int height, QString& error) = 0;
     virtual bool cancelSnapshot(const QString& asset, int height, QString& error) = 0;
+    /** Deletes the holders of a snapshot that was taken, to free disk space (purgesnapshot) */
+    virtual bool purgeSnapshot(const QString& asset, int height, QString& error) = 0;
     /** The block from which on the rewards of a snapshot can be distributed */
     virtual int rewardHeight(int snapshotHeight) const = 0;
 

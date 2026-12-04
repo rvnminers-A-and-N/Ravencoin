@@ -125,10 +125,12 @@ QWidget* RewardsPage::createSnapshots()
     buttonHolders = CreateButton("buttonHolders", tr("Show holders"), tr("Show who held the asset at this block"), page);
     buttonDistribute = CreateButton("buttonDistribute", tr("Distr&ibute a reward..."), tr("Fill in the form for a reward to the holders of this snapshot. Nothing is sent yet."), page);
     buttonCancelSnapshot = CreateButton("buttonCancelSnapshot", tr("Cancel request..."), tr("Remove the request, so that no snapshot is taken. You are asked first."), page);
+    buttonPurgeSnapshot = CreateButton("buttonPurgeSnapshot", tr("Delete snapshot..."), tr("Delete the holders of this snapshot to free disk space. No reward can be paid from it afterwards. You are asked first."), page);
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->addWidget(buttonHolders);
     buttons->addWidget(buttonDistribute);
     buttons->addStretch(1);
+    buttons->addWidget(buttonPurgeSnapshot);
     buttons->addWidget(buttonCancelSnapshot);
 
     QGroupBox* group = new QGroupBox(tr("Request a snapshot"), page);
@@ -173,6 +175,7 @@ QWidget* RewardsPage::createSnapshots()
     connect(buttonHolders, SIGNAL(clicked()), this, SLOT(showHolders()));
     connect(buttonDistribute, SIGNAL(clicked()), this, SLOT(distributeSnapshot()));
     connect(buttonCancelSnapshot, SIGNAL(clicked()), this, SLOT(cancelSnapshotClicked()));
+    connect(buttonPurgeSnapshot, SIGNAL(clicked()), this, SLOT(purgeSnapshotClicked()));
     connect(requestAsset, SIGNAL(editTextChanged(QString)), this, SLOT(updateRequestForm()));
     connect(requestHeight, SIGNAL(valueChanged(int)), this, SLOT(updateRequestForm()));
     connect(requestAsset->lineEdit(), &QLineEdit::returnPressed, [this]() { if (buttonRequest->isEnabled()) requestClicked(); });
@@ -511,6 +514,15 @@ void RewardsPage::updateSnapshotButtons()
     buttonDistribute->setEnabled(fTaken);
     // A snapshot that was taken stays: rewards refer to it
     buttonCancelSnapshot->setEnabled(n >= 0 && n < snapshots.size() && !fTaken);
+    // ... until no reward that is under way needs it
+    bool fInUse = false;
+    if (fTaken) {
+        for (const DistributionEntry& d : distributions)
+            fInUse |= d.fActive && d.state != DistributionEntry::Complete && d.request.asset == snapshots[n].asset && d.request.height == snapshots[n].height;
+    }
+    buttonPurgeSnapshot->setEnabled(fTaken && !fInUse);
+    buttonPurgeSnapshot->setToolTip(fInUse ? tr("A reward from this snapshot is under way; it can be deleted when that is done.")
+                                           : tr("Delete the holders of this snapshot to free disk space. No reward can be paid from it afterwards. You are asked first."));
 }
 
 void RewardsPage::updateRequestForm()
@@ -572,13 +584,37 @@ void RewardsPage::cancelSnapshotClicked()
     reloadRewards();
 }
 
+void RewardsPage::purgeSnapshotClicked()
+{
+    const int n = selectedSnapshot();
+    if (!backend || n < 0 || !buttonPurgeSnapshot->isEnabled())
+        return;
+
+    const SnapshotEntry snapshot = snapshots[n];
+    QMessageBox box(QMessageBox::Question, tr("Delete snapshot?"), tr("Delete the snapshot of %1 at block %2?").arg(snapshot.asset).arg(snapshot.height), QMessageBox::Yes | QMessageBox::No, this);
+    box.setObjectName("purgeSnapshot");
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(tr("The holders at that block are deleted to free disk space, and no reward can be paid from the snapshot "
+                              "afterwards. They can't be read again: the block has passed. The request stays in the list as missed; "
+                              "cancel it to remove it."));
+    box.setDefaultButton(QMessageBox::No);
+    box.setEscapeButton(QMessageBox::No);
+    if (box.exec() != QMessageBox::Yes)
+        return;
+
+    QString error;
+    if (!backend->purgeSnapshot(snapshot.asset, snapshot.height, error))
+        QMessageBox::warning(this, tr("Delete snapshot"), tr("The snapshot couldn't be deleted: %1").arg(error), QMessageBox::Ok);
+    reloadRewards();
+}
+
 void RewardsPage::showSnapshotMenu(const QPoint& pos)
 {
     if (!snapshotView->indexAt(pos).isValid())
         return;
 
     QMenu menu(this);
-    for (QPushButton* button : {buttonHolders, buttonDistribute, buttonCancelSnapshot}) {
+    for (QPushButton* button : {buttonHolders, buttonDistribute, buttonPurgeSnapshot, buttonCancelSnapshot}) {
         QAction* action = menu.addAction(button->text());
         action->setEnabled(button->isEnabled());
         connect(action, SIGNAL(triggered()), button, SLOT(click()));

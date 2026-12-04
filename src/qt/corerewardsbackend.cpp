@@ -255,6 +255,20 @@ bool CoreRewardsBackend::requestSnapshot(const QString& asset, int height, QStri
     return false;
 }
 
+bool CoreRewardsBackend::purgeSnapshot(const QString& asset, int height, QString& error)
+{
+    if (!pAssetSnapshotDb) {
+        error = tr("The databases of the snapshots are not available.");
+        return false;
+    }
+    LOCK(cs_main);
+    if (!pAssetSnapshotDb->RemoveOwnershipSnapshot(asset.toStdString(), height)) {
+        error = tr("There is no snapshot of %1 at block %2.").arg(asset).arg(height);
+        return false;
+    }
+    return true;
+}
+
 bool CoreRewardsBackend::cancelSnapshot(const QString& asset, int height, QString& error)
 {
     std::pair<int, std::string> coreError;
