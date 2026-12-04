@@ -17,6 +17,7 @@
 
 #include "assets/assets.h"
 #include "assets/assetsv2.h"
+#include "assets/tolls.h"
 #include "chainparams.h"
 #include "test/test_raven.h"
 
@@ -44,12 +45,15 @@ public:
     bool fUnlock = true;
     QString checkError;
     bool fTolls = true;
+    bool fV3 = true;
     QStringList calls;
     AssetChange lastChange;
     std::weak_ptr<void> unlockHandle;
 
     AssetFeatureStatus status() const override { return currentStatus; }
     bool tollsActive() const override { return fTolls; }
+    bool assetsV3Active() const override { return fV3; }
+    QString consumeAddress() const override { return "RXConsume"; }
     QStringList assets() const override { return records.keys(); }
     bool record(const QString& name, AssetRecord& record, QString& error) const override
     {
@@ -78,6 +82,9 @@ public:
             after.balance -= change.amount;
         } else if (change.operation == AssetChange::Remint) {
             after.currentlyBurned -= change.amount;
+        } else if (change.operation == AssetChange::Consume) {
+            after.consumedTotal += change.amount;
+            after.balance -= change.amount;
         } else if (change.operation == AssetChange::Toll) {
             if (change.tollAmount >= 0)
                 after.tollAmount = change.tollAmount;
@@ -85,6 +92,9 @@ public:
                 after.tollAddress = change.tollAddress;
             after.fTollAmountMutable = after.fTollAmountMutable && !change.fFixTollAmount;
             after.fTollAddressMutable = after.fTollAddressMutable && !change.fFixTollAddress;
+            if (change.tollBps >= 0)
+                after.tollBps = change.tollBps;
+            after.fTollBpsMutable = after.fTollBpsMutable && !change.fFixTollBps;
         }
         return true;
     }
@@ -163,6 +173,16 @@ struct TestPage : public Widgets
         backend.records["TOLLED"].fTollAmountMutable = true;
         backend.records["TOLLED"].fTollAddressMutable = true;
         backend.records["TOLLED"].ownerToken = "TOLLED!";
+        backend.records["TICKET"] = Record("TICKET", true, true, true, true);
+        backend.records["TICKET"].fConsumable = true;
+        backend.records["TICKET"].consumedTotal = 30 * UNIT;
+        backend.records["TICKET"].locked = 100 * UNIT;
+        backend.records["TICKET"].fOwner = false;
+        backend.records["PCT"] = backend.records["TOLLED"];
+        backend.records["PCT"].name = "PCT";
+        backend.records["PCT"].ownerToken = "PCT!";
+        backend.records["PCT"].tollBps = 250;
+        backend.records["PCT"].fTollBpsMutable = true;
         page.setBackend(&backend);
         page.show();
         page.showAsset("ALPHA");
@@ -187,7 +207,7 @@ void AssetUpdateTests::initTestCase()
 void AssetUpdateTests::statesTest()
 {
     TestPage test;
-    QCOMPARE(test.combo("updateName")->count(), 7);
+    QCOMPARE(test.combo("updateName")->count(), 9);
     QString text = test.label("recordText")->text().remove(QChar(0x2009));
     QVERIFY(text.contains("Issued: 1000.00. Burned now: 100.00. In circulation: 900.00."));
     QVERIFY(text.contains("In this wallet: 400.00"));
@@ -521,6 +541,184 @@ void AssetUpdateTests::tollChangeFieldsTest()
     QVERIFY(!fields.isChangeMode());
     QCOMPARE(fields.title(), QString("Transfer toll"));
     QVERIFY(fields.findChild<QLineEdit*>("tollAddressNew")->isEnabled());
+}
+
+void AssetUpdateTests::consumeTest()
+{
+    TestPage test;
+    test.page.showTab(AssetUpdatePage::TAB_CONSUME);
+    // Not consumable
+    QVERIFY(test.label("consumeState")->text().contains("can't be consumed"));
+    QVERIFY(!test.line("consumeAmount")->isEnabled());
+    QVERIFY(!test.button("consumeButton")->isEnabled());
+
+    // Any holder consumes, the owner token isn't needed; locked units can't be consumed
+    test.page.showAsset("TICKET");
+    QString state = test.label("consumeState")->text().remove(QChar(0x2009));
+    QVERIFY(state.contains("Consumed so far: 30.00"));
+    QVERIFY(state.contains("RXConsume"));
+    QVERIFY(test.label("recordText")->text().remove(QChar(0x2009)).contains("100.00 of it locked"));
+    QVERIFY(test.label("recordText")->text().remove(QChar(0x2009)).contains("In circulation: 970.00"));
+    QVERIFY(test.line("consumeAmount")->isEnabled());
+    test.line("consumeAmount")->setText("300.01");
+    QVERIFY(test.label("consumeText")->text().remove(QChar(0x2009)).contains("300.00 that can be spent now"));
+    QVERIFY(!test.button("consumeButton")->isEnabled());
+    test.line("consumeAmount")->setText("5");
+    test.line("consumeMemo")->setText("nothing");
+    QVERIFY(test.label("consumeText")->text().contains("memo must be"));
+    test.line("consumeMemo")->setText(HASH);
+    QVERIFY(test.label("consumeWarning")->text().contains("gone for good"));
+    QVERIFY(test.button("consumeButton")->isEnabled());
+    test.button("consumeButton")->click();
+    QCOMPARE((int)test.backend.lastChange.operation, (int)AssetChange::Consume);
+    QCOMPARE(test.backend.lastChange.amount, 5 * UNIT);
+    QCOMPARE(test.backend.lastChange.memo, HASH);
+    QString text;
+    answerBox(QMessageBox::Yes, &text);
+    test.backend.finishPrepare(777);
+    text.remove(QChar(0x2009));
+    for (const QString& part : QStringList{"5.00", HASH, "35.00", "965.00", "395.00"})
+        QVERIFY2(text.contains(part), qPrintable(part));
+    QCOMPARE(test.backend.calls.last(), QString("send"));
+    test.backend.finishSend();
+    QVERIFY(test.label("consumeText")->text().contains("Sent: txid"));
+
+    // Before the rules are active the tab is off
+    test.backend.fV3 = false;
+    Q_EMIT test.backend.changed();
+    QVERIFY(!test.page.findChild<QTabWidget*>("updateTabs")->isTabEnabled(AssetUpdatePage::TAB_CONSUME));
+
+    // Words
+    AssetRecord record = test.backend.records["TICKET"];
+    QVERIFY(AssetUpdatePage::consumeText(record, "30").contains("Consumed so far: 30"));
+    record.fConsumable = false;
+    QVERIFY(AssetUpdatePage::consumeText(record, "30").contains("Not consumable any more"));
+    record.consumedTotal = 0;
+    QVERIFY(AssetUpdatePage::consumeText(record, "0").isEmpty());
+    QVERIFY(AssetUpdatePage::expiryText(record).isEmpty());
+    record.expiryHeight = 500;
+    QVERIFY(AssetUpdatePage::expiryText(record).contains("Expires at block 500"));
+    record.fExpired = true;
+    QVERIFY(AssetUpdatePage::expiryText(record).contains("only be burned or consumed"));
+}
+
+void AssetUpdateTests::percentageTollTest()
+{
+    TestPage test;
+    test.page.showTab(AssetUpdatePage::TAB_TOLL);
+    test.page.showAsset("TOLLED");
+    QVERIFY(!test.line("tollBps")->isVisible()); // a fixed toll has no percentage to lower
+    test.page.showAsset("PCT");
+    QVERIFY(test.label("tollState")->text().contains("Or 2.50% of what the seller receives"));
+    QVERIFY(test.label("tollState")->text().contains("percentage can still be lowered"));
+    QVERIFY(test.line("tollBps")->isEnabled());
+    test.line("tollBps")->setText("300");
+    QVERIFY(test.label("tollText")->text().contains("can only be lowered"));
+    test.line("tollBps")->setText("x");
+    QVERIFY(test.label("tollText")->text().contains("basis points"));
+    test.line("tollBps")->setText("0");
+    QVERIFY(test.label("tollWarning")->text().contains("fixed for good"));
+    test.line("tollBps")->setText("100");
+    test.box("fixTollBps")->setChecked(true);
+    QVERIFY(test.label("tollWarning")->text().contains("percentage can never be changed"));
+    test.button("tollButton")->click();
+    QCOMPARE(test.backend.lastChange.tollBps, 100);
+    QVERIFY(test.backend.lastChange.fFixTollBps);
+    QString text;
+    answerBox(QMessageBox::Yes, &text);
+    test.backend.finishPrepare(1);
+    QVERIFY(text.contains("Or 2.50%") && text.contains("Or 1.00%") && text.contains("percentage is fixed"));
+    test.backend.finishSend();
+
+    // The toll box of Create Assets: a percentage once assets_v3 is active
+    AssetTollFields fields;
+    fields.show();
+    auto valid = [](const QString& address) { return address.startsWith("R"); };
+    fields.setChecked(true);
+    QVERIFY(!fields.findChild<QLineEdit*>("tollBpsNew")->isVisible());
+    fields.setPercentageAvailable(true);
+    QVERIFY(fields.findChild<QLineEdit*>("tollBpsNew")->isVisible());
+    fields.findChild<QLineEdit*>("tollAmountNew")->setText("0.1");
+    fields.findChild<QLineEdit*>("tollAddressNew")->setText("Rholder");
+    QCOMPARE(fields.bps(), 0);
+    QVERIFY(fields.problem(valid).isEmpty());
+    fields.findChild<QLineEdit*>("tollBpsNew")->setText("1001");
+    QCOMPARE(fields.bps(), -1);
+    QVERIFY(fields.problem(valid).contains("1 to 1000"));
+    fields.findChild<QLineEdit*>("tollBpsNew")->setText("250");
+    QCOMPARE(fields.bps(), 250);
+    QVERIFY(fields.isBpsMutable() && fields.problem(valid).isEmpty());
+    fields.findChild<QCheckBox*>("tollBpsMutable")->setChecked(false);
+    QVERIFY(!fields.isBpsMutable());
+    const QString lines = fields.confirmLines("0.1 RVN").join(" ");
+    QVERIFY(lines.contains("Or 2.50%") && lines.contains("percentage can never change"));
+    // Change mode has no percentage field (Manage Assets lowers it)
+    fields.setRecord(UNIT / 10, "Rholder", true, true, "0.1 RVN");
+    QVERIFY(!fields.findChild<QLineEdit*>("tollBpsNew")->isVisible());
+    QCOMPARE(fields.bps(), 0);
+    fields.setPercentageAvailable(false);
+    fields.setNew();
+    QVERIFY(!fields.findChild<QLineEdit*>("tollBpsNew")->isVisible());
+}
+
+void AssetUpdateTests::coreV3Test()
+{
+    SelectParams(CBaseChainParams::REGTEST);
+    // A consumable asset with a percentage toll
+    CNewAsset asset("TICKET", 1000 * COIN, 2, 1, 0, "");
+    asset.nIssueVersion = 2;
+    asset.nRecordVersion = 2;
+    asset.nMetadataMutable = 1;
+    asset.nRemintable = 1;
+    asset.nConsumable = 1;
+    asset.nConsumedTotal = 40 * COIN;
+    asset.nTollAmount = COIN / 10;
+    asset.strTollHolder = TollHolderFromString("n1ConsumeAssetXXXXXXXXXXXXXXZKnv8u");
+    asset.nTollAmountMutable = 1;
+    asset.nTollHolderMutable = 1;
+    asset.nTollBps = 250;
+    asset.nTollBpsMutable = 1;
+    asset.nExpiryHeight = 0;
+    AssetRecord record;
+    CoreAssetUpdateBackend::fillRecord(asset, record);
+    QVERIFY(record.fConsumable && record.tollBps == 250 && record.fTollBpsMutable);
+    QCOMPARE(record.consumedTotal, 40 * UNIT);
+    QCOMPARE(record.circulating(), 960 * UNIT);
+
+    // A metadata change keeps consumable (CS-2: an update without the flag would end it)
+    AssetChange change;
+    change.name = "TICKET";
+    change.hash = HASH;
+    CReissueAsset update = CoreAssetUpdateBackend::updateFromChange(asset, change);
+    QCOMPARE((int)update.nConsumable, 1);
+    CNewAsset after;
+    std::string reject;
+    QVERIFY2(ApplyAssetUpdate(asset, update, after, reject), reject.c_str());
+    QCOMPARE((int)after.nConsumable, 1);
+
+    // A toll change keeps the percentage unless it is lowered (PT-3)
+    change = AssetChange();
+    change.operation = AssetChange::Toll;
+    change.name = "TICKET";
+    change.tollAmount = COIN / 20;
+    update = CoreAssetUpdateBackend::updateFromChange(asset, change);
+    QVERIFY(update.fToll && update.nTollBps == 250 && update.nTollBpsMutable == 1);
+    QVERIFY2(ApplyAssetUpdate(asset, update, after, reject), reject.c_str());
+    QCOMPARE((int)after.nTollBps, 250);
+    change.tollBps = 100;
+    change.fFixTollBps = true;
+    update = CoreAssetUpdateBackend::updateFromChange(asset, change);
+    QVERIFY(update.nTollBps == 100 && update.nTollBpsMutable == 0);
+    QVERIFY2(ApplyAssetUpdate(asset, update, after, reject), reject.c_str());
+    CoreAssetUpdateBackend::fillRecord(after, record);
+    QVERIFY(record.tollBps == 100 && !record.fTollBpsMutable);
+    // A toll that ends has no percentage
+    change.tollAmount = 0;
+    update = CoreAssetUpdateBackend::updateFromChange(asset, change);
+    QVERIFY(update.nTollBps == 0 && update.nTollBpsMutable == 0);
+
+    for (const char* code : {"bad-asset-v3-not-consumable", "bad-txns-asset-expired", "bad-txns-asset-expired-key", "bad-txns-asset-locked", "bad-asset-toll-bps", "bad-asset-toll-bps-immutable", "assets-v3-not-active"})
+        QVERIFY2(CoreAssetUpdateBackend::reasonText(code) != code, code);
 }
 
 void AssetUpdateTests::rightsFieldsTest()

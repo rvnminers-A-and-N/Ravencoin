@@ -26,7 +26,8 @@ public:
         TAB_METADATA,
         TAB_BURN,
         TAB_REMINT,
-        TAB_TOLL
+        TAB_TOLL,
+        TAB_CONSUME
     };
 
     explicit AssetUpdatePage(const PlatformStyle* platformStyle, QWidget* parent = nullptr);
@@ -43,6 +44,9 @@ public:
     static QString remintText(const AssetRecord& record);
     /** The toll in words: what every transfer pays, and what may still change */
     static QString tollText(const AssetRecord& record, const QString& amount);
+    /** assets_v3: consumption and expiry in words; empty if the asset has neither */
+    static QString consumeText(const AssetRecord& record, const QString& consumed);
+    static QString expiryText(const AssetRecord& record);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -82,16 +86,23 @@ private:
     QLineEdit* tollAddress;
     QCheckBox* fixTollAmount;
     QCheckBox* fixTollAddress;
+    QLineEdit* tollBps;
+    QCheckBox* fixTollBps;
+
+    QLabel* consumeState;
+    QLineEdit* consumeAmount;
+    QLineEdit* consumeMemo;
 
     /** One per tab */
-    QLabel* problemText[4];
-    QLabel* warningText[4];
-    QPushButton* buttons[4];
+    QLabel* problemText[5];
+    QLabel* warningText[5];
+    QPushButton* buttons[5];
 
     QWidget* createMetadata();
     QWidget* createBurn();
     QWidget* createRemint();
     QWidget* createToll();
+    QWidget* createConsume();
     static int tabOf(AssetChange::Operation operation);
     void addFooter(int tab, const QString& name, const QString& text, const QString& tip, QWidget* page, QLayout* layout);
     AssetChange formChange(int tab, QString& problem, QStringList& warnings) const;

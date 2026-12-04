@@ -33,6 +33,7 @@
 #include <policy/policy.h>
 #include "assets/assetsv2.h"
 #include "assets/assettypes.h"
+#include "assets/assetsv3.h"
 #include "assettablemodel.h"
 
 #include <QGraphicsDropShadowEffect>
@@ -46,6 +47,10 @@
 #include <QCompleter>
 #include <QUrl>
 #include <QDesktopServices>
+#include <QCheckBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QSpinBox>
 
 #if QT_VERSION < QT_VERSION_CHECK(5, 11, 0)
 #define QTversionPreFiveEleven
@@ -68,6 +73,30 @@ CreateAssetDialog::CreateAssetDialog(const PlatformStyle *_platformStyle, QWidge
     ui->verticalLayout_6->insertWidget(ui->verticalLayout_6->indexOf(ui->messageLabel), toll);
     toll->hide();
     connect(toll, SIGNAL(changed()), this, SLOT(rightsChanged()));
+    consumableBox = new QCheckBox(tr("Consumable: holders can use units up for good (tickets, vouchers, game items); everyone sees what was consumed"), this);
+    consumableBox->setObjectName("consumableBox");
+    ui->verticalLayout_6->insertWidget(ui->verticalLayout_6->indexOf(ui->messageLabel), consumableBox);
+    consumableBox->hide();
+    connect(consumableBox, SIGNAL(toggled(bool)), this, SLOT(rightsChanged()));
+    expiryRow = new QWidget(this);
+    expiryRow->setObjectName("expiryRow");
+    QHBoxLayout* expiryLayout = new QHBoxLayout(expiryRow);
+    expiryLayout->setContentsMargins(0, 0, 0, 0);
+    QLabel* expiryLabel = new QLabel(tr("Expires after (blocks):"), expiryRow);
+    expirySpin = new QSpinBox(expiryRow);
+    expirySpin->setObjectName("expirySpin");
+    expirySpin->setRange(0, 0x7fffffff);
+    expirySpin->setSpecialValueText(tr("Never"));
+    expirySpin->setToolTip(tr("After this many blocks the unique asset can only be burned or consumed, and gives no authority. Shorter costs less to issue."));
+    expiryLabel->setBuddy(expirySpin);
+    expiryBurn = new QLabel(expiryRow);
+    expiryBurn->setObjectName("expiryBurn");
+    expiryLayout->addWidget(expiryLabel);
+    expiryLayout->addWidget(expirySpin);
+    expiryLayout->addWidget(expiryBurn, 1);
+    ui->verticalLayout_6->insertWidget(ui->verticalLayout_6->indexOf(ui->messageLabel), expiryRow);
+    expiryRow->hide();
+    connect(expirySpin, SIGNAL(valueChanged(int)), this, SLOT(rightsChanged()));
     connect(ui->ipfsBox, SIGNAL(clicked()), this, SLOT(ipfsStateChanged()));
     connect(ui->openIpfsButton, SIGNAL(clicked()), this, SLOT(openIpfsBrowser()));
     connect(ui->availabilityButton, SIGNAL(clicked()), this, SLOT(checkAvailabilityClicked()));
@@ -301,6 +330,31 @@ void CreateAssetDialog::updateTollBox()
     if (!fShow && toll->isChecked())
         toll->clear();
     toll->setVisible(fShow);
+    updateV3Fields();
+}
+
+void CreateAssetDialog::updateV3Fields()
+{
+    // assets_v3: consumable for root, sub, unique and restricted assets; expiry for uniques (CS-1, EX-1)
+    const bool fUnique = type == IntFromAssetType(AssetType::UNIQUE);
+    const bool fSupply = type == IntFromAssetType(AssetType::ROOT) || type == IntFromAssetType(AssetType::SUB) || type == IntFromAssetType(AssetType::RESTRICTED);
+    const bool fV3 = fAssetsV2Active && AreAssetsV3Deployed();
+    if (!(fV3 && (fUnique || fSupply)))
+        consumableBox->setChecked(false);
+    consumableBox->setVisible(fV3 && (fUnique || fSupply));
+    if (!(fV3 && fUnique))
+        expirySpin->setValue(0);
+    expiryRow->setVisible(fV3 && fUnique);
+    toll->setPercentageAvailable(fV3);
+    const CAmount burn = UniqueIssueBurnAmount(expirySpin->value());
+    expiryBurn->setText(model ? tr("Burns %1").arg(RavenUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), burn)) : QString());
+}
+
+CAmount CreateAssetDialog::burnAmount() const
+{
+    if (type == IntFromAssetType(AssetType::UNIQUE) && expirySpin->value() > 0)
+        return UniqueIssueBurnAmount(expirySpin->value());
+    return GetBurnAmount(type);
 }
 
 void CreateAssetDialog::showEvent(QShowEvent* event)
@@ -311,6 +365,8 @@ void CreateAssetDialog::showEvent(QShowEvent* event)
 
 void CreateAssetDialog::rightsChanged()
 {
+    if (sender() == expirySpin)
+        updateV3Fields();
     if (model)
         CheckFormState();
 }
@@ -865,7 +921,9 @@ void CreateAssetDialog::onCreateAssetClicked()
 
     CNewAsset asset(name.toStdString(), quantity, units, reissuable ? 1 : 0, hasIPFS ? 1 : 0, ipfsDecoded);
 
-    if (rights->isOn() || toll->isOn()) {
+    const bool fConsumable = consumableBox->isVisible() && consumableBox->isChecked();
+    const int nExpiry = expiryRow->isVisible() ? expirySpin->value() : 0;
+    if (rights->isOn() || toll->isOn() || fConsumable || nExpiry > 0) {
         asset.nIssueVersion = 2;
         asset.nRecordVersion = 2;
         if (rights->isOn()) {
@@ -882,7 +940,11 @@ void CreateAssetDialog::onCreateAssetClicked()
             asset.strTollHolder = TollHolderFromString(toll->address().toStdString());
             asset.nTollAmountMutable = toll->isAmountMutable() ? 1 : 0;
             asset.nTollHolderMutable = toll->isAddressMutable() ? 1 : 0;
+            asset.nTollBps = (uint16_t)std::max(0, toll->bps());
+            asset.nTollBpsMutable = toll->isBpsMutable() ? 1 : 0;
         }
+        asset.nConsumable = fConsumable ? 1 : 0;
+        asset.nExpiryBlocks = nExpiry;
         CNewAsset decoded;
         std::string strReject;
         if (!DecodeIssueV2(EncodeIssueV2(asset), decoded, strReject)) {
@@ -935,7 +997,7 @@ void CreateAssetDialog::onCreateAssetClicked()
     QStringList formatted;
 
     // generate bold amount string
-    QString amount = "<b>" + QString::fromStdString(ValueFromAmountString(GetBurnAmount(type), 8)) + " RVN";
+    QString amount = "<b>" + QString::fromStdString(ValueFromAmountString(burnAmount(), 8)) + " RVN";
     amount.append("</b>");
     // generate monospace address string
     QString addressburn = "<span style='font-family: monospace;'>" + QString::fromStdString(GetBurnAddress(type));
@@ -974,7 +1036,7 @@ void CreateAssetDialog::onCreateAssetClicked()
 
     // add total amount in all subdivision units
     questionString.append("<hr />");
-    CAmount totalAmount = GetBurnAmount(type) + nFeeRequired;
+    CAmount totalAmount = burnAmount() + nFeeRequired;
     QStringList alternativeUnits;
     for (RavenUnits::Unit u : RavenUnits::availableUnits())
     {
@@ -992,6 +1054,10 @@ void CreateAssetDialog::onCreateAssetClicked()
     const QStringList tollLines = toll->confirmLines(RavenUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), toll->amount()));
     if (!tollLines.isEmpty())
         questionString.append("<hr />" + tollLines.join("<br />"));
+    if (fConsumable)
+        questionString.append("<hr />" + tr("<b>Consumable:</b> any holder can consume units; they are gone for good and counted for everyone. The owner can end this later, never start it again."));
+    if (nExpiry > 0)
+        questionString.append("<hr />" + tr("<b>Expires</b> %1 blocks after the block it is issued in. Then it can only be burned or consumed, and gives no authority.").arg(nExpiry));
 
     SendConfirmationDialog confirmationDialog(tr("Confirm send assets"),
                                               questionString, SEND_CONFIRM_DELAY, this);
@@ -1408,7 +1474,7 @@ void CreateAssetDialog::coinControlUpdateLabels()
     CoinControlDialog::payAmounts.clear();
     CoinControlDialog::fSubtractFeeFromAmount = false;
 
-    CoinControlDialog::payAmounts.append(GetBurnAmount(type));
+    CoinControlDialog::payAmounts.append(burnAmount());
 
     if (CoinControlDialog::coinControl->HasSelected())
     {
@@ -1596,6 +1662,8 @@ void CreateAssetDialog::clear()
     ui->reissuableBox->setDisabled(false);
     rights->clear();
     toll->clear();
+    consumableBox->setChecked(false);
+    expirySpin->setValue(0);
     updateRights();
     hideMessage();
     disableCreateButton();

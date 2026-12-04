@@ -147,10 +147,13 @@ QWidget* AssetDetailsPage::createDetails()
     detailBurned = CreateDetail("detailBurned", tr("Burned:"), form, page);
     detailRemint = CreateDetail("detailRemint", tr("Reminting:"), form, page);
     detailToll = CreateDetail("detailToll", tr("Toll:"), form, page);
+    detailConsume = CreateDetail("detailConsume", tr("Consuming:"), form, page);
+    detailExpiry = CreateDetail("detailExpiry", tr("Expiry:"), form, page);
     detailOwner = CreateDetail("detailOwner", tr("Owner token:"), form, page);
     detailRestrictions = CreateDetail("detailRestrictions", tr("Restrictions:"), form, page);
     detailControls = CreateDetail("detailControls", tr("Controls:"), form, page);
     detailBalance = CreateDetail("detailBalance", tr("In this wallet:"), form, page);
+    detailLocked = CreateDetail("detailLocked", tr("Locked:"), form, page);
     detailForm = form;
 
     buttonSnapshot = CreateButton("buttonSnapshot", tr("Re&quest a snapshot..."), tr("Go to the Rewards page, with this asset filled in"), page);
@@ -161,17 +164,20 @@ QWidget* AssetDetailsPage::createDetails()
     buttonMetadata = CreateButton("buttonMetadata", tr("Change &metadata..."), tr("Go to Manage Assets, with this asset filled in"), recordButtons);
     buttonBurn = CreateButton("buttonBurn", tr("&Burn..."), tr("Go to Manage Assets, with this asset filled in"), recordButtons);
     buttonRemint = CreateButton("buttonRemint", tr("R&emint..."), tr("Go to Manage Assets, with this asset filled in"), recordButtons);
+    buttonConsume = CreateButton("buttonConsume", tr("Cons&ume..."), tr("Go to Manage Assets, with this asset filled in"), recordButtons);
     QHBoxLayout* recordLayout = new QHBoxLayout(recordButtons);
     recordLayout->setContentsMargins(0, 0, 0, 0);
     recordLayout->addWidget(buttonMetadata);
     recordLayout->addWidget(buttonBurn);
     recordLayout->addWidget(buttonRemint);
+    recordLayout->addWidget(buttonConsume);
     recordButtons->hide();
     buttons->addWidget(recordButtons);
     buttons->addStretch(1);
     connect(buttonMetadata, &QPushButton::clicked, [this]() { Q_EMIT updateRequested(asset.name, AssetUpdatePage::TAB_METADATA); });
     connect(buttonBurn, &QPushButton::clicked, [this]() { Q_EMIT updateRequested(asset.name, AssetUpdatePage::TAB_BURN); });
     connect(buttonRemint, &QPushButton::clicked, [this]() { Q_EMIT updateRequested(asset.name, AssetUpdatePage::TAB_REMINT); });
+    connect(buttonConsume, &QPushButton::clicked, [this]() { Q_EMIT updateRequested(asset.name, AssetUpdatePage::TAB_CONSUME); });
 
     QVBoxLayout* layout = new QVBoxLayout(page);
     layout->addLayout(form);
@@ -397,6 +403,9 @@ void AssetDetailsPage::reload()
     detailBurned->setText(record.burnedTotal == 0 ? tr("Nothing since the chain counts it") :
         tr("%1 in all, %2 of it minted again. In circulation: %3").arg(amountText(record.burnedTotal), amountText(record.remintedTotal()), amountText(record.circulating())));
     detailToll->setText(AssetUpdatePage::tollText(record, RavenUnits::formatWithUnit(RavenUnits::RVN, record.tollAmount)));
+    detailConsume->setText(AssetUpdatePage::consumeText(record, amountText(record.consumedTotal)));
+    detailExpiry->setText(AssetUpdatePage::expiryText(record));
+    detailLocked->setText(record.locked > 0 ? tr("%1 can't be spent before a later block").arg(amountText(record.locked)) : QString());
     detailRemint->setText(record.fRemintable ? tr("%1. At most now: %2").arg(AssetUpdatePage::remintText(record), amountText(record.currentlyBurned)) : AssetUpdatePage::remintText(record));
     QStringList controls;
     for (const QString& vault : asset.vaults)
@@ -415,11 +424,16 @@ void AssetDetailsPage::reload()
     setRowVisible(detailBurned, fRecord && record.fBurnable);
     setRowVisible(detailRemint, fRecord && record.fBurnable);
     setRowVisible(detailToll, fRecord && record.fTollData);
+    setRowVisible(detailConsume, fRecord && !detailConsume->text().isEmpty());
+    setRowVisible(detailExpiry, fRecord && record.expiryHeight > 0);
+    setRowVisible(detailLocked, fRecord && record.locked > 0);
     setRowVisible(detailControls, fShown && !controls.isEmpty());
     recordButtons->setVisible(fRecord);
     buttonMetadata->setEnabled(fRecord && record.fOwner);
     buttonBurn->setEnabled(fRecord && record.fBurnable && record.balance > 0);
     buttonRemint->setEnabled(fRecord && record.fOwner && record.fRemintable && record.currentlyBurned > 0);
+    buttonConsume->setVisible(fRecord && record.fConsumable);
+    buttonConsume->setEnabled(fRecord && record.fConsumable && record.balance > record.locked);
 
     if (!fShown || asset.ownerToken.isEmpty())
         detailOwner->setText(fShown ? tr("None") : QString());

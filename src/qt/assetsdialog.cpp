@@ -6,6 +6,7 @@
 #include "assetsdialog.h"
 
 #include "assets/tolls.h"
+#include "assets/assetsv2.h"
 #include "sendcoinsdialog.h"
 #include "tokenwarnings.h"
 #include "ui_assetsdialog.h"
@@ -373,7 +374,14 @@ void AssetsDialog::on_sendButton_clicked()
     std::vector< std::pair<CAssetTransfer, std::string> >vTransfers;
 
     for (auto recipient : recipients) {
-        vTransfers.emplace_back(std::make_pair(CAssetTransfer(recipient.assetName.toStdString(), recipient.amount, DecodeAssetData(recipient.message.toStdString()), 0), recipient.address.toStdString()));
+        const std::string memo = recipient.message.trimmed().toStdString();
+        std::string data = DecodeAssetData(memo);
+        // assets_v3 (CID-1): a CIDv1 memo
+        if (data.empty() && memo.size() == 59 && AreAssetsV3Deployed())
+            data = DecodeAssetHashText(memo);
+        CAssetTransfer transfer(recipient.assetName.toStdString(), recipient.amount, data, 0);
+        transfer.nNotBefore = recipient.nNotBefore;
+        vTransfers.emplace_back(std::make_pair(transfer, recipient.address.toStdString()));
     }
 
     // Always use a CCoinControl instance, use the AssetControlDialog instance if CoinControl has been enabled
@@ -436,6 +444,8 @@ void AssetsDialog::on_sendButton_clicked()
             recipientElement = tr("%1 to %2").arg(amount, address);
         }
 
+        if (rcp.nNotBefore > 0)
+            recipientElement.append("<br />" + tr("Locked: the receiver can't spend it before block %1").arg(rcp.nNotBefore));
         formatted.append(recipientElement);
     }
 

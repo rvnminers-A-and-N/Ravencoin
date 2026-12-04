@@ -23,7 +23,7 @@
 using namespace AssetWidgets;
 
 AssetUpdatePage::AssetUpdatePage(const PlatformStyle* _platformStyle, QWidget* parent) :
-    AssetPage(_platformStyle, tr("Metadata, burning, reminting and tolls"), tr("Changes to an asset that the chain keeps for good. Nothing is fetched from IPFS."), parent),
+    AssetPage(_platformStyle, tr("Metadata, burning, reminting, tolls and consuming"), tr("Changes to an asset that the chain keeps for good. Nothing is fetched from IPFS."), parent),
     confirmDelay(SEND_CONFIRM_DELAY),
     backend(nullptr)
 {
@@ -49,6 +49,7 @@ AssetUpdatePage::AssetUpdatePage(const PlatformStyle* _platformStyle, QWidget* p
     addTab(createBurn(), tr("&Burn"), true);
     addTab(createRemint(), tr("Rem&int"), true);
     addTab(createToll(), tr("To&ll"), true);
+    addTab(createConsume(), tr("&Consume"), true);
     tabs()->setObjectName("updateTabs");
 
     connect(nameBox, SIGNAL(currentIndexChanged(int)), this, SLOT(reload()));
@@ -151,12 +152,17 @@ QWidget* AssetUpdatePage::createToll()
     fixTollAmount->setObjectName("fixTollAmount");
     fixTollAddress = new QCheckBox(tr("Fix the toll a&ddress for good"), page);
     fixTollAddress->setObjectName("fixTollAddress");
+    tollBps = line("tollBps", tr("New percentage in basis points (100 = 1%); not more than now. Empty: unchanged"), page);
+    fixTollBps = new QCheckBox(tr("Fix the toll &percentage for good"), page);
+    fixTollBps->setObjectName("fixTollBps");
     QFormLayout* form = new QFormLayout();
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     addRow(form, tr("Toll per &unit:"), tollAmount);
     addRow(form, tr("Toll add&ress:"), tollAddress);
+    addRow(form, tr("Percenta&ge (bps):"), tollBps);
     form->addRow(QString(), fixTollAmount);
     form->addRow(QString(), fixTollAddress);
+    form->addRow(QString(), fixTollBps);
     QVBoxLayout* layout = new QVBoxLayout(page);
     layout->addWidget(tollState);
     layout->addLayout(form);
@@ -165,6 +171,27 @@ QWidget* AssetUpdatePage::createToll()
     connect(tollAddress, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
     connect(fixTollAmount, SIGNAL(toggled(bool)), this, SLOT(updateForms()));
     connect(fixTollAddress, SIGNAL(toggled(bool)), this, SLOT(updateForms()));
+    connect(tollBps, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
+    connect(fixTollBps, SIGNAL(toggled(bool)), this, SLOT(updateForms()));
+    return page;
+}
+
+QWidget* AssetUpdatePage::createConsume()
+{
+    QWidget* page = new QWidget(this);
+    consumeState = text("consumeState", page);
+    consumeAmount = line("consumeAmount", tr("Units of this wallet that are used up"), page);
+    consumeMemo = line("consumeMemo", tr("Optional: an IPFS hash, CIDv1 or transaction ID kept with the consumption (a receipt)"), page);
+    QFormLayout* form = new QFormLayout();
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    addRow(form, tr("Amo&unt:"), consumeAmount);
+    addRow(form, tr("&Memo:"), consumeMemo);
+    QVBoxLayout* layout = new QVBoxLayout(page);
+    layout->addWidget(consumeState);
+    layout->addLayout(form);
+    addFooter(TAB_CONSUME, "consume", tr("Revie&w and consume..."), tr("Show the fee and ask before anything is consumed"), page, layout);
+    connect(consumeAmount, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
+    connect(consumeMemo, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
     return page;
 }
 
@@ -174,6 +201,7 @@ int AssetUpdatePage::tabOf(AssetChange::Operation operation)
     case AssetChange::Burn: return TAB_BURN;
     case AssetChange::Remint: return TAB_REMINT;
     case AssetChange::Toll: return TAB_TOLL;
+    case AssetChange::Consume: return TAB_CONSUME;
     default: return TAB_METADATA;
     }
 }
@@ -187,7 +215,28 @@ QString AssetUpdatePage::tollText(const AssetRecord& record, const QString& amou
     QString text = tr("Every transfer pays %1 per unit to %2").arg(amount, record.tollAddress);
     text += ". " + (record.fTollAmountMutable ? tr("The amount can still be lowered, never raised") : tr("The amount is fixed"));
     text += ". " + (record.fTollAddressMutable ? tr("The address can still change") : tr("The address is fixed"));
+    if (record.tollBps > 0) {
+        // PT-6: the larger of the two
+        text += ". " + tr("Or %1% of what the seller receives in the same transaction, if that is more").arg(QString::number(record.tollBps / 100.0, 'f', 2));
+        text += ". " + (record.fTollBpsMutable ? tr("The percentage can still be lowered, never raised") : tr("The percentage is fixed"));
+    }
     return text;
+}
+
+QString AssetUpdatePage::consumeText(const AssetRecord& record, const QString& consumed)
+{
+    if (!record.fConsumable)
+        return record.consumedTotal > 0 ? tr("Not consumable any more; %1 was consumed").arg(consumed) : QString();
+    return tr("Consumable: holders can use units up for good. Consumed so far: %1").arg(consumed);
+}
+
+QString AssetUpdatePage::expiryText(const AssetRecord& record)
+{
+    if (record.expiryHeight <= 0)
+        return QString();
+    if (record.fExpired)
+        return tr("Expired at block %1: it can only be burned or consumed, and gives no authority").arg(record.expiryHeight);
+    return tr("Expires at block %1").arg(record.expiryHeight);
 }
 
 void AssetUpdatePage::setBackend(AssetUpdateBackend* _backend)
@@ -265,9 +314,9 @@ void AssetUpdatePage::reload()
 
     const QString name = nameBox->currentText().trimmed();
     if (name != record.name) {
-        for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress})
+        for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress, tollBps, consumeAmount, consumeMemo})
             field->clear();
-        for (QCheckBox* box : {fixMetadata, fixRemint, remintLast, fixTollAmount, fixTollAddress})
+        for (QCheckBox* box : {fixMetadata, fixRemint, remintLast, fixTollAmount, fixTollAddress, fixTollBps})
             box->setChecked(false);
         for (QLabel* label : problemText)
             label->setProperty("result", QVariant());
@@ -287,7 +336,8 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
     problem.clear();
     warnings.clear();
     change.name = record.name;
-    change.operation = tab == TAB_BURN ? AssetChange::Burn : tab == TAB_REMINT ? AssetChange::Remint : tab == TAB_TOLL ? AssetChange::Toll : AssetChange::Metadata;
+    change.operation = tab == TAB_BURN ? AssetChange::Burn : tab == TAB_REMINT ? AssetChange::Remint : tab == TAB_TOLL ? AssetChange::Toll :
+                       tab == TAB_CONSUME ? AssetChange::Consume : AssetChange::Metadata;
     if (!backend || !featureStatus().usable()) {
         problem = backend ? featureStatus().text : tr("Loading...");
         return change;
@@ -297,7 +347,7 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
         return change;
     }
 
-    if (tab != TAB_BURN && !record.fOwner) {
+    if (tab != TAB_BURN && tab != TAB_CONSUME && !record.fOwner) {
         problem = record.ownerToken.isEmpty() ? tr("An asset of this kind can't be changed.") :
                   !record.ownerVault.isEmpty() ? tr("%1 is in the token-controlled address %2. Take it out of the token-controlled address first, or use walletassetauthop in the console.").arg(record.ownerToken, record.ownerVault) :
                                                  tr("Only the holder of %1 can do this, and it is not in this wallet.").arg(record.ownerToken);
@@ -384,14 +434,27 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
                 return change;
             }
         }
+        if (!tollBps->text().trimmed().isEmpty()) {
+            bool fNumber = false;
+            change.tollBps = tollBps->text().trimmed().toInt(&fNumber);
+            if (!fNumber || change.tollBps < 0) {
+                problem = tr("The percentage is a whole number of basis points: 100 is 1%.");
+                return change;
+            }
+            if (change.tollBps > record.tollBps) {
+                problem = tr("A percentage can only be lowered: it is %1 basis points now.").arg(record.tollBps);
+                return change;
+            }
+        }
         change.tollAddress = tollAddress->text().trimmed();
         change.fFixTollAmount = fixTollAmount->isChecked();
         change.fFixTollAddress = fixTollAddress->isChecked();
+        change.fFixTollBps = fixTollBps->isChecked();
         if (!change.tollAddress.isEmpty() && !backend->isValidAddress(change.tollAddress)) {
             problem = tr("This is not an address.");
             return change;
         }
-        if (change.tollAmount < 0 && change.tollAddress.isEmpty() && !change.fFixTollAmount && !change.fFixTollAddress) {
+        if (change.tollAmount < 0 && change.tollAddress.isEmpty() && !change.fFixTollAmount && !change.fFixTollAddress && change.tollBps < 0 && !change.fFixTollBps) {
             problem = tr("Enter what is to change.");
             return change;
         }
@@ -403,6 +466,33 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
             warnings << tr("The toll amount can never be changed again. This right can't be had back.");
         if (change.fFixTollAddress)
             warnings << tr("The toll address can never be changed again. This right can't be had back.");
+        if (change.tollBps == 0 && record.tollBps > 0)
+            warnings << tr("Without a percentage the toll is fixed for good: no percentage can be set again.");
+        if (change.fFixTollBps)
+            warnings << tr("The toll percentage can never be changed again. This right can't be had back.");
+        break;
+    case AssetChange::Consume:
+        if (!backend->assetsV3Active()) {
+            problem = tr("Consumable assets are not active yet.");
+            return change;
+        }
+        if (!record.fConsumable) {
+            problem = tr("This asset can't be consumed: only assets issued as consumable can.");
+            return change;
+        }
+        if (!parse(consumeAmount, change.amount))
+            return change;
+        if (change.amount > record.balance - record.locked) {
+            problem = record.locked > 0 ? tr("The wallet has %1 that can be spent now (%2 more is locked).").arg(amountText(record.balance - record.locked), amountText(record.locked))
+                                        : tr("The wallet has %1.").arg(amountText(record.balance));
+            return change;
+        }
+        change.memo = consumeMemo->text().trimmed();
+        if (!change.memo.isEmpty() && !backend->checkHash(change.memo)) {
+            problem = tr("The memo must be an IPFS hash (CIDv0 or CIDv1) or a transaction ID.");
+            return change;
+        }
+        warnings << tr("Consumed units are gone for good: nobody can mint them again. Everyone can see the consumption.");
         break;
     }
     AssetRecord after;
@@ -423,6 +513,11 @@ void AssetUpdatePage::updateForms()
         else
             lines << tr("Issued: %1. In circulation: %2.").arg(amountText(record.total), amountText(record.circulating()));
         lines << tr("In this wallet: %1").arg(amountText(record.balance));
+        if (record.locked > 0)
+            lines << tr("(%1 of it locked until a later block)").arg(amountText(record.locked));
+        const QString expiry = expiryText(record);
+        if (!expiry.isEmpty())
+            lines << expiry + ".";
     } else {
         lines << (!recordError.isEmpty() ? recordError : tr("Choose an asset of this wallet."));
     }
@@ -491,13 +586,32 @@ void AssetUpdatePage::updateForms()
     const bool fToll = fKnown && record.fOwner && record.hasToll() && fTollsActive;
     tollAmount->setEnabled(fToll && record.fTollAmountMutable);
     tollAddress->setEnabled(fToll && record.fTollAddressMutable);
+    tollBps->setEnabled(fToll && record.tollBps > 0 && record.fTollBpsMutable && backend->assetsV3Active());
+    tollBps->setVisible(fKnown && record.tollBps > 0);
+    fixTollBps->setVisible(fKnown && record.hasToll() && record.tollBps > 0 && record.fTollBpsMutable);
+    fixTollBps->setEnabled(fToll && backend->assetsV3Active());
     fixTollAmount->setVisible(fKnown && record.hasToll() && record.fTollAmountMutable);
     fixTollAmount->setEnabled(fToll);
     fixTollAddress->setVisible(fKnown && record.hasToll() && record.fTollAddressMutable);
     fixTollAddress->setEnabled(fToll);
     tabs()->setTabEnabled(TAB_TOLL, fTollsActive); // hidden until the rules are active
 
-    for (int tab : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL}) {
+    // Consume
+    lines.clear();
+    const bool fV3 = backend && backend->assetsV3Active();
+    if (fKnown) {
+        const QString consumed = consumeText(record, amountText(record.consumedTotal));
+        lines << (consumed.isEmpty() ? tr("This asset can't be consumed: only assets issued as consumable can.") : consumed + ".");
+        if (record.fConsumable)
+            lines << tr("Units are consumed by sending them to %1. Unlike a burn, a consumption is counted in the asset for everyone, can carry a memo, and is never minted again. It costs only the fee.").arg(backend ? backend->consumeAddress() : QString());
+    }
+    consumeState->setText(lines.join("\n"));
+    const bool fConsume = fKnown && record.fConsumable && record.balance > 0 && fV3;
+    consumeAmount->setEnabled(fConsume);
+    consumeMemo->setEnabled(fConsume);
+    tabs()->setTabEnabled(TAB_CONSUME, fV3); // hidden until the rules are active
+
+    for (int tab : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL, TAB_CONSUME}) {
         QString problem;
         QStringList warnings;
         formChange(tab, problem, warnings);
@@ -517,7 +631,7 @@ void AssetUpdatePage::updateForms()
 void AssetUpdatePage::changeClicked()
 {
     int tab = TAB_METADATA;
-    for (int i : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL}) {
+    for (int i : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL, TAB_CONSUME}) {
         if (sender() == buttons[i])
             tab = i;
     }
@@ -584,6 +698,16 @@ void AssetUpdatePage::prepared(const AssetChange& change, qint64 fee, const QStr
         rows << qMakePair(tr("Toll now:"), tollText(record, backend->formatCoins(record.tollAmount)));
         rows << qMakePair(tr("Toll afterwards:"), tollText(after, backend->formatCoins(after.tollAmount)));
         break;
+    case AssetChange::Consume:
+        title = tr("Consume these units?");
+        name = "confirmConsume";
+        rows << qMakePair(tr("Consume:"), amountText(change.amount));
+        if (!change.memo.isEmpty())
+            rows << qMakePair(tr("Memo:"), change.memo);
+        rows << qMakePair(tr("Consumed in all afterwards:"), amountText(after.consumedTotal));
+        rows << qMakePair(tr("In circulation afterwards:"), amountText(after.circulating()));
+        rows << qMakePair(tr("In this wallet afterwards:"), amountText(after.balance));
+        break;
     }
     const qint64 cost = backend->cost(change.operation);
     if (cost > 0)
@@ -609,9 +733,9 @@ void AssetUpdatePage::sent(const AssetChange& change, const QString& txid, const
         QMessageBox::critical(this, tabs()->tabText(tab).remove('&'), tr("The transaction couldn't be sent: %1").arg(error), QMessageBox::Ok);
         return;
     }
-    for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress})
+    for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress, tollBps, consumeAmount, consumeMemo})
         field->clear();
-    for (QCheckBox* box : {fixMetadata, fixRemint, remintLast, fixTollAmount, fixTollAddress})
+    for (QCheckBox* box : {fixMetadata, fixRemint, remintLast, fixTollAmount, fixTollAddress, fixTollBps})
         box->setChecked(false);
     problemText[tab]->setProperty("result", tr("Sent: %1. It counts when it is in a block.").arg(txid));
     reload();

@@ -119,6 +119,8 @@ public:
     CAmount amount;
     // If from a payment request, this is used for storing the memo
     QString message;
+    // assets_v3 (NB): the received units can't be spent before this height; 0: no lock. Not stored
+    int nNotBefore = 0;
 
     // If from a payment request, paymentRequest.IsInitialized() will be true
     PaymentRequestPlus paymentRequest;

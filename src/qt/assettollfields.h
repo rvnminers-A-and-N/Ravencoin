@@ -41,6 +41,11 @@ public:
     QString address() const;
     bool isAmountMutable() const;
     bool isAddressMutable() const;
+    /** assets_v3 (PT): offer a percentage toll for a new asset; hidden otherwise and in change mode */
+    void setPercentageAvailable(bool fAvailable);
+    /** New asset: basis points of the percentage toll, 0 for none, -1 if the text isn't 1 to 1000 */
+    int bps() const;
+    bool isBpsMutable() const;
     /** Empty if the fields make a toll (or are off); else what is wrong. isValidAddress checks the address */
     QString problem(bool (*isValidAddress)(const QString&)) const;
     /** For the question before sending; as HTML lines. formatted: the amount with its unit */
@@ -63,6 +68,11 @@ private:
     QLineEdit* editAddress;
     QCheckBox* boxAmount;
     QCheckBox* boxAddress;
+    bool fPercentage = false;
+    QLabel* labelBps;
+    QLineEdit* editBps;
+    QCheckBox* boxBps;
+    void updatePercentage();
 };
 
 #endif // RAVEN_QT_ASSETTOLLFIELDS_H

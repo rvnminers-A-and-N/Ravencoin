@@ -96,11 +96,15 @@ private:
     QLabel* detailBurned;
     QLabel* detailRemint;
     QLabel* detailToll;
+    QLabel* detailConsume;
+    QLabel* detailExpiry;
+    QLabel* detailLocked;
     QLabel* detailControls;
     QWidget* recordButtons;
     QPushButton* buttonMetadata;
     QPushButton* buttonBurn;
     QPushButton* buttonRemint;
+    QPushButton* buttonConsume;
     QFormLayout* detailForm;
     QPushButton* buttonCopyHash;
     QPushButton* buttonOpen;

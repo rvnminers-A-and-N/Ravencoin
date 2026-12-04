@@ -339,6 +339,8 @@ CReissueAsset ReissueAssetDialog::reissueFromForm() const
     update.strIPFSHash = DecodeAssetHashText(hash);
     update.nVersion = 2;
     update.nOperation = (int8_t)AssetUpdateOperation::REISSUE;
+    // CS-2: an update that doesn't carry the flag ends consumption for good
+    update.nConsumable = asset->nConsumable;
     // An asset of the old form that becomes fixed gets fixed metadata too
     if (rights->isOn()) {
         update.nMetadataMutable = rights->isMetadataMutable() && (asset->nIssueVersion == 2 || fReissuable) ? 1 : 0;
@@ -355,6 +357,9 @@ CReissueAsset ReissueAssetDialog::reissueFromForm() const
         update.strTollHolder = toll->address().isEmpty() ? asset->strTollHolder : TollHolderFromString(toll->address().toStdString());
         update.nTollAmountMutable = asset->nTollAmountMutable && toll->isAmountMutable() ? 1 : 0;
         update.nTollHolderMutable = asset->nTollHolderMutable && toll->isAddressMutable() ? 1 : 0;
+        // PT-3: the percentage stays as it is (Manage Assets lowers it); a toll that ends has none
+        update.nTollBps = update.nTollAmount > 0 ? asset->nTollBps : 0;
+        update.nTollBpsMutable = update.nTollAmount > 0 ? asset->nTollBpsMutable : 0;
     }
     return update;
 }

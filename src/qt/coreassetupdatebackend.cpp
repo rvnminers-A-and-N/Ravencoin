@@ -11,6 +11,7 @@
 
 #include "assets/assets.h"
 #include "assets/assetsv2.h"
+#include "assets/assetsv3.h"
 #include "assets/assettypes.h"
 #include "assets/tolls.h"
 #include "base58.h"
@@ -19,6 +20,7 @@
 #include "net.h"
 #include "script/standard.h"
 #include "sync.h"
+#include "txmempool.h"
 #include "util.h"
 #include "validation.h"
 #include "wallet/coincontrol.h"
@@ -171,6 +173,35 @@ QStringList CoreAssetUpdateBackend::assets() const
     return list;
 }
 
+qint64 CoreAssetUpdateBackend::LockedAssetAmount(CWallet* pwallet, const std::string& name)
+{
+    // NB-4: outputs of this wallet with a "not before" height above the next block, as listlockedassets lists them
+    AssertLockHeld(cs_main);
+    const int nAssetsV3Height = GetAssetsV3Height(chainActive.Tip());
+    if (!pwallet || nAssetsV3Height < 0)
+        return 0;
+    const int nNext = chainActive.Height() + 1;
+    qint64 total = 0;
+    for (const auto& entry : pwallet->mapWallet) {
+        const CWalletTx& wtx = entry.second;
+        const int nDepth = wtx.GetDepthInMainChain();
+        if (nDepth < 0 || (nDepth == 0 && !wtx.InMempool()))
+            continue;
+        const int64_t nCoinHeight = nDepth > 0 ? chainActive.Height() - nDepth + 1 : MEMPOOL_HEIGHT;
+        if (!IsAssetsV3Coin(nCoinHeight, nAssetsV3Height))
+            continue;
+        for (unsigned int i = 0; i < wtx.tx->vout.size(); i++) {
+            const CTxOut& out = wtx.tx->vout[i];
+            if (GetTransferNotBefore(out.scriptPubKey) <= nNext || pwallet->IsSpent(entry.first, i) || pwallet->IsMine(out) == ISMINE_NO)
+                continue;
+            CAssetOutputEntry data;
+            if (GetAssetData(out.scriptPubKey, data, true) && data.assetName == name)
+                total += data.nAmount;
+        }
+    }
+    return total;
+}
+
 void CoreAssetUpdateBackend::fillRecord(const CNewAsset& asset, AssetRecord& record)
 {
     AssetType type = AssetType::INVALID;
@@ -195,6 +226,12 @@ void CoreAssetUpdateBackend::fillRecord(const CNewAsset& asset, AssetRecord& rec
     record.tollAddress = asset.HasTollData() ? QString::fromStdString(TollHolderToString(asset.strTollHolder)) : QString();
     record.fTollAmountMutable = asset.nTollAmountMutable != 0;
     record.fTollAddressMutable = asset.nTollHolderMutable != 0;
+    record.tollBps = asset.nTollBps;
+    record.fTollBpsMutable = asset.nTollBpsMutable != 0;
+    record.fConsumable = asset.nConsumable != 0;
+    record.consumedTotal = asset.nConsumedTotal;
+    record.expiryHeight = asset.nExpiryHeight;
+    record.fExpired = false;
     record.ownerToken.clear();
     if (record.fUnique || record.fBurnable)
         record.ownerToken = QString::fromStdString(AssetUpdateOwnerToken(asset.strName));
@@ -218,9 +255,11 @@ bool CoreAssetUpdateBackend::record(const QString& name, AssetRecord& record, QS
         return false;
     }
     fillRecord(asset, record);
+    record.fExpired = asset.IsExpiredAt(chainActive.Height() + 1);
     if (pwallet) {
         std::map<std::string, CAmount> mapBalances = Balances(pwallet);
         record.balance = mapBalances[asset.strName];
+        record.locked = LockedAssetAmount(pwallet, asset.strName);
         record.fOwner = !record.ownerToken.isEmpty() && mapBalances.count(record.ownerToken.toStdString());
         if (!record.fOwner && !record.ownerToken.isEmpty())
             record.ownerVault = QString::fromStdString(VaultOfToken(pwallet, record.ownerToken.toStdString()));
@@ -258,6 +297,16 @@ bool CoreAssetUpdateBackend::tollsActive() const
     return AreTollsDeployed();
 }
 
+bool CoreAssetUpdateBackend::assetsV3Active() const
+{
+    return AreAssetsV3Deployed();
+}
+
+QString CoreAssetUpdateBackend::consumeAddress() const
+{
+    return QString::fromStdString(GetParams().ConsumeAddress());
+}
+
 QString CoreAssetUpdateBackend::burnAddress() const
 {
     return QString::fromStdString(GetParams().BurnMintAddress());
@@ -273,6 +322,8 @@ CReissueAsset CoreAssetUpdateBackend::updateFromChange(const CNewAsset& asset, c
     update.nReissuable = asset.IsReissuable() ? 1 : 0;
     update.nMetadataMutable = asset.IsMetadataMutable() && !change.fFixMetadata ? 1 : 0;
     update.nRemintable = asset.IsRemintable() && !change.fFixRemint ? 1 : 0;
+    // CS-2: an update that doesn't carry the flag ends consumption for good
+    update.nConsumable = asset.nConsumable;
     if (change.operation == AssetChange::Toll) {
         // The new terms; what the change doesn't give stays
         update.fToll = true;
@@ -280,6 +331,13 @@ CReissueAsset CoreAssetUpdateBackend::updateFromChange(const CNewAsset& asset, c
         update.strTollHolder = change.tollAddress.isEmpty() ? asset.strTollHolder : TollHolderFromString(change.tollAddress.toStdString());
         update.nTollAmountMutable = asset.nTollAmountMutable && !change.fFixTollAmount ? 1 : 0;
         update.nTollHolderMutable = asset.nTollHolderMutable && !change.fFixTollAddress ? 1 : 0;
+        // PT-3: the percentage stays unless it is lowered; a toll that ends has none
+        update.nTollBps = (uint16_t)(change.tollBps >= 0 ? change.tollBps : asset.nTollBps);
+        update.nTollBpsMutable = asset.nTollBpsMutable && !change.fFixTollBps ? 1 : 0;
+        if (update.nTollAmount == 0 || update.nTollBps == 0) {
+            update.nTollBps = 0;
+            update.nTollBpsMutable = 0;
+        }
     } else if (change.operation == AssetChange::Remint) {
         update.nAmount = change.amount;
     } else {
@@ -301,6 +359,22 @@ bool CoreAssetUpdateBackend::check(const AssetChange& change, AssetRecord& after
         // As it will be when it is in a block
         ApplyAssetBurn(asset, change.amount);
         fillRecord(asset, after);
+        after.balance -= change.amount;
+        return true;
+    }
+    if (change.operation == AssetChange::Consume) {
+        // CS-4, CS-6: as it will be when it is in a block
+        if (!asset.nConsumable) {
+            error = reasonText("bad-asset-v3-not-consumable");
+            return false;
+        }
+        if (!change.memo.isEmpty() && hashFromText(change.memo).empty()) {
+            error = tr("The memo must be an IPFS hash (CIDv0 or CIDv1) or a transaction ID.");
+            return false;
+        }
+        asset.nConsumedTotal += change.amount;
+        fillRecord(asset, after);
+        after.fExpired = asset.IsExpiredAt(chainActive.Height() + 1);
         after.balance -= change.amount;
         return true;
     }
@@ -351,6 +425,20 @@ QString CoreAssetUpdateBackend::reasonText(const QString& reason)
         return tr("The toll address must be a normal, script or token-controlled address.");
     if (reason == "bad-asset-toll-amount")
         return tr("This toll amount is not possible.");
+    if (reason == "bad-asset-v3-not-consumable")
+        return tr("This asset can't be consumed.");
+    if (reason == "bad-txns-asset-expired")
+        return tr("This unique asset has expired: it can only be burned or consumed.");
+    if (reason == "bad-txns-asset-expired-key")
+        return tr("An expired unique asset gives no authority.");
+    if (reason == "bad-txns-asset-locked")
+        return tr("Some of these units can't be spent before their height.");
+    if (reason == "bad-asset-toll-bps")
+        return tr("A percentage toll is 1 to 1000 basis points (0.01% to 10%).");
+    if (reason == "bad-asset-toll-bps-immutable")
+        return tr("The percentage of this toll is fixed.");
+    if (reason == "assets-v3-not-active")
+        return tr("Consumable assets, expiry, locks and percentage tolls are not active yet.");
     if (reason == "tolls-not-active")
         return tr("Tolls are not active yet.");
     if (reason == "asset-update-already-in-mempool")
@@ -382,6 +470,15 @@ bool CoreAssetUpdateBackend::startPrepare(const AssetChange& change)
                 error = tr("Changing metadata, burning and reminting are not active on this network yet.");
             } else if (!passets || !passets->GetAssetMetaDataIfExists(change.name.toStdString(), asset)) {
                 error = tr("There is no asset with this name.");
+            } else if (change.operation == AssetChange::Consume) {
+                const std::string memo = hashFromText(change.memo);
+                if (!AreAssetsV3Deployed()) {
+                    error = reasonText("assets-v3-not-active");
+                } else {
+                    const std::vector<std::pair<CAssetTransfer, std::string> > vTransfers{std::make_pair(CAssetTransfer(asset.strName, change.amount, memo, 0), GetParams().ConsumeAddress())};
+                    if (!CreateTransferAssetTransaction(pwallet, coinControl, vTransfers, "", coreError, next->transaction, *next->reservekey, nFee))
+                        error = reasonText(QString::fromStdString(coreError.second));
+                }
             } else if (change.operation == AssetChange::Burn) {
                 const std::vector<std::pair<CAssetTransfer, std::string> > vTransfers{std::make_pair(CAssetTransfer(asset.strName, change.amount), GetParams().BurnMintAddress())};
                 if (!CreateTransferAssetTransaction(pwallet, coinControl, vTransfers, "", coreError, next->transaction, *next->reservekey, nFee))

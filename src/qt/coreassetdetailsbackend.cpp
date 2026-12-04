@@ -238,6 +238,8 @@ bool CoreAssetDetailsBackend::details(const QString& _name, AssetDetails& detail
         if (passets->GetAssetMetaDataIfExists(name, record) && (type == AssetType::ROOT || type == AssetType::SUB || type == AssetType::RESTRICTED || type == AssetType::UNIQUE)) {
             details.fRecord = true;
             CoreAssetUpdateBackend::fillRecord(record, details.record);
+            details.record.fExpired = record.IsExpiredAt(chainActive.Height() + 1);
+            details.record.locked = CoreAssetUpdateBackend::LockedAssetAmount(wallet, record.strName);
             if (!record.strPermanentIPFSHash.empty() || record.nRecordVersion == 2)
                 details.hash = details.record.hash; // also the forms of hashes that only these records have
         }
