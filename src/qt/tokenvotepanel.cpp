@@ -19,6 +19,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegExp>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QTableView>
@@ -201,9 +202,22 @@ TokenVotePanel::TokenVotePanel(QWidget* parent) :
     contentLayout->addWidget(optionView, 1);
     contentLayout->addWidget(actions);
 
+    // Small windows scroll; the tables give way first, the box with the buttons keeps its height
+    actions->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    for (QTableView* table : {view, optionView}) {
+        table->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents); // a short list takes little room
+        table->setMinimumHeight(70);
+    }
+    contentArea = new QScrollArea(this);
+    contentArea->setObjectName("tokenVoteScroll");
+    contentArea->setAccessibleName(tr("Vote tokens"));
+    contentArea->setWidgetResizable(true);
+    contentArea->setFrameShape(QFrame::NoFrame);
+    contentArea->setWidget(content);
+
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->addWidget(activation, 0, Qt::AlignTop);
-    layout->addWidget(content, 1);
+    layout->addWidget(contentArea, 1);
 
     connect(view->selectionModel(), SIGNAL(selectionChanged(QItemSelection,QItemSelection)), this, SLOT(selectionChanged()));
     connect(buttonClaim, SIGNAL(clicked()), this, SLOT(claimClicked()));
@@ -243,7 +257,7 @@ void TokenVotePanel::refresh()
     // Hidden until the deployment is active: until then the box tells how far it is
     const TokenVoteActivation a = backend ? backend->tokenVoteActivation() : TokenVoteActivation();
     activation->setVisible(!fActive);
-    content->setVisible(fActive);
+    contentArea->setVisible(fActive);
     activationLabel->setText(activationText(a, backend ? backend->tipHeight() : 0));
     if (a.state == "started" && a.threshold > 0) {
         activationProgress->setRange(0, a.threshold);

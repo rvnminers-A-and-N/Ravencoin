@@ -17,6 +17,7 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QProgressBar;
+class QScrollArea;
 class QPushButton;
 class QSpinBox;
 class QStandardItemModel;
@@ -72,6 +73,7 @@ private:
     QLabel* activationLabel;
     QProgressBar* activationProgress;
     QWidget* content;
+    QScrollArea* contentArea;
     QLabel* intro;
     QLabel* balanceText;
     QTableView* view;
