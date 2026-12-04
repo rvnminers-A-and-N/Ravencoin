@@ -11,9 +11,11 @@ node1  the base release (RAVEND_BASE, EVRMORED_BASE) if set, else this version w
        upgraded to this version on the same data directory
 """
 
+from io import BytesIO
 import os
 
 from feature_assets_v2_before import AssetsV2BeforeTest, NAME
+from test_framework.messages import CTransaction
 from test_framework.util import assert_equal, connect_nodes_bi, disconnect_nodes, set_node_times, sync_blocks, wait_until
 
 MESSAGE = "has assets_v2 and is marked invalid, perhaps by a version without it: checking it again"
@@ -33,6 +35,13 @@ class AssetsV2RefusedTest(AssetsV2BeforeTest):
         self.add_nodes(2, self.extra_args, binary=[None, base if self.real else None])
         self.start_nodes()
         connect_nodes_bi(self.nodes, 0, 1)
+
+    def wallet_issue_block(self):
+        n0 = self.nodes[0]
+        txid = n0.issue("VTWO", 5, "", "", 0, False, False, "", "", {"metadata_mutable": True})[0]
+        tx = CTransaction()
+        tx.deserialize(BytesIO(bytes.fromhex(n0.getrawtransaction(txid))))
+        return self.block([tx])
 
     def log_lines(self, node, text):
         with open(os.path.join(node.datadir, "regtest", "debug.log"), encoding="utf8", errors="replace") as log:
@@ -68,18 +77,25 @@ class AssetsV2RefusedTest(AssetsV2BeforeTest):
         # A release refuses some forms without context (CheckBlock): then the block isn't in its index and there is no mark
         # to clear. Take a form that it marks invalid if there is one.
         chosen, marked = None, False
-        for label, (script, redeem) in self.forms().items():
-            for kind in ("transfer", "coinbase"):
-                raw = self.block([self.signed([script], keep_one=True)]) if kind == "transfer" else self.block(coinbase_scripts=[script])
-                proposal = {"mode": "proposal", "data": raw}
-                if n0.getblocktemplate(proposal) is not None or n1.getblocktemplate(proposal) is None:
-                    continue
-                assert n1.submitblock(raw) is not None
-                marked = any(t["status"] == "invalid" for t in n1.getchaintips())
-                if marked or chosen is None:
-                    chosen = (kind + ": " + label, raw)
-                if marked:
-                    break
+
+        def candidates():
+            for label, (script, redeem) in self.forms().items():
+                yield "transfer: " + label, lambda: self.block([self.signed([script], keep_one=True)])
+                yield "coinbase: " + label, lambda: self.block(coinbase_scripts=[script])
+            # and what the wallet makes of it: an asset of version 2, from the mempool
+            yield "wallet: issue of version 2", self.wallet_issue_block
+
+        for label, make in candidates():
+            raw = make()
+            proposal = {"mode": "proposal", "data": raw}
+            results = (n0.getblocktemplate(proposal), n1.getblocktemplate(proposal))
+            self.log.debug("%s: this version %s, node1 %s" % (label, *results))
+            if results[0] is not None or results[1] is None:
+                continue
+            assert n1.submitblock(raw) is not None
+            marked = any(t["status"] == "invalid" for t in n1.getchaintips())
+            if marked or chosen is None:
+                chosen = (label, raw)
             if marked:
                 break
         assert chosen, "no form that this version takes and node1 refuses"
