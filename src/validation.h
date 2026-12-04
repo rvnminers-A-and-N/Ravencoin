@@ -635,6 +635,17 @@ bool AreAssetsV2Deployed();
  */
 bool AssetsV2BlocksConnectedWithRules();
 /**
+ * Does the block index hold a block with assets_v2 that is marked invalid? A release without the rules may have refused it;
+ * -reindex-chainstate keeps the marks, so then only -reindex brings the node to that chain.
+ */
+bool AssetsV2BlocksMarkedInvalid();
+/**
+ * While no block was connected with assets_v2, clear the invalid marks of blocks that have it, so that they are checked
+ * again: a release without the rules may have refused the first one and stopped below the activation. Logs each; returns
+ * how many.
+ */
+int ReconsiderAssetsV2BlocksMarkedInvalid();
+/**
  * Height of the first block with assets_v2 active on the chain that ends in pindexPrev, or -1 if a block on top
  * of pindexPrev would not have it active. Together with a coin's height this says whether the coin is P2AH
  * (IsAssetsV2Coin in coins.h). Depends on pindexPrev only.

@@ -1767,9 +1767,14 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 }
 
                 if (!AssetsV2BlocksConnectedWithRules()) {
-                    strLoadError = _("The chain contains blocks with assets_v2 that were connected by a version without it. You need to rebuild the database using -reindex-chainstate");
+                    // -reindex-chainstate keeps the block index, and with it the marks of blocks that the older version refused
+                    strLoadError = AssetsV2BlocksMarkedInvalid()
+                        ? _("The chain contains blocks with assets_v2 that were connected by a version without it, and it refused others. You need to rebuild the database using -reindex")
+                        : _("The chain contains blocks with assets_v2 that were connected by a version without it. You need to rebuild the database using -reindex-chainstate");
                     break;
                 }
+                // Stopped below the activation, by an older version that refused the first block with assets_v2: check it again
+                ReconsiderAssetsV2BlocksMarkedInvalid();
 
                 // Mineable asset registry (assets_v2); brought to the chain tip, so it needs the tip loaded
                 if (!MineableLoad()) {
