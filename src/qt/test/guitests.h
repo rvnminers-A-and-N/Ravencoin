@@ -37,4 +37,18 @@ private:
     QTemporaryDir settingsDir;
 };
 
+/** Several wallets in one window. It activates assets on its chain, which stays known to the
+ *  whole process, so it runs after the other tests. */
+class WalletsTests : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void initTestCase();
+    void walletsTest();
+
+private:
+    QTemporaryDir settingsDir;
+};
+
 #endif // RAVEN_QT_TEST_GUITESTS_H
