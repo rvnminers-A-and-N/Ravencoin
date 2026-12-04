@@ -320,7 +320,7 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
             "\nSends all coins and assets of a private key to an address of this wallet. The key is not added to the wallet,\n"
             "so nothing is left on a key that someone else may know, like that of a paper wallet.\n"
             "Finds the outputs that pay to the public key or to its address, by a scan of the UTXO set which takes a while.\n"
-            "The fee is paid from the coins of the key. Assets that may not be moved, because the asset or the address\n"
+            "The fee and the tolls of tolled assets are paid from the coins of the key. Assets that may not be moved, because the asset or the address\n"
             "is frozen or the new address does not meet the verifier of a restricted asset, are left where they are.\n"
             "Sends one transaction with at most " + std::to_string(SWEEP_MAX_INPUTS) + " inputs; call it again if there are outputs remaining.\n"
             "\nArguments:\n"
@@ -333,6 +333,7 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
             "  \"inputs\": n,               (numeric) The number of outputs that were swept\n"
             "  \"amount\": x.xxx,           (numeric) The amount in " + CURRENCY_UNIT + " that was sent, without the fee\n"
             "  \"fee\": x.xxx,              (numeric) The fee in " + CURRENCY_UNIT + "\n"
+            "  \"tolls\": x.xxx,            (numeric, if any) Coin paid to toll holders for the assets (tolls.md)\n"
             "  \"assets\": {                (json object) The assets that were sent\n"
             "    \"name\": x.xxx, ...\n"
             "  },\n"
@@ -476,6 +477,20 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
         mtx.vout.emplace_back(0, script);
         assetResult.push_back(Pair(asset.first, UnitValueFromAmount(asset.second, asset.first)));
     }
+    // Tolls (G3): what the assets owe, paid from the key's coins
+    CAmount tolls = 0;
+    {
+        std::vector<CTxOut> prevouts;
+        for (const auto& item : inputs)
+            prevouts.push_back(item.second.out);
+        std::string strTollError;
+        if (!pwallet->AddTolls(mtx, tolls, strTollError, &prevouts))
+            throw JSONRPCError(RPC_WALLET_ERROR, strTollError);
+        if (tolls > total)
+            throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("The private key has %s %s and the tolls of its assets are %s. Send some to %s first.",
+                                                                    FormatMoney(total), CURRENCY_UNIT, FormatMoney(tolls), EncodeDestination(keyID)));
+        total -= tolls;
+    }
     mtx.vout.emplace_back(total, destScript);
 
     CBasicKeyStore keystore;
@@ -495,7 +510,7 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
     const size_t size = GetVirtualTransactionSize(CTransaction(mtx)) + 2 * inputs.size();
     CAmount fee = GetMinimumFee(size, CCoinControl(), ::mempool, ::feeEstimator, nullptr);
     if (total < fee)
-        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("The private key has %s %s and the fee is %s. Send some to %s first.", FormatMoney(total), CURRENCY_UNIT, FormatMoney(fee), EncodeDestination(keyID)));
+        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("The private key has %s %s (after tolls) and the fee is %s. Send some to %s first.", FormatMoney(total), CURRENCY_UNIT, FormatMoney(fee), EncodeDestination(keyID)));
     mtx.vout.back().nValue = total - fee;
     if (IsDust(mtx.vout.back(), ::dustRelayFee)) {
         if (assets.empty())
@@ -521,6 +536,8 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
     result.push_back(Pair("inputs", (uint64_t)inputs.size()));
     result.push_back(Pair("amount", ValueFromAmount(total - fee)));
     result.push_back(Pair("fee", ValueFromAmount(fee)));
+    if (tolls > 0)
+        result.push_back(Pair("tolls", ValueFromAmount(tolls)));
     result.push_back(Pair("assets", assetResult));
     result.push_back(Pair("skipped", skipped));
     result.push_back(Pair("remaining", (uint64_t)remaining));

@@ -147,6 +147,7 @@ BASE_SCRIPTS= [
     'wallet_listunspent.py',
     'wallet_settxfee.py',
     'wallet_sweep.py',
+    'feature_tolls_sweep.py',
     'wallet_removewatchonly.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 5s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'wallet_listtransactions.py',
