@@ -9,6 +9,7 @@
 #include "corecall.h"
 #include "corepsbtbackend.h"
 #include "corewalletinfo.h"
+#include "consolidatedialog.h"
 #include "eciesdialog.h"
 #include "hardwarewalletdialog.h"
 #include "multisigdialog.h"
@@ -39,6 +40,7 @@
 #include "mineablepage.h"
 #include "rewardspage.h"
 #include "optionsmodel.h"
+#include "ravenunits.h"
 #include "overviewpage.h"
 #include "platformstyle.h"
 #include "receivecoinsdialog.h"
@@ -714,6 +716,24 @@ void WalletView::showEcies()
     dialog->show();
 }
 
+void WalletView::showConsolidate()
+{
+    ConsolidateDialog* dialog = new ConsolidateDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CoreConsolidateBackend* backend = new CoreConsolidateBackend(CoreCallerFor(walletModel ? walletModel->getWallet() : nullptr));
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
+    WalletModel* model = walletModel;
+    dialog->setCoinFormatter([model](qint64 amount) { return FormatCoins(model, amount); });
+    dialog->setAmountParser([model](const QString& text, qint64& amount) {
+        CAmount value = 0;
+        if (!model || !RavenUnits::parse(model->getOptionsModel()->getDisplayUnit(), text, &value))
+            return false;
+        amount = value;
+        return true;
+    });
+    dialog->setBackend(backend);
+    dialog->show();
+}
 void WalletView::showWalletInfo()
 {
     OpenWalletInfoDialog(platformStyle, walletModel, this);

@@ -333,6 +333,12 @@ void WalletFrame::showEcies()
         walletView->showEcies();
 }
 
+void WalletFrame::showConsolidate()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showConsolidate();
+}
 void WalletFrame::showWalletInfo()
 {
     WalletView* walletView = currentWalletView();

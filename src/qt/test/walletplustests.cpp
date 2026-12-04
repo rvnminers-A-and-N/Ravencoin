@@ -9,6 +9,7 @@
 #include "qt/addresslistdialog.h"
 #include "qt/addressreuse.h"
 #include "qt/receiverequestdialog.h"
+#include "qt/consolidatedialog.h"
 #include "qt/corepsbtbackend.h"
 #include "qt/corewalletinfo.h"
 #include "qt/cpfpdialog.h"
@@ -636,6 +637,41 @@ public:
 };
 
 /** Encrypts for real with a key of its own; "Rmine" is its address */
+class FakeConsolidate : public ConsolidateBackend
+{
+public:
+    QStringList calls;
+    QString fail;
+    int batches = 2;
+    QMutex mutex;
+    bool consolidate(const ConsolidateRequest& r, bool fPreview, ConsolidateResult& result, QString& error) override
+    {
+        QMutexLocker lock(&mutex);
+        calls << QString("%1 %2 %3 %4 %5 %6").arg(r.address).arg(r.minCoins).arg(r.maxBatches).arg(r.maxAmount).arg(r.fOtherAddresses).arg(fPreview);
+        if (!fail.isEmpty()) {
+            error = fail;
+            return false;
+        }
+        result = ConsolidateResult();
+        for (int i = 0; i < batches; i++) {
+            ConsolidateResult::Batch b;
+            b.inputs = i == 0 ? 500 : 120;
+            b.amount = (i == 0 ? 50 : 12) * UNIT;
+            b.fee = (i == 0 ? 4 : 1) * UNIT / 100;
+            b.txid = fPreview ? QString() : QString("c0n%1").arg(i);
+            result.batches << b;
+        }
+        result.remaining = batches ? 7 : 0;
+        result.fPreview = fPreview;
+        return true;
+    }
+    bool busiestAddress(QString& address, int& coins, QString& error) override
+    {
+        address = "Rminer";
+        coins = 627;
+        return true;
+    }
+};
 class FakeEcies : public EciesBackend
 {
 public:
@@ -2344,6 +2380,134 @@ void WalletPlusTests::eciesScreenshots()
         Widgets(&dialog).line("encryptTo")->setText("Rmine");
         Widgets(&dialog).find<QPlainTextEdit>("encryptMessage")->setPlainText("Meet at noon");
         Widgets(&dialog).button("buttonEncrypt")->click();
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
+
+void WalletPlusTests::consolidateCallsTest()
+{
+    ConsolidateRequest request;
+    request.address = " Rminer ";
+    request.minCoins = 50;
+    request.maxBatches = 3;
+    const UniValue all = CoreConsolidateBackend::params(request, true);
+    QCOMPARE(QString::fromStdString(all.write()), QString("[\"Rminer\",50,3,0.00000000,null,false,true]"));
+    request.maxAmount = 10 * UNIT;
+    request.fOtherAddresses = true;
+    QCOMPARE(QString::fromStdString(CoreConsolidateBackend::params(request, false).write()), QString("[\"Rminer\",50,3,0.00000000,10.00000000,true,false]"));
+
+    UniValue reply;
+    QVERIFY(reply.read("{\"transactions\":[{\"inputs\":500,\"amount\":49.96,\"fee\":0.04},{\"inputs\":3,\"amount\":1,\"fee\":0.001}],\"remaining\":2,\"preview\":true}"));
+    const ConsolidateResult r = CoreConsolidateBackend::fromResult(reply);
+    QCOMPARE(r.batches.size(), 2);
+    QCOMPARE(r.inputs(), 503);
+    QCOMPARE(r.fee(), qint64(4100000));
+    QCOMPARE(r.batches.at(0).amount, qint64(4996000000));
+    QVERIFY(r.batches.at(0).txid.isEmpty());
+    QCOMPARE(r.remaining, 2);
+    QVERIFY(r.fPreview);
+    QVERIFY(reply.read("{\"transactions\":[{\"txid\":\"ab\",\"inputs\":2,\"amount\":1,\"fee\":0.001}],\"remaining\":0}"));
+    QVERIFY(!CoreConsolidateBackend::fromResult(reply).fPreview);
+    QCOMPARE(CoreConsolidateBackend::fromResult(reply).batches.at(0).txid, QString("ab"));
+
+    // The busiest address: spendable coins only, no assets
+    const CoreCaller caller = [](const std::string& method, const UniValue&, UniValue& out, QString&) {
+        if (method != "listunspent")
+            return false;
+        out.read("[{\"address\":\"Ra\",\"spendable\":true},{\"address\":\"Rb\",\"spendable\":true},{\"address\":\"Rb\",\"spendable\":true},"
+                 "{\"address\":\"Ra\",\"spendable\":false},{\"address\":\"Ra\",\"spendable\":false},{\"address\":\"Rc\",\"spendable\":true,\"asset_name\":\"GOLD\"},"
+                 "{\"address\":\"Rc\",\"spendable\":true,\"asset_name\":\"GOLD\"},{\"address\":\"Rc\",\"spendable\":true,\"asset_name\":\"GOLD\"}]");
+        return true;
+    };
+    CoreConsolidateBackend backend(caller);
+    QString address, error;
+    int coins = 0;
+    QVERIFY(backend.busiestAddress(address, coins, error));
+    QCOMPARE(address, QString("Rb"));
+    QCOMPARE(coins, 2);
+}
+
+void WalletPlusTests::consolidateDialogTest()
+{
+    FakeConsolidate backend;
+    ConsolidateDialog dialog(style());
+    dialog.setAmountParser([](const QString& text, qint64& amount) {
+        bool fOk = false;
+        amount = qint64(text.toDouble(&fOk) * UNIT);
+        return fOk;
+    });
+    dialog.setBackend(&backend);
+    QVERIFY(waitFor(&dialog));
+    Widgets w(&dialog);
+    QCOMPARE(w.line("consolidateAddress")->text(), QString("Rminer"));
+    QVERIFY(w.label("consolidateResult")->text().contains("627 coins"));
+    QVERIFY(w.button("buttonPreviewConsolidate")->isEnabled());
+    QVERIFY(!w.button("buttonConsolidate")->isEnabled());
+
+    w.find<QSpinBox>("consolidateBatches")->setValue(2);
+    w.line("consolidateMaxAmount")->setText("abc");
+    QVERIFY(!w.button("buttonPreviewConsolidate")->isEnabled());
+    QCOMPARE(w.label("consolidateResult")->text(), QString("\"abc\" is not an amount."));
+    w.line("consolidateMaxAmount")->setText("0.5");
+    QVERIFY(w.label("consolidateResult")->text().isEmpty());
+    w.button("buttonPreviewConsolidate")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls, QStringList("Rminer 2 2 50000000 0 1"));
+    const QString preview = w.label("consolidatePreview")->text();
+    QVERIFY2(preview.startsWith("2 transaction(s) merge 620 coins, fee 0.05 in all."), qPrintable(preview));
+    QVERIFY(preview.contains("1. 500 coins, 50 after the fee of 0.04"));
+    QVERIFY(preview.contains("7 coins are left to merge afterwards."));
+    QVERIFY(w.button("buttonConsolidate")->isEnabled());
+
+    // A change needs another preview
+    w.box("consolidateOtherAddresses")->setChecked(true);
+    QVERIFY(!w.button("buttonConsolidate")->isEnabled());
+    QVERIFY(w.label("consolidatePreview")->text().isEmpty());
+    w.button("buttonPreviewConsolidate")->click();
+    QVERIFY(waitFor(&dialog));
+    answerBox(QMessageBox::Cancel);
+    w.button("buttonConsolidate")->click();
+    QCOMPARE(backend.calls.size(), 2);
+    answerBox(QMessageBox::Yes);
+    w.button("buttonConsolidate")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls.last(), QString("Rminer 2 2 50000000 1 0"));
+    QCOMPARE(w.label("consolidateResult")->text(), QString("Sent 2 transaction(s)."));
+    QVERIFY(w.label("consolidatePreview")->text().contains("c0n1"));
+    QVERIFY(!w.button("buttonConsolidate")->isEnabled());
+
+    // Nothing to merge: nothing to send
+    backend.batches = 0;
+    w.button("buttonPreviewConsolidate")->click();
+    QVERIFY(waitFor(&dialog));
+    QVERIFY(w.label("consolidatePreview")->text().startsWith("Nothing to merge"));
+    QVERIFY(!w.button("buttonConsolidate")->isEnabled());
+
+    backend.fail = "The address is not one this wallet can spend from";
+    w.button("buttonPreviewConsolidate")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("consolidateResult")->text(), QString("No preview: The address is not one this wallet can spend from"));
+
+    checkLooks([&backend]() {
+        ConsolidateDialog* look = new ConsolidateDialog(style());
+        look->setBackend(&backend);
+        waitFor(look);
+        return look;
+    });
+}
+
+void WalletPlusTests::consolidateScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("consolidate", [](const QString& prefix) {
+        FakeConsolidate backend;
+        ConsolidateDialog dialog(style());
+        dialog.setBackend(&backend);
+        waitFor(&dialog);
+        Widgets(&dialog).button("buttonPreviewConsolidate")->click();
+        waitFor(&dialog);
         dialog.show();
         shot(&dialog, prefix + "1");
     });

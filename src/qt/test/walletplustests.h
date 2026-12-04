@@ -75,6 +75,10 @@ private Q_SLOTS:
     void eciesTest();
     void eciesDialogTest();
     void eciesScreenshots();
+    // Merge small coins
+    void consolidateCallsTest();
+    void consolidateDialogTest();
+    void consolidateScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H
