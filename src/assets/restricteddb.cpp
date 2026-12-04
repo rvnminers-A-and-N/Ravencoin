@@ -90,6 +90,21 @@ bool CRestrictedDB::EraseRestrictedAddress(const std::string& address, const std
     return Erase(std::make_pair(RESTRICTED_ADDRESS_FLAG, std::make_pair(address, assetName)));
 }
 
+bool CRestrictedDB::GetRestrictedAddresses(const std::string& assetName, std::set<std::string>& addresses)
+{
+    std::unique_ptr<CDBIterator> pcursor(NewIterator());
+    pcursor->Seek(std::make_pair(RESTRICTED_ADDRESS_FLAG, std::make_pair(std::string(), std::string())));
+    for (; pcursor->Valid(); pcursor->Next()) {
+        boost::this_thread::interruption_point();
+        std::pair<char, std::pair<std::string, std::string> > key;
+        if (!pcursor->GetKey(key) || key.first != RESTRICTED_ADDRESS_FLAG)
+            break;
+        if (key.second.second == assetName)
+            addresses.insert(key.second.first);
+    }
+    return true;
+}
+
 // Global Restriction
 bool CRestrictedDB::WriteGlobalRestriction(const std::string& assetName)
 {

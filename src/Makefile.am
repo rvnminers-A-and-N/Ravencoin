@@ -139,6 +139,7 @@ RAVEN_CORE_H = \
   assets/assetsnapshotdb.h \
   assets/assetsv2.h \
   assets/rewards.h \
+  assets/voting.h \
   base58.h \
   bloom.h \
   blockencodings.h \
@@ -276,6 +277,7 @@ libraven_server_a_SOURCES = \
   assets/assetsnapshotdb.cpp \
   assets/assetsv2.cpp \
   assets/rewards.cpp \
+  assets/voting.cpp \
   policy/fees.cpp \
   policy/policy.cpp \
   policy/rbf.cpp \
@@ -290,6 +292,7 @@ libraven_server_a_SOURCES = \
   rpc/net.cpp \
   rpc/rawtransaction.cpp \
   rpc/rewards.cpp \
+  rpc/voting.cpp \
   rpc/safemode.cpp \
   rpc/server.cpp \
   script/sigcache.cpp \
