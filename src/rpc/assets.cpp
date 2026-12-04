@@ -107,6 +107,23 @@ static void PushAssetHash(UniValue& out, const char* keyHash, const char* keyTxi
         out.push_back(Pair(keyHash, hash.size() == ASSET_HASH_CIDV1_SIZE ? EncodeAssetHashText(hash) : EncodeAssetData(hash)));
 }
 
+UniValue UnitValueFromAmount(const CAmount& amount, const std::string asset_name);
+
+/** The fields of an asset record that assets_v2 added (getassetdata, listassets verbose) */
+static void PushAssetRecordV2(UniValue& out, const CNewAsset& asset)
+{
+    out.push_back(Pair("version", (int)asset.nRecordVersion));
+    out.push_back(Pair("issue_version", (int)asset.nIssueVersion));
+    out.push_back(Pair("metadata_mutable", asset.IsMetadataMutable()));
+    out.push_back(Pair("remintable", asset.IsRemintable()));
+    if (!asset.strPermanentIPFSHash.empty())
+        PushAssetHash(out, "permanent_ipfs_hash", "permanent_txid", asset.strPermanentIPFSHash);
+    out.push_back(Pair("burned_total", UnitValueFromAmount(asset.nBurnedTotal, asset.strName)));
+    out.push_back(Pair("currently_burned", UnitValueFromAmount(asset.nCurrentlyBurned, asset.strName)));
+    out.push_back(Pair("reminted_total", UnitValueFromAmount(asset.nBurnedTotal - asset.nCurrentlyBurned, asset.strName)));
+    out.push_back(Pair("circulating", UnitValueFromAmount(asset.nAmount - asset.nCurrentlyBurned, asset.strName)));
+}
+
 /** The options object of the issue and update calls (assets_v2) */
 struct AssetV2Options
 {
@@ -1204,16 +1221,7 @@ UniValue getassetdata(const JSONRPCRequest& request)
             result.push_back(Pair("verifier_string", verifier.verifier_string));
         }
 
-        result.push_back(Pair("version", (int)asset.nRecordVersion));
-        result.push_back(Pair("issue_version", (int)asset.nIssueVersion));
-        result.push_back(Pair("metadata_mutable", asset.IsMetadataMutable()));
-        result.push_back(Pair("remintable", asset.IsRemintable()));
-        if (!asset.strPermanentIPFSHash.empty())
-            PushAssetHash(result, "permanent_ipfs_hash", "permanent_txid", asset.strPermanentIPFSHash);
-        result.push_back(Pair("burned_total", UnitValueFromAmount(asset.nBurnedTotal, asset.strName)));
-        result.push_back(Pair("currently_burned", UnitValueFromAmount(asset.nCurrentlyBurned, asset.strName)));
-        result.push_back(Pair("reminted_total", UnitValueFromAmount(asset.nBurnedTotal - asset.nCurrentlyBurned, asset.strName)));
-        result.push_back(Pair("circulating", UnitValueFromAmount(asset.nAmount - asset.nCurrentlyBurned, asset.strName)));
+        PushAssetRecordV2(result, asset);
 
         return result;
     }
@@ -2438,12 +2446,17 @@ UniValue listassets(const JSONRPCRequest& request)
                 "{\n"
                 "  (asset_name):\n"
                 "    {\n"
-                "      amount: (number),\n"
+                "      name: (string),\n"
+                "      amount: (number), for a mineable asset (&NAME) the units minted so far\n"
                 "      units: (number),\n"
                 "      reissuable: (number),\n"
                 "      has_ipfs: (number),\n"
+                "      block_height: (number), the block of the issue\n"
+                "      blockhash: (hash),\n"
                 "      ipfs_hash: (hash) (only if has_ipfs = 1 and data is a ipfs hash)\n"
-                "      ipfs_hash: (hash) (only if has_ipfs = 1 and data is a txid hash)\n"
+                "      txid_hash: (hash) (only if has_ipfs = 1 and data is a txid hash)\n"
+                "      version, issue_version, metadata_mutable, remintable, permanent_ipfs_hash|permanent_txid,\n"
+                "      burned_total, currently_burned, reminted_total, circulating: as in getassetdata\n"
                 "    },\n"
                 "  {...}, {...}\n"
                 "}\n"
@@ -2492,6 +2505,13 @@ UniValue listassets(const JSONRPCRequest& request)
     for (auto data : assets) {
         CNewAsset asset = data.asset;
         if (verbose) {
+            // A mineable asset's supply is what its schedule has minted, as in getassetdata
+            CMineableSchedule mineable;
+            {
+                LOCK(cs_main);
+                if (mineableRegistry.Get(asset.strName, mineable))
+                    asset.nAmount = mineable.Minted();
+            }
             UniValue detail(UniValue::VOBJ);
             detail.push_back(Pair("name", asset.strName));
             detail.push_back(Pair("amount", UnitValueFromAmount(asset.nAmount, asset.strName)));
@@ -2503,6 +2523,7 @@ UniValue listassets(const JSONRPCRequest& request)
             if (asset.nHasIPFS) {
                 PushAssetHash(detail, "ipfs_hash", "txid_hash", asset.strIPFSHash);
             }
+            PushAssetRecordV2(detail, asset);
             result.push_back(Pair(asset.strName, detail));
         } else {
             result.push_back(asset.strName);
