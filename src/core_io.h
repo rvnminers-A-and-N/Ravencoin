@@ -37,6 +37,7 @@ std::string FormatScript(const CScript& script);
 std::string EncodeHexTx(const CTransaction& tx, const int serializeFlags = 0);
 void AddIssueV2ToUniv(const CNewAsset& asset, UniValue& out);
 void AddUpdateV2ToUniv(const CReissueAsset& update, UniValue& out);
+void AddAssetHashV1ToUniv(const std::string& hash, const char* keyHash, const char* keyTxid, UniValue& out);
 void ScriptPubKeyToUniv(const CScript& scriptPubKey, UniValue& out, bool fIncludeHex);
 void TxToUniv(const CTransaction& tx, const uint256& hashBlock, UniValue& entry, bool include_hex = true, int serialize_flags = 0);
 

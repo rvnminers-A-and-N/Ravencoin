@@ -320,7 +320,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
             op.details.pushKV("units", (int)asset.units);
             op.details.pushKV("reissuable", UniValue(asset.nReissuable != 0));
             if (asset.nHasIPFS)
-                op.details.pushKV("ipfs_hash", EncodeAssetData(asset.strIPFSHash));
+                AddAssetHashV1ToUniv(asset.strIPFSHash, "ipfs_hash", "txid_hash", op.details);
         } else if (nType == TX_REISSUE_ASSET && ReissueAssetFromScript(script, reissue, address, true)) {
             op.type = "reissue";
             op.asset = reissue.strName;
@@ -329,7 +329,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
                 op.details.pushKV("units", (int)reissue.nUnits);
             op.details.pushKV("reissuable", UniValue(reissue.nReissuable != 0));
             if (!reissue.strIPFSHash.empty())
-                op.details.pushKV("ipfs_hash", EncodeAssetData(reissue.strIPFSHash));
+                AddAssetHashV1ToUniv(reissue.strIPFSHash, "ipfs_hash", "txid_hash", op.details);
         }
         return op;
     }

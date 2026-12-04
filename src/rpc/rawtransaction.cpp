@@ -124,7 +124,7 @@ static const std::string ASSET_OUTPUT_HELP =
     "           \"amount\" : n,           (numeric) the amount of the asset\n"
     "           \"message\" : \"hash\",   (string, optional) the message (ipfs hash or txid) if one was sent\n"
     "           \"expire_time\" : n,      (numeric, optional) the message expiration time if one was set\n"
-    "           \"units\", \"reissuable\", \"ipfs_hash\": of an issue or a reissue\n"
+    "           \"units\", \"reissuable\", \"ipfs_hash\": of an issue or a reissue; a txid hash also as \"txid_hash\"\n"
     "           \"version\" : 2, \"operation\" : \"reissue|metadata|remint\" (updates only), \"metadata_mutable\", \"remintable\",\n"
     "           \"ipfs_hash\"|\"txid\", \"permanent_ipfs_hash\"|\"permanent_txid\": of an issue or update in the version 2 form (assets_v2)\n"
     "         },\n"
@@ -1737,7 +1737,7 @@ UniValue decodescript(const JSONRPCRequest& request)
         r.push_back(Pair("reissuable", reissuable));
 
         if (reissue.strIPFSHash != "")
-            r.push_back(Pair("new_ipfs_hash", EncodeAssetData(reissue.strIPFSHash)));
+            AddAssetHashV1ToUniv(reissue.strIPFSHash, "new_ipfs_hash", "new_txid_hash", r);
 
     } else if (type.isStr() && type.get_str() == ASSET_NEW_STRING) {
         if (!AreAssetsDeployed())
@@ -1761,7 +1761,7 @@ UniValue decodescript(const JSONRPCRequest& request)
             r.push_back(Pair("hasIPFS", hasIPFS));
 
             if (hasIPFS)
-                r.push_back(Pair("ipfs_hash", EncodeAssetData(asset.strIPFSHash)));
+                AddAssetHashV1ToUniv(asset.strIPFSHash, "ipfs_hash", "txid_hash", r);
         }
         else if (OwnerAssetFromScript(script, ownerAsset, address, true))
         {

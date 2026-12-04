@@ -113,6 +113,15 @@ class MessagingTest(RavenTestFramework):
         assert_raises_rpc_error(-8, "would already have expired", n0.sendmessage, channel_one, ipfs_hash, 15863654)
         assert_raises_rpc_error(-8, "must be 64 characters", n0.sendmessage, channel_one, txid[:-1])
 
+        # a version 1 issue with a txid hash: the decode calls show it under ipfs_hash, as before, and under txid_hash
+        issue_txid = n0.issue("TXIDHASH", 10, "", "", 0, False, True, txid)[0]
+        issue_tx = n0.getrawtransaction(issue_txid, True)
+        for decoded in (issue_tx, n0.decoderawtransaction(issue_tx["hex"])):
+            issued = [o["scriptPubKey"]["asset"] for o in decoded["vout"] if o["scriptPubKey"].get("asset", {}).get("name") == "TXIDHASH"]
+            assert_equal((issued[0]["ipfs_hash"], issued[0]["txid_hash"]), (txid, txid))
+        n0.generate(1)
+        self.sync_all()
+
         # n1 unsubscribes
         n1.unsubscribefromchannel(owner_name)
         n1.unsubscribefromchannel(channel_one)

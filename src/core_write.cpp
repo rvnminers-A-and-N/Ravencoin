@@ -164,6 +164,14 @@ static void AddAssetHashToUniv(const std::string& hash, const char* keyHash, con
         out.pushKV(hash.size() == 32 ? keyTxid : keyHash, EncodeAssetHashText(hash));
 }
 
+//! The hash of a version 1 record: under keyHash as in earlier versions, and a txid hash also under keyTxid
+void AddAssetHashV1ToUniv(const std::string& hash, const char* keyHash, const char* keyTxid, UniValue& out)
+{
+    out.pushKV(keyHash, EncodeAssetData(hash));
+    if (hash.size() == 32)
+        out.pushKV(keyTxid, EncodeAssetData(hash));
+}
+
 void AddIssueV2ToUniv(const CNewAsset& asset, UniValue& out)
 {
     out.pushKV("version", (int)asset.nIssueVersion);
@@ -251,7 +259,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                             assetInfo.pushKV("units", asset.units);
                             assetInfo.pushKV("reissuable", asset.nReissuable > 0 ? true : false);
                             if (asset.nHasIPFS > 0) {
-                                assetInfo.pushKV("ipfs_hash", EncodeAssetData(asset.strIPFSHash));
+                                AddAssetHashV1ToUniv(asset.strIPFSHash, "ipfs_hash", "txid_hash", assetInfo);
                             }
                         }
                     }
@@ -268,7 +276,7 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                         }
                         assetInfo.pushKV("reissuable", asset.nReissuable > 0 ? true : false);
                         if (!asset.strIPFSHash.empty()) {
-                            assetInfo.pushKV("ipfs_hash", EncodeAssetData(asset.strIPFSHash));
+                            AddAssetHashV1ToUniv(asset.strIPFSHash, "ipfs_hash", "txid_hash", assetInfo);
                         }
                     }
                     break;
