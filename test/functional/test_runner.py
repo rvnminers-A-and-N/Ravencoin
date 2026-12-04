@@ -105,6 +105,7 @@ BASE_SCRIPTS= [
     'feature_assets_v2.py',
     'feature_assets_v2.py --crash',
     'feature_assets_v2_metadata.py',
+    'feature_tolls.py',
     'feature_vault_assets.py',
     'feature_vault_assets_p2ah.py',
     'feature_restricted_assets.py',

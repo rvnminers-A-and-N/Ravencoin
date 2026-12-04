@@ -23,6 +23,7 @@ enum DeploymentPos
     DEPLOYMENT_COINBASE_ASSETS,
     DEPLOYMENT_TRANSFER_OVERFLOW,   // Deployment of asset transfer qty overflow check   
     DEPLOYMENT_ASSETS_V2,           // assets_v2 (hard fork): the shared asset upgrade of Ravencoin and Evrmore
+    DEPLOYMENT_TOLLS,               // tolls (asset royalties), shared with Evrmore (bit 16); needs assets_v2
     DEPLOYMENT_VAULT_ASSETS,        // vault_assets (hard fork, needs assets_v2): vault assets ^NAME with a coin face value
     // DEPLOYMENT_CSV, // Deployment of BIP68, BIP112, and BIP113.
 //    DEPLOYMENT_SEGWIT, // Deployment of BIP141, BIP143, and BIP147.

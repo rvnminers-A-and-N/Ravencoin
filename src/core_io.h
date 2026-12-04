@@ -35,6 +35,8 @@ UniValue ValueFromAmount(const CAmount& amount, const int8_t units);
 UniValue ValueFromAmount(const CAmount& amount);
 std::string FormatScript(const CScript& script);
 std::string EncodeHexTx(const CTransaction& tx, const int serializeFlags = 0);
+//! The toll terms of version 3 issue or update data, or of an asset record (tolls)
+void AddTollToUniv(CAmount amount, const std::string& holder, bool fAmountMutable, bool fHolderMutable, UniValue& out);
 void AddIssueV2ToUniv(const CNewAsset& asset, UniValue& out);
 void AddUpdateV2ToUniv(const CReissueAsset& update, UniValue& out);
 void ScriptPubKeyToUniv(const CScript& scriptPubKey, UniValue& out, bool fIncludeHex);
