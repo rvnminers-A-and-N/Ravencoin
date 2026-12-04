@@ -313,6 +313,21 @@ void TradeTests::takeTest()
     QVERIFY(test.button("buttonPreviewTake")->isEnabled());
     QVERIFY(!test.button("buttonTake")->isEnabled());
 
+    // Vault units: what melting them pays, and the core's warning
+    {
+        TradeAmount units = Amount("^GOLD", "10");
+        units.kind = "vault";
+        units.meltValue = "10";
+        OfferView vault = Offer("ab:0", "open", units, Amount("", "5"));
+        vault.mine = false;
+        vault.warnings << "5 coins for 10 ^GOLD, whose face value is 10 coins: melting them pays more";
+        Q_EMIT test.backend.decoded(vault, QString());
+        const QString text = test.label("takeDetails")->text();
+        QVERIFY2(text.contains("^GOLD is a vault asset: melting 10 of it pays 10 COIN at the next block."), qPrintable(text));
+        QVERIFY(text.contains("melting them pays more"));
+        Q_EMIT test.backend.decoded(offer, QString());
+    }
+
     test.line("takeAddress")->setText("mMyAddress");
     test.button("buttonPreviewTake")->click();
     QCOMPARE(test.backend.calls.last(), QString("take-dry"));

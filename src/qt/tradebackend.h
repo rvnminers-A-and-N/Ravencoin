@@ -20,6 +20,7 @@ struct TradeAmount
     QString asset;      //!< empty for coins
     QString quantity;   //!< of the asset, or the coins
     QString kind;       //!< of the asset: root, sub, unique, owner token, restricted, qualifier, ...
+    QString meltValue;  //!< vault units: the coins melting them pays at the next block (decodeoffer melt_value)
 
     bool isCoins() const { return asset.isEmpty(); }
     bool isOwnerToken() const { return asset.endsWith('!'); }

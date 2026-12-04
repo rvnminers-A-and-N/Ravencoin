@@ -135,6 +135,11 @@ QStringList TradePage::offerLines(const OfferView& offer, bool fTaker) const
     }
     if (!offer.price.isEmpty())
         lines << tr("Price: %1 %2 for one %3").arg(offer.price, backend ? backend->coinName() : QString(), offer.give.isCoins() ? offer.want.asset : offer.give.asset);
+    for (const TradeAmount* amount : {&offer.give, &offer.want}) {
+        if (!amount->meltValue.isEmpty())
+            lines << tr("%1 is a vault asset: melting %2 of it pays %3 %4 at the next block.")
+                         .arg(amount->asset, amount->quantity, amount->meltValue, backend ? backend->coinName() : QString("coins"));
+    }
     lines << tr("State: %1").arg(StateText(offer.state));
     if (offer.legacy)
         lines << tr("Older format without an expiry or a chain: it is open until its input is spent.");

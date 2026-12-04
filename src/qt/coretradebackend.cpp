@@ -93,6 +93,9 @@ TradeAmount CoreTradeBackend::amountFromJson(const UniValue& value)
     const UniValue& quantity = find_value(value, amount.isCoins() ? "coins" : "quantity");
     if (quantity.isNum() || quantity.isStr())
         amount.quantity = TrimAmount(quantity.getValStr());
+    const UniValue& melt = find_value(value, "melt_value");
+    if (melt.isNum() || melt.isStr())
+        amount.meltValue = TrimAmount(melt.getValStr());
     return amount;
 }
 
