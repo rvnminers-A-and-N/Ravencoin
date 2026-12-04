@@ -33,6 +33,7 @@ enum DeploymentPos
     DEPLOYMENT_ENFORCE_VALUE,
     DEPLOYMENT_COINBASE_ASSETS,
     DEPLOYMENT_TRANSFER_OVERFLOW,   // Deployment of asset transfer qty overflow check   
+    DEPLOYMENT_PQ_V2,               // Post-quantum outputs, witness version 2 (docs/proposals/pq-outputs.md); not scheduled on main net or testnet
     // DEPLOYMENT_CSV, // Deployment of BIP68, BIP112, and BIP113.
 //    DEPLOYMENT_SEGWIT, // Deployment of BIP141, BIP143, and BIP147.
     // NOTE: Also add new deployments to VersionBitsDeploymentInfo in versionbits.cpp
@@ -59,6 +60,11 @@ struct BIP9Deployment {
      * block on, without signalling. Only devnet uses it.
      */
     static constexpr int64_t ALWAYS_ACTIVE = -1;
+    /**
+     * Special value for nStartTime: the deployment is never signalled and stays DEFINED, then FAILED
+     * at its timeout. pq_v2 uses it on main net and testnet (prototype: regtest and devnet only).
+     */
+    static constexpr int64_t NEVER_ACTIVE = -2;
 };
 
 /**

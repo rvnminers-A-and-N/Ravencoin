@@ -11,6 +11,7 @@
 #include "crypto/sha1.h"
 #include "crypto/sha256.h"
 #include "pubkey.h"
+#include "script/pq.h"
 #include "script/script.h"
 
 typedef std::vector<unsigned char> valtype;
@@ -1294,7 +1295,7 @@ uint256 SignatureHash(const CScript &scriptCode, const CTransaction &txTo, unsig
 {
     assert(nIn < txTo.vin.size());
 
-    if (sigversion == SIGVERSION_WITNESS_V0)
+    if (sigversion == SIGVERSION_WITNESS_V0 || sigversion == SIGVERSION_WITNESS_V2_PQ)
     {
         uint256 hashPrevouts;
         uint256 hashSequence;
@@ -1393,6 +1394,13 @@ bool TransactionSignatureChecker::CheckSig(const std::vector<unsigned char> &vch
     return true;
 }
 
+bool TransactionSignatureChecker::CheckPQSignature(uint8_t scheme, const std::vector<unsigned char> &sig, const std::vector<unsigned char> &pubkey,
+                                                   int nHashType, const CScript &scriptCode) const
+{
+    uint256 sighash = SignatureHash(scriptCode, *txTo, nIn, nHashType, amount, SIGVERSION_WITNESS_V2_PQ, this->txdata);
+    return pq::VerifySignature(scheme, sig, pubkey, sighash);
+}
+
 bool TransactionSignatureChecker::CheckLockTime(const CScriptNum &nLockTime) const
 {
     // There are two kinds of nLockTime: lock-by-blockheight
@@ -1473,7 +1481,60 @@ bool TransactionSignatureChecker::CheckSequence(const CScriptNum &nSequence) con
     return true;
 }
 
-static bool VerifyWitnessProgram(const CScriptWitness &witness, int witversion, const std::vector<unsigned char> &program, unsigned int flags, const BaseSignatureChecker &checker, ScriptError *serror)
+/**
+ * pq_v2 spend (docs/proposals/pq-outputs.md section 3): witness [signature (|| hashtype), pubkey, control].
+ * scriptSpent is the full scriptPubKey of the spent output (for a P2SH-wrapped program the P2SH script,
+ * with any asset data), which the signature commits to.
+ */
+static bool VerifyPQWitness(const CScriptWitness &witness, const std::vector<unsigned char> &program, const CScript &scriptSpent,
+                            const BaseSignatureChecker &checker, ScriptError *serror)
+{
+    if (witness.stack.size() != pq::WITNESS_ITEMS)
+        return set_error(serror, SCRIPT_ERR_PQ_WITNESS_STACK);
+    const valtype &sig = witness.stack[0];
+    const valtype &pubkey = witness.stack[1];
+    const valtype &control = witness.stack[2];
+
+    if (control.size() != pq::CONTROL_SIZE_LEAF && control.size() != pq::CONTROL_SIZE_BRANCH)
+        return set_error(serror, SCRIPT_ERR_PQ_CONTROL);
+    const uint8_t scheme = control[0];
+    size_t pubkeySize, sigSize;
+    if (!pq::SchemeSizes(scheme, pubkeySize, sigSize))
+        return set_error(serror, SCRIPT_ERR_PQ_SCHEME);
+    if (pubkey.size() != pubkeySize)
+        return set_error(serror, SCRIPT_ERR_PQ_PUBKEY_SIZE);
+
+    // Exact signature size means SIGHASH_ALL; one more byte names the hashtype, which may only be
+    // SINGLE|ANYONECANPAY (an explicit ALL would be a second encoding of the same signature)
+    int nHashType = SIGHASH_ALL;
+    valtype sigBody;
+    if (sig.size() == sigSize) {
+        sigBody = sig;
+    } else if (sig.size() == sigSize + 1) {
+        nHashType = sig.back();
+        if (nHashType != pq::HASHTYPE_SINGLE_ANYONECANPAY)
+            return set_error(serror, SCRIPT_ERR_PQ_HASHTYPE);
+        sigBody.assign(sig.begin(), sig.end() - 1);
+    } else {
+        return set_error(serror, SCRIPT_ERR_PQ_SIG_SIZE);
+    }
+
+    // The leaf and, for a two-leaf output, its sibling must give the committed root
+    uint256 root = pq::LeafHash(scheme, pubkey);
+    if (control.size() == pq::CONTROL_SIZE_BRANCH) {
+        uint256 sibling;
+        memcpy(sibling.begin(), control.data() + 1, 32);
+        root = pq::BranchHash(root, sibling);
+    }
+    if (memcmp(root.begin(), program.data(), pq::PROGRAM_SIZE) != 0)
+        return set_error(serror, SCRIPT_ERR_PQ_PROGRAM_MISMATCH);
+
+    if (!checker.CheckPQSignature(scheme, sigBody, pubkey, nHashType, scriptSpent))
+        return set_error(serror, SCRIPT_ERR_PQ_SIG);
+    return set_success(serror);
+}
+
+static bool VerifyWitnessProgram(const CScriptWitness &witness, int witversion, const std::vector<unsigned char> &program, unsigned int flags, const BaseSignatureChecker &checker, ScriptError *serror, const CScript &scriptSpent)
 {
     std::vector<std::vector<unsigned char> > stack;
     CScript scriptPubKey;
@@ -1510,6 +1571,10 @@ static bool VerifyWitnessProgram(const CScriptWitness &witness, int witversion, 
         {
             return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_WRONG_LENGTH);
         }
+    }
+    else if (witversion == pq::WITNESS_VERSION && program.size() == pq::PROGRAM_SIZE && (flags & SCRIPT_VERIFY_PQ_V2))
+    {
+        return VerifyPQWitness(witness, program, scriptSpent, checker, serror);
     }
     else if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM)
     {
@@ -1591,7 +1656,7 @@ bool VerifyScript(const CScript &scriptSig, const CScript &scriptPubKey, const C
                 // The scriptSig must be _exactly_ CScript(), otherwise we reintroduce malleability.
                 return set_error(serror, SCRIPT_ERR_WITNESS_MALLEATED);
             }
-            if (!VerifyWitnessProgram(*witness, witnessversion, witnessprogram, flags, checker, serror))
+            if (!VerifyWitnessProgram(*witness, witnessversion, witnessprogram, flags, checker, serror, scriptPubKey))
             {
                 return false;
             }
@@ -1640,7 +1705,7 @@ bool VerifyScript(const CScript &scriptSig, const CScript &scriptPubKey, const C
                     // reintroduce malleability.
                     return set_error(serror, SCRIPT_ERR_WITNESS_MALLEATED_P2SH);
                 }
-                if (!VerifyWitnessProgram(*witness, witnessversion, witnessprogram, flags, checker, serror))
+                if (!VerifyWitnessProgram(*witness, witnessversion, witnessprogram, flags, checker, serror, scriptPubKey))
                 {
                     return false;
                 }
@@ -1693,6 +1758,14 @@ size_t static WitnessSigOps(int witversion, const std::vector<unsigned char> &wi
             CScript subscript(witness.stack.back().begin(), witness.stack.back().end());
             return subscript.GetSigOpCount(true);
         }
+    }
+
+    if (witversion == pq::WITNESS_VERSION && witprogram.size() == pq::PROGRAM_SIZE && (flags & SCRIPT_VERIFY_PQ_V2))
+    {
+        // The cost of the leaf's scheme; a malformed witness fails validation anyway
+        if (witness.stack.size() == pq::WITNESS_ITEMS && !witness.stack[2].empty())
+            return pq::SchemeSigOps(witness.stack[2][0]);
+        return 0;
     }
 
     // Future flags may be implemented here.

@@ -90,6 +90,22 @@ const char* ScriptErrorString(const ScriptError serror)
             return "Witness provided for non-witness script";
         case SCRIPT_ERR_WITNESS_PUBKEYTYPE:
             return "Using non-compressed keys in segwit";
+        case SCRIPT_ERR_PQ_WITNESS_STACK:
+            return "Post-quantum witness must have exactly three items (signature, public key, control)";
+        case SCRIPT_ERR_PQ_CONTROL:
+            return "Post-quantum control block must be 1 or 33 bytes";
+        case SCRIPT_ERR_PQ_SCHEME:
+            return "Unknown post-quantum signature scheme";
+        case SCRIPT_ERR_PQ_PUBKEY_SIZE:
+            return "Post-quantum public key has the wrong size for its scheme";
+        case SCRIPT_ERR_PQ_SIG_SIZE:
+            return "Post-quantum signature has the wrong size for its scheme";
+        case SCRIPT_ERR_PQ_HASHTYPE:
+            return "Post-quantum signature hashtype not allowed";
+        case SCRIPT_ERR_PQ_PROGRAM_MISMATCH:
+            return "Post-quantum leaf does not match the witness program";
+        case SCRIPT_ERR_PQ_SIG:
+            return "Post-quantum signature check failed";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;

@@ -110,6 +110,11 @@ enum
     // Public keys in segregated witness scripts must be compressed
     //
             SCRIPT_VERIFY_WITNESS_PUBKEYTYPE = (1U << 15),
+
+    // Post-quantum outputs (pq_v2, docs/proposals/pq-outputs.md): witness version 2 programs of 32 bytes
+    // are spent by a post-quantum signature of one leaf of the committed tree
+    //
+            SCRIPT_VERIFY_PQ_V2 = (1U << 16),
 };
 
 bool CheckSignatureEncoding(const std::vector<unsigned char> &vchSig, unsigned int flags, ScriptError *serror);
@@ -126,6 +131,7 @@ enum SigVersion
 {
     SIGVERSION_BASE = 0,
     SIGVERSION_WITNESS_V0 = 1,
+    SIGVERSION_WITNESS_V2_PQ = 2, //!< pq_v2: the BIP143 digest, signed with the chain's PQ context
 };
 
 uint256 SignatureHash(const CScript &scriptCode, const CTransaction &txTo, unsigned int nIn, int nHashType, const CAmount &amount, SigVersion sigversion, const PrecomputedTransactionData *cache = nullptr);
@@ -144,6 +150,13 @@ public:
     }
 
     virtual bool CheckSequence(const CScriptNum &nSequence) const
+    {
+        return false;
+    }
+
+    /** pq_v2: check a post-quantum signature (without its hashtype byte) over the spent scriptPubKey */
+    virtual bool CheckPQSignature(uint8_t scheme, const std::vector<unsigned char> &sig, const std::vector<unsigned char> &pubkey,
+                                  int nHashType, const CScript &scriptCode) const
     {
         return false;
     }
@@ -172,6 +185,9 @@ public:
     bool CheckLockTime(const CScriptNum &nLockTime) const override;
 
     bool CheckSequence(const CScriptNum &nSequence) const override;
+
+    bool CheckPQSignature(uint8_t scheme, const std::vector<unsigned char> &sig, const std::vector<unsigned char> &pubkey,
+                          int nHashType, const CScript &scriptCode) const override;
 };
 
 class MutableTransactionSignatureChecker : public TransactionSignatureChecker

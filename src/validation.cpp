@@ -474,6 +474,25 @@ void UpdateMempoolForReorg(DisconnectedBlockTransactions &disconnectpool, bool f
 
     // We also need to remove any now-immature transactions
     mempool.removeForReorg(pcoinsTip, chainActive.Tip()->nHeight + 1, STANDARD_LOCKTIME_VERIFY_FLAGS);
+
+    // pq_v2: after a reorg back before activation, transactions paying to v2 programs (and what depends on
+    // them) leave the mempool: in the next block those outputs would be anyone-can-spend. Idea from #1330.
+    if (!IsPQV2Active(chainActive.Tip(), GetParams().GetConsensus())) {
+        std::vector<CTransactionRef> vRemove;
+        {
+            LOCK(mempool.cs);
+            for (const CTxMemPoolEntry& entry : mempool.mapTx) {
+                for (const CTxOut& txout : entry.GetTx().vout) {
+                    if (IsPQV2Script(txout.scriptPubKey)) {
+                        vRemove.push_back(entry.GetSharedTx());
+                        break;
+                    }
+                }
+            }
+        }
+        for (const CTransactionRef& tx : vRemove)
+            mempool.removeRecursive(*tx, MemPoolRemovalReason::REORG);
+    }
     // Re-limit mempool size, in case we added any transactions
     LimitMempoolSize(mempool, gArgs.GetArg("-maxmempool", DEFAULT_MAX_MEMPOOL_SIZE) * 1000000, gArgs.GetArg("-mempoolexpiry", DEFAULT_MEMPOOL_EXPIRY) * 60 * 60);
 }
@@ -540,6 +559,15 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
     bool witnessEnabled = IsWitnessEnabled(chainActive.Tip(), chainparams.GetConsensus());
     if (!gArgs.GetBoolArg("-prematurewitness", false) && tx.HasWitness() && !witnessEnabled) {
         return state.DoS(0, false, REJECT_NONSTANDARD, "no-witness-yet", true);
+    }
+
+    // pq_v2: before activation a witness version 2 program is anyone-can-spend, so outputs to one are
+    // refused (on every network, -acceptnonstdtxn or not)
+    if (!IsPQV2Active(chainActive.Tip(), chainparams.GetConsensus())) {
+        for (const CTxOut& txout : tx.vout) {
+            if (IsPQV2Script(txout.scriptPubKey))
+                return state.DoS(0, false, REJECT_NONSTANDARD, "pq-v2-not-active");
+        }
     }
 
     // Rather not work on nonstandard transactions (unless -testnet/-regtest)
@@ -2367,7 +2395,25 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Consens
     		flags |= SCRIPT_VERIFY_NULLDUMMY;
     }
 
+    // pq_v2: by the state of the parent block, never the tip, so reorgs across activation work
+    if ((flags & SCRIPT_VERIFY_WITNESS) && IsPQV2Active(pindex->pprev, consensusparams)) {
+        flags |= SCRIPT_VERIFY_PQ_V2;
+    }
+
     return flags;
+}
+
+bool IsPQV2Active(const CBlockIndex* pindexPrev, const Consensus::Params& params)
+{
+    LOCK(cs_main);
+    return VersionBitsState(pindexPrev, params, Consensus::DEPLOYMENT_PQ_V2, versionbitscache) == THRESHOLD_ACTIVE;
+}
+
+bool IsPQV2Script(const CScript& script)
+{
+    int version;
+    std::vector<unsigned char> program;
+    return script.IsWitnessProgram(version, program) && version == 2 && program.size() == 32;
 }
 
 

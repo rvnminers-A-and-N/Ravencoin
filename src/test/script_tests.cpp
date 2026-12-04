@@ -99,6 +99,14 @@ static ScriptErrorDesc script_errors[] = {
         {SCRIPT_ERR_WITNESS_MALLEATED_P2SH,                "WITNESS_MALLEATED_P2SH"},
         {SCRIPT_ERR_WITNESS_UNEXPECTED,                    "WITNESS_UNEXPECTED"},
         {SCRIPT_ERR_WITNESS_PUBKEYTYPE,                    "WITNESS_PUBKEYTYPE"},
+        {SCRIPT_ERR_PQ_WITNESS_STACK,                      "PQ_WITNESS_STACK"},
+        {SCRIPT_ERR_PQ_CONTROL,                            "PQ_CONTROL"},
+        {SCRIPT_ERR_PQ_SCHEME,                             "PQ_SCHEME"},
+        {SCRIPT_ERR_PQ_PUBKEY_SIZE,                        "PQ_PUBKEY_SIZE"},
+        {SCRIPT_ERR_PQ_SIG_SIZE,                           "PQ_SIG_SIZE"},
+        {SCRIPT_ERR_PQ_HASHTYPE,                           "PQ_HASHTYPE"},
+        {SCRIPT_ERR_PQ_PROGRAM_MISMATCH,                   "PQ_PROGRAM_MISMATCH"},
+        {SCRIPT_ERR_PQ_SIG,                                "PQ_SIG"},
 };
 
 const char *FormatScriptError(ScriptError_t err)

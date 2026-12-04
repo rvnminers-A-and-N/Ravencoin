@@ -611,6 +611,11 @@ bool IsRip5Active();
 
 bool AreTransferScriptsSizeDeployed();
 
+/** pq_v2 (post-quantum outputs) is active for the block after pindexPrev */
+bool IsPQV2Active(const CBlockIndex* pindexPrev, const Consensus::Params& params);
+/** A witness version 2 program of 32 bytes (a pq_v2 output) */
+bool IsPQV2Script(const CScript& script);
+
 bool IsDGWActive(unsigned int nBlockNumber);
 bool IsMessagingActive(unsigned int nBlockNumber);
 bool IsRestrictedActive(unsigned int nBlockNumber);

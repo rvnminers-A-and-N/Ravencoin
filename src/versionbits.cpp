@@ -38,7 +38,11 @@ const struct VBDeploymentInfo VersionBitsDeploymentInfo[Consensus::MAX_VERSION_B
     {
         /*.name =*/ "transfer_overflow",
         /*.gbt_force =*/ true,
-     }
+     },
+    {
+        /*.name =*/ "pq_v2",
+        /*.gbt_force =*/ true,
+    }
 };
 
 ThresholdState AbstractThresholdConditionChecker::GetStateFor(const CBlockIndex* pindexPrev, const Consensus::Params& params, ThresholdConditionCache& cache) const
@@ -50,6 +54,9 @@ ThresholdState AbstractThresholdConditionChecker::GetStateFor(const CBlockIndex*
 
     if (nTimeStart == Consensus::BIP9Deployment::ALWAYS_ACTIVE) {
         return THRESHOLD_ACTIVE;
+    }
+    if (nTimeStart == Consensus::BIP9Deployment::NEVER_ACTIVE) {
+        return THRESHOLD_FAILED;
     }
 
     // A block's state is always the same as that of the first of its period, so it is computed based on a pindexPrev whose height equals a multiple of nPeriod - 1.
@@ -161,7 +168,8 @@ BIP9Stats AbstractThresholdConditionChecker::GetStateStatisticsFor(const CBlockI
 
 int AbstractThresholdConditionChecker::GetStateSinceHeightFor(const CBlockIndex* pindexPrev, const Consensus::Params& params, ThresholdConditionCache& cache) const
 {
-    if (BeginTime(params) == Consensus::BIP9Deployment::ALWAYS_ACTIVE) {
+    if (BeginTime(params) == Consensus::BIP9Deployment::ALWAYS_ACTIVE ||
+        BeginTime(params) == Consensus::BIP9Deployment::NEVER_ACTIVE) {
         return 0;
     }
 

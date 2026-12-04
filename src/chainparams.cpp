@@ -5,6 +5,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "chainparams.h"
+#include "script/pq.h"
 #include "consensus/merkle.h"
 
 #include "tinyformat.h"
@@ -168,6 +169,12 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 1812844799; // UTC: Sat June 12 2027 23:59:59
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 1411; // Approx 70% of 2016
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 2016;
+        // pq_v2, post-quantum outputs (docs/proposals/pq-outputs.md), bit 15 on both chains; main net: not scheduled (prototype)
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nTimeout = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideRuleChangeActivationThreshold = 1814;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideMinerConfirmationWindow = 2016;
 
 
         // The best chain should have at least this much work
@@ -341,6 +348,12 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 1812844799; // UTC: Sat June 12 2027 23:59:59
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 1411; // Approx 70% of 2016
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 2016;
+        // pq_v2, post-quantum outputs (docs/proposals/pq-outputs.md), bit 15 on both chains; testnet: not scheduled (prototype)
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nTimeout = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideRuleChangeActivationThreshold = 1512;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
@@ -568,6 +581,12 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 400;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 500;
+        // pq_v2, post-quantum outputs (docs/proposals/pq-outputs.md), bit 15 on both chains; regtest
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideMinerConfirmationWindow = 144;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");
@@ -786,6 +805,12 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 144;
+        // pq_v2, post-quantum outputs (docs/proposals/pq-outputs.md), bit 15 on both chains; devnet: activated by signalling, like regtest
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideMinerConfirmationWindow = 144;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");
@@ -815,6 +840,7 @@ public:
         base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,226);  // 'a', or '8' if uncompressed
         base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x08, 0x01, 0x35};           // "rdub"
         base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x07, 0xFC, 0xF9};           // "rdrv"
+        strBech32PQHrp = "rdev";
 
         // Raven BIP44 cointype, the one of all test networks
         nExtCoinType = 1;
@@ -910,6 +936,8 @@ void SelectParams(const std::string& network, bool fForceBlockNetwork)
     }
     globalChainParams = CreateChainParams(network);
     networkPowAlgo = globalChainParams->GetConsensus().powAlgo;
+    // pq_v2 signatures commit to the chain through their context string
+    pq::SetChainGenesis(globalChainParams->GetConsensus().hashGenesisBlock);
 }
 
 void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)

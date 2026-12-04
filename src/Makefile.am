@@ -421,6 +421,8 @@ libraven_consensus_a_SOURCES = \
   script/ravenconsensus.cpp \
   script/interpreter.cpp \
   script/interpreter.h \
+  script/pq.cpp \
+  script/pq.h \
   script/script.cpp \
   script/script.h \
   script/script_error.cpp \

@@ -7,6 +7,7 @@
 // NOTE: This file is intended to be customised by the end user, and includes only local node policy logic
 
 #include "policy/policy.h"
+#include "script/pq.h"
 
 #include "consensus/validation.h"
 #include "validation.h"
@@ -39,7 +40,12 @@ CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
     int witnessversion = 0;
     std::vector<unsigned char> witnessprogram;
 
-    if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram)) {
+    if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram) && witnessversion == pq::WITNESS_VERSION &&
+        witnessprogram.size() == pq::PROGRAM_SIZE) {
+        // pq_v2: spending takes an ML-DSA-44 signature, its public key and a 33-byte control block
+        // (2,420 + 1,312 + 33 + 4 length bytes of witness)
+        nSize += (32 + 4 + 1 + (3769 / WITNESS_SCALE_FACTOR) + 4);
+    } else if (txout.scriptPubKey.IsWitnessProgram(witnessversion, witnessprogram)) {
         // sum the sizes of the parts of a transaction input
         // with 75% segwit discount applied to the script size.
         nSize += (32 + 4 + 1 + (107 / WITNESS_SCALE_FACTOR) + 4);
@@ -242,6 +248,16 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
         // Non-witness program must not be associated with any witness
         if (!prevScript.IsWitnessProgram(witnessversion, witnessprogram))
             return false;
+
+        // pq_v2: exactly signature, public key and control block, none larger than the largest scheme needs
+        if (witnessversion == pq::WITNESS_VERSION && witnessprogram.size() == pq::PROGRAM_SIZE) {
+            if (tx.vin[i].scriptWitness.stack.size() != pq::WITNESS_ITEMS)
+                return false;
+            for (const auto& item : tx.vin[i].scriptWitness.stack) {
+                if (item.size() > pq::MAX_ELEMENT_SIZE)
+                    return false;
+            }
+        }
 
         // Check P2WSH standard limits
         if (witnessversion == 0 && witnessprogram.size() == 32) {
