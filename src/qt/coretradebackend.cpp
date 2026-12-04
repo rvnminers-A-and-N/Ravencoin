@@ -229,8 +229,11 @@ AssetFeatureStatus CoreTradeBackend::status() const
         return cachedStatus = AssetFeatureStatus(AssetFeatureStatus::Unavailable, tr("The wallet is not available."));
     // Don't stop the GUI while a block is being connected
     TRY_LOCK(cs_main, lockMain);
-    if (!lockMain)
+    if (!lockMain) {
+        // Ask again soon: the cached state may be from before the wallet was there, and nothing else may come to update it
+        QTimer::singleShot(500, const_cast<CoreTradeBackend*>(this), &TradeBackend::statusChanged);
         return cachedStatus;
+    }
     if (IsInitialBlockDownload())
         return cachedStatus = AssetFeatureStatus(AssetFeatureStatus::Syncing, tr("The node is still synchronizing. Whether an offer is still open can't be told for sure until it is done."));
     return cachedStatus = AssetFeatureStatus();
