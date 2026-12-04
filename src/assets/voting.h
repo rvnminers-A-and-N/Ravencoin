@@ -115,14 +115,30 @@ CScript GetVoteScript(const std::vector<unsigned char>& payload);
 bool GetVotePayload(const CScript& script, std::vector<unsigned char>& payload);
 std::vector<unsigned char> SnapshotTag(const uint256& hashBlock);
 
-/** Asset outputs and their holders */
-bool GetAssetFromScript(const CScript& script, Holder& holder, std::string& strName, CAmount& nAmount);
+/**
+ * An output that a transaction spends. fAssetsV2: it was made in a block with assets_v2 (IsAssetsV2Coin in coins.h),
+ * which decides what its script is.
+ */
+struct SpentOutput
+{
+    CTxOut out;
+    bool fAssetsV2;
+
+    SpentOutput() : fAssetsV2(false) {}
+    SpentOutput(const CTxOut& outIn, bool fAssetsV2In) : out(outIn), fAssetsV2(fAssetsV2In) {}
+};
+
+/**
+ * Asset outputs and their holders. fAssetsV2 says whether the output was made in a block with assets_v2: only then
+ * is an asset behind a P2SH script one on Ravencoin, and are the records with letters Q and R read.
+ */
+bool GetAssetFromScript(const CScript& script, bool fAssetsV2, Holder& holder, std::string& strName, CAmount& nAmount);
 /** The holder of any output, asset or not */
-Holder GetScriptHolder(const CScript& script);
+Holder GetScriptHolder(const CScript& script, bool fAssetsV2);
 /** Whether every signature in an input covers the whole transaction, and there is at least one */
 bool IsInputSignedAll(const CTxIn& txin);
 /** The holders that authorised a transaction. prevouts are the outputs its inputs spend. */
-std::set<Holder> GetSigningHolders(const CTransaction& tx, const std::vector<CTxOut>& prevouts);
+std::set<Holder> GetSigningHolders(const CTransaction& tx, const std::vector<SpentOutput>& prevouts);
 
 /** Signed ballots */
 std::string GetBallotMessage(const uint256& proposal, const uint256& hashSnapshot, const std::string& strAddress, uint16_t nChoice, uint32_t nSequence);

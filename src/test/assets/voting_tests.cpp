@@ -94,14 +94,16 @@ BOOST_AUTO_TEST_CASE(script_vectors)
         const UniValue& row = rows[i];
         const std::string strName = row["name"].get_str();
         CScript script = ToScript(row["script"]);
-        Holder holder = GetScriptHolder(script);
+        // The output was made in a block with assets_v2
+        const bool fAssetsV2 = row.exists("assets_v2") && row["assets_v2"].get_bool();
+        Holder holder = GetScriptHolder(script, fAssetsV2);
         BOOST_CHECK_MESSAGE((holder.type == Holder::OTHER) == row["holder"].isNull(), strName);
         if (!row["holder"].isNull())
             BOOST_CHECK_EQUAL(holder.ToString(), row["holder"].get_str());
         std::string strAsset;
         CAmount nAmount = 0;
         Holder assetHolder;
-        bool fAsset = GetAssetFromScript(script, assetHolder, strAsset, nAmount);
+        bool fAsset = GetAssetFromScript(script, fAssetsV2, assetHolder, strAsset, nAmount);
         BOOST_CHECK_MESSAGE(fAsset == !row["asset"].isNull(), strName);
         if (fAsset) {
             BOOST_CHECK_EQUAL(strAsset, row["asset"].get_str());
@@ -339,15 +341,15 @@ BOOST_AUTO_TEST_CASE(signing_holders)
     CKey key1, key2;
     key1.MakeNewKey(true);
     key2.MakeNewKey(true);
-    std::vector<CTxOut> prevouts = {
-        CTxOut(1, GetScriptForDestination(key1.GetPubKey().GetID())),
-        CTxOut(1, GetScriptForDestination(key2.GetPubKey().GetID())),
-        CTxOut(1, GetScriptForRawPubKey(key1.GetPubKey()))};
+    std::vector<SpentOutput> prevouts = {
+        SpentOutput(CTxOut(1, GetScriptForDestination(key1.GetPubKey().GetID())), false),
+        SpentOutput(CTxOut(1, GetScriptForDestination(key2.GetPubKey().GetID())), true),
+        SpentOutput(CTxOut(1, GetScriptForRawPubKey(key1.GetPubKey())), false)};
     CMutableTransaction tx;
     tx.vin.resize(3);
     auto sign = [&](const CKey& key, int n, int nHashType) {
         std::vector<unsigned char> sig;
-        BOOST_CHECK(key.Sign(SignatureHash(prevouts[n].scriptPubKey, tx, n, nHashType, 0, SIGVERSION_BASE), sig));
+        BOOST_CHECK(key.Sign(SignatureHash(prevouts[n].out.scriptPubKey, tx, n, nHashType, 0, SIGVERSION_BASE), sig));
         sig.push_back(nHashType);
         tx.vin[n].scriptSig = CScript() << sig << ToByteVector(key.GetPubKey());
     };

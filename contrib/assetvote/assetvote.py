@@ -12,7 +12,9 @@ spends; otherwise the node needs -txindex.
   assetvote.py --url http://user:password@127.0.0.1:8766 --first 435456 TXID HEIGHT [BALLOTS.json]
 
 HEIGHT is the height of the block with the proposal. BALLOTS.json is a list of
-signed ballots. --chain evr reads Evrmore's scripts.
+signed ballots. --chain evr reads Evrmore's scripts. --assets-v2-height is the
+height of the first block with assets_v2, once the chain has one: outputs made
+from there on are read with its forms (doc/asset-voting.md, section 3.1).
 """
 
 import argparse
@@ -32,7 +34,7 @@ MAX_MONEY = 21000000000 * COIN
 KEY, SCRIPT = 1, 2
 
 NETWORKS = {
-    # chain, network: marker, assets on P2SH, key and script address versions, first asset height, message magic
+    # chain, network: marker, assets on P2SH without assets_v2, key and script address versions, first asset height, message magic
     ("rvn", "main"): (b"rvn", False, 60, 122, 435456, "Raven Signed Message:\n"),
     ("rvn", "test"): (b"rvn", False, 111, 196, 6048, "Raven Signed Message:\n"),
     ("rvn", "regtest"): (b"rvn", False, 111, 196, 0, "Raven Signed Message:\n"),
@@ -306,27 +308,37 @@ class Chain:
                 return start
         return 0
 
-    def script_holder(self, script):
+    def script_holder(self, script, v2=False):
+        """v2: the output was made in a block with assets_v2."""
         if script[:3] == b"\x76\xa9\x14" and script[23:25] == b"\x88\xac" and (len(script) == 25 or self.marker_at(script, 25)):
             return KEY, script[3:23]
-        if script[:2] == b"\xa9\x14" and script[22:23] == b"\x87" and (len(script) == 23 or (self.p2sh and self.marker_at(script, 23))):
+        if script[:2] == b"\xa9\x14" and script[22:23] == b"\x87" and (len(script) == 23 or ((self.p2sh or v2) and self.marker_at(script, 23))):
             return SCRIPT, script[2:22]
         return None
 
-    def asset(self, script):
-        """(holder, name, amount) of an asset output, or None."""
+    def asset(self, script, v2=False):
+        """(holder, name, amount) of an asset output, or None. v2: the output was made in a block with assets_v2."""
         at = 0
-        if self.p2sh and script[:2] == b"\xa9\x14" and script[22:23] == b"\x87":
+        if (self.p2sh or v2) and script[:2] == b"\xa9\x14" and script[22:23] == b"\x87":
             at = self.marker_at(script, 23)
         at = at or self.marker_at(script, 25)
-        if not at or len(script) <= at + 4 or script[at + 3:at + 4] not in (b"q", b"t", b"r", b"o"):
+        if not at or len(script) <= at + 4:
             return None
+        letter = script[at + 3:at + 4]
         data = script[at + 4:]
+        if v2 and letter in (b"Q", b"R"):
+            # version, the operation of an update, flags; then name and amount as in the other records
+            header = 2 if letter == b"Q" else 3
+            if len(data) <= header or data[0] != 2:
+                return None
+            data = data[header:]
+        elif letter not in (b"q", b"t", b"r", b"o"):
+            return None
         n = data[0]
         if n >= 253 or len(data) < 1 + n:
             return None
         name = data[1:1 + n].decode("latin-1")
-        if script[at + 3:at + 4] == b"o":
+        if letter == b"o":
             amount = COIN
         else:
             if len(data) < 9 + n:
@@ -334,7 +346,7 @@ class Chain:
             amount = struct.unpack("<q", data[1 + n:9 + n])[0]
         if not 0 <= amount <= MAX_MONEY:
             return None
-        return self.script_holder(script), name, amount
+        return self.script_holder(script, v2), name, amount
 
 
 def freeze(script):
@@ -564,15 +576,21 @@ def rpc_client(url):
 class Replay:
     """Goes through the blocks once, and stops at the last block that matters."""
 
-    def __init__(self, chain, rpc, first=0):
-        self.chain, self.rpc, self.first = chain, rpc, first
+    def __init__(self, chain, rpc, first=0, assets_v2=None):
+        """assets_v2: height of the first block with assets_v2, None if the chain has none."""
+        self.chain, self.rpc, self.first, self.assets_v2 = chain, rpc, first, assets_v2
+
+    def v2(self, height):
+        return self.assets_v2 is not None and height >= self.assets_v2
 
     def prevout(self, vin, seen):
+        """(script, made with assets_v2) of the output an input spends"""
         key = (vin["txid"], vin["vout"])
         if key in seen:
             return seen[key]
         tx = self.rpc("getrawtransaction", vin["txid"], 1)
-        return bytes.fromhex(tx["vout"][vin["vout"]]["scriptPubKey"]["hex"])
+        height = self.rpc("getblockheader", tx["blockhash"])["height"]
+        return bytes.fromhex(tx["vout"][vin["vout"]]["scriptPubKey"]["hex"]), self.v2(height)
 
     def run(self, txid, height, signed_ballots=None):
         chain, rpc = self.chain, self.rpc
@@ -616,25 +634,25 @@ class Replay:
                     inputs = [(s, signed_all(bytes.fromhex(v["scriptSig"]["hex"]), [bytes.fromhex(w) for w in v.get("txinwitness", [])]))
                               for s, v in zip(spent, tx["vin"]) if s is not None]
                     if need:
-                        for script, ok in inputs:
-                            a = chain.asset(script)
+                        for (script, v2), ok in inputs:
+                            a = chain.asset(script, v2)
                             rec["official"] |= bool(ok and a and a[1] == owner_name(p["asset_name"]))
                     if ballot:
                         status = "wrong-snapshot" if ballot["snapshot_tag"] != tag else None if choice_valid(p, ballot["choice"]) else "bad-choice"
-                        who = sorted({chain.script_holder(s) for s, ok in inputs if ok} - {None}) if status is None else []
+                        who = sorted({chain.script_holder(*s) for s, ok in inputs if ok} - {None}) if status is None else []
                         if status is None and not who:
                             status = "not-signed"
                         for holder in who or [None]:
                             votes.append([holder, ballot["choice"], tx["txid"], status])
                 for i, o in enumerate(tx["vout"]):
                     script = bytes.fromhex(o["scriptPubKey"]["hex"])
-                    scripts[(tx["txid"], i)] = script
+                    scripts[(tx["txid"], i)] = (script, self.v2(h))
                     if h > p["snapshot_height"] or h < chain.first:
                         continue
                     f = freeze(script)
                     if f and f[1] == p["asset_name"]:
                         freezes[f[0]] = f[2]
-                    a = chain.asset(script)
+                    a = chain.asset(script, self.v2(h))
                     if a and matches(p["asset_name"], a[1]):
                         coins[(tx["txid"], i)] = (a[0], a[2])
                         holders[a[0]] = holders.get(a[0], 0) + a[2]
@@ -651,12 +669,13 @@ def main():
     parser.add_argument("--chain", choices=["rvn", "evr"], default="rvn")
     parser.add_argument("--network", choices=["main", "test", "regtest"], default="main")
     parser.add_argument("--first", type=int, default=0, help="first block to replay, at or before the issuance of the asset")
+    parser.add_argument("--assets-v2-height", type=int, default=None, help="first block with assets_v2 (default: the chain has none)")
     parser.add_argument("txid")
     parser.add_argument("height", type=int)
     parser.add_argument("ballots", nargs="?")
     args = parser.parse_args()
     ballots = json.load(open(args.ballots, encoding="utf8")) if args.ballots else None
-    rec, _, _, text = Replay(Chain(args.chain, args.network), rpc_client(args.url), args.first).run(args.txid, args.height, ballots)
+    rec, _, _, text = Replay(Chain(args.chain, args.network), rpc_client(args.url), args.first, args.assets_v2_height).run(args.txid, args.height, ballots)
     sys.stdout.write(text)
     print("official", "yes" if rec["official"] else "no")
     print("tally_hash", sha256(text.encode()).hex())

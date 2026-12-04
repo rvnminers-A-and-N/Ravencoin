@@ -36,8 +36,12 @@ const unsigned char PAYLOAD_MAGIC[2] = {'A', 'V'};
 /** The asset marker and opcode of this chain */
 const unsigned char ASSET_MARKER[3] = {RVN_R, RVN_V, RVN_N};
 const unsigned char ASSET_OPCODE = OP_RVN_ASSET;
-/** Whether an asset may sit on a 23 byte pay-to-script-hash script */
+/** Whether an asset may sit on a 23 byte pay-to-script-hash script in a block without assets_v2 */
 const bool ASSETS_ON_SCRIPT_HASH = false;
+/** The records of assets_v2: issue and update, with a version byte */
+const unsigned char ASSET_ISSUE_V2 = 0x51;  // Q
+const unsigned char ASSET_UPDATE_V2 = 0x52; // R
+const unsigned char ASSET_RECORD_VERSION = 2;
 
 bool IsKeyHashBase(const CScript& script)
 {
@@ -288,19 +292,19 @@ std::vector<unsigned char> SnapshotTag(const uint256& hashBlock)
     return std::vector<unsigned char>(hashBlock.begin(), hashBlock.begin() + 8);
 }
 
-Holder GetScriptHolder(const CScript& script)
+Holder GetScriptHolder(const CScript& script, bool fAssetsV2)
 {
     if (IsKeyHashBase(script) && (script.size() == 25 || FindAssetMarker(script, 25)))
         return Holder(Holder::KEY, HashAt(script, 3));
-    if (IsScriptHashBase(script) && (script.size() == 23 || (ASSETS_ON_SCRIPT_HASH && FindAssetMarker(script, 23))))
+    if (IsScriptHashBase(script) && (script.size() == 23 || ((ASSETS_ON_SCRIPT_HASH || fAssetsV2) && FindAssetMarker(script, 23))))
         return Holder(Holder::SCRIPT, HashAt(script, 2));
     return Holder();
 }
 
-bool GetAssetFromScript(const CScript& script, Holder& holder, std::string& strName, CAmount& nAmount)
+bool GetAssetFromScript(const CScript& script, bool fAssetsV2, Holder& holder, std::string& strName, CAmount& nAmount)
 {
     size_t nMarker = 0;
-    if (ASSETS_ON_SCRIPT_HASH && IsScriptHashBase(script))
+    if ((ASSETS_ON_SCRIPT_HASH || fAssetsV2) && IsScriptHashBase(script))
         nMarker = FindAssetMarker(script, 23);
     if (!nMarker)
         nMarker = FindAssetMarker(script, 25);
@@ -311,10 +315,18 @@ bool GetAssetFromScript(const CScript& script, Holder& holder, std::string& strN
 
     // Issue, transfer, reissue and owner data all start with the name, and all but owner data go on with the amount
     const unsigned char chType = script[nMarker + 3];
-    if (chType != RVN_Q && chType != RVN_T && chType != RVN_R && chType != RVN_O)
+    size_t nData = nMarker + 4;
+    if (fAssetsV2 && (chType == ASSET_ISSUE_V2 || chType == ASSET_UPDATE_V2)) {
+        // Version, the operation of an update, flags; then name and amount as in the other records
+        const size_t nHeader = chType == ASSET_ISSUE_V2 ? 2 : 3;
+        if (script.size() <= nData + nHeader || script[nData] != ASSET_RECORD_VERSION)
+            return false;
+        nData += nHeader;
+    } else if (chType != RVN_Q && chType != RVN_T && chType != RVN_R && chType != RVN_O) {
         return false;
+    }
     try {
-        CDataStream ss(std::vector<unsigned char>(script.begin() + nMarker + 4, script.end()), SER_NETWORK, PROTOCOL_VERSION);
+        CDataStream ss(std::vector<unsigned char>(script.begin() + nData, script.end()), SER_NETWORK, PROTOCOL_VERSION);
         ss >> strName;
         if (chType == RVN_O)
             nAmount = OWNER_ASSET_AMOUNT;
@@ -325,7 +337,7 @@ bool GetAssetFromScript(const CScript& script, Holder& holder, std::string& strN
     }
     if (nAmount < 0 || nAmount > MAX_MONEY)
         return false;
-    holder = GetScriptHolder(script);
+    holder = GetScriptHolder(script, fAssetsV2);
     return true;
 }
 
@@ -353,11 +365,11 @@ bool IsInputSignedAll(const CTxIn& txin)
     return fSigned;
 }
 
-std::set<Holder> GetSigningHolders(const CTransaction& tx, const std::vector<CTxOut>& prevouts)
+std::set<Holder> GetSigningHolders(const CTransaction& tx, const std::vector<SpentOutput>& prevouts)
 {
     std::set<Holder> holders;
     for (size_t i = 0; i < tx.vin.size() && i < prevouts.size(); i++) {
-        Holder holder = GetScriptHolder(prevouts[i].scriptPubKey);
+        Holder holder = GetScriptHolder(prevouts[i].out.scriptPubKey, prevouts[i].fAssetsV2);
         if (holder.type != Holder::OTHER && IsInputSignedAll(tx.vin[i]))
             holders.insert(holder);
     }
@@ -574,13 +586,13 @@ std::vector<unsigned char> Snapshot::GetHash() const
 namespace {
 
 /** One asset output that counts for the vote */
-bool GetVotingOutput(const std::string& strAsset, const CTxOut& txout, int nHeight, Holder& holder, CAmount& nAmount)
+bool GetVotingOutput(const std::string& strAsset, const CTxOut& txout, int nHeight, bool fAssetsV2, Holder& holder, CAmount& nAmount)
 {
     // Scripts from before assets existed are no assets, whatever they look like
     if (nHeight < GetParams().GetAssetActivationHeight())
         return false;
     std::string strName;
-    return GetAssetFromScript(txout.scriptPubKey, holder, strName, nAmount) && MatchesAsset(strAsset, strName);
+    return GetAssetFromScript(txout.scriptPubKey, fAssetsV2, holder, strName, nAmount) && MatchesAsset(strAsset, strName);
 }
 
 bool ReadBlockAndUndo(const CBlockIndex* pindex, CBlock& block, CBlockUndo& undo, std::string& strError)
@@ -613,16 +625,17 @@ bool GetActiveBlocks(int nFrom, int nTo, std::vector<const CBlockIndex*>& blocks
     return true;
 }
 
-std::vector<CTxOut> GetPrevouts(const CTxUndo& undo)
+/** The outputs a transaction spent. nAssetsV2Height: GetAssetsV2Height() of the parent of its block. */
+std::vector<SpentOutput> GetPrevouts(const CTxUndo& undo, int nAssetsV2Height)
 {
-    std::vector<CTxOut> prevouts;
+    std::vector<SpentOutput> prevouts;
     for (const Coin& coin : undo.vprevout)
-        prevouts.push_back(coin.out);
+        prevouts.push_back(SpentOutput(coin.out, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height)));
     return prevouts;
 }
 
 /** Whether a transaction moved the owner token of the asset, with signatures over all of it */
-bool IsOfficial(const std::string& strAsset, const CTransaction& tx, const std::vector<CTxOut>& prevouts)
+bool IsOfficial(const std::string& strAsset, const CTransaction& tx, const std::vector<SpentOutput>& prevouts)
 {
     const std::string strOwner = GetOwnerToken(strAsset);
     if (strOwner.empty())
@@ -631,7 +644,7 @@ bool IsOfficial(const std::string& strAsset, const CTransaction& tx, const std::
         Holder holder;
         std::string strName;
         CAmount nAmount;
-        if (GetAssetFromScript(prevouts[i].scriptPubKey, holder, strName, nAmount) && strName == strOwner && IsInputSignedAll(tx.vin[i]))
+        if (GetAssetFromScript(prevouts[i].out.scriptPubKey, prevouts[i].fAssetsV2, holder, strName, nAmount) && strName == strOwner && IsInputSignedAll(tx.vin[i]))
             return true;
     }
     return false;
@@ -677,6 +690,7 @@ private:
 
 void FindProposalsInBlock(const CBlockIndex* pindex, const CBlock& block, const CBlockUndo& undo, std::vector<ProposalRecord>& records)
 {
+    const int nAssetsV2Height = GetAssetsV2Height(pindex->pprev);
     for (size_t i = 1; i < block.vtx.size(); i++) {
         ProposalRecord record;
         if (!GetProposalFromTx(*block.vtx[i], record.proposal))
@@ -684,7 +698,7 @@ void FindProposalsInBlock(const CBlockIndex* pindex, const CBlock& block, const 
         record.txid = block.vtx[i]->GetHash();
         record.nHeight = pindex->nHeight;
         record.hashBlock = pindex->GetBlockHash();
-        record.fOfficial = IsOfficial(record.proposal.strAsset, *block.vtx[i], GetPrevouts(undo.vtxundo[i - 1]));
+        record.fOfficial = IsOfficial(record.proposal.strAsset, *block.vtx[i], GetPrevouts(undo.vtxundo[i - 1], nAssetsV2Height));
         records.push_back(record);
     }
 }
@@ -703,6 +717,8 @@ bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Sna
     std::unique_ptr<CCoinsViewCursor> pcursor;
     std::vector<const CBlockIndex*> undoBlocks;
     const bool fRestricted = strAsset[0] == '$';
+    // What a coin is depends on whether its block had assets_v2. One height for the whole chain of the cursor.
+    int nAssetsV2Height = -1;
     {
         LOCK(cs_main);
         FlushStateToDisk();
@@ -712,6 +728,7 @@ bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Sna
             strError = "The snapshot block is not in the active chain";
             return false;
         }
+        nAssetsV2Height = GetAssetsV2Height(it->second);
         for (const CBlockIndex* p = it->second; p != pindex; p = p->pprev) {
             if (!HaveBlockAndUndo(p)) {
                 strError = strprintf("Block %d is not available (pruned)", p->nHeight);
@@ -752,7 +769,7 @@ bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Sna
             strError = "Unable to read the chain state";
             return false;
         }
-        if (GetVotingOutput(strAsset, coin.out, coin.nHeight, holder, nAmount))
+        if (GetVotingOutput(strAsset, coin.out, coin.nHeight, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height), holder, nAmount))
             snapshot.holders[holder] += nAmount;
     }
 
@@ -770,7 +787,7 @@ bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Sna
                 FreezeChange change;
                 if (fRestricted && GetFreezeFromScript(txout.scriptPubKey, change) && change.strAsset == strAsset)
                     changes.push_back(change);
-                if (!txout.scriptPubKey.IsUnspendable() && GetVotingOutput(strAsset, txout, p->nHeight, holder, nAmount))
+                if (!txout.scriptPubKey.IsUnspendable() && GetVotingOutput(strAsset, txout, p->nHeight, IsAssetsV2Coin(p->nHeight, nAssetsV2Height), holder, nAmount))
                     snapshot.holders[holder] -= nAmount;
             }
         }
@@ -778,7 +795,7 @@ bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Sna
             return false;
         for (const CTxUndo& txundo : undo.vtxundo) {
             for (const Coin& coin : txundo.vprevout) {
-                if (GetVotingOutput(strAsset, coin.out, coin.nHeight, holder, nAmount))
+                if (GetVotingOutput(strAsset, coin.out, coin.nHeight, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height), holder, nAmount))
                     snapshot.holders[holder] += nAmount;
             }
         }
@@ -974,7 +991,7 @@ bool CollectChainBallots(const ProposalRecord& record, const uint256& hashSnapsh
                 return false;
             }
             fHaveUndo = true;
-            std::set<Holder> holders = GetSigningHolders(tx, GetPrevouts(undo.vtxundo[i - 1]));
+            std::set<Holder> holders = GetSigningHolders(tx, GetPrevouts(undo.vtxundo[i - 1], GetAssetsV2Height(pindex->pprev)));
             if (holders.empty()) {
                 vote.strStatus = "not-signed";
                 votes.push_back(vote);

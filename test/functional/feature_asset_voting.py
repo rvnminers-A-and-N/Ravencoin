@@ -25,6 +25,8 @@ CHAIN = "rvn"
 DOC = hashlib.sha256(b"Shall we?").hexdigest()
 GLOBAL_BURN = "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP"
 QUALIFIER_BURN = "n1issueQuaLifierXXXXXXXXXXXXUysLTj"
+# Regtest starts assets_v2 at once: three windows of 144 blocks, so block 432 is the first with it
+ASSETS_V2_HEIGHT = 432
 
 
 # noinspection PyAttributeOutsideInit
@@ -34,6 +36,8 @@ class AssetVotingTest(RavenTestFramework):
         self.num_nodes = 3
         # Node 0 has the indexes, nodes 1 and 2 have none
         self.extra_args = [["-assetindex", "-txindex", "-maxreorg=100000"], ["-maxreorg=100000"], ["-maxreorg=100000"]]
+        # Height of the first block with assets_v2, for the reference counter
+        self.assets_v2 = ASSETS_V2_HEIGHT
 
     # ----- helpers
 
@@ -76,7 +80,7 @@ class AssetVotingTest(RavenTestFramework):
 
         def rpc(method, *args):
             return getattr(self.nodes[0], method)(*args)
-        replay = assetvote.Replay(assetvote.Chain(CHAIN, "regtest"), rpc)
+        replay = assetvote.Replay(assetvote.Chain(CHAIN, "regtest"), rpc, 0, self.assets_v2)
         rec, _, votes, text = replay.run(txid, height, json.loads(json.dumps(ballots)) if ballots else None)
         assert_equal(text, audit["text"])
         assert_equal(rec["official"], audit["proposal"]["official"])
@@ -109,6 +113,8 @@ class AssetVotingTest(RavenTestFramework):
         self.mine(431)
         if CHAIN == "rvn":  # always active on Evrmore
             assert_equal("active", n0.getblockchaininfo()["bip9_softforks"]["assets"]["status"])
+        if self.assets_v2 == ASSETS_V2_HEIGHT:
+            assert_equal("active", n0.getblockchaininfo()["bip9_softforks"]["assets_v2"]["status"])
         self.a0, self.a1, self.a2 = n0.getnewaddress(), n1.getnewaddress(), n2.getnewaddress()
         for address in (self.a0, self.a1, self.a2):
             self.fund(address, 10)
@@ -305,20 +311,15 @@ class AssetVotingTest(RavenTestFramework):
         self.final = (txid, final)
 
     def test_multisig_coin(self):
-        """A script hash holder signs a chain ballot with its redeem script. On Ravencoin it can't hold the asset yet."""
+        """A script hash holder signs a chain ballot with its redeem script. With assets_v2 it holds the asset on both chains
+        (before it on Evrmore only: feature_asset_voting_v2.py)."""
         self.log.info("Script holders")
         n0, n1, n2 = self.nodes
         keys = [n.validateaddress(n.getnewaddress())["pubkey"] for n in self.nodes]
         self.ms = n0.addmultisigaddress(2, keys)
         assert_equal(n1.addmultisigaddress(2, keys), self.ms)
         assert_equal(n2.addmultisigaddress(2, keys), self.ms)
-        holds = CHAIN == "evr"
-        if holds:
-            n0.transfer("VOTECO", 111, self.ms, "", 0, "", self.a0)
-        else:
-            script = n0.createrawtransaction([{"txid": "11" * 32, "vout": 0}], {self.ms: {"transfer": {"VOTECO": 1}}})
-            fields = n0.decoderawtransaction(script)["vout"][0]["scriptPubKey"]
-            assert assetvote.Chain(CHAIN, "regtest").asset(bytes.fromhex(fields["hex"])) is None
+        n0.transfer("VOTECO", 111, self.ms, "", 0, "", self.a0)
         paid = n0.sendtoaddress(self.ms, 5)
         self.mine()
         txid, record = self.propose(n0, "VOTECO", length=5)
@@ -337,7 +338,7 @@ class AssetVotingTest(RavenTestFramework):
         self.mine()
         audit = self.check(txid)
         assert_equal([(v["address"], v["status"], v["weight"]) for v in audit["votes"]],
-                     [(self.ms, "counted" if holds else "no-weight", 111 if holds else 0)])
+                     [(self.ms, "counted", 111)])
         assert_equal(audit["votes"][0]["txid"], ballot)
 
     def test_signed_vote(self):
@@ -378,7 +379,7 @@ class AssetVotingTest(RavenTestFramework):
         # Multisig: two wallets sign separately, the parts are joined
         parts = [n.signvoteballot(txid, 1, self.ms, 0, h) for n in (n0, n2)]
         assert_equal(n0.verifyvoteballot(txid, parts[0])["votes"][0]["status"], "not-enough-signatures")
-        holds = CHAIN == "evr"
+        holds = CHAIN == "evr" or n0.getblockcount() >= self.assets_v2  # the outputs were made with assets_v2
         audit = self.check(txid, [b0] + parts)
         assert_equal([v["status"] for v in audit["votes"] if v.get("address") == self.ms], ["counted" if holds else "no-weight"])
         other, record2 = self.propose(n0, "VOTECO", length=5, ballots="signed")

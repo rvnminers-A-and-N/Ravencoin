@@ -10,7 +10,8 @@ of ballots). `contrib/assetvote/assetvote.py` computes it without any code of
 the node; `src/test/data/asset_vote_vectors.json` has test vectors. Ravencoin
 and Evrmore use the same formats, RPCs and vectors. What differs is the asset
 marker (`rvn`, `evr`), the addresses, the burn addresses, the prefix of signed
-messages, and that assets can sit on P2SH on Evrmore only (until `assets_v2`).
+messages, and that before `assets_v2` assets can sit on P2SH on Evrmore only
+(section 3.1).
 
 A vote decides nothing by itself. It can't change consensus rules, freeze or
 move anything; miners' version bits are a separate thing.
@@ -77,7 +78,7 @@ not reorganise; it is part of the format and does not follow `-maxreorg`.
 
 The holder of an output is the key hash of a P2PKH script or the script hash of
 a P2SH script, with or without asset data behind it. Other scripts have no
-holder.
+holder. Asset data behind a P2SH script is read where section 3.1 says so.
 
 An input counts as signed by its holder if its scriptSig is push-only and, among
 its pushes and the witness items, there is at least one signature and every
@@ -91,10 +92,38 @@ that moved since the snapshot vote too. Its first ballot output for
 the proposal counts. The last ballot of a holder counts, by height, then by
 position in the block.
 
+### 3.1 Outputs made with `assets_v2`
+
+What an output is depends on the block that made it, as for the node itself. Let
+V be the height of the first block of the chain with `assets_v2` active (none
+while it isn't). An output of a block at height V or more is read with
+`assets_v2`; an older one never is, whatever its bytes, and whenever it is spent
+or counted. V is the same for every block of a chain that has one, so a count
+does not depend on when it is made.
+
+Read with `assets_v2`:
+
+- asset data behind a P2SH script (`a9 14 <20> 87 c0 ...`) belongs to the script
+  hash, on Ravencoin too. Without it that is so on Evrmore only; on Ravencoin
+  such bytes are no asset and have no holder;
+- the version 2 records count, behind any script:
+
+      <marker> 51 02 <flags> <name length> <name> <amount, 8 bytes> ...             issue (Q)
+      <marker> 52 02 <operation> <flags> <name length> <name> <amount, 8 bytes> ... update (R)
+
+  Name and amount are encoded as in the other records. The units of an issue
+  and the units an update adds are the holder's of that output. A record with
+  another version byte is none.
+
+This applies to snapshots (the outputs counted), to ballots (the outputs a
+ballot spends, each read as its own block made it) and to the owner token of an
+official proposal. The reference counter takes V as `--assets-v2-height`.
+
 ## 4. Snapshot
 
 The unspent asset outputs of the asset after block S, added up per holder.
-Outputs made before the activation height of assets are none. The eligible
+Outputs made before the activation height of assets are none; outputs made with
+`assets_v2` are read as section 3.1 says. The eligible
 supply leaves out burn addresses, outputs without a holder and, for a restricted
 asset, what was frozen after block S (section 4.1); those don't vote.
 For unique assets each one weighs 1.

@@ -100,11 +100,14 @@ def scripts():
         chain = av.Chain(name, "regtest")
         rows = []
 
-        def add(label, script):
-            a = chain.asset(script)
-            h = chain.script_holder(script)
-            rows.append({"name": label, "script": script.hex(), "holder": chain.address(h) if h else None,
-                         "asset": a[1] if a else None, "amount": a[2] if a else None})
+        def add(label, script, v2=False):
+            a = chain.asset(script, v2)
+            h = chain.script_holder(script, v2)
+            row = {"name": label, "script": script.hex(), "holder": chain.address(h) if h else None,
+                   "asset": a[1] if a else None, "amount": a[2] if a else None}
+            if v2:
+                row["assets_v2"] = True  # the output was made in a block with assets_v2
+            rows.append(row)
 
         def asset(base, letter, data):
             return base + b"\xc0" + av.push(chain.marker + letter + data) + b"\x75"
@@ -123,6 +126,30 @@ def scripts():
         add("no amount", asset(p2pkh, b"t", b"\x06VOTECO"))
         add("negative", asset(p2pkh, b"t", b"\x06VOTECO" + struct.pack("<q", -1)))
         add("other chain", p2pkh + b"\xc0" + av.push((b"evr" if name == "rvn" else b"rvn") + b"t" + t) + b"\x75")
+        # The same bytes in a block with assets_v2, and its records Q (issue) and R (update)
+        q = b"\x02\x01" + t + b"\x08"
+        r = b"\x02\x01\x01" + t + b"\xff"
+        add("v2 coin p2sh", p2sh, True)
+        add("v2 transfer", asset(p2pkh, b"t", t), True)
+        add("v2 transfer p2sh", asset(p2sh, b"t", t), True)
+        add("v2 issue p2sh", asset(p2sh, b"q", t + b"\x08\x01\x00"), True)
+        add("v2 owner p2sh", asset(p2sh, b"o", b"\x07VOTECO!"), True)
+        add("v2 reissue p2sh", asset(p2sh, b"r", t + b"\x08\x01"), True)
+        add("v2 other base", asset(odd, b"t", t), True)
+        add("issue Q without assets_v2", asset(p2pkh, b"Q", q))
+        add("update R without assets_v2", asset(p2pkh, b"R", r))
+        add("v2 issue Q", asset(p2pkh, b"Q", q), True)
+        add("v2 issue Q p2sh", asset(p2sh, b"Q", q), True)
+        add("v2 issue Q with hashes", asset(p2pkh, b"Q", b"\x02\x19" + t + b"\x08" + b"\x12\x20" + b"\x05" * 32 + b"\x54\x20" + b"\x06" * 32), True)
+        add("v2 update R", asset(p2pkh, b"R", r), True)
+        add("v2 update R p2sh", asset(p2sh, b"R", r), True)
+        add("v2 update R other base", asset(odd, b"R", r), True)
+        add("v2 update R, metadata only", asset(p2pkh, b"R", b"\x02\x02\x08\x06VOTECO" + struct.pack("<q", 0) + b"\xff" + b"\x12\x20" + b"\x05" * 32), True)
+        add("v2 issue Q, version 3", asset(p2pkh, b"Q", b"\x03\x01" + t + b"\x08"), True)
+        add("v2 update R, version 1", asset(p2pkh, b"R", b"\x01\x01\x01" + t + b"\xff"), True)
+        add("v2 issue Q cut off", asset(p2pkh, b"Q", b"\x02\x01\x06VOTECO"), True)
+        add("v2 issue Q negative", asset(p2pkh, b"Q", b"\x02\x01\x06VOTECO" + struct.pack("<q", -1) + b"\x08"), True)
+        add("v2 unknown letter", asset(p2pkh, b"X", q), True)
         out[name] = rows
     return out
 

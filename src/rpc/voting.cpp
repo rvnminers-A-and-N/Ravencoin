@@ -559,14 +559,16 @@ UniValue verifyvoteballot(const JSONRPCRequest& request)
         }
         if (!fBallot)
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "The transaction holds no ballot for this proposal");
-        std::vector<CTxOut> prevouts;
+        std::vector<SpentOutput> prevouts;
         {
             LOCK2(cs_main, mempool.cs);
             CCoinsViewMemPool view(pcoinsTip, mempool);
+            // As the next block will read them
+            const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
             for (const CTxIn& txin : tx->vin) {
                 Coin coin;
                 view.GetCoin(txin.prevout, coin);
-                prevouts.push_back(coin.out);
+                prevouts.push_back(SpentOutput(coin.out, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height)));
             }
         }
         std::set<Holder> holders = GetSigningHolders(*tx, prevouts);

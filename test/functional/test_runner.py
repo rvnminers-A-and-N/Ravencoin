@@ -87,6 +87,7 @@ BASE_SCRIPTS= [
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 30s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_rewards.py',
     'feature_asset_voting.py',
+    'feature_asset_voting_v2.py',
     'wallet_basic.py',
     'mempool_limit.py',
     'feature_assets.py',

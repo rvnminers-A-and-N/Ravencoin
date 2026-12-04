@@ -52,16 +52,27 @@ bool GetBallot(const CTransaction& tx, const uint256& proposal, Ballot& ballot)
     return false;
 }
 
-/** The outputs that a transaction of the wallet spends, empty ones for those the wallet doesn't know */
-std::vector<CTxOut> GetWalletPrevouts(const CWallet* pwallet, const CTransaction& tx)
+/**
+ * Whether the outputs of a transaction of the wallet are what assets_v2 makes of them (IsAssetsV2Coin): it is in a
+ * block with assets_v2, or it waits for the next block and that one has it. Needs cs_main.
+ */
+bool IsWalletTxAssetsV2(const CWalletTx& wtx)
 {
-    std::vector<CTxOut> prevouts;
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
+    const int nDepth = wtx.GetDepthInMainChain();
+    return IsAssetsV2Coin(nDepth > 0 ? chainActive.Height() + 1 - nDepth : chainActive.Height() + 1, nAssetsV2Height);
+}
+
+/** The outputs that a transaction of the wallet spends, empty ones for those the wallet doesn't know */
+std::vector<SpentOutput> GetWalletPrevouts(const CWallet* pwallet, const CTransaction& tx)
+{
+    std::vector<SpentOutput> prevouts;
     for (const CTxIn& txin : tx.vin) {
         auto it = pwallet->mapWallet.find(txin.prevout.hash);
         if (it != pwallet->mapWallet.end() && txin.prevout.n < it->second.tx->vout.size())
-            prevouts.push_back(it->second.tx->vout[txin.prevout.n]);
+            prevouts.push_back(SpentOutput(it->second.tx->vout[txin.prevout.n], IsWalletTxAssetsV2(it->second)));
         else
-            prevouts.push_back(CTxOut());
+            prevouts.push_back(SpentOutput());
     }
     return prevouts;
 }
@@ -230,12 +241,13 @@ WalletVotes GetWalletVotes(CWallet* pwallet, const std::string& strAsset, const 
 
     for (const auto& item : pwallet->mapWallet) {
         const CWalletTx& wtx = item.second;
+        const bool fAssetsV2 = IsWalletTxAssetsV2(wtx);
         for (size_t i = 0; i < wtx.tx->vout.size(); i++) {
             Holder holder;
             std::string strName;
             CAmount nAmount;
             const CScript& script = wtx.tx->vout[i].scriptPubKey;
-            if (!GetAssetFromScript(script, holder, strName, nAmount) || holder.type == Holder::OTHER || !MatchesAsset(strAsset, strName) ||
+            if (!GetAssetFromScript(script, fAssetsV2, holder, strName, nAmount) || holder.type == Holder::OTHER || !MatchesAsset(strAsset, strName) ||
                 IsMine(*pwallet, GetDestination(holder)) == ISMINE_NO)
                 continue;
             const int nDepth = wtx.GetDepthInMainChain();
@@ -348,7 +360,7 @@ bool PrepareBallots(BallotPlan& plan, const ProposalRecord& record, const Snapsh
     for (const COutput& out : available) {
         if (!out.fSpendable)
             continue;
-        const Holder holder = GetScriptHolder(out.tx->tx->vout[out.i].scriptPubKey);
+        const Holder holder = GetScriptHolder(out.tx->tx->vout[out.i].scriptPubKey, IsWalletTxAssetsV2(*out.tx));
         const COutPoint outpoint(out.tx->GetHash(), out.i);
         if (others.count(holder))
             plan.locker.Lock(outpoint);
@@ -414,7 +426,7 @@ bool SendBallots(BallotPlan& plan, size_t& nSent, VoteError& error)
             return false;
         const CTransaction& tx = *plan.funding->wtx.tx;
         for (size_t i = 0; i < tx.vout.size(); i++) {
-            const Holder holder = GetScriptHolder(tx.vout[i].scriptPubKey);
+            const Holder holder = GetScriptHolder(tx.vout[i].scriptPubKey, AreAssetsV2Deployed());
             if (plan.voters.count(holder) && !plan.coins.count(holder)) {
                 plan.coins[holder] = COutPoint(tx.GetHash(), i);
                 plan.locker.Lock(plan.coins[holder]);
