@@ -368,6 +368,13 @@ class PSBTTest(RavenTestFramework):
         self.complete_and_send(signed["psbt"])
         assert_equal(n2.listmyassets("GOLD")["GOLD"], Decimal("25.5"))
         assert_raises_rpc_error(-4, "Insufficient asset funds: GOLD", n1.walletcreatefundedpsbt, [], [{dest: {"transfer": {"GOLD": 1}}}])
+        # An asset on a P2SH address, and a warning where the network doesn't take those yet (Evrmore has no such deployment)
+        multi = n0.addmultisigaddress(1, [n0.getnewaddress()])
+        summary = n0.decodepsbt(n0.createpsbt([], [{multi: {"transfer": {"GOLD": 1}}}]))["summary"]
+        assert_equal([a["name"] for a in summary["assets"]], ["GOLD"])
+        active = n0.getblockchaininfo()["bip9_softforks"].get("p2sh_assets", {"status": "active"})["status"] == "active"
+        assert_equal([w for w in summary["warnings"] if "P2SH" in w], [] if active else [
+            "Output 0 is an asset on a script (P2SH) address, which the network does not accept before assets on P2SH are active"])
 
         # Three signers: n0 gives GOLD, n1 gives SILVER, n2 pays the fee
         gold, silver = self.asset_utxo(n0, "GOLD"), self.asset_utxo(n1, "SILVER")

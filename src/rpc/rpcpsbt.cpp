@@ -502,6 +502,10 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     for (unsigned int i = 0; i < tx.vout.size(); ++i) {
         const CTxOut& out = tx.vout[i];
         const OutputOperation op = GetOutputOperation(out);
+        int nAssetType = 0, nBaseType = 0;
+        bool fOwnerToken = false;
+        if (out.scriptPubKey.IsAssetScript(nAssetType, nBaseType, fOwnerToken) && nBaseType == TX_SCRIPTHASH && !AreP2SHAssetsAllowed())
+            warnings.push_back(strprintf("Output %u is an asset on a script (P2SH) address, which the network does not accept before assets on P2SH are active", i));
         fRange &= AddAmount(nCoinOut, out.nValue);
         const bool fBurn = GetParams().IsBurnAddress(op.address);
         if (fBurn && out.nValue > 0)
