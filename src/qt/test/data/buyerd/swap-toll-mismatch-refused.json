@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/swaps",
+    "body": {
+      "chain": "ravencoin",
+      "network": "regtest",
+      "offer_id": "8888888888888888888888888888888888888888888888888888888888888888",
+      "amount": 5,
+      "receive_address": "mxRvnLightFixtureReceiveAddr0000",
+      "max_total_sats": 507020
+    }
+  },
+  "status": 409,
+  "response": {
+    "error": "the offer's toll does not match the asset's toll terms on this node"
+  }
+}

@@ -97,6 +97,16 @@ SWAPS_FIXTURES = \
   qt/test/data/buyerd/quote-unknown-offer.json \
   qt/test/data/buyerd/swap.json \
   qt/test/data/buyerd/swap-created.json \
+  qt/test/data/buyerd/swap-created-pay-node.json \
+  qt/test/data/buyerd/swap-pay-node.json \
+  qt/test/data/buyerd/info-devnet.json \
+  qt/test/data/buyerd/offers-tolled.json \
+  qt/test/data/buyerd/quote-tolled.json \
+  qt/test/data/buyerd/quote-toll-mismatch.json \
+  qt/test/data/buyerd/swap-tolled-created.json \
+  qt/test/data/buyerd/swap-tolled.json \
+  qt/test/data/buyerd/swap-toll-mismatch-refused.json \
+  qt/test/data/buyerd/swap-by-name-refused.json \
   qt/test/data/buyerd/swap-not-found.json \
   qt/test/data/buyerd/swap-price-moved.json \
   qt/test/data/buyerd/swaps.json \

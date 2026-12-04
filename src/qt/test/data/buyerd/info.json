@@ -19,7 +19,7 @@
         ],
         "backend": "rpc",
         "node_height": 500,
-        "offers": 2
+        "offers": 4
       }
     ],
     "pay_node": false

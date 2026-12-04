@@ -28,7 +28,8 @@
         "invoice_expires_at": 1796380300000,
         "created": 1796380000000,
         "state": "invoice",
-        "updated": 1796380001000
+        "updated": 1796380001000,
+        "pay": "external"
       },
       {
         "chain": "ravencoin",

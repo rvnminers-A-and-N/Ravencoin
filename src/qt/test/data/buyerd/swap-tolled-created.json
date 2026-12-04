@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/swaps",
+    "body": {
+      "chain": "ravencoin",
+      "network": "regtest",
+      "offer_id": "7777777777777777777777777777777777777777777777777777777777777777",
+      "amount": 5,
+      "receive_address": "mxRvnLightFixtureReceiveAddr0000",
+      "max_total_sats": 507020,
+      "label": "fixture"
+    }
+  },
+  "status": 201,
+  "response": {
+    "chain": "ravencoin",
+    "network": "regtest",
+    "label": "fixture",
+    "offer_id": "7777777777777777777777777777777777777777777777777777777777777777",
+    "swapservice": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "asset": "TOLLED",
+    "amount": 5,
+    "total_sats": 507020,
+    "htlc_sats": 200000000,
+    "asset_sats": 500000000,
+    "receive_address": "mxRvnLightFixtureReceiveAddr0000",
+    "payment_hash": "6666666666666666666666666666666666666666666666666666666666666666",
+    "htlc_address": "2NFixtureHtlcAddress000000000000000",
+    "timelock": 600,
+    "seller_pubkey": "02eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "bolt11": "lnbcrt5070200n1fixture",
+    "invoice_expires_at": 1796380300000,
+    "created": 1796380000000,
+    "id": "66666666666666666666666666666666",
+    "toll_sats": 250000000,
+    "toll_address": "mvTollHolderFixtureAddress000000",
+    "state": "invoice",
+    "updated": 1796380001000,
+    "pay": "external"
+  }
+}

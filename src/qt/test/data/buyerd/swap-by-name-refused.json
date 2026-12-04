@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/swaps",
+    "body": {
+      "chain": "ravencoin",
+      "network": "regtest",
+      "offer_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "amount": 10,
+      "receive_address": "@alice",
+      "max_total_sats": 2526
+    }
+  },
+  "status": 400,
+  "response": {
+    "error": "receive_address is not a Ravencoin regtest address (names are not taken: resolve the name in the wallet and pass its address)"
+  }
+}

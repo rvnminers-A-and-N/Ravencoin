@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1/quote",
+    "body": {
+      "chain": "ravencoin",
+      "network": "regtest",
+      "offer_id": "8888888888888888888888888888888888888888888888888888888888888888",
+      "amount": 5
+    }
+  },
+  "status": 200,
+  "response": {
+    "offer_id": "8888888888888888888888888888888888888888888888888888888888888888",
+    "asset": "TOLLED",
+    "amount": 5,
+    "take_amount": 5,
+    "total_sats": 507020,
+    "htlc_sats": 200000000,
+    "asset_sats": 500000000,
+    "toll_sats": 250000000,
+    "toll_price_sats": 2525,
+    "toll_address": "mvTollHolderFixtureAddress000000",
+    "toll_per_unit": 0.5,
+    "toll_verified": false
+  }
+}
