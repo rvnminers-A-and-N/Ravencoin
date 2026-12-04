@@ -199,6 +199,7 @@ QT_MOC_CPP = \
   qt/moc_swapsbackend.cpp \
   qt/moc_httpswapsbackend.cpp \
   qt/moc_swapspage.cpp \
+  qt/moc_swapsdaemon.cpp \
   qt/moc_seedcheckdialog.cpp \
   qt/moc_labelsdialog.cpp \
   qt/moc_cpfpdialog.cpp \
@@ -338,6 +339,7 @@ RAVEN_QT_H = \
   qt/swapsbackend.h \
   qt/httpswapsbackend.h \
   qt/swapspage.h \
+  qt/swapsdaemon.h \
   qt/seedcheckdialog.h \
   qt/addressreuse.h \
   qt/labelsdialog.h \
@@ -601,6 +603,7 @@ RAVEN_QT_WALLET_CPP = \
   qt/sweepdialog.cpp \
   qt/httpswapsbackend.cpp \
   qt/swapspage.cpp \
+  qt/swapsdaemon.cpp \
   qt/seedcheckdialog.cpp \
   qt/addressreuse.cpp \
   qt/labelsdialog.cpp \

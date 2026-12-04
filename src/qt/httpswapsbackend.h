@@ -14,6 +14,8 @@ QT_BEGIN_NAMESPACE
 class QJsonObject;
 class QNetworkAccessManager;
 class QNetworkReply;
+class QNetworkRequest;
+class QTimer;
 QT_END_NAMESPACE
 
 /**
@@ -35,11 +37,16 @@ public:
     void createSwap(const SwapRequest& request) override;
     void requestSwap(const QString& id) override;
     void requestSwaps() override;
+    void openEvents() override;
+    void closeEvents() override;
 
     /** The base address requests go to; empty until one is set */
     QUrl endpoint() const { return base; }
     /** Milliseconds a request may take; making a swap gets the long one, as the swap service has to answer */
     void setTimeouts(int shortMs, int longMs);
+    /** Milliseconds the events may be silent before they count as lost; the daemon sends a line every 15 s */
+    void setEventsSilence(int ms) { eventsSilence = ms; }
+    bool eventsOpen() const { return fEventsOpen; }
 
     /** http://<loopback address>[:port] and nothing else; the normalised address, or empty and the error */
     static QUrl checkedEndpoint(const QString& url, QString& error);
@@ -50,7 +57,12 @@ public:
     static QByteArray body(const SwapRequest& request);
 
 private:
+    /** A request to the address that was set and nowhere else, with the token; false and why if there is no such request */
+    bool prepare(QNetworkRequest& request, const QString& path, QString& error) const;
     void send(Call call, const QString& path, const QByteArray& body = QByteArray(), bool fPost = false);
+    void eventsHead();
+    void eventsData();
+    void eventsEnded(const QString& why);
     void finished(Call call, QNetworkReply* reply);
 
     QNetworkAccessManager* manager;
@@ -58,6 +70,13 @@ private:
     QString cookieFile;
     int shortTimeout = 15000;
     int longTimeout = 90000;
+    QNetworkReply* events = nullptr;
+    QTimer* eventsTimer;
+    int eventsSilence = 45000;
+    bool fEventsOpen = false;
+    QByteArray eventsBuffer;
+    QByteArray eventName;
+    QByteArray eventData;
 };
 
 #endif // RAVEN_QT_HTTPSWAPSBACKEND_H

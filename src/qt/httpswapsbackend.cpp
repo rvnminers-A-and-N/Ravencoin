@@ -39,8 +39,10 @@ double number(const QJsonObject& object, const char* key)
 
 }
 
-HttpSwapsBackend::HttpSwapsBackend(QObject* parent) : SwapsBackend(parent), manager(new QNetworkAccessManager(this))
+HttpSwapsBackend::HttpSwapsBackend(QObject* parent) : SwapsBackend(parent), manager(new QNetworkAccessManager(this)), eventsTimer(new QTimer(this))
 {
+    eventsTimer->setSingleShot(true);
+    connect(eventsTimer, &QTimer::timeout, this, [this]() { eventsEnded(tr("The events of the swap daemon went silent")); });
     // The daemon is on this computer: never through the proxy of the wallet or of the system
     manager->setProxy(QNetworkProxy::NoProxy);
 }
@@ -77,6 +79,8 @@ QUrl HttpSwapsBackend::checkedEndpoint(const QString& text, QString& error)
 bool HttpSwapsBackend::setEndpoint(const QString& url, const QString& _cookieFile, QString& error)
 {
     const QUrl checked = checkedEndpoint(url, error);
+    // What was heard came from the address before
+    closeEvents();
     if (checked.isEmpty()) {
         base = QUrl();
         return false;
@@ -127,6 +131,13 @@ SwapOffer HttpSwapsBackend::offerFrom(const QJsonObject& object)
     offer.fee = number(object, "fee");
     offer.feeType = str(object, "fee_type");
     offer.created = integer(object, "created");
+    // null for an asset without a toll
+    const QJsonObject toll = object.value("toll").toObject();
+    if (!toll.isEmpty()) {
+        offer.fToll = true;
+        offer.tollPerUnit = number(toll, "per_unit");
+        offer.tollAddress = str(toll, "address");
+    }
     return offer;
 }
 
@@ -140,6 +151,13 @@ SwapQuote HttpSwapsBackend::quoteFrom(const QJsonObject& object)
     quote.totalSats = integer(object, "total_sats");
     quote.htlcSats = integer(object, "htlc_sats");
     quote.assetSats = integer(object, "asset_sats");
+    quote.tollSats = integer(object, "toll_sats");
+    quote.tollPriceSats = integer(object, "toll_price_sats");
+    quote.tollAddress = str(object, "toll_address");
+    quote.tollPerUnit = number(object, "toll_per_unit");
+    quote.fToll = quote.tollSats > 0 || !quote.tollAddress.isEmpty();
+    const QJsonValue verified = object.value("toll_verified");
+    quote.tollCheck = verified.isBool() ? (verified.toBool() ? SwapQuote::Verified : SwapQuote::Contradicted) : SwapQuote::Unverified;
     return quote;
 }
 
@@ -167,6 +185,10 @@ SwapRecord HttpSwapsBackend::swapFrom(const QJsonObject& object)
     swap.fundingTxid = str(object, "funding_txid");
     swap.sweepTxid = str(object, "sweep_txid");
     swap.error = str(object, "error");
+    swap.lnPayment = str(object, "ln_payment");
+    swap.pay = str(object, "pay");
+    swap.tollSats = integer(object, "toll_sats");
+    swap.tollAddress = str(object, "toll_address");
     return swap;
 }
 
@@ -182,6 +204,9 @@ QByteArray HttpSwapsBackend::body(const SwapRequest& request)
     object["max_total_sats"] = (double)request.maxTotalSats;
     if (!request.label.isEmpty())
         object["label"] = request.label;
+    // Left out, the daemon takes "external": the invoice is paid outside it
+    if (!request.pay.isEmpty())
+        object["pay"] = request.pay;
     return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
 
@@ -228,19 +253,19 @@ void HttpSwapsBackend::requestSwaps()
     send(Swaps, "/v1/swaps");
 }
 
-void HttpSwapsBackend::send(Call call, const QString& path, const QByteArray& body, bool fPost)
+bool HttpSwapsBackend::prepare(QNetworkRequest& request, const QString& path, QString& error) const
 {
     if (base.isEmpty()) {
-        QTimer::singleShot(0, this, [this, call]() { Q_EMIT failed(call, 0, tr("The address of the swap daemon is not set")); });
-        return;
+        error = tr("The address of the swap daemon is not set");
+        return false;
     }
     const QUrl url(base.toString(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment) + path, QUrl::StrictMode);
     // Whatever the path is, the request goes to the address that was set and nowhere else
     if (!url.isValid() || url.scheme() != base.scheme() || url.host() != base.host() || url.port() != base.port() || !url.userInfo().isEmpty()) {
-        QTimer::singleShot(0, this, [this, call]() { Q_EMIT failed(call, 0, tr("The request was not sent: it would not go to the swap daemon")); });
-        return;
+        error = tr("The request was not sent: it would not go to the swap daemon");
+        return false;
     }
-    QNetworkRequest request(url);
+    request = QNetworkRequest(url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setRawHeader("Accept", "application/json");
     QFile cookie(cookieFile);
@@ -248,6 +273,122 @@ void HttpSwapsBackend::send(Call call, const QString& path, const QByteArray& bo
         const QByteArray token = cookie.read(4096).trimmed();
         if (!token.isEmpty() && !token.contains('\n') && !token.contains('\r'))
             request.setRawHeader("Authorization", "Bearer " + token);
+    }
+    return true;
+}
+
+void HttpSwapsBackend::openEvents()
+{
+    closeEvents();
+    QNetworkRequest request;
+    QString error;
+    if (!prepare(request, "/v1/events", error)) {
+        QTimer::singleShot(0, this, [this, error]() { Q_EMIT eventsClosed(error); });
+        return;
+    }
+    request.setRawHeader("Accept", "text/event-stream");
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    events = manager->get(request);
+    connect(events, &QNetworkReply::metaDataChanged, this, &HttpSwapsBackend::eventsHead);
+    connect(events, &QNetworkReply::readyRead, this, &HttpSwapsBackend::eventsData);
+    connect(events, &QNetworkReply::finished, this, [this]() {
+        const int status = events->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        eventsEnded(status == 200 ? tr("The swap daemon ended its events") : status == 0 ? events->errorString() : tr("The swap daemon answered with status %1").arg(status));
+    });
+    eventsTimer->start(eventsSilence);
+}
+
+void HttpSwapsBackend::closeEvents()
+{
+    eventsTimer->stop();
+    eventsBuffer.clear();
+    eventName.clear();
+    eventData.clear();
+    fEventsOpen = false;
+    if (!events)
+        return;
+    QNetworkReply* reply = events;
+    events = nullptr;
+    reply->disconnect(this);
+    reply->abort();
+    reply->deleteLater();
+}
+
+void HttpSwapsBackend::eventsEnded(const QString& why)
+{
+    if (!events)
+        return;
+    closeEvents();
+    Q_EMIT eventsClosed(why);
+}
+
+void HttpSwapsBackend::eventsHead()
+{
+    if (!events || fEventsOpen || events->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
+        return;
+    if (!events->header(QNetworkRequest::ContentTypeHeader).toString().startsWith("text/event-stream")) {
+        eventsEnded(tr("The answer of the swap daemon was not understood"));
+        return;
+    }
+    fEventsOpen = true;
+    Q_EMIT eventsOpened();
+}
+
+void HttpSwapsBackend::eventsData()
+{
+    if (!events)
+        return;
+    eventsHead();
+    if (!fEventsOpen) {
+        // An error is told when the answer is over
+        return;
+    }
+    eventsTimer->start(eventsSilence);
+    eventsBuffer += events->readAll();
+    int end;
+    while ((end = eventsBuffer.indexOf('\n')) >= 0) {
+        QByteArray line = eventsBuffer.left(end);
+        eventsBuffer.remove(0, end + 1);
+        if (line.endsWith('\r'))
+            line.chop(1);
+        if (line.isEmpty()) {
+            // The end of one event
+            const QByteArray name = eventName, data = eventData;
+            eventName.clear();
+            eventData.clear();
+            if (name == "swap" && !data.isEmpty()) {
+                const QJsonDocument document = QJsonDocument::fromJson(data);
+                if (document.isObject() && !str(document.object(), "id").isEmpty())
+                    Q_EMIT swapEvent(swapFrom(document.object()));
+                if (!events)
+                    return;
+            }
+            continue;
+        }
+        if (line.startsWith(':'))
+            continue;   // a comment: the daemon is there
+        const int colon = line.indexOf(':');
+        const QByteArray field = colon < 0 ? line : line.left(colon);
+        QByteArray value = colon < 0 ? QByteArray() : line.mid(colon + 1);
+        if (value.startsWith(' '))
+            value.remove(0, 1);
+        if (field == "event")
+            eventName = value;
+        else if (field == "data")
+            eventData += eventData.isEmpty() ? value : '\n' + value;
+    }
+    // A swap is a few hundred bytes: what grows without an end is not the daemon
+    if (eventsBuffer.size() + eventData.size() > 1024 * 1024)
+        eventsEnded(tr("The answer of the swap daemon was not understood"));
+}
+
+void HttpSwapsBackend::send(Call call, const QString& path, const QByteArray& body, bool fPost)
+{
+    QNetworkRequest request;
+    QString error;
+    if (!prepare(request, path, error)) {
+        QTimer::singleShot(0, this, [this, call, error]() { Q_EMIT failed(call, 0, error); });
+        return;
     }
     QNetworkReply* reply;
     if (fPost) {

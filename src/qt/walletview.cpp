@@ -18,6 +18,7 @@
 #include "multisigdialog.h"
 #include "sweepdialog.h"
 #include "httpswapsbackend.h"
+#include "swapsdaemon.h"
 #include "swapspage.h"
 #include "seedcheckdialog.h"
 #include "labelsdialog.h"
@@ -68,6 +69,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QProgressDialog>
@@ -710,13 +712,31 @@ void WalletView::showSwaps()
     connect(page, &QObject::destroyed, [wallet]() { delete wallet; });
     QSettings settings;
     // The state directory of the daemon is expected under the data directory of the wallet
-    const QString cookie = GUIUtil::boostPathToQString(GetDataDir() / "rvnlight-buyerd" / ".cookie");
-    page->setEndpoint(settings.value("swapsDaemonUrl", SwapsPage::defaultUrl()).toString(), settings.value("swapsCookieFile", cookie).toString(), true);
+    const QString state = GUIUtil::boostPathToQString(GetDataDir() / "rvnlight-buyerd");
+    page->setEndpoint(settings.value("swapsDaemonUrl", SwapsPage::defaultUrl()).toString(), settings.value("swapsCookieFile", state + "/.cookie").toString(), true);
+    SwapsDaemonOptions options;
+    options.nodePath = settings.value("swapsNodePath", "node").toString();
+    options.daemonPath = settings.value("swapsDaemonPath").toString();
+    options.relays = settings.value("swapsRelays").toString();
+    options.stateDir = settings.value("swapsStateDir", state).toString();
+    options.lightningFile = settings.value("swapsLightningFile").toString();
+    options.fAutoStart = settings.value("swapsDaemonAutoStart", false).toBool();
+    page->setDaemonOptions(options);
+    if (!swapsDaemon) {
+        // It belongs to the wallet, not to the window: closing the window leaves the swaps going
+        swapsDaemon = new SwapsDaemon(this);
+        connect(qApp, &QCoreApplication::aboutToQuit, swapsDaemon, &SwapsDaemon::stopAndWait);
+    }
     page->setWallet(wallet);
     page->setBackend(backend);
+    page->setDaemon(swapsDaemon);
     swapsPage = page;
     page->show();
-    page->connectClicked();
+    // Started by the wallet only when the user set that, or presses the button
+    if (options.fAutoStart && !swapsDaemon->isRunning())
+        page->startDaemonClicked();
+    else
+        page->connectClicked();
 }
 
 void WalletView::showMultisig()

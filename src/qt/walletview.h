@@ -29,6 +29,7 @@ class AssetDetailsDialog;
 class CoreAssetUpdateBackend;
 class CoreAssetUpgradeBackend;
 class CoreMineableBackend;
+class SwapsDaemon;
 class SwapsPage;
 class CoreVaultsBackend;
 class ManageAssetsPage;
@@ -101,6 +102,8 @@ private:
     CoreMessagingBackend *messagingBackend;
     MessagingPage *messagingPage;
     QPointer<SwapsPage> swapsPage;
+    /** The swap daemon when this wallet started it; it is stopped with the wallet */
+    SwapsDaemon *swapsDaemon = nullptr;
     CoreRewardsBackend *rewardsBackend;
     RewardsPage *rewardsPage;
     CoreAssetDetailsBackend *assetDetailsBackend;

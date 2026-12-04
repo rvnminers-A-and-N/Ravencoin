@@ -43,6 +43,9 @@ struct SwapOffer
     double fee = 0;
     QString feeType;
     qint64 created = 0;
+    bool fToll = false;     //!< the asset has a toll (tolls deployment): the seller pays its holder with the funding
+    double tollPerUnit = 0; //!< coin per unit of the asset
+    QString tollAddress;
 };
 
 struct SwapQuote
@@ -54,6 +57,15 @@ struct SwapQuote
     qint64 totalSats = 0;   //!< exactly what the invoice will ask for
     qint64 htlcSats = 0;
     qint64 assetSats = 0;
+    bool fToll = false;         //!< the quote carries a toll
+    qint64 tollSats = 0;        //!< coin that the funding pays the holder of the toll
+    qint64 tollPriceSats = 0;   //!< its part of totalSats
+    QString tollAddress;
+    double tollPerUnit = 0;
+    /** The node of the daemon states the same toll terms (Verified), contradicts them (Contradicted: the daemon refuses the
+     *  swap), or can't tell (Unverified: stated by the seller only) */
+    enum TollCheck { Unverified, Verified, Contradicted };
+    TollCheck tollCheck = Unverified;
 };
 
 /** What is sent to make a swap. maxTotalSats is what the user confirmed and is always sent. */
@@ -66,6 +78,7 @@ struct SwapRequest
     QString receiveAddress;
     qint64 maxTotalSats = 0;
     QString label;
+    QString pay;            //!< empty (external: the user pays the invoice) or "node" (the Lightning node of the daemon pays)
 };
 
 /** A swap as the daemon tells it */
@@ -92,6 +105,10 @@ struct SwapRecord
     QString fundingTxid;
     QString sweepTxid;
     QString error;
+    qint64 tollSats = 0;    //!< coin that the funding paid the holder of the asset's toll
+    QString tollAddress;
+    QString pay;            //!< "external" or "node"; empty in records made before the daemon wrote it (external)
+    QString lnPayment;      //!< with pay=node: "settled", or "failed: ..." when the node of the daemon could not pay
 
     /** Nothing more happens to it */
     bool isTerminal() const { return state == "completed" || state == "expired" || state == "failed"; }
@@ -119,6 +136,10 @@ public:
     virtual void createSwap(const SwapRequest& request) = 0;
     virtual void requestSwap(const QString& id) = 0;
     virtual void requestSwaps() = 0;
+    /** Listen to what happens to the swaps (GET /v1/events): eventsOpened, then swapEvent for every change, until eventsClosed */
+    virtual void openEvents() = 0;
+    /** Stop listening; no signal follows */
+    virtual void closeEvents() = 0;
 
 Q_SIGNALS:
     void infoReady(const SwapInfo& info);
@@ -127,6 +148,10 @@ Q_SIGNALS:
     void swapCreated(const SwapRecord& swap);
     void swapReady(const SwapRecord& swap);
     void swapsReady(const QList<SwapRecord>& swaps);
+    void eventsOpened();
+    void swapEvent(const SwapRecord& swap);
+    /** The daemon ended the events, or they could not be had; the page looks at its swap by asking again */
+    void eventsClosed(const QString& why);
     /** status is that of HTTP; 0 when the daemon did not answer */
     void failed(int call, int status, const QString& error);
 };

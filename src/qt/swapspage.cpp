@@ -10,12 +10,17 @@
 
 #include "assetwidgets.h"
 #include "chainparams.h"
+#include "chainparamsbase.h"
 #include "guiutil.h"
+#include "httpswapsbackend.h"
 #include "platformstyle.h"
 #include "policy/feerate.h"
+#include "rpc/protocol.h"
+#include "util.h"
 #include "validation.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
@@ -23,9 +28,11 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegExp>
@@ -137,6 +144,67 @@ bool CoreSwapsWallet::newAddress(const QString& label, QString& address, QString
     return true;
 }
 
+bool CoreSwapsWallet::nodeRpc(QString& url, QString& user, QString& password, QString& error) const
+{
+    // The node answers RPC only with -server; the graphical wallet does not set it on its own
+    if (!gArgs.GetBoolArg("-server", false)) {
+        error = QObject::tr("This wallet runs without -server, so a swap daemon can't ask its node. Restart the wallet with -server -addressindex -assetindex.");
+        return false;
+    }
+    url = QString("http://127.0.0.1:%1/").arg(gArgs.GetArg("-rpcport", BaseParams().RPCPort()));
+    if (!gArgs.GetArg("-rpcpassword", "").empty()) {
+        user = QString::fromStdString(gArgs.GetArg("-rpcuser", ""));
+        password = QString::fromStdString(gArgs.GetArg("-rpcpassword", ""));
+        return true;
+    }
+    std::string cookie;
+    const size_t colon = GetAuthCookie(&cookie) ? cookie.find(':') : std::string::npos;
+    if (colon == std::string::npos) {
+        error = QObject::tr("The node of this wallet has no RPC password and has not written its .cookie file.");
+        return false;
+    }
+    user = QString::fromStdString(cookie.substr(0, colon));
+    password = QString::fromStdString(cookie.substr(colon + 1));
+    return true;
+}
+
+bool CoreSwapsWallet::checkAddress(const QString& text, bool& fValid, bool& fMine, QString& error)
+{
+    UniValue params(UniValue::VARR), reply;
+    params.push_back(text.toStdString());
+    if (!call("validateaddress", params, reply, error))
+        return false;
+    fValid = reply.isObject() && find_value(reply, "isvalid").isTrue();
+    fMine = fValid && find_value(reply, "ismine").isTrue();
+    return true;
+}
+
+bool CoreSwapsWallet::resolveName(const QString& name, QString& address, QStringList& warnings, QString& error)
+{
+    UniValue params(UniValue::VARR), reply;
+    params.push_back(name.toStdString());
+    QString why;
+    if (!call("resolvename", params, reply, why)) {
+        // A node without names (feat/names) does not know the call
+        error = why.contains("Method not found") ? QObject::tr("This node does not know names (resolvename), so give an address") : why;
+        return false;
+    }
+    const UniValue& value = find_value(reply, "address");
+    if (!value.isStr() || value.get_str().empty()) {
+        error = QObject::tr("The name %1 points to no address").arg(name);
+        return false;
+    }
+    address = QString::fromStdString(value.get_str());
+    const UniValue& list = find_value(reply, "warnings");
+    if (list.isArray()) {
+        for (size_t i = 0; i < list.size(); i++) {
+            if (list[i].isStr())
+                warnings << QString::fromStdString(list[i].get_str());
+        }
+    }
+    return true;
+}
+
 QString SwapsPage::defaultUrl()
 {
     return "http://127.0.0.1:7857";
@@ -180,7 +248,7 @@ QString SwapsPage::stateText(const SwapRecord& swap)
     return tr("State: %1").arg(swap.state);
 }
 
-SwapsPage::SwapsPage(const PlatformStyle* _platformStyle, QWidget* parent) : QDialog(parent), platformStyle(_platformStyle), pollTimer(new QTimer(this)), tickTimer(new QTimer(this))
+SwapsPage::SwapsPage(const PlatformStyle* _platformStyle, QWidget* parent) : QDialog(parent), platformStyle(_platformStyle), pollTimer(new QTimer(this)), tickTimer(new QTimer(this)), connectTimer(new QTimer(this))
 {
     setObjectName("swapsPage");
     setWindowTitle(tr("Lightning swaps"));
@@ -196,7 +264,7 @@ SwapsPage::SwapsPage(const PlatformStyle* _platformStyle, QWidget* parent) : QDi
     url = line("swapsUrl", defaultUrl(), daemon);
     addRow(daemonForm, tr("&Address:"), url);
     cookie = line("swapsCookie", tr("The .cookie file in the state directory of the daemon"), daemon);
-    addRow(daemonForm, tr("&Token file:"), cookie);
+    addRow(daemonForm, tr("To&ken file:"), cookie);
     QHBoxLayout* daemonRow = new QHBoxLayout();
     buttonConnect = button("buttonSwapsConnect", tr("&Connect"), tr("Ask the swap daemon at this address what it offers"), daemon);
     status = text("swapsStatus", daemon);
@@ -225,13 +293,20 @@ SwapsPage::SwapsPage(const PlatformStyle* _platformStyle, QWidget* parent) : QDi
     addRow(form, tr("Coin &or asset:"), asset);
     amount = line("swapsAmount", tr("How much to buy"), buy);
     addRow(form, tr("A&mount:"), amount);
+    receive = line("swapsReceive", tr("Empty: a new address of this wallet. Or an address of this wallet, or a name that points to one"), buy);
+    addRow(form, tr("Receive a&t:"), receive);
     buyLayout->addLayout(form);
-    offerTable = makeTable("swapsOffers", tr("Offers"), QStringList() << tr("Price (per BTC)") << tr("From") << tr("Up to") << tr("Fee") << tr("Coin with it") << tr("Swap service"), buy);
+    offerTable = makeTable("swapsOffers", tr("Offers"), QStringList() << tr("Price (per BTC)") << tr("From") << tr("Up to") << tr("Fee") << tr("Coin with it") << tr("Toll") << tr("Swap service"), buy);
     buyLayout->addWidget(offerTable, 1);
     inputNotice = warning("swapsInputNotice", buy);
     buyLayout->addWidget(inputNotice);
     quoteText = text("swapsQuote", buy);
     buyLayout->addWidget(quoteText);
+    payNode = new QCheckBox(tr("Pay from the Lightning node of the daemon, without an invoice to pay myself"), buy);
+    payNode->setObjectName("swapsPayNode");
+    payNode->setToolTip(tr("The swap daemon has a Lightning node of its own and pays the invoice from it as soon as the swap is started"));
+    payNode->hide();
+    buyLayout->addWidget(payNode);
     QHBoxLayout* buyButtons = new QHBoxLayout();
     buttonOffers = button("buttonSwapsOffers", tr("&Refresh offers"), tr("Read the offers again: they are replaced every few minutes"), buy);
     buttonQuote = button("buttonSwapsQuote", tr("Get &quote"), tr("Ask what the amount costs with the chosen offer, everything included"), buy);
@@ -289,6 +364,51 @@ SwapsPage::SwapsPage(const PlatformStyle* _platformStyle, QWidget* parent) : QDi
     pastLayout->addLayout(pastButtons);
     tabWidget->addTab(past, tr("Histor&y"));
 
+    // Daemon: for a wallet that runs the daemon itself
+    QWidget* own = new QWidget(tabWidget);
+    QVBoxLayout* ownLayout = new QVBoxLayout(own);
+    QLabel* ownIntro = text("swapsDaemonIntro", own);
+    ownIntro->setText(tr("The wallet can run the swap daemon itself: it is started here, listens on this computer only, asks the node of "
+                         "this wallet and is stopped when the wallet closes. That needs Node and RvnLight on this computer. A daemon that "
+                         "you start yourself needs nothing of this."));
+    ownLayout->addWidget(ownIntro);
+    QFormLayout* ownForm = new QFormLayout();
+    nodePath = line("swapsNodePath", tr("node, or the whole path of the Node program"), own);
+    addRow(ownForm, tr("&Node program:"), nodePath);
+    daemonPath = line("swapsDaemonPath", tr("The file buyerd/server.js of RvnLight"), own);
+    addRow(ownForm, tr("Swap daemon (server.&js):"), daemonPath);
+    relays = line("swapsRelays", tr("wss://... of the relays the offers come from, separated by spaces; empty only on Evrmore mainnet and testnet, which have a public relay"), own);
+    addRow(ownForm, tr("R&elays:"), relays);
+    stateDir = line("swapsStateDir", tr("Where the daemon keeps its swaps and its token"), own);
+    addRow(ownForm, tr("State directory:"), stateDir);
+    lightningFile = line("swapsLightningFile", tr("Optional: a JSON file with the Lightning node of the daemon, to pay from it"), own);
+    addRow(ownForm, tr("Lightning settings:"), lightningFile);
+    ownLayout->addLayout(ownForm);
+    autoStart = new QCheckBox(tr("Start the daemon when this window is opened"), own);
+    autoStart->setObjectName("swapsAutoStart");
+    autoStart->setToolTip(tr("Without this the daemon is only started with the button below"));
+    ownLayout->addWidget(autoStart);
+    QHBoxLayout* ownButtons = new QHBoxLayout();
+    buttonStart = button("buttonSwapsStart", tr("R&un the daemon"), tr("Start the swap daemon with these settings, as a process of this wallet"), own);
+    buttonStop = button("buttonSwapsStop", tr("Sto&p the daemon"), tr("Stop the swap daemon that this wallet started; swaps that are under way go on when it runs again"), own);
+    daemonStatus = text("swapsDaemonStatus", own);
+    ownButtons->addWidget(buttonStart);
+    ownButtons->addWidget(buttonStop);
+    ownButtons->addWidget(daemonStatus, 1);
+    ownLayout->addLayout(ownButtons);
+    daemonNotice = warning("swapsDaemonNotice", own);
+    ownLayout->addWidget(daemonNotice);
+    daemonOutput = new QPlainTextEdit(own);
+    daemonOutput->setObjectName("swapsDaemonOutput");
+    daemonOutput->setAccessibleName(tr("What the swap daemon printed"));
+    daemonOutput->setReadOnly(true);
+    daemonOutput->setTabChangesFocus(true);
+    daemonOutput->setFont(GUIUtil::fixedPitchFont());
+    daemonOutput->setMaximumBlockCount(500);
+    ownLayout->addWidget(daemonOutput, 1);
+    tabWidget->addTab(own, tr("&Daemon"));
+    daemonStatus->setText(tr("The wallet has not started a swap daemon."));
+
     QHBoxLayout* bottom = new QHBoxLayout();
     QPushButton* close = button("buttonSwapsClose", tr("Close"), tr("Close this window; a swap that is under way goes on in the daemon"), this);
     close->setAutoDefault(false);
@@ -301,6 +421,11 @@ SwapsPage::SwapsPage(const PlatformStyle* _platformStyle, QWidget* parent) : QDi
 
     pollTimer->setInterval(3000);
     tickTimer->setInterval(1000);
+    connectTimer->setInterval(500);
+    connect(connectTimer, SIGNAL(timeout()), this, SLOT(retryConnect()));
+    connect(buttonStart, SIGNAL(clicked()), this, SLOT(startDaemonClicked()));
+    connect(buttonStop, SIGNAL(clicked()), this, SLOT(stopDaemonClicked()));
+    connect(autoStart, SIGNAL(toggled(bool)), this, SLOT(autoStartChanged()));
     connect(pollTimer, SIGNAL(timeout()), this, SLOT(poll()));
     connect(tickTimer, SIGNAL(timeout()), this, SLOT(tick()));
     connect(buttonConnect, SIGNAL(clicked()), this, SLOT(connectClicked()));
@@ -314,6 +439,7 @@ SwapsPage::SwapsPage(const PlatformStyle* _platformStyle, QWidget* parent) : QDi
     connect(close, SIGNAL(clicked()), this, SLOT(close()));
     connect(amount, SIGNAL(textChanged(QString)), this, SLOT(inputChanged()));
     connect(amount, SIGNAL(returnPressed()), this, SLOT(quoteClicked()));
+    connect(receive, SIGNAL(textChanged(QString)), this, SLOT(receiveChanged()));
     connect(asset, SIGNAL(currentIndexChanged(int)), this, SLOT(assetChanged()));
     connect(chain, SIGNAL(currentIndexChanged(int)), this, SLOT(refreshOffers()));
     connect(offerTable, SIGNAL(itemSelectionChanged()), this, SLOT(inputChanged()));
@@ -337,6 +463,9 @@ void SwapsPage::setBackend(SwapsBackend* _backend)
         connect(backend, &SwapsBackend::swapReady, this, &SwapsPage::onSwap);
         connect(backend, &SwapsBackend::swapsReady, this, &SwapsPage::onSwaps);
         connect(backend, &SwapsBackend::failed, this, &SwapsPage::onFailed);
+        connect(backend, &SwapsBackend::eventsOpened, this, &SwapsPage::onEventsOpened);
+        connect(backend, &SwapsBackend::swapEvent, this, &SwapsPage::onSwapEvent);
+        connect(backend, &SwapsBackend::eventsClosed, this, &SwapsPage::onEventsClosed);
     }
     updateButtons();
 }
@@ -352,6 +481,143 @@ void SwapsPage::setEndpoint(const QString& _url, const QString& cookieFile, bool
     url->setText(_url);
     cookie->setText(cookieFile);
     fRemember = _fRemember;
+}
+
+void SwapsPage::setDaemon(SwapsDaemon* _daemon)
+{
+    if (daemon)
+        daemon->disconnect(this);
+    daemon = _daemon;
+    daemonOutput->clear();
+    if (daemon) {
+        connect(daemon, &SwapsDaemon::started, this, &SwapsPage::onDaemonStarted);
+        connect(daemon, &SwapsDaemon::stopped, this, &SwapsPage::onDaemonStopped);
+        connect(daemon, &SwapsDaemon::line, this, &SwapsPage::onDaemonLine);
+        for (const QString& text : daemon->lines())
+            daemonOutput->appendPlainText(text);
+        if (daemon->isRunning()) {
+            // It was started from this window before the window was closed
+            url->setText(daemon->url());
+            cookie->setText(daemon->cookieFile());
+            daemonStatus->setText(tr("The swap daemon runs as a process of this wallet, at %1.").arg(daemon->url()));
+        }
+    }
+    updateButtons();
+}
+
+void SwapsPage::setDaemonOptions(const SwapsDaemonOptions& options)
+{
+    nodePath->setText(options.nodePath);
+    daemonPath->setText(options.daemonPath);
+    relays->setText(options.relays);
+    stateDir->setText(options.stateDir);
+    lightningFile->setText(options.lightningFile);
+    autoStart->blockSignals(true);
+    autoStart->setChecked(options.fAutoStart);
+    autoStart->blockSignals(false);
+}
+
+void SwapsPage::setConnectRetry(int ms, int tries)
+{
+    connectTimer->setInterval(ms);
+    maxConnectTries = tries;
+}
+
+void SwapsPage::autoStartChanged()
+{
+    if (fRemember)
+        QSettings().setValue("swapsDaemonAutoStart", autoStart->isChecked());
+}
+
+void SwapsPage::startDaemonClicked()
+{
+    if (!daemon || !wallet || daemon->isRunning())
+        return;
+    SwapsDaemonConfig config;
+    QString error;
+    // The daemon is started at the address that the page asks
+    const QUrl endpoint = HttpSwapsBackend::checkedEndpoint(url->text().trimmed().isEmpty() ? defaultUrl() : url->text(), error);
+    bool fGood = !endpoint.isEmpty();
+    fGood = fGood && SwapsDaemon::parseRelays(relays->text(), config.relays, error);
+    fGood = fGood && wallet->nodeRpc(config.rpcUrl, config.rpcUser, config.rpcPassword, error);
+    if (fGood) {
+        config.nodePath = nodePath->text().trimmed().isEmpty() ? QString("node") : nodePath->text().trimmed();
+        config.daemonPath = daemonPath->text().trimmed();
+        config.stateDir = stateDir->text().trimmed();
+        config.lightningFile = lightningFile->text().trimmed();
+        config.port = endpoint.port();
+        config.chain = wallet->chain();
+        config.network = wallet->network();
+        fGood = daemon->start(config, error);
+    }
+    if (!fGood) {
+        setWarning(daemonNotice, error);
+        tabWidget->setCurrentIndex(2);
+        return;
+    }
+    setWarning(daemonNotice, config.relays.isEmpty() ? tr("No relays are given: the daemon uses the public relay of the chain, %1.").arg(SwapsDaemon::defaultRelay(config.chain, config.network)) : QString());
+    daemonOutput->clear();
+    url->setText(daemon->url());
+    cookie->setText(daemon->cookieFile());
+    if (fRemember) {
+        QSettings settings;
+        settings.setValue("swapsNodePath", nodePath->text().trimmed());
+        settings.setValue("swapsDaemonPath", config.daemonPath);
+        settings.setValue("swapsRelays", relays->text().trimmed());
+        settings.setValue("swapsStateDir", config.stateDir);
+        settings.setValue("swapsLightningFile", config.lightningFile);
+        settings.setValue("swapsDaemonUrl", url->text());
+        settings.setValue("swapsCookieFile", cookie->text());
+    }
+    daemonStatus->setText(tr("Starting the swap daemon..."));
+    updateButtons();
+}
+
+void SwapsPage::stopDaemonClicked()
+{
+    if (!daemon || !daemon->isRunning())
+        return;
+    connectTimer->stop();
+    daemonStatus->setText(tr("Stopping the swap daemon..."));
+    daemon->stop();
+}
+
+void SwapsPage::onDaemonStarted()
+{
+    daemonStatus->setText(tr("The swap daemon runs as a process of this wallet, at %1.").arg(daemon->url()));
+    // It needs a moment until it listens and has written its token
+    fConnected = false;
+    connectTries = 0;
+    connectTimer->start();
+    updateButtons();
+}
+
+void SwapsPage::retryConnect()
+{
+    if (!daemon || !daemon->isRunning() || fConnected || connectTries >= maxConnectTries) {
+        connectTimer->stop();
+        return;
+    }
+    if (pending > 0)
+        return;
+    connectTries++;
+    connectClicked();
+}
+
+void SwapsPage::onDaemonStopped(const QString& why)
+{
+    connectTimer->stop();
+    daemonStatus->setText(why.isEmpty() ? tr("The swap daemon was stopped.") : tr("The swap daemon does not run."));
+    if (!why.isEmpty()) {
+        setWarning(daemonNotice, why);
+        tabWidget->setCurrentIndex(2);
+    }
+    updateButtons();
+}
+
+void SwapsPage::onDaemonLine(const QString& text)
+{
+    daemonOutput->appendPlainText(text);
 }
 
 void SwapsPage::setPollInterval(int ms)
@@ -404,6 +670,7 @@ void SwapsPage::connectClicked()
         return;
     QString error;
     fConnected = false;
+    fEvents = false;
     if (!backend->setEndpoint(url->text().isEmpty() ? defaultUrl() : url->text(), cookie->text().trimmed(), error)) {
         setWarning(notice, error);
         status->clear();
@@ -444,10 +711,43 @@ void SwapsPage::onInfo(const SwapInfo& _info)
     if (chain->count() == 0 && wallet)
         problem = tr("The swap daemon is not set up for the chain of this wallet (%1, %2). Add it to the configuration of the daemon.").arg(wallet->chain(), wallet->network());
     setWarning(notice, problem);
+    // Paying from the node of the daemon is offered only when the daemon has one
+    payNode->setVisible(info.fPayNode);
+    if (!info.fPayNode)
+        payNode->setChecked(false);
     showIndexNotice();
     refreshOffers();
     refreshHistory();
+    pollsWithoutEvents = 0;
+    backend->openEvents();
     updateButtons();
+}
+
+void SwapsPage::onEventsOpened()
+{
+    fEvents = true;
+    pollsWithoutEvents = 0;
+    // What happened before the daemon was heard: one look
+    if (backend && !current.id.isEmpty() && !current.isTerminal() && !fPolling) {
+        fPolling = true;
+        backend->requestSwap(current.id);
+    }
+}
+
+void SwapsPage::onSwapEvent(const SwapRecord& swap)
+{
+    if (swap.id.isEmpty())
+        return;
+    if (swap.id == current.id)
+        update(swap);
+    else
+        refreshHistory();
+}
+
+void SwapsPage::onEventsClosed(const QString&)
+{
+    // The timer asks again from here on
+    fEvents = false;
 }
 
 void SwapsPage::showIndexNotice()
@@ -528,6 +828,7 @@ void SwapsPage::showOffers()
             << formatAmount(offer.max)
             << (offer.feeType == "percentage" ? QString("%1 %").arg(formatAmount(offer.fee)) : QString("%1 %2").arg(formatAmount(offer.fee), offer.feeType))
             << (offer.bundle > 0 ? what(QString(), offer.bundle) : QString())
+            << (offer.fToll ? tr("%1 per unit").arg(what(QString(), offer.tollPerUnit)) : QString())
             << shortId(offer.swapservice));
         if (offer.id == before)
             chosen = row;
@@ -569,10 +870,13 @@ void SwapsPage::updateButtons()
     buttonOffers->setEnabled(fReady);
     buttonQuote->setEnabled(fReady && selectedOffer() && !amount->text().trimmed().isEmpty() && !fCreating);
     // Only what was quoted can be bought, one swap at a time
-    buttonSwap->setEnabled(fReady && wallet && !quote.offerId.isEmpty() && !fActive);
+    // and never what the node of the daemon says has another toll: the daemon would refuse it
+    buttonSwap->setEnabled(fReady && wallet && !quote.offerId.isEmpty() && !fActive && !(quote.fToll && quote.tollCheck == SwapQuote::Contradicted));
     buttonHistory->setEnabled(backend && fConnected);
     buttonFollow->setEnabled(!selectedId(historyTable).isEmpty());
     buttonCopy->setEnabled(!current.bolt11.isEmpty());
+    buttonStart->setEnabled(daemon && wallet && !daemon->isRunning());
+    buttonStop->setEnabled(daemon && daemon->isRunning());
 }
 
 void SwapsPage::quoteClicked()
@@ -617,8 +921,64 @@ void SwapsPage::onQuote(const SwapQuote& _quote)
         text += " " + tr("That is all the invoice asks for: the price, the fee of the swap service and %1 that come with the asset to pay for the transaction to this wallet.").arg(what(QString(), offer->bundle));
     else
         text += " " + tr("That is all the invoice asks for: the price and the fee of the swap service.");
+    if (quote.fToll) {
+        text += "\n" + tollText(quote);
+        if (quote.tollCheck == SwapQuote::Contradicted)
+            setWarning(inputNotice, tr("The toll of this offer does not match the toll of %1 on the node of the swap daemon, so the daemon refuses this swap. Choose another offer.").arg(offer->asset));
+    }
     quoteText->setText(text);
     updateButtons();
+}
+
+QString SwapsPage::tollText(const SwapQuote& q)
+{
+    QString text = tr("Toll: the seller pays %1 sats to the holder of the toll, %2 (%3 per unit); %4 of the sats are for it.")
+                       .arg(q.tollSats).arg(q.tollAddress).arg(formatAmount(q.tollPerUnit)).arg(q.tollPriceSats);
+    if (q.tollCheck == SwapQuote::Verified)
+        text += " " + tr("The node of the swap daemon states the same toll.");
+    else if (q.tollCheck == SwapQuote::Contradicted)
+        text += " " + tr("The node of the swap daemon states another toll for this asset.");
+    else
+        text += " " + tr("Stated by the seller, not verified: the swap daemon can't read the toll of the asset.");
+    return text;
+}
+
+void SwapsPage::receiveChanged()
+{
+    setWarning(inputNotice, QString());
+}
+
+bool SwapsPage::receiveTarget(QString& address, QString& name, QStringList& warnings, QString& error)
+{
+    address.clear();
+    name.clear();
+    const QString text = receive->text().trimmed();
+    if (text.isEmpty())
+        return true;    // a new address, made once the user said yes
+    bool fValid = false, fMine = false;
+    if (!wallet->checkAddress(text, fValid, fMine, error))
+        return false;
+    if (fValid) {
+        if (!fMine) {
+            error = tr("%1 is not an address of this wallet. A swap is received in this wallet only.").arg(text);
+            return false;
+        }
+        address = text;
+        return true;
+    }
+    // Not an address: a name, looked up on the node of this wallet. The daemon takes addresses only, and the address is fixed now.
+    QString resolved;
+    if (!wallet->resolveName(text, resolved, warnings, error))
+        return false;
+    if (!wallet->checkAddress(resolved, fValid, fMine, error))
+        return false;
+    if (!fValid || !fMine) {
+        error = tr("The name %1 points to %2, which is not an address of this wallet. A swap is received in this wallet only.").arg(text, resolved);
+        return false;
+    }
+    address = resolved;
+    name = text;
+    return true;
 }
 
 void SwapsPage::swapClicked()
@@ -627,14 +987,45 @@ void SwapsPage::swapClicked()
     const SwapChain* selected = selectedChain();
     if (!backend || !wallet || !offer || !selected || quote.offerId != offer->id || !buttonSwap->isEnabled())
         return;
+    if (quote.fToll && quote.tollCheck == SwapQuote::Contradicted)
+        return;
+    const bool fByNode = info.fPayNode && payNode->isChecked();
+    QString receiveAddress, receiveName, error;
+    QStringList nameWarnings;
+    if (!receiveTarget(receiveAddress, receiveName, nameWarnings, error)) {
+        setWarning(inputNotice, error);
+        return;
+    }
     QList<QPair<QString, QString> > rows;
     rows << qMakePair(tr("You buy:"), what(offer->asset, quote.amount));
-    rows << qMakePair(tr("You pay at most:"), tr("%1 sats, over Lightning").arg(quote.totalSats));
-    rows << qMakePair(tr("Received at:"), tr("a new address of this wallet"));
+    if (fByNode)
+        rows << qMakePair(tr("You pay at most:"), tr("%1 sats, from the Lightning node of the swap daemon").arg(quote.totalSats));
+    else
+        rows << qMakePair(tr("You pay at most:"), tr("%1 sats, over Lightning").arg(quote.totalSats));
+    if (receiveAddress.isEmpty())
+        rows << qMakePair(tr("Received at:"), tr("a new address of this wallet"));
+    else if (receiveName.isEmpty())
+        rows << qMakePair(tr("Received at:"), receiveAddress);
+    else
+        rows << qMakePair(tr("Received at:"), tr("%1, the address of %2 now").arg(receiveAddress, receiveName));
+    if (quote.fToll)
+        rows << qMakePair(tr("Toll:"), tr("%1 sats to %2, paid by the seller; %3 sats of your price").arg(quote.tollSats).arg(quote.tollAddress).arg(quote.tollPriceSats));
     QStringList notes;
-    notes << tr("The invoice is shown next. Pay it with a Lightning wallet; the payment is only taken when the purchase is on the chain, and comes back if the seller does not deliver.");
+    if (quote.fToll && quote.tollCheck == SwapQuote::Unverified)
+        notes << tr("The toll is stated by the seller and not verified: the swap daemon can't read the toll of the asset.");
+    if (!receiveName.isEmpty())
+        notes << tr("The name is looked up once, now: the purchase goes to this address even if the name points elsewhere later.");
+    for (const QString& each : nameWarnings)
+        notes << tr("About the name: %1").arg(each);
+    if (fByNode) {
+        notes << tr("The swap daemon pays from its own Lightning node as soon as the swap service has sent its invoice: there is no further question after this one.");
+        notes << tr("The payment is only taken when the purchase is on the chain, and comes back if the seller does not deliver.");
+    } else {
+        notes << tr("The invoice is shown next. Pay it with a Lightning wallet; the payment is only taken when the purchase is on the chain, and comes back if the seller does not deliver.");
+    }
     notes << tr("If the price went up in the meantime, the swap is not started.");
-    QMessageBox box(QMessageBox::Question, tr("Start the swap?"), question(tr("Buy with a Lightning payment"), rows, notes), QMessageBox::Yes | QMessageBox::Cancel, this);
+    QMessageBox box(QMessageBox::Question, fByNode ? tr("Start the swap and pay?") : tr("Start the swap?"),
+                    question(fByNode ? tr("Buy and pay from the Lightning node of the daemon") : tr("Buy with a Lightning payment"), rows, notes), QMessageBox::Yes | QMessageBox::Cancel, this);
     box.setObjectName("swapsQuestion");
     box.setDefaultButton(QMessageBox::Cancel);
     if (box.exec() != QMessageBox::Yes)
@@ -645,18 +1036,24 @@ void SwapsPage::swapClicked()
     request.offerId = quote.offerId;
     request.amount = quote.amount;
     request.maxTotalSats = quote.totalSats;
-    QString error;
-    if (!wallet->newAddress(ADDRESS_LABEL, request.receiveAddress, error)) {
+    if (fByNode)
+        request.pay = "node";
+    request.receiveAddress = receiveAddress;
+    // The name is kept next to the address
+    request.label = receiveName;
+    if (request.receiveAddress.isEmpty() && !wallet->newAddress(ADDRESS_LABEL, request.receiveAddress, error)) {
         setWarning(inputNotice, tr("No address to receive at: %1").arg(error));
         return;
     }
     fCreating = true;
+    fCreatingByNode = fByNode;
     current = SwapRecord();
     current.state = "taking";
     current.asset = offer->asset;
     current.amount = quote.amount;
     current.totalSats = quote.totalSats;
     current.receiveAddress = request.receiveAddress;
+    current.label = request.label;
     showSwap();
     pending++;
     backend->createSwap(request);
@@ -669,8 +1066,15 @@ void SwapsPage::onCreated(const SwapRecord& swap)
     fCreating = false;
     quote = SwapQuote();
     quoteText->clear();
+    paidByNode = fCreatingByNode ? swap.id : QString();
+    fCreatingByNode = false;
     follow(swap);
     refreshHistory();
+}
+
+bool SwapsPage::paysByNode(const SwapRecord& swap) const
+{
+    return swap.pay == "node" || !swap.lnPayment.isEmpty() || (!swap.id.isEmpty() && swap.id == paidByNode);
 }
 
 void SwapsPage::follow(const SwapRecord& swap)
@@ -692,6 +1096,11 @@ void SwapsPage::poll()
 {
     if (!backend || current.id.isEmpty() || current.isTerminal() || fPolling)
         return;
+    if (fEvents)
+        return;     // the daemon tells
+    // Without events the swap is asked for; now and then the events are tried again
+    if (fConnected && ++pollsWithoutEvents % 10 == 0)
+        backend->openEvents();
     fPolling = true;
     backend->requestSwap(current.id);
 }
@@ -699,7 +1108,15 @@ void SwapsPage::poll()
 void SwapsPage::onSwap(const SwapRecord& swap)
 {
     fPolling = false;
+    update(swap);
+}
+
+void SwapsPage::update(const SwapRecord& swap)
+{
     if (swap.id.isEmpty() || swap.id != current.id)
+        return;
+    // An answer and an event can cross: the older one of the two is dropped, and a swap that is over stays over
+    if (current.isTerminal() || (swap.updated > 0 && swap.updated < current.updated))
         return;
     const QString before = current.state;
     if (!fConnected) {
@@ -730,7 +1147,14 @@ void SwapsPage::tick()
 void SwapsPage::showSwap()
 {
     const bool fAny = !current.state.isEmpty();
-    stateLabel->setText(fAny ? stateText(current) : tr("No swap is under way. Choose an offer and an amount, get a quote and start."));
+    QString state = fAny ? stateText(current) : tr("No swap is under way. Choose an offer and an amount, get a quote and start.");
+    if (current.state == "invoice" && paysByNode(current)) {
+        if (current.lnPayment.startsWith("failed"))
+            state = tr("The Lightning node of the daemon could not pay (%1). While the invoice is valid it can still be paid with another Lightning wallet.").arg(current.lnPayment);
+        else
+            state = tr("The Lightning node of the daemon pays the invoice. The payment is only taken when your purchase is on the chain.");
+    }
+    stateLabel->setText(state);
     const bool fInvoice = current.state == "invoice" && !current.bolt11.isEmpty();
     invoice->setPlainText(current.bolt11);
     invoice->setVisible(!current.bolt11.isEmpty());
@@ -762,11 +1186,15 @@ void SwapsPage::showSwap()
         if (current.amount > 0)
             lines << tr("Buying %1 for %2 sats.").arg(what(current.asset, current.amount)).arg(current.totalSats);
         if (!current.receiveAddress.isEmpty())
-            lines << tr("Received at: %1").arg(current.receiveAddress);
+            lines << (current.label.isEmpty() ? tr("Received at: %1").arg(current.receiveAddress) : tr("Received at: %1 (%2)").arg(current.receiveAddress, current.label));
+        if (current.tollSats > 0)
+            lines << tr("Toll: the seller pays %1 sats to %2.").arg(current.tollSats).arg(current.tollAddress);
         if (!current.fundingTxid.isEmpty())
             lines << tr("On the chain in: %1").arg(current.fundingTxid);
         if (!current.sweepTxid.isEmpty())
             lines << tr("To this wallet in: %1").arg(current.sweepTxid);
+        if (!current.lnPayment.isEmpty())
+            lines << tr("Payment from the Lightning node of the daemon: %1").arg(current.lnPayment);
         if (!current.id.isEmpty())
             lines << tr("Swap: %1").arg(current.id);
     }
@@ -826,7 +1254,9 @@ void SwapsPage::historySelected()
         QStringList lines;
         lines << stateText(swap);
         if (!swap.receiveAddress.isEmpty())
-            lines << tr("Received at: %1").arg(swap.receiveAddress);
+            lines << (swap.label.isEmpty() ? tr("Received at: %1").arg(swap.receiveAddress) : tr("Received at: %1 (%2)").arg(swap.receiveAddress, swap.label));
+        if (swap.tollSats > 0)
+            lines << tr("Toll: %1 sats to %2, paid by the seller.").arg(swap.tollSats).arg(swap.tollAddress);
         if (!swap.fundingTxid.isEmpty())
             lines << tr("On the chain in: %1").arg(swap.fundingTxid);
         if (!swap.sweepTxid.isEmpty())
@@ -869,6 +1299,7 @@ void SwapsPage::onFailed(int call, int status_, const QString& error)
     }
     if (call == SwapsBackend::Create) {
         fCreating = false;
+        fCreatingByNode = false;
         current = SwapRecord();
         showSwap();
         quote = SwapQuote();
