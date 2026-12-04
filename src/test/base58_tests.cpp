@@ -99,6 +99,11 @@ BOOST_FIXTURE_TEST_SUITE(base58_tests, BasicTestingSetup)
             return (exp_addrType == "script");
         }
 
+        bool operator()(const CAssetAuthID &id) const
+        {
+            return (exp_addrType == "assetauth");
+        }
+
         bool operator()(const CNoDestination &no) const
         {
             return (exp_addrType == "none");
@@ -126,6 +131,12 @@ BOOST_FIXTURE_TEST_SUITE(base58_tests, BasicTestingSetup)
         }
 
         bool operator()(const CScriptID &id) const
+        {
+            uint160 exp_key(exp_payload);
+            return exp_key == id;
+        }
+
+        bool operator()(const CAssetAuthID &id) const
         {
             uint160 exp_key(exp_payload);
             return exp_key == id;

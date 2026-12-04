@@ -28,11 +28,23 @@ public:
     CScriptID(const uint160& in) : uint160(in) {}
 };
 
+/** RVN START */
+/** A reference to a P2AH asset authorization set: the Hash160 of the serialized CAssetAuthPreimage */
+class CAssetAuthID : public uint160
+{
+public:
+    CAssetAuthID() : uint160() {}
+    CAssetAuthID(const uint160& in) : uint160(in) {}
+};
+/** RVN END */
+
 /**
  * Default setting for nMaxDatacarrierBytes. 80 bytes of data, +1 for OP_RETURN,
  * +2 for the pushdata opcodes.
  */
 static const unsigned int MAX_OP_RETURN_RELAY = 83;
+//! The longest verifier output once assets_v2 is active: 80 characters (L-4)
+static const unsigned int MAX_VERIFIER_RELAY = 85;
 
 /**
  * A data carrying output is an unspendable output containing data. The script
@@ -71,6 +83,7 @@ enum txnouttype
     TX_REISSUE_ASSET = 9,
     TX_TRANSFER_ASSET = 10,
     TX_RESTRICTED_ASSET_DATA = 11, //!< unspendable OP_RAVEN_ASSET script that carries data
+    TX_ASSET_AUTH = 12, //!< pay-to-asset-hash (P2AH): spendable by moving committed owner assets
     /** RVN END */
 };
 
@@ -97,9 +110,10 @@ public:
  *  * CNoDestination: no destination set
  *  * CKeyID: TX_PUBKEYHASH destination
  *  * CScriptID: TX_SCRIPTHASH destination
+ *  * CAssetAuthID: TX_ASSET_AUTH (P2AH) destination
  *  A CTxDestination is the internal data type encoded in a ravencoin address
  */
-typedef boost::variant<CNoDestination, CKeyID, CScriptID, WitnessV2PQDestination> CTxDestination;
+typedef boost::variant<CNoDestination, CKeyID, CScriptID, CAssetAuthID, WitnessV2PQDestination> CTxDestination;
 
 /** Check whether a CTxDestination is a CNoDestination. */
 bool IsValidDestination(const CTxDestination& dest);
@@ -124,7 +138,7 @@ const char* GetTxnOutputType(txnouttype t);
  * @param[out]  vSolutionsRet  Vector of parsed pubkeys and hashes
  * @return                     True if script matches standard template
  */
-bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, std::vector<std::vector<unsigned char> >& vSolutionsRet);
+bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, txnouttype& scriptTypeRet, std::vector<std::vector<unsigned char> >& vSolutionsRet);
 
 /**
  * Parse a standard scriptPubKey for the destination address. Assigns result to
@@ -135,6 +149,15 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, std::vector<std::v
 bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet);
 
 /**
+ * The same, for code whose result depends on when the output was created (consensus, asset database,
+ * address index): with fAssetsV2 false the script is read the way it was before assets_v2, where a P2AH
+ * base is a nonstandard hash lock (no destination), asset data after it is credited to bytes 3-22 as a key
+ * hash, and typed null asset data is not recognised. The two argument form reads the script by its shape and
+ * is for display, wallet and policy code.
+ */
+bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet, bool fAssetsV2);
+
+/**
  * Parse a standard scriptPubKey with one or more destination addresses. For
  * multisig scripts, this populates the addressRet vector with the pubkey IDs
  * and nRequiredRet with the n required to spend. For other destinations,
@@ -142,7 +165,7 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
  * Returns true if successful. Currently does not extract address from
  * pay-to-witness scripts.
  */
-bool ExtractDestinations(const CScript& scriptPubKey, txnouttype& typeRet, std::vector<CTxDestination>& addressRet, int& nRequiredRet);
+bool ExtractDestinations(const CScript& scriptPubKey, txnouttype& typeRet, txnouttype& scriptType, std::vector<CTxDestination>& addressRet, int& nRequiredRet);
 
 /**
  * Generate a Raven scriptPubKey for the given CTxDestination. Returns a P2PKH
@@ -158,7 +181,24 @@ CScript GetScriptForRawPubKey(const CPubKey& pubkey);
 CScript GetScriptForMultisig(int nRequired, const std::vector<CPubKey>& keys);
 
 /** Generate a script that contains an address used for qualifier, and restricted assets data transactions */
-CScript GetScriptForNullAssetDataDestination(const CTxDestination &dest);
+//! fTyped: is typed null asset data active (AreAssetsV2Deployed)? Script hashes and P2AH addresses only have the
+//! typed form and give an empty script without it.
+CScript GetScriptForNullAssetDataDestination(const CTxDestination &dest, bool fTyped = true);
+
+/**
+ * Typed null asset data: OP_RVN_ASSET <push: type (1 byte) || program> <push: CNullAssetTxData>.
+ * Exactly one encoding exists per holder: key hashes keep the untyped form (type 1 is refused), and type 4 with a
+ * 32 byte program is reserved for witness v2 (post-quantum) holders.
+ */
+enum class NullAssetDataDestType : uint8_t {
+    P2SH = 2,
+    P2AH = 3,
+};
+
+static const size_t NULL_ASSET_DATA_PAYLOAD_OFFSET_TYPED = 24;
+
+/** Decode the holder from a typed null asset data script. False for any type that isn't in use. */
+bool TypedNullAssetDataDestination(const CScript& scriptPubKey, CTxDestination& dest);
 
 /**
  * Generate a pay-to-witness script for the given redeem script. If the redeem

@@ -204,11 +204,12 @@ struct COutputEntry
 struct CAssetOutputEntry
 {
     txnouttype type;
+    txnouttype scriptType;
     std::string assetName;
     CTxDestination destination;
     CAmount nAmount = 0;
     std::string message;
-    int64_t expireTime;
+    int64_t expireTime = 0;
     int vout;
 };
 /** RVN END */
@@ -972,6 +973,17 @@ public:
     bool LoadVchSeed(const std::vector<unsigned char> &vchSeed);
     bool AddCScript(const CScript& redeemScript) override;
     bool LoadCScript(const CScript& redeemScript);
+
+    //! Adds a P2AH preimage to the store, and saves it to disk
+    bool AddAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage) override;
+    bool IsAssetAuthOutput(const CWalletTx& wtx, unsigned int n) const;
+    bool WatchAssetAuth(const CAssetAuthPreimage& preimage, int64_t nCreateTime);
+    void WatchAssetAuthOfTokens(const CTransaction& tx, int64_t nTime);
+    void WatchAssetAuthOfHeldTokens();
+    bool fAssetAuthWatched = false;
+    bool CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& strError, bool fAllowUnissued = false, bool fAllowSelfLock = false) const;
+    //! Adds a P2AH preimage to the store, without saving it to disk (used by LoadWallet)
+    bool LoadAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage);
 
     //! Adds a destination data tuple to the store, and saves it to disk
     bool AddDestData(const CTxDestination &dest, const std::string &key, const std::string &value);

@@ -17,6 +17,22 @@
 
 typedef std::vector<unsigned char> valtype;
 
+/**
+ * P2AH-based asset outputs (asset data appended to a P2AH base script) belong
+ * to a watched P2AH address, but their full script never matches the bare
+ * watch-only script registered by addassetauthaddress. Track them as
+ * watch-only when the wallet watches that P2AH identity and knows its
+ * preimage, so inbound transfers from third parties reach the wallet. They
+ * remain non-spendable by signatures (no SPENDABLE bit is ever returned).
+ */
+static bool IsWatchedAssetAuthOutput(const CKeyStore& keystore, const CScript& scriptPubKey, const valtype& hashBytes)
+{
+    if (!scriptPubKey.IsAssetAuthScript())
+        return false;
+    std::vector<unsigned char> vchPreimage;
+    return keystore.GetAssetAuthPreimage(uint160(hashBytes), vchPreimage);
+}
+
 unsigned int HaveKeys(const std::vector<valtype>& pubkeys, const CKeyStore& keystore)
 {
     unsigned int nResult = 0;
@@ -53,7 +69,8 @@ isminetype IsMine(const CKeyStore &keystore, const CScript& scriptPubKey, bool& 
 
     std::vector<valtype> vSolutions;
     txnouttype whichType;
-    if (!Solver(scriptPubKey, whichType, vSolutions)) {
+    txnouttype scriptType;
+    if (!Solver(scriptPubKey, whichType, scriptType, vSolutions)) {
         if (keystore.HaveWatchOnly(scriptPubKey))
             return ISMINE_WATCH_UNSOLVABLE;
         return ISMINE_NO;
@@ -110,7 +127,7 @@ isminetype IsMine(const CKeyStore &keystore, const CScript& scriptPubKey, bool& 
         case TX_SCRIPTHASH: {
             CScriptID scriptID = CScriptID(uint160(vSolutions[0]));
             CScript subscript;
-            if (keystore.GetCScript(scriptID, subscript)) {
+            if (keystore.GetCScript(scriptID, subscript) && !subscript.IsAssetAuthScript()) { // P2AH inside another script is not P2AH
                 isminetype ret = IsMine(keystore, subscript, isInvalid);
                 if (ret == ISMINE_SPENDABLE || ret == ISMINE_WATCH_SOLVABLE || (ret == ISMINE_NO && isInvalid))
                     return ret;
@@ -125,7 +142,7 @@ isminetype IsMine(const CKeyStore &keystore, const CScript& scriptPubKey, bool& 
             CRIPEMD160().Write(&vSolutions[0][0], vSolutions[0].size()).Finalize(hash.begin());
             CScriptID scriptID = CScriptID(hash);
             CScript subscript;
-            if (keystore.GetCScript(scriptID, subscript)) {
+            if (keystore.GetCScript(scriptID, subscript) && !subscript.IsAssetAuthScript()) { // P2AH inside another script is not P2AH
                 isminetype ret = IsMine(keystore, subscript, isInvalid, SIGVERSION_WITNESS_V0);
                 if (ret == ISMINE_SPENDABLE || ret == ISMINE_WATCH_SOLVABLE || (ret == ISMINE_NO && isInvalid))
                     return ret;
@@ -153,52 +170,42 @@ isminetype IsMine(const CKeyStore &keystore, const CScript& scriptPubKey, bool& 
             break;
         }
             /** RVN START */
-        case TX_NEW_ASSET: {
-            if (!AreAssetsDeployed())
-                return ISMINE_NO;
-            keyID = CKeyID(uint160(vSolutions[0]));
-            if (sigversion != SIGVERSION_BASE) {
-                CPubKey pubkey;
-                if (keystore.GetPubKey(keyID, pubkey) && !pubkey.IsCompressed()) {
-                    isInvalid = true;
-                    return ISMINE_NO;
-                }
-            }
-            if (keystore.HaveKey(keyID))
-                return ISMINE_SPENDABLE;
-            break;
-
-        }
-
-        case TX_TRANSFER_ASSET: {
-            if (!AreAssetsDeployed())
-                return ISMINE_NO;
-            keyID = CKeyID(uint160(vSolutions[0]));
-            if (sigversion != SIGVERSION_BASE) {
-                CPubKey pubkey;
-                if (keystore.GetPubKey(keyID, pubkey) && !pubkey.IsCompressed()) {
-                    isInvalid = true;
-                    return ISMINE_NO;
-                }
-            }
-            if (keystore.HaveKey(keyID))
-                return ISMINE_SPENDABLE;
-            break;
-        }
-
+        case TX_NEW_ASSET:
+        case TX_TRANSFER_ASSET:
         case TX_REISSUE_ASSET: {
             if (!AreAssetsDeployed())
                 return ISMINE_NO;
-            keyID = CKeyID(uint160(vSolutions[0]));
-            if (sigversion != SIGVERSION_BASE) {
-                CPubKey pubkey;
-                if (keystore.GetPubKey(keyID, pubkey) && !pubkey.IsCompressed()) {
-                    isInvalid = true;
-                    return ISMINE_NO;
+
+            if (IsWatchedAssetAuthOutput(keystore, scriptPubKey, vSolutions[0]))
+                return ISMINE_WATCH_SOLVABLE;
+            if (scriptType == TX_PUBKEYHASH) {
+                keyID = CKeyID(uint160(vSolutions[0]));
+                if (sigversion != SIGVERSION_BASE) {
+                    CPubKey pubkey;
+                    if (keystore.GetPubKey(keyID, pubkey) && !pubkey.IsCompressed()) {
+                        isInvalid = true;
+                        return ISMINE_NO;
+                    }
+                }
+                if (keystore.HaveKey(keyID))
+                    return ISMINE_SPENDABLE;
+            } else if (scriptType == TX_SCRIPTHASH) {
+                CScriptID scriptID = CScriptID(uint160(vSolutions[0]));
+                CScript subscript;
+                if (keystore.GetCScript(scriptID, subscript) && !subscript.IsAssetAuthScript()) { // P2AH inside another script is not P2AH
+                    isminetype ret = IsMine(keystore, subscript, isInvalid);
+                    if (ret == ISMINE_SPENDABLE || ret == ISMINE_WATCH_SOLVABLE || (ret == ISMINE_NO && isInvalid))
+                        return ret;
                 }
             }
-            if (keystore.HaveKey(keyID))
-                return ISMINE_SPENDABLE;
+            break;
+        }
+
+        case TX_ASSET_AUTH: {
+            // P2AH outputs are never ISMINE_SPENDABLE even if the wallet knows the
+            // preimage. They are not spendable by signatures, only by moving the
+            // committed owner assets, so they must never be selected as inputs by
+            // normal wallet coin selection. Wallets track them as watch-only.
             break;
         }
             /** RVN END*/

@@ -17,6 +17,7 @@ import os
 import random
 import re
 import subprocess
+import sys
 from subprocess import CalledProcessError
 import time
 import socket
@@ -316,8 +317,10 @@ def wait_until(predicate, *, err_msg, attempts=float('inf'), timeout=float('inf'
 MAX_NODES = 8
 # Don't assign rpc or p2p ports lower than this
 PORT_MIN = 11000
-# The number of ports to "reserve" for p2p and rpc, each
-PORT_RANGE = 5000
+# The number of ports above it to choose from: up to 30999, below the ports systems use for outgoing connections
+PORT_RANGE = 20000
+# Sockets that keep other tests from choosing the same ports
+port_locks = []
 # List to store P2P ports
 p2p_ports = [-1, -1, -1, -1, -1, -1, -1, -1]
 # List to store RPC ports
@@ -331,22 +334,29 @@ class PortSeed:
 
 def find_free_port():
     """
-    Ask the system for a free port.
-    In case of error return error message.
-    :return: {Tuple}
+    Find a free port and keep it for this process.
+
+    Not one the system hands out (bind to port 0): those are also what outgoing connections get, so another process can
+    have it before the node binds it, or while the node is stopped for a restart. And another test may ask at the same
+    time, also from another checkout, so the choice is locked until this process ends.
+    :return: {Tuple} of the port (None if there is none) and the last error
     """
-    port = None
     error = {}
-    with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:
+    for _ in range(1000):
+        port = random.randrange(PORT_MIN, PORT_MIN + PORT_RANGE)
         try:
-            s.bind(('', 0))
-            sock_name = s.getsockname()
-            if type(sock_name) is tuple and len(sock_name) == 2:
-                port = sock_name[1]
+            if sys.platform.startswith('linux'):
+                # The name is free again as soon as the process is gone
+                lock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                lock.bind('\0functional-test-port-%d' % port)
+                port_locks.append(lock)
+            with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind(('', port))
+            return port, {}
         except socket.error as e:
             error = {'errno': e.errno, 'msg': str(e)}
-
-        return port, error
+    return None, error
 
 
 def get_rpc_proxy(url, node_number, timeout=None, coverage_dir=None):
@@ -524,9 +534,11 @@ def sync_blocks(rpc_connections, *, wait=1, timeout=60):
     # initial max height because the two RPCs look at different internal global
     # variables (chainActive vs latestBlock) and the former gets updated
     # earlier.
+    # The timeout is for the nodes making no progress, so that a busy machine is not an error
     max_height = max(x.getblockcount() for x in rpc_connections)
     start_time = cur_time = time.time()
     tips = None
+    lowest = -1
     while cur_time <= start_time + timeout:
         tips = [r.waitforblockheight(max_height, int(wait * 1000)) for r in rpc_connections]
         if all(t["height"] == max_height for t in tips):
@@ -534,6 +546,9 @@ def sync_blocks(rpc_connections, *, wait=1, timeout=60):
                 return
             raise AssertionError("Block sync failed, mismatched block hashes:{}".format("".join("\n  {!r}".format(tip) for tip in tips)))
         cur_time = time.time()
+        if min(t["height"] for t in tips) > lowest:
+            lowest = min(t["height"] for t in tips)
+            start_time = cur_time
     raise AssertionError("Block sync to height {} timed out:{}".format(max_height, "".join("\n  {!r}".format(tip) for tip in tips)))
 
 

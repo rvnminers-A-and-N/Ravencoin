@@ -152,8 +152,9 @@ public:
         if (pwallet && pwallet->GetCScript(scriptID, subscript)) {
             std::vector<CTxDestination> addresses;
             txnouttype whichType;
+            txnouttype scriptType;
             int nRequired;
-            ExtractDestinations(subscript, whichType, addresses, nRequired);
+            ExtractDestinations(subscript, whichType, scriptType, addresses, nRequired);
             obj.push_back(Pair("script", GetTxnOutputType(whichType)));
             obj.push_back(Pair("hex", HexStr(subscript.begin(), subscript.end())));
             UniValue a(UniValue::VARR);
@@ -174,6 +175,30 @@ public:
         obj.push_back(Pair("iswitness", true));
         obj.push_back(Pair("witness_version", 2));
         obj.push_back(Pair("witness_program", HexStr(dest.witnessProgram.begin(), dest.witnessProgram.end())));
+        return obj;
+    }
+
+    UniValue operator()(const CAssetAuthID &assetAuthID) const {
+        UniValue obj(UniValue::VOBJ);
+        obj.push_back(Pair("isscript", false));
+        obj.push_back(Pair("isassetauth", true));
+        if (pwallet) {
+            std::vector<unsigned char> vchPreimage;
+            if (pwallet->GetAssetAuthPreimage(assetAuthID, vchPreimage)) {
+                CAssetAuthPreimage preimage;
+                std::string strStrictError;
+                if (!AssetAuthPreimageStrictFromRaw(vchPreimage, preimage, strStrictError)) {
+                    return obj; // Stored preimage failed strict validation; report nothing extra
+                }
+                obj.push_back(Pair("preimage", HexStr(vchPreimage)));
+                obj.push_back(Pair("sigsrequired", preimage.nRequired));
+                UniValue a(UniValue::VARR);
+                for (const std::string& name : preimage.vOwnerAssetNames) {
+                    a.push_back(name);
+                }
+                obj.push_back(Pair("owner_assets", a));
+            }
+        }
         return obj;
     }
 };
@@ -677,6 +702,10 @@ bool getAddressFromIndex(const int &type, const uint160 &hash, std::string &addr
         address = CRavenAddress(CScriptID(hash)).ToString();
     } else if (type == 1) {
         address = CRavenAddress(CKeyID(hash)).ToString();
+    } else if (type == 3) {
+        /** RVN START */
+        address = CRavenAddress(CAssetAuthID(hash)).ToString();
+        /** RVN END */
     } else if (type == ADDRESS_INDEX_TYPE_PQ) {
         uint256 program;
         {

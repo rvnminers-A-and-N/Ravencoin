@@ -41,13 +41,16 @@ const char* GetTxnOutputType(txnouttype t)
     case TX_NEW_ASSET: return ASSET_NEW_STRING;
     case TX_TRANSFER_ASSET: return ASSET_TRANSFER_STRING;
     case TX_REISSUE_ASSET: return ASSET_REISSUE_STRING;
+    case TX_ASSET_AUTH: return "assetauth";
     /** RVN END */
     }
     return nullptr;
 }
 
-bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, std::vector<std::vector<unsigned char> >& vSolutionsRet)
+bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, txnouttype& scriptTypeRet, std::vector<std::vector<unsigned char> >& vSolutionsRet)
 {
+    scriptTypeRet = TX_NONSTANDARD;
+
     // Templates
     static std::multimap<txnouttype, CScript> mTemplates;
     if (mTemplates.empty())
@@ -74,10 +77,33 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, std::vector<std::v
         return true;
     }
     /** RVN START */
+    // Pay-to-asset-hash (P2AH): the bare 25 byte base script. P2AH scripts that carry
+    // appended asset transfer data are classified as asset scripts below so that all
+    // existing asset accounting works unchanged
+    if (scriptPubKey.IsPayToAssetAuthHash()) {
+        typeRet = TX_ASSET_AUTH;
+        std::vector<unsigned char> hashBytes(scriptPubKey.begin()+3, scriptPubKey.begin()+23);
+        vSolutionsRet.push_back(hashBytes);
+        return true;
+    }
+
     int nType = 0;
+    int nScriptType = 0;
     bool fIsOwner = false;
-    if (scriptPubKey.IsAssetScript(nType, fIsOwner)) {
+    if (scriptPubKey.IsAnyAssetScript(nType, nScriptType, fIsOwner)) { // for wallet and policy; validation decides by height what it is
         typeRet = (txnouttype)nType;
+        scriptTypeRet = (txnouttype)nScriptType;
+
+        if (scriptTypeRet == TX_SCRIPTHASH) {
+            std::vector<unsigned char> hashBytes(scriptPubKey.begin()+2, scriptPubKey.begin()+22);
+            vSolutionsRet.push_back(hashBytes);
+            return true;
+        }
+        // TX_PUBKEYHASH, TX_ASSET_AUTH (a P2AH base), or TX_NONSTANDARD: any other 25 bytes before the
+        // asset data. Consensus still
+        // credits bytes 3-22 of such a script as a key hash (ExtractDestination is used by the asset
+        // database), so the solution is the same; IsStandard, IsMine and the address index look at
+        // scriptTypeRet and refuse or skip the TX_NONSTANDARD case.
         std::vector<unsigned char> hashBytes(scriptPubKey.begin()+3, scriptPubKey.begin()+23);
         vSolutionsRet.push_back(hashBytes);
         return true;
@@ -157,6 +183,7 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, std::vector<std::v
                     if (m < 1 || n < 1 || m > n || vSolutionsRet.size()-2 != n)
                         return false;
                 }
+
                 return true;
             }
             if (!script1.GetOp(pc1, opcode1, vch1))
@@ -217,9 +244,15 @@ bool Solver(const CScript& scriptPubKey, txnouttype& typeRet, std::vector<std::v
 
 bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
 {
+    return ExtractDestination(scriptPubKey, addressRet, true);
+}
+
+bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet, bool fAssetsV2)
+{
     std::vector<valtype> vSolutions;
     txnouttype whichType;
-    if (!Solver(scriptPubKey, whichType, vSolutions)) {
+    txnouttype scriptType;
+    if (!Solver(scriptPubKey, whichType, scriptType, vSolutions)) {
         return false;
     }
 
@@ -242,10 +275,27 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
         addressRet = CScriptID(uint160(vSolutions[0]));
         return true;
     /** RVN START */
+    } else if (whichType == TX_ASSET_AUTH) {
+        if (!fAssetsV2)
+            return false;
+        addressRet = CAssetAuthID(uint160(vSolutions[0]));
+        return true;
     } else if (whichType == TX_NEW_ASSET || whichType == TX_REISSUE_ASSET || whichType == TX_TRANSFER_ASSET) {
-        addressRet = CKeyID(uint160(vSolutions[0]));
+        if (!fAssetsV2 && scriptPubKey.IsAssetV2Script())
+            return false; // no asset then, and no script with an address
+        if (scriptType == TX_SCRIPTHASH) {
+            addressRet = CScriptID(uint160(vSolutions[0]));
+        } else if (scriptType == TX_ASSET_AUTH && fAssetsV2) {
+            // Asset data appended to a P2AH base script: asset balances at P2AH addresses
+            // are tracked under the P2AH address
+            addressRet = CAssetAuthID(uint160(vSolutions[0]));
+        } else {
+            addressRet = CKeyID(uint160(vSolutions[0]));
+        }
         return true;
     } else if (whichType == TX_RESTRICTED_ASSET_DATA) {
+        if (fAssetsV2 && TypedNullAssetDataDestination(scriptPubKey, addressRet))
+            return true;
         if (vSolutions.size()) {
             addressRet = CKeyID(uint160(vSolutions[0]));
             return true;
@@ -262,12 +312,13 @@ bool ExtractDestination(const CScript& scriptPubKey, CTxDestination& addressRet)
     return false;
 }
 
-bool ExtractDestinations(const CScript& scriptPubKey, txnouttype& typeRet, std::vector<CTxDestination>& addressRet, int& nRequiredRet)
+bool ExtractDestinations(const CScript& scriptPubKey, txnouttype& typeRet, txnouttype& scriptType, std::vector<CTxDestination>& addressRet, int& nRequiredRet)
 {
     addressRet.clear();
     typeRet = TX_NONSTANDARD;
+    scriptType = TX_NONSTANDARD;
     std::vector<valtype> vSolutions;
-    if (!Solver(scriptPubKey, typeRet, vSolutions))
+    if (!Solver(scriptPubKey, typeRet, scriptType, vSolutions))
         return false;
     if (typeRet == TX_NULL_DATA) {
         // This is data, not addresses
@@ -333,6 +384,14 @@ public:
         *script << OP_2 << ToByteVector(dest.witnessProgram);
         return true;
     }
+
+    bool operator()(const CAssetAuthID &assetAuthID) const {
+        script->clear();
+        // Pay-to-asset-hash: same 25 byte layout as P2PKH so asset data can be appended,
+        // but ends in OP_EQUAL OP_NIP so the preimage push satisfies the script
+        *script << OP_DUP << OP_HASH160 << ToByteVector(assetAuthID) << OP_EQUAL << OP_NIP;
+        return true;
+    }
 };
 } // namespace
 
@@ -342,8 +401,16 @@ namespace
     {
     private:
         CScript *script;
+        bool fTyped;
+
+        void Typed(NullAssetDataDestType type, const uint160& hash) const
+        {
+            std::vector<unsigned char> payload(1, static_cast<unsigned char>(type));
+            payload.insert(payload.end(), hash.begin(), hash.end());
+            *script << OP_RVN_ASSET << payload;
+        }
     public:
-        explicit CNullAssetScriptVisitor(CScript *scriptin) { script = scriptin; }
+        CNullAssetScriptVisitor(CScript *scriptin, bool fTypedIn) : script(scriptin), fTyped(fTypedIn) {}
 
         bool operator()(const CNoDestination &dest) const {
             script->clear();
@@ -358,7 +425,20 @@ namespace
 
         bool operator()(const CScriptID &scriptID) const {
             script->clear();
-            *script << OP_RVN_ASSET << ToByteVector(scriptID);
+            // The untyped form can't tell a script hash from a key hash, so it is never written for one
+            if (!fTyped)
+                return false;
+            Typed(NullAssetDataDestType::P2SH, scriptID);
+            return true;
+        }
+
+        bool operator()(const CAssetAuthID &assetAuthID) const {
+            script->clear();
+            // Typed null-data format: push21(type || hash160) so restricted tags/freeze
+            // round-trip as P2AH instead of being misread as P2PKH. No untyped form exists.
+            if (!fTyped)
+                return false;
+            Typed(NullAssetDataDestType::P2AH, assetAuthID);
             return true;
         }
 
@@ -369,6 +449,25 @@ namespace
     };
 } // namespace
 
+bool TypedNullAssetDataDestination(const CScript& scriptPubKey, CTxDestination& dest)
+{
+    if (scriptPubKey.size() <= NULL_ASSET_DATA_PAYLOAD_OFFSET_TYPED || scriptPubKey[0] != OP_RVN_ASSET || scriptPubKey[1] != 0x15)
+        return false;
+
+    const uint160 hash(std::vector<unsigned char>(scriptPubKey.begin() + 3, scriptPubKey.begin() + 23));
+    switch (static_cast<NullAssetDataDestType>(scriptPubKey[2])) {
+        case NullAssetDataDestType::P2SH:
+            dest = CScriptID(hash);
+            return true;
+        case NullAssetDataDestType::P2AH:
+            dest = CAssetAuthID(hash);
+            return true;
+        default:
+            // Key hashes have the untyped form only; type 4 is kept for witness v2 programs
+            return false;
+    }
+}
+
 CScript GetScriptForDestination(const CTxDestination& dest)
 {
     CScript script;
@@ -377,11 +476,11 @@ CScript GetScriptForDestination(const CTxDestination& dest)
     return script;
 }
 
-CScript GetScriptForNullAssetDataDestination(const CTxDestination &dest)
+CScript GetScriptForNullAssetDataDestination(const CTxDestination &dest, bool fTyped)
 {
     CScript script;
 
-    boost::apply_visitor(CNullAssetScriptVisitor(&script), dest);
+    boost::apply_visitor(CNullAssetScriptVisitor(&script, fTyped), dest);
     return script;
 }
 
@@ -406,8 +505,9 @@ CScript GetScriptForWitness(const CScript& redeemscript)
     CScript ret;
 
     txnouttype typ;
+    txnouttype scriptTyp;
     std::vector<std::vector<unsigned char> > vSolutions;
-    if (Solver(redeemscript, typ, vSolutions)) {
+    if (Solver(redeemscript, typ, scriptTyp, vSolutions)) {
         if (typ == TX_PUBKEY) {
             unsigned char h160[20];
             CHash160().Write(&vSolutions[0][0], vSolutions[0].size()).Finalize(h160);
