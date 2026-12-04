@@ -659,3 +659,16 @@ std::string AssetStateDigest(std::vector<std::string> lines)
     sha.Finalize(hash);
     return HexStr(hash, hash + sizeof(hash));
 }
+
+std::string AssetBalanceLine(const std::string& name, const std::string& baseHex, CAmount amount)
+{
+    return strprintf("B|%s|%s|%d", name, baseHex, amount);
+}
+
+std::map<std::string, uint64_t> CountAssetStateLines(const std::vector<std::string>& lines)
+{
+    std::map<std::string, uint64_t> counts;
+    for (const std::string& line : lines)
+        counts[line.substr(0, line.find('|'))]++;
+    return counts;
+}

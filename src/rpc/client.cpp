@@ -66,6 +66,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "remint", 1, "qty"},
     { "remint", 4, "remintable"},
     { "getassetstatedigest", 0, "verbose"},
+    { "getassetsetinfo", 0, "verbose"},
     { "reissue", 5, "new_unit"},
     { "listmyassets", 1, "verbose" },
     { "listmyassets", 2, "count" },

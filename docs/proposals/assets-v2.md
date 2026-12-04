@@ -122,6 +122,15 @@ hash for updates, burns, tags, freezes and global freezes, in order; `g` + block
 from the transaction, and both are kept for good, so that `-checklevel=4` and `invalidateblock` have them at any depth.
 v4.8.0's own undo data is used for blocks before activation only.
 
+`getassetsetinfo ( verbose )` is the public counterpart, what `gettxoutsetinfo` is for coins: the height and hash of the tip,
+counts, and one digest of the whole asset state, the same on every node at that block, with or without `-assetindex`. It is
+meant for comparing nodes and for checking a bootstrap against a published value. Its lines are those of
+`getassetstatedigest` and one balance line for each asset and output base with units, read from the unspent outputs, each in
+the reading of its height: `B|<asset>|<base, hex>|<units in the smallest unit>`. Owner tokens have their `O` lines and no
+balance line. The digest is the SHA256 of all lines, sorted as bytes, each followed by a line feed (serialization version 1,
+field `version`); a kind of line that a later deployment adds to `getassetstatedigest` is part of it and is counted in
+`other_records`. The call reads the whole set of unspent outputs twice.
+
 The asset database remembers the first block that was connected with the rules, and the best block of each write. A node
 that was upgraded after the activation finds none, one that went back to an older release for a while finds another best
 block; both ask for `-reindex-chainstate` (the block files are fine; the chain state is rebuilt from them), or for `-reindex`

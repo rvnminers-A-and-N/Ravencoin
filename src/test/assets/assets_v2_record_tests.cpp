@@ -281,6 +281,34 @@ BOOST_AUTO_TEST_CASE(vectors_burn_addresses)
     SelectParams(CBaseChainParams::MAIN);
 }
 
+BOOST_AUTO_TEST_CASE(asset_set_lines)
+{
+    // getassetsetinfo: the state lines and one balance line for each asset and base
+    const std::string key = "76a914" + std::string(40, '1') + "88ac", hash = "a914" + std::string(40, '2') + "87";
+    BOOST_CHECK_EQUAL(AssetBalanceLine("ACME", hash, 12345), "B|ACME|" + hash + "|12345");
+    std::vector<std::string> lines = {"A|ACME|100000000000|0|1|2|2|1|1|||0|0", "O|ACME!|" + key, AssetBalanceLine("ACME", key, 99999987655),
+                                      AssetBalanceLine("ACME", hash, 12345), "T|#KYC|" + hash, "G|$ACME", "U|ACME^ONE|1"};
+    BOOST_CHECK_EQUAL(AssetStateDigest(lines), "57f104251b34f91a5f9beeae8e72fc1269381a734c66c9fa35852d1ef80b6dda");
+
+    std::map<std::string, uint64_t> counts = CountAssetStateLines(lines);
+    BOOST_CHECK_EQUAL(counts.size(), 6U);
+    BOOST_CHECK_EQUAL(counts["A"], 1U);
+    BOOST_CHECK_EQUAL(counts["O"], 1U);
+    BOOST_CHECK_EQUAL(counts["B"], 2U);
+    BOOST_CHECK_EQUAL(counts["T"], 1U);
+    BOOST_CHECK_EQUAL(counts["G"], 1U);
+    BOOST_CHECK_EQUAL(counts["U"], 1U); // a kind this branch doesn't write
+    BOOST_CHECK(CountAssetStateLines(std::vector<std::string>()).empty());
+
+    // The order of the lines says nothing; a unit that moved from one base to the other does
+    std::vector<std::string> reversed(lines.rbegin(), lines.rend());
+    BOOST_CHECK_EQUAL(AssetStateDigest(reversed), AssetStateDigest(lines));
+    std::vector<std::string> moved = lines;
+    moved[2] = AssetBalanceLine("ACME", key, 99999987654);
+    moved[3] = AssetBalanceLine("ACME", hash, 12346);
+    BOOST_CHECK(AssetStateDigest(moved) != AssetStateDigest(lines));
+}
+
 BOOST_AUTO_TEST_CASE(vectors_digest)
 {
     const UniValue vectors = Group("DIGEST");
