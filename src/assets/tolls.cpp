@@ -10,6 +10,7 @@
 #include "base58.h"
 #include "chainparams.h"
 #include "coins.h"
+#include "hash.h"
 #include "primitives/transaction.h"
 #include "script/script.h"
 #include "script/standard.h"
@@ -100,7 +101,7 @@ bool IsTollableAssetName(const std::string& name)
 }
 
 bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::vector<CTollAssetAmount>& vTransfers,
-                      const TollLookup& lookup, const std::string& burnBase, std::map<std::string, CAmount>& mapRequired,
+                      const TollLookup& lookup, const std::set<std::string>& setTollFree, std::map<std::string, CAmount>& mapRequired,
                       std::string& strReject, std::vector<CTollLine>* pLines)
 {
     mapRequired.clear();
@@ -109,14 +110,19 @@ bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::v
 
     // Credit per asset and script. Amounts are in range (CheckTxAssets): the sums fit
     std::map<std::pair<std::string, std::string>, CAmount> mapCredit;
-    for (const CTollAssetAmount& in : vInputs)
-        if (!in.base.empty())
+    // G4: out of an HTLC, per asset, for any script
+    std::map<std::string, CAmount> mapCreditAny;
+    for (const CTollAssetAmount& in : vInputs) {
+        if (in.fAnyBase)
+            mapCreditAny[in.name] += in.nAmount;
+        else if (!in.base.empty())
             mapCredit[std::make_pair(in.name, in.base)] += in.nAmount;
+    }
 
     std::map<std::string, CAssetToll> mapTerms;
     for (unsigned int i = 0; i < vTransfers.size(); i++) {
         const CTollAssetAmount& out = vTransfers[i];
-        if (IsAssetNameAnOwner(out.name) || out.base == burnBase)
+        if (IsAssetNameAnOwner(out.name) || setTollFree.count(out.base))
             continue;
         auto terms = mapTerms.find(out.name);
         if (terms == mapTerms.end()) {
@@ -133,6 +139,12 @@ bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::v
         if (credit != mapCredit.end()) {
             nCredit = std::min(out.nAmount, credit->second);
             credit->second -= nCredit;
+        }
+        auto any = mapCreditAny.find(out.name);
+        if (nCredit < out.nAmount && any != mapCreditAny.end()) {
+            const CAmount nAny = std::min(out.nAmount - nCredit, any->second);
+            any->second -= nAny;
+            nCredit += nAny;
         }
         const CAmount nTollable = out.nAmount - nCredit;
         if (nTollable <= 0)
@@ -184,10 +196,74 @@ std::string GetAssetBaseScript(const CScript& script)
     return std::string(script.begin(), script.begin() + nBaseSize);
 }
 
-std::string GetTollFreeBurnBase()
+std::set<std::string> GetTollFreeBurnBases()
 {
-    const CScript script = GetScriptForDestination(DecodeDestination(GetParams().GlobalBurnAddress()));
-    return std::string(script.begin(), script.end());
+    std::set<std::string> bases;
+    for (const std::string& address : {GetParams().GlobalBurnAddress(), GetParams().BurnMintAddress()}) {
+        const CTxDestination dest = DecodeDestination(address);
+        if (!IsValidDestination(dest))
+            continue;
+        const CScript script = GetScriptForDestination(dest);
+        bases.emplace(script.begin(), script.end());
+    }
+    return bases;
+}
+
+bool IsHTLCTemplateScript(const CScript& script)
+{
+    std::vector<std::pair<opcodetype, std::vector<unsigned char>>> ops;
+    CScript::const_iterator pc = script.begin();
+    while (pc < script.end()) {
+        opcodetype op;
+        std::vector<unsigned char> data;
+        if (!script.GetOp(pc, op, data))
+            return false;
+        ops.emplace_back(op, data);
+    }
+    if (ops.size() != 15)
+        return false;
+    // OP_INVALIDOPCODE marks the locktime
+    static const opcodetype SISYPHUS[] = {OP_IF, OP_SIZE, (opcodetype)1, OP_EQUALVERIFY, OP_SHA256, (opcodetype)32, OP_EQUALVERIFY,
+                                          (opcodetype)33, OP_ELSE, OP_INVALIDOPCODE, OP_CHECKLOCKTIMEVERIFY, OP_DROP, (opcodetype)33,
+                                          OP_ENDIF, OP_CHECKSIG};
+    static const opcodetype EVRLIGHT[] = {OP_SIZE, (opcodetype)1, OP_EQUALVERIFY, OP_SHA256, (opcodetype)32, OP_EQUAL, OP_IF,
+                                          (opcodetype)33, OP_ELSE, OP_INVALIDOPCODE, OP_CHECKLOCKTIMEVERIFY, OP_DROP, (opcodetype)33,
+                                          OP_ENDIF, OP_CHECKSIG};
+    const opcodetype* want = ops[0].first == OP_IF ? SISYPHUS : EVRLIGHT;
+    for (size_t i = 0; i < ops.size(); i++)
+        if (i != 9 && ops[i].first != want[i])
+            return false;
+    if (ops[want == SISYPHUS ? 2 : 1].second != std::vector<unsigned char>(1, 32))
+        return false;
+    const opcodetype opLock = ops[9].first;
+    if (opLock >= OP_1 && opLock <= OP_16)
+        return true;
+    if (opLock < 1 || opLock > 5)
+        return false;
+    try {
+        return CScriptNum(ops[9].second, true, 5) > 0;
+    } catch (const scriptnum_error&) {
+        return false; // not minimal
+    }
+}
+
+bool IsHTLCSpend(const std::string& base, const CScript& scriptSig)
+{
+    // P2SH base: OP_HASH160 <20> OP_EQUAL
+    if (base.size() != 23 || (unsigned char)base[0] != OP_HASH160 || (unsigned char)base[1] != 0x14 || (unsigned char)base[22] != OP_EQUAL)
+        return false;
+    std::vector<unsigned char> last;
+    CScript::const_iterator pc = scriptSig.begin();
+    while (pc < scriptSig.end()) {
+        opcodetype op;
+        std::vector<unsigned char> data;
+        if (!scriptSig.GetOp(pc, op, data) || op > OP_16)
+            return false; // P2SH spends are push only
+        last = data;
+    }
+    const CScript redeem(last.begin(), last.end());
+    const uint160 hash = Hash160(last);
+    return std::equal(hash.begin(), hash.end(), (const unsigned char*)base.data() + 2) && IsHTLCTemplateScript(redeem);
 }
 
 void GetTollAssetAmounts(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetsV2Height,
@@ -205,6 +281,7 @@ void GetTollAssetAmounts(const CTransaction& tx, const CCoinsViewCache& inputs, 
         in.name = data.assetName;
         in.nAmount = data.nAmount;
         in.base = GetAssetBaseScript(coin.out.scriptPubKey);
+        in.fAnyBase = IsHTLCSpend(in.base, txin.scriptSig);
         vInputs.push_back(in);
     }
     const bool fAssetsV2 = nAssetsV2Height >= 0;
@@ -226,7 +303,7 @@ bool CheckTxTolls(const CTransaction& tx, const CCoinsViewCache& inputs, int nAs
     std::vector<CTollAssetAmount> vInputs, vTransfers;
     GetTollAssetAmounts(tx, inputs, nAssetsV2Height, vInputs, vTransfers);
     std::map<std::string, CAmount> mapRequired;
-    if (!GetRequiredTolls(vInputs, vTransfers, lookup, GetTollFreeBurnBase(), mapRequired, strReject))
+    if (!GetRequiredTolls(vInputs, vTransfers, lookup, GetTollFreeBurnBases(), mapRequired, strReject))
         return false;
     for (const auto& required : mapRequired) {
         if (GetTollPaid(tx.vout, required.first) < required.second) {
@@ -237,6 +314,54 @@ bool CheckTxTolls(const CTransaction& tx, const CCoinsViewCache& inputs, int nAs
     if (pRequired)
         *pRequired = mapRequired;
     strReject.clear();
+    return true;
+}
+
+bool AddTollOutputs(CMutableTransaction& mtx, const std::vector<CTxOut>& vPrevouts, const TollLookup& lookup, CAmount& nAdded,
+                    std::string& strError, const std::vector<CScript>* pRedeemScripts, std::vector<CTollLine>* pLines)
+{
+    nAdded = 0;
+    std::vector<CTollAssetAmount> vInputs, vTransfers;
+    for (unsigned int i = 0; i < mtx.vin.size() && i < vPrevouts.size(); i++) {
+        CAssetOutputEntry data;
+        if (!GetAssetData(vPrevouts[i].scriptPubKey, data, true))
+            continue;
+        CTollAssetAmount in;
+        in.name = data.assetName;
+        in.nAmount = data.nAmount;
+        in.base = GetAssetBaseScript(vPrevouts[i].scriptPubKey);
+        if (pRedeemScripts && i < pRedeemScripts->size() && !(*pRedeemScripts)[i].empty()) {
+            const CScript& redeem = (*pRedeemScripts)[i];
+            in.fAnyBase = IsHTLCSpend(in.base, CScript() << std::vector<unsigned char>(redeem.begin(), redeem.end()));
+        } else {
+            in.fAnyBase = IsHTLCSpend(in.base, mtx.vin[i].scriptSig);
+        }
+        vInputs.push_back(in);
+    }
+    std::vector<unsigned int> vIndex;
+    for (unsigned int i = 0; i < mtx.vout.size(); i++) {
+        CAssetOutputEntry data;
+        if (!GetAssetData(mtx.vout[i].scriptPubKey, data, true) || data.type != TX_TRANSFER_ASSET)
+            continue;
+        vTransfers.push_back({data.assetName, data.nAmount, GetAssetBaseScript(mtx.vout[i].scriptPubKey)});
+        vIndex.push_back(i);
+    }
+    std::map<std::string, CAmount> mapRequired;
+    if (!GetRequiredTolls(vInputs, vTransfers, lookup, GetTollFreeBurnBases(), mapRequired, strError, pLines)) {
+        strError = "The tolls of this transaction are out of range";
+        return false;
+    }
+    if (pLines)
+        for (CTollLine& line : *pLines)
+            line.nOutput = vIndex[line.nOutput]; // the index in the transaction
+    for (const auto& required : mapRequired) {
+        const CAmount nPaid = GetTollPaid(mtx.vout, required.first);
+        if (nPaid >= required.second)
+            continue;
+        mtx.vout.emplace_back(required.second - nPaid, ScriptFromBytes(required.first));
+        nAdded += required.second - nPaid;
+    }
+    strError.clear();
     return true;
 }
 
