@@ -61,6 +61,16 @@ bool GetVaultForNextBlock(const std::string& strName, CVaultState& state)
     return true;
 }
 
+bool GetPendingVaultOperation(const std::string& strName, uint256& txid)
+{
+    LOCK(mempool.cs);
+    auto it = mempool.mapVaultToHash.find(strName);
+    if (it == mempool.mapVaultToHash.end())
+        return false;
+    txid = it->second;
+    return true;
+}
+
 bool VaultNewWalletScript(CWallet* pwallet, CScript& script, std::string& strError)
 {
     if (!pwallet->IsLocked())
@@ -306,6 +316,10 @@ bool CheckVaultTransaction(const CTransaction& tx, int& nCode, std::string& strE
     std::string strReject;
     if (!VaultProcessTx(tx, vSpent, chainActive.Tip(), chainActive.Height() + 1, GetAssetsV2Height(chainActive.Tip()), passets, view, fx, strReject))
         return Err(nCode, strError, RPC_VERIFY_REJECTED, strReject);
+    uint256 pending;
+    if (fx.fPayload && GetPendingVaultOperation(fx.payload.strName, pending))
+        return Err(nCode, strError, RPC_VERIFY_REJECTED, strprintf("vault-op-already-in-mempool: %s has an unconfirmed operation, %s. A vault takes one at "
+            "a time, as each is checked against its state at the next block: wait until it is mined", fx.payload.strName, pending.GetHex()));
     return true;
 }
 

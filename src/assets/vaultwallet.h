@@ -55,6 +55,8 @@ bool CommitVaultTransaction(CWallet* pwallet, CMutableTransaction&& mtx, std::st
 
 //! The state of a vault settled to the next block (what a transaction in the mempool is checked against)
 bool GetVaultForNextBlock(const std::string& strName, CVaultState& state);
+//! The vault operation of this vault in the mempool, if there is one (one at a time, VL-2)
+bool GetPendingVaultOperation(const std::string& strName, uint256& txid);
 //! A new address of the wallet as a script
 bool VaultNewWalletScript(CWallet* pwallet, CScript& script, std::string& strError);
 //! The AV proposal payload for a binding proposal (9.2)

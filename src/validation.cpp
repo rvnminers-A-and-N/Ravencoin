@@ -712,8 +712,11 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                 return state.DoS(0, false, REJECT_INVALID, strVaultError); // a peer one block behind may relay it
             if (vaultFx.fPayload) {
                 LOCK(pool.cs);
-                if (pool.mapVaultToHash.count(vaultFx.payload.strName))
-                    return state.DoS(0, false, REJECT_DUPLICATE, "vault-op-already-in-mempool");
+                auto pending = pool.mapVaultToHash.find(vaultFx.payload.strName);
+                if (pending != pool.mapVaultToHash.end())
+                    return state.DoS(0, false, REJECT_DUPLICATE, "vault-op-already-in-mempool", false,
+                        strprintf("%s has an unconfirmed operation, %s: a vault takes one at a time, as each is checked against its state at the next block (VL-2)",
+                            vaultFx.payload.strName, pending->second.GetHex()));
             }
         }
         /** RVN END */

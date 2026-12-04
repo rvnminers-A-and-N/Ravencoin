@@ -329,7 +329,12 @@ H|name|holder|balance|snap_epoch|snap_balance|ballot_epoch|choice
 - **VL-1** Standard once active: a well-formed payload whatever `-datacarriersize` says (at most 258 bytes of script), one
   `OP_RETURN` per transaction as today.
 - **VL-2** One unconfirmed vault operation per vault in the mempool (`vault-op-already-in-mempool`). Ballots and
-  proposals are not operations.
+  proposals are not operations. Deliberate: VL-3 checks an operation against the vault settled to the next block, and
+  face values and the fund depend on the operations before it, so a chain of unconfirmed operations of one vault could
+  not be checked (or removed after a period boundary) one by one. The reject names the pending txid (debug text, shown
+  by `sendrawtransaction`);
+  `getvaultinfo`/`listvaults` show it as `pending_txid`; the wallet refuses a second one with the same reason and the
+  GUI disables the vault's operations while one is pending.
 - **VL-3** All consensus rules for the next block apply at acceptance, with the vault settled to the next height. After
   every change of the tip the mempool checks its vault operations again against the new state and removes those that
   no longer pass (a period boundary may have lowered the face value, or the reserve may be gone), so block templates
