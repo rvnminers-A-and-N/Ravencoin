@@ -173,12 +173,13 @@ public:
         // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2): assets on P2SH, P2AH, mineable assets, version 2 records. Bit 14 on
         // both Ravencoin and Evrmore. Not scheduled: the start time is set at release (release + 8 weeks,
         // timeout start + 12 months). Threshold 1815 of 2016 (90%).
+        // assets_v2: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
 
 
         // The best chain should have at least this much work
@@ -362,12 +363,13 @@ public:
         // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2): assets on P2SH, P2AH, mineable assets, version 2 records. Bit 14 on
         // both Ravencoin and Evrmore. Not scheduled: the start time is set at release (release + 8 weeks,
         // timeout start + 12 months). Threshold 1815 of 2016 (90%).
+        // assets_v2: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
