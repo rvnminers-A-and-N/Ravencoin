@@ -25,9 +25,8 @@ Same rules, RPCs and Qt on both chains. The only difference is the suffix: `.RVN
 - **N-4** No reserved parent asset. Considered (e.g. names under `NAMES/...`) and refused: it makes one holder the gatekeeper
   of all names and costs a sub-asset per name anyway. Phase 2 can add a cheaper path without a gatekeeper (section 9).
 - **N-5a** Registering a sub-name spends the parent's owner token (asset rules). `registername` sends it back to the address
-  that held it (unless a change address is given), so the parent keeps pointing there, but the move clears the parent's
-  record (R-rules: only the transaction that created the current owner-token output can carry it). Set it again afterwards;
-  Qt says so in the confirmation.
+  that held it (unless a change address is given) and, when the parent has a valid record, puts that record in the same
+  transaction (C-2), so the parent keeps pointing where it did. With another change address the record ends, as on any move.
 - **N-5** `registername` issues the name with 1 unit, 0 decimals, not reissuable, no IPFS field. Records don't need a reissue
   (section 3), so nothing is lost. Names issued with `issue` and other values are names too.
 - **N-6** Reserved roots (G-3) stay as they are: `RVN.RVN` is a name on Ravencoin (`RVN` alone is reserved, `RVN.RVN` is
@@ -41,7 +40,9 @@ A name resolves to:
 
 - **R-1** Only confirmed state counts (the UTXO set at the tip). An unconfirmed move of `NAME!` gives a warning, not a change.
 - **R-2** `NAME!` is exactly one unit, so there is exactly one holder. A P2SH or token-controlled (P2AH, assets_v2) holder is
-  returned as it is, with a warning that a script controls it.
+  returned as it is, with a warning that a script controls it. Its holders set the record together: `setnamerecord` with
+  `{"from_address": ...}` returns the transaction with the fee paid and signed by the calling wallet and the owner-token input
+  left for the co-holders (`signrawtransaction` with the returned `prevtxs`, then `sendrawtransaction`).
 - **R-3** Indexes: a node resolves without any index the names whose current owner-token output (confirmed, unspent in the
   chain) is in one of its wallet's transactions: names it holds, names whose owner token an unconfirmed transaction of the
   wallet spends, and names it sold (the sale's output to the buyer). Other names need `-assetindex` (to find the
@@ -74,7 +75,8 @@ entry = type (1 byte) | length (1 byte) | value
   - a reissue moves `NAME!` and so ends the record unless it carries a new one.
   This closes AIP-9's gap where the old owner's record outlives a sale.
 - **C-2** One record output and owner tokens of at most one name per transaction, else ignored (`ignored_ambiguous`). Owner
-  tokens of assets that are not names don't count.
+  tokens of assets that are not names don't count, nor do owner tokens created in the transaction (the owner-token output of
+  an issuance, script type "o"): so a sub-name's issuance can carry its parent's record (N-5a).
 - **C-3** An issuance carries no record (`registername` then `setnamerecord`): an issue transaction has no `NAME!` input.
 - **C-4** An empty record (`"NMR" 01` and nothing else) is valid and means "no record": the name points to the holder.
 - **C-5** Bad bytes: `ignored_bad_format`. Pruned block or undo data: `unverifiable` (holder returned, warning).
