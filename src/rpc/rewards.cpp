@@ -383,11 +383,24 @@ UniValue getdistributestatus(const JSONRPCRequest& request) {
                 "4. \"gross_distribution_amount\"  (number, required) The amount of the distribution asset that will be split amongst all owners\n"
                 "5. \"exception_addresses\"        (string, optional) Ownership addresses that should be excluded\n"
 
+                "\nResult:\n"
+                "{\n"
+                "  \"Asset Name\": \"name\",           (string) the asset whose holders are paid\n"
+                "  \"Height\": \"n\",                 (string) the snapshot height\n"
+                "  \"Distribution Name\": \"name\",    (string) what is paid\n"
+                "  \"Distribution Amount\": n,       (numeric) the amount that is divided\n"
+                "  \"Status\": n,                    (numeric) 0 error, 1 under way, 2 complete, 3 low funds, 4 not enough for the fee,\n"
+                "                                   5 not enough of the asset, 6 stuck transaction, 7 network error,\n"
+                "                                   8 transaction not created, 9 transaction not committed\n"
+                "  \"Transactions\": [\"txid\", ...]   (array) what was sent\n"
+                "}\n"
+                "or the text \"Distribution not found\"\n"
+
                 "\nExamples:\n"
                 + HelpExampleCli("getdistributestatus", "\"TRONCO\" 12345 \"RVN\" 1000")
                 + HelpExampleCli("getdistributestatus", "\"PHATSTACKS\" 12345 \"DIVIDENDS\" 1000 \"mwN7xC3yomYdvJuVXkVC7ymY9wNBjWNduD,n4Rf18edydDaRBh7t6gHUbuByLbWEoWUTg\"")
-                + HelpExampleRpc("getdistributestatus", "\"TRONCO\" 34987 \"DIVIDENDS\" 100000")
-                + HelpExampleRpc("getdistributestatus", "\"PHATSTACKS\" 34987 \"RVN\" 100000 \"mwN7xC3yomYdvJuVXkVC7ymY9wNBjWNduD,n4Rf18edydDaRBh7t6gHUbuByLbWEoWUTg\"")
+                + HelpExampleRpc("getdistributestatus", "\"TRONCO\", 34987, \"DIVIDENDS\", 100000")
+                + HelpExampleRpc("getdistributestatus", "\"PHATSTACKS\", 34987, \"RVN\", 100000, \"mwN7xC3yomYdvJuVXkVC7ymY9wNBjWNduD,n4Rf18edydDaRBh7t6gHUbuByLbWEoWUTg\"")
         );
 
     if (!fAssetIndex) {
