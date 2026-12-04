@@ -782,9 +782,17 @@ void RavenGUI::createToolBars()
         m_wallet_selector_label = new QLabel(headerWidget);
         m_wallet_selector_label->setText(tr("Wallet:") + " ");
         m_wallet_selector_label->setStyleSheet(STRING_LABEL_COLOR);
+        m_wallet_selector_label->setFont(currentMarketFont);
         priceLayout->addWidget(m_wallet_selector_label, 0, Qt::AlignVCenter | Qt::AlignRight);
         m_wallet_selector_label->setVisible(false);
         m_wallet_selector = new QComboBox(headerWidget);
+        m_wallet_selector->setObjectName("walletSelector");
+        m_wallet_selector->setAccessibleName(tr("Wallet"));
+        m_wallet_selector->setToolTip(tr("The wallet that the pages show and that pays"));
+        m_wallet_selector->setFixedHeight(26);
+        m_wallet_selector->setStyleSheet(STRING_LABEL_COLOR);
+        m_wallet_selector->setFont(currentMarketFont);
+        m_wallet_selector->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         priceLayout->addWidget(m_wallet_selector, 0, Qt::AlignVCenter | Qt::AlignRight);
         m_wallet_selector->setVisible(false);
         m_wallet_selector_label->setBuddy(m_wallet_selector);
