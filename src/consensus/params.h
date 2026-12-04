@@ -22,6 +22,8 @@ enum DeploymentPos
     DEPLOYMENT_ENFORCE_VALUE,
     DEPLOYMENT_COINBASE_ASSETS,
     DEPLOYMENT_TRANSFER_OVERFLOW,   // Deployment of asset transfer qty overflow check   
+    DEPLOYMENT_ASSETS_V2,           // assets_v2 (hard fork): the shared asset upgrade of Ravencoin and Evrmore
+    DEPLOYMENT_VOTE_TOKENS,         // vote_tokens (hard fork): consensus vote tokens BASE^PART, needs assets_v2 active
     // DEPLOYMENT_CSV, // Deployment of BIP68, BIP112, and BIP113.
 //    DEPLOYMENT_SEGWIT, // Deployment of BIP141, BIP143, and BIP147.
     // NOTE: Also add new deployments to VersionBitsDeploymentInfo in versionbits.cpp
@@ -42,6 +44,8 @@ struct BIP9Deployment {
     uint32_t nOverrideMinerConfirmationWindow;
     /** Use to override the the activation threshold on a specific BIP */
     uint32_t nOverrideRuleChangeActivationThreshold;
+    /** How many windows the deployment stays LOCKED_IN before it is ACTIVE. 1 is BIP9 */
+    uint32_t nLockedInPeriods = 1;
 };
 
 /**
@@ -65,6 +69,12 @@ struct Params {
      * Examples: 1916 for 95%, 1512 for testchains.
      */
     uint32_t nRuleChangeActivationThreshold;
+    /**
+     * Does the P2AH spending rule, once active, also cover coins of the form that were created before? Fixed per chain
+     * before release: yes if the chain has no unspent output of the form (docs/proposals/p2ah.md). Holder records of
+     * such coins keep their old address in either case.
+     */
+    bool fAssetAuthEarlyCoins = false;
     uint32_t nMinerConfirmationWindow;
     BIP9Deployment vDeployments[MAX_VERSION_BITS_DEPLOYMENTS];
     /** Proof of work parameters */

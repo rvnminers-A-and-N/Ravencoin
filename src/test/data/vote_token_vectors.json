@@ -1,0 +1,652 @@
+{
+ "spec": "vote_tokens",
+ "layout": 1,
+ "comment": "doc/vote-tokens.md; written by contrib/assetvote/gen_vote_token_vectors.py",
+ "burn_addresses": {
+  "rvn": "RXissueVoteTokenXXXXXXXXXXXXU53xFL",
+  "evr": "EXissueVoteTokenXXXXXXXXXXXXVythgd",
+  "test": "n1issueVoteTokenXXXXXXXXXXXXXYLbuR"
+ },
+ "payload_valid": [
+  {
+   "comment": "example of the spec: ACME^BOARD on ACME, 3 options",
+   "fields": {
+    "name": "ACME^BOARD",
+    "source": "ACME",
+    "options": 3
+   },
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "script": "6a2c56544b4e0100030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45"
+  },
+  {
+   "comment": "one option, units 8, ratio 3:2, snapshot given",
+   "fields": {
+    "name": "ACME^YES",
+    "source": "ACME",
+    "options": 1,
+    "units": 8,
+    "num": 3,
+    "den": 2,
+    "snapshot": 1000,
+    "end": 2000
+   },
+   "payload": "56544b4e010001080300000002000000e8030000d0070000e80388130841434d455e5945530441434d45",
+   "script": "6a2a56544b4e010001080300000002000000e8030000d0070000e80388130841434d455e5945530441434d45"
+  },
+  {
+   "comment": "restricted source",
+   "fields": {
+    "name": "BANK^AGM2027",
+    "source": "$BANK",
+    "options": 2,
+    "end": 60000
+   },
+   "payload": "56544b4e0100020001000000010000000000000060ea0000e80388130c42414e4b5e41474d32303237052442414e4b",
+   "script": "6a2f56544b4e0100020001000000010000000000000060ea0000e80388130c42414e4b5e41474d32303237052442414e4b"
+  },
+  {
+   "comment": "every unique of ART",
+   "fields": {
+    "name": "ART^CURATOR",
+    "source": "ART#",
+    "options": 15,
+    "quorum": 0,
+    "threshold": 10000
+   },
+   "payload": "56544b4e01000f0001000000010000000000000050c30000000010270b4152545e43555241544f520441525423",
+   "script": "6a2d56544b4e01000f0001000000010000000000000050c30000000010270b4152545e43555241544f520441525423"
+  },
+  {
+   "comment": "mineable source",
+   "fields": {
+    "name": "GOLD^FEE",
+    "source": "&GOLD",
+    "options": 2
+   },
+   "payload": "56544b4e0100020001000000010000000000000050c30000e803881308474f4c445e4645450526474f4c44",
+   "script": "6a2b56544b4e0100020001000000010000000000000050c30000e803881308474f4c445e4645450526474f4c44"
+  },
+  {
+   "comment": "sub-asset source",
+   "fields": {
+    "name": "ACME/EU^VOTE",
+    "source": "ACME/EU",
+    "options": 4
+   },
+   "payload": "56544b4e0100040001000000010000000000000050c30000e80388130c41434d452f45555e564f54450741434d452f4555",
+   "script": "6a3156544b4e0100040001000000010000000000000050c30000e80388130c41434d452f45555e564f54450741434d452f4555"
+  },
+  {
+   "comment": "with an IPFS document",
+   "fields": {
+    "name": "ACME^IPFS",
+    "source": "ACME",
+    "options": 2,
+    "ipfs": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "payload": "56544b4e0101020001000000010000000000000050c30000e80388130941434d455e495046530441434d451220000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "script": "6a4c4d56544b4e0101020001000000010000000000000050c30000e80388130941434d455e495046530441434d451220000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+  },
+  {
+   "comment": "with a txid document",
+   "fields": {
+    "name": "ACME^TXID",
+    "source": "ACME",
+    "options": 2,
+    "txid": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "payload": "56544b4e0101020001000000010000000000000050c30000e80388130941434d455e545849440441434d455420000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "script": "6a4c4d56544b4e0101020001000000010000000000000050c30000e80388130941434d455e545849440441434d455420000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+  },
+  {
+   "comment": "with a phase-1 link",
+   "fields": {
+    "name": "ACME^LINK",
+    "source": "ACME",
+    "options": 2,
+    "link": "6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283"
+   },
+   "payload": "56544b4e0102020001000000010000000000000050c30000e80388130941434d455e4c494e4b0441434d456465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283",
+   "script": "6a4b56544b4e0102020001000000010000000000000050c30000e80388130941434d455e4c494e4b0441434d456465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283"
+  },
+  {
+   "comment": "longest: 31-byte name and source, hash and link (OP_PUSHDATA1)",
+   "fields": {
+    "name": "ABCDEFGHIJKLMNOPQRSTUVWXYZ^1234",
+    "source": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "options": 15,
+    "ipfs": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "link": "6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283"
+   },
+   "payload": "56544b4e01030f0001000000010000000000000050c30000e80388131f4142434445464748494a4b4c4d4e4f505152535455565758595a5e313233341a4142434445464748494a4b4c4d4e4f505152535455565758595a1220000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283",
+   "script": "6a4c9956544b4e01030f0001000000010000000000000050c30000e80388131f4142434445464748494a4b4c4d4e4f505152535455565758595a5e313233341a4142434445464748494a4b4c4d4e4f505152535455565758595a1220000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283"
+  },
+  {
+   "comment": "part with dots and underscores",
+   "fields": {
+    "name": "ACME^A.B_C",
+    "source": "ACME",
+    "options": 2
+   },
+   "payload": "56544b4e0100020001000000010000000000000050c30000e80388130a41434d455e412e425f430441434d45",
+   "script": "6a2c56544b4e0100020001000000010000000000000050c30000e80388130a41434d455e412e425f430441434d45"
+  },
+  {
+   "comment": "largest ratio fields",
+   "fields": {
+    "name": "ACME^R",
+    "source": "ACME",
+    "options": 2,
+    "num": 4294967295,
+    "den": 4294967295
+   },
+   "payload": "56544b4e01000200ffffffffffffffff0000000050c30000e80388130641434d455e520441434d45",
+   "script": "6a2856544b4e01000200ffffffffffffffff0000000050c30000e80388130641434d455e520441434d45"
+  },
+  {
+   "comment": "end height at 2^31 - 1",
+   "fields": {
+    "name": "ACME^END",
+    "source": "ACME",
+    "options": 2,
+    "end": 2147483647
+   },
+   "payload": "56544b4e01000200010000000100000000000000ffffff7fe80388130841434d455e454e440441434d45",
+   "script": "6a2a56544b4e01000200010000000100000000000000ffffff7fe80388130841434d455e454e440441434d45"
+  }
+ ],
+ "payload_invalid": [
+  {
+   "comment": "version 2",
+   "payload": "56544b4e0200030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "unknown flag bit 2",
+   "payload": "56544b4e0104030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "flag says hash, none there",
+   "payload": "56544b4e0101030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "zero options",
+   "payload": "56544b4e0100000001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "16 options",
+   "payload": "56544b4e0100100001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "units 9",
+   "payload": "56544b4e0100030901000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-units"
+  },
+  {
+   "comment": "numerator 0",
+   "payload": "56544b4e0100030000000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-ratio"
+  },
+  {
+   "comment": "denominator 0",
+   "payload": "56544b4e0100030001000000000000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-ratio"
+  },
+  {
+   "comment": "quorum above 10000",
+   "payload": "56544b4e0100030001000000010000000000000050c30000112788130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "threshold above 10000",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80311270a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "end 0",
+   "payload": "56544b4e0100030001000000010000000000000000000000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "end 2^31",
+   "payload": "56544b4e0100030001000000010000000000000000000080e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "one byte missing",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "one byte more",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d4500",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "wrong magic",
+   "payload": "56544b4d0100030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d45",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "name is not a vote name",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130441434d450441434d45",
+   "reject": "bad-vote-name"
+  },
+  {
+   "comment": "name base differs from the source",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130a41434d465e424f4152440441434d45",
+   "reject": "bad-vote-name"
+  },
+  {
+   "comment": "source is a vote name",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130a41434d455e424f4152440641434d455e58",
+   "reject": "bad-vote-source"
+  },
+  {
+   "comment": "source is an owner token",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130a41434d455e424f4152440541434d4521",
+   "reject": "bad-vote-source"
+  },
+  {
+   "comment": "source is a qualifier",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e8038813094b59435e424f41524404234b5943",
+   "reject": "bad-vote-source"
+  },
+  {
+   "comment": "source is a vault asset (reserved)",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130a41434d455e424f415244055e41434d45",
+   "reject": "bad-vote-source"
+  },
+  {
+   "comment": "restricted source on a sub-asset",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130941434d452f45555e58082441434d452f4555",
+   "reject": "bad-vote-source"
+  },
+  {
+   "comment": "reserved root",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130952564e5e424f4152440352564e",
+   "reject": "bad-vote-name"
+  },
+  {
+   "comment": "lower case part",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e80388130a41434d455e626f6172640441434d45",
+   "reject": "bad-vote-name"
+  },
+  {
+   "comment": "name longer than 31 bytes",
+   "payload": "56544b4e0100030001000000010000000000000050c30000e8038813204142434445464748494a4b4c4d4e4f505152535455565758595a5e31323334351a4142434445464748494a4b4c4d4e4f505152535455565758595a",
+   "reject": "bad-vote-name"
+  },
+  {
+   "comment": "link of zeros",
+   "payload": "56544b4e0102030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d450000000000000000000000000000000000000000000000000000000000000000",
+   "reject": "bad-vote-payload"
+  },
+  {
+   "comment": "hash field with another type byte",
+   "payload": "56544b4e0101030001000000010000000000000050c30000e80388130a41434d455e424f4152440441434d451320000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "reject": "bad-vote-payload"
+  }
+ ],
+ "tally": [
+  {
+   "name": "ACME^BOARD",
+   "option": 0,
+   "hash160": "303aba95e7ea4ab5cdbb47779dea6b513603fb52",
+   "script": "76a914303aba95e7ea4ab5cdbb47779dea6b513603fb5288ac"
+  },
+  {
+   "name": "ACME^BOARD",
+   "option": 1,
+   "hash160": "c05a4e53129f8dcd75c9b42c93caf8df1e7bb181",
+   "script": "76a914c05a4e53129f8dcd75c9b42c93caf8df1e7bb18188ac"
+  },
+  {
+   "name": "ACME^BOARD",
+   "option": 2,
+   "hash160": "53ee7a03f99933f58a1abd00b031eff5bad5b199",
+   "script": "76a91453ee7a03f99933f58a1abd00b031eff5bad5b19988ac"
+  },
+  {
+   "name": "ART^CURATOR",
+   "option": 0,
+   "hash160": "ea809f0584fde2774a7105c358e357f261f902c2",
+   "script": "76a914ea809f0584fde2774a7105c358e357f261f902c288ac"
+  },
+  {
+   "name": "ART^CURATOR",
+   "option": 1,
+   "hash160": "54bda8e06faac2fa8ca3916aa64eb4c5307f5fac",
+   "script": "76a91454bda8e06faac2fa8ca3916aa64eb4c5307f5fac88ac"
+  },
+  {
+   "name": "ABCDEFGHIJKLMNOPQRSTUVWXYZ^1234",
+   "option": 0,
+   "hash160": "e9cbe58fcce6f2d78b6d730ff650067484cb424b",
+   "script": "76a914e9cbe58fcce6f2d78b6d730ff650067484cb424b88ac"
+  }
+ ],
+ "rights": [
+  {
+   "credited": 500000000,
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "value": 500000000
+  },
+  {
+   "credited": 500000001,
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "value": 500000000
+  },
+  {
+   "credited": 500000001,
+   "num": 1,
+   "den": 1,
+   "units": 8,
+   "value": 500000001
+  },
+  {
+   "credited": 700000000,
+   "num": 3,
+   "den": 2,
+   "units": 0,
+   "value": 1000000000
+  },
+  {
+   "credited": 700000000,
+   "num": 3,
+   "den": 2,
+   "units": 8,
+   "value": 1050000000
+  },
+  {
+   "credited": 1,
+   "num": 1,
+   "den": 2,
+   "units": 8,
+   "value": 0
+  },
+  {
+   "credited": 2100000000000000000,
+   "num": 4294967295,
+   "den": 1,
+   "units": 8,
+   "value": 2100000000000000000
+  },
+  {
+   "credited": 2100000000000000000,
+   "num": 1,
+   "den": 4294967295,
+   "units": 8,
+   "value": 488944351
+  },
+  {
+   "credited": 123456789,
+   "num": 2,
+   "den": 3,
+   "units": 4,
+   "value": 82300000
+  },
+  {
+   "credited": 0,
+   "num": 1,
+   "den": 1,
+   "units": 8,
+   "value": 0
+  },
+  {
+   "credited": 100000000,
+   "num": 100,
+   "den": 1,
+   "units": 2,
+   "value": 10000000000
+  },
+  {
+   "credited": 2100000000000000000,
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "value": 2100000000000000000
+  }
+ ],
+ "claims": [
+  {
+   "comment": "one holder, all of it",
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "rights": {
+    "a": {
+     "credited": 500000000,
+     "claimed": 0
+    }
+   },
+   "inputs": [
+    "a"
+   ],
+   "minted": 500000000,
+   "after": {
+    "a": {
+     "credited": 500000000,
+     "claimed": 500000000
+    }
+   }
+  },
+  {
+   "comment": "one holder, part",
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "rights": {
+    "a": {
+     "credited": 500000000,
+     "claimed": 0
+    }
+   },
+   "inputs": [
+    "a"
+   ],
+   "minted": 200000000,
+   "after": {
+    "a": {
+     "credited": 500000000,
+     "claimed": 200000000
+    }
+   }
+  },
+  {
+   "comment": "one holder, too much",
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "rights": {
+    "a": {
+     "credited": 500000000,
+     "claimed": 0
+    }
+   },
+   "inputs": [
+    "a"
+   ],
+   "minted": 600000000,
+   "reject": "bad-vote-claim-exceeds-rights"
+  },
+  {
+   "comment": "two holders, first one first",
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "rights": {
+    "a": {
+     "credited": 200000000,
+     "claimed": 0
+    },
+    "b": {
+     "credited": 300000000,
+     "claimed": 0
+    }
+   },
+   "inputs": [
+    "a",
+    "b"
+   ],
+   "minted": 400000000,
+   "after": {
+    "a": {
+     "credited": 200000000,
+     "claimed": 200000000
+    },
+    "b": {
+     "credited": 300000000,
+     "claimed": 200000000
+    }
+   }
+  },
+  {
+   "comment": "two holders, other order",
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "rights": {
+    "a": {
+     "credited": 200000000,
+     "claimed": 0
+    },
+    "b": {
+     "credited": 300000000,
+     "claimed": 0
+    }
+   },
+   "inputs": [
+    "b",
+    "a"
+   ],
+   "minted": 400000000,
+   "after": {
+    "a": {
+     "credited": 200000000,
+     "claimed": 100000000
+    },
+    "b": {
+     "credited": 300000000,
+     "claimed": 300000000
+    }
+   }
+  },
+  {
+   "comment": "a stranger in the inputs adds nothing",
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "rights": {
+    "a": {
+     "credited": 200000000,
+     "claimed": 0
+    }
+   },
+   "inputs": [
+    "c",
+    "a"
+   ],
+   "minted": 200000000,
+   "after": {
+    "a": {
+     "credited": 200000000,
+     "claimed": 200000000
+    }
+   }
+  },
+  {
+   "comment": "already claimed in part",
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "rights": {
+    "a": {
+     "credited": 500000000,
+     "claimed": 400000000
+    }
+   },
+   "inputs": [
+    "a"
+   ],
+   "minted": 200000000,
+   "reject": "bad-vote-claim-exceeds-rights"
+  },
+  {
+   "comment": "ratio 3:2, units 8",
+   "num": 3,
+   "den": 2,
+   "units": 8,
+   "rights": {
+    "a": {
+     "credited": 500000001,
+     "claimed": 0
+    }
+   },
+   "inputs": [
+    "a"
+   ],
+   "minted": 750000001,
+   "after": {
+    "a": {
+     "credited": 500000001,
+     "claimed": 750000001
+    }
+   }
+  },
+  {
+   "comment": "ratio 3:2, units 8, one more",
+   "num": 3,
+   "den": 2,
+   "units": 8,
+   "rights": {
+    "a": {
+     "credited": 500000001,
+     "claimed": 0
+    }
+   },
+   "inputs": [
+    "a"
+   ],
+   "minted": 750000002,
+   "reject": "bad-vote-claim-exceeds-rights"
+  },
+  {
+   "comment": "units 0: amount not whole",
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "rights": {
+    "a": {
+     "credited": 500000000,
+     "claimed": 0
+    }
+   },
+   "inputs": [
+    "a"
+   ],
+   "minted": 100000001,
+   "reject": "bad-vote-claim-amount"
+  },
+  {
+   "comment": "no rights at all",
+   "num": 1,
+   "den": 1,
+   "units": 0,
+   "rights": {},
+   "inputs": [
+    "a"
+   ],
+   "minted": 100000000,
+   "reject": "bad-vote-claim-exceeds-rights"
+  }
+ ]
+}

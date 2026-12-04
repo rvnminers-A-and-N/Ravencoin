@@ -38,7 +38,15 @@ const struct VBDeploymentInfo VersionBitsDeploymentInfo[Consensus::MAX_VERSION_B
     {
         /*.name =*/ "transfer_overflow",
         /*.gbt_force =*/ true,
-     }
+    },
+    {
+        /*.name =*/ "assets_v2",
+        /*.gbt_force =*/ true,
+    },
+    {
+        /*.name =*/ "vote_tokens",
+        /*.gbt_force =*/ true,
+    }
 };
 
 ThresholdState AbstractThresholdConditionChecker::GetStateFor(const CBlockIndex* pindexPrev, const Consensus::Params& params, ThresholdConditionCache& cache) const
@@ -109,8 +117,20 @@ ThresholdState AbstractThresholdConditionChecker::GetStateFor(const CBlockIndex*
                 break;
             }
             case THRESHOLD_LOCKED_IN: {
-                // Always progresses into ACTIVE.
-                stateNext = THRESHOLD_ACTIVE;
+                // Always progresses into ACTIVE, after LockedInPeriods() windows. The window that ends with pindexPrev is
+                // one of them; count those before it. Their states are known: they were computed to get here.
+                int nPeriods = 1;
+                const int nLockedInPeriods = LockedInPeriods(params);
+                const CBlockIndex* pindexWindow = pindexPrev->GetAncestor(pindexPrev->nHeight - nPeriod);
+                while (nPeriods < nLockedInPeriods) {
+                    pindexWindow = pindexWindow == nullptr ? nullptr : pindexWindow->GetAncestor(pindexWindow->nHeight - nPeriod);
+                    const auto it = cache.find(pindexWindow);
+                    if (pindexWindow == nullptr || it == cache.end() || it->second != THRESHOLD_LOCKED_IN)
+                        break;
+                    nPeriods++;
+                }
+                if (nPeriods >= nLockedInPeriods)
+                    stateNext = THRESHOLD_ACTIVE;
                 break;
             }
             case THRESHOLD_FAILED:
@@ -202,6 +222,7 @@ protected:
             return params.vDeployments[id].nOverrideMinerConfirmationWindow;
         return params.nMinerConfirmationWindow;
     }
+    int LockedInPeriods(const Consensus::Params& params) const override { return params.vDeployments[id].nLockedInPeriods; }
     int Threshold(const Consensus::Params& params) const override {
         if (params.vDeployments[id].nOverrideRuleChangeActivationThreshold > 0)
             return params.vDeployments[id].nOverrideRuleChangeActivationThreshold;

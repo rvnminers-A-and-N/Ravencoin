@@ -251,3 +251,30 @@ bool CRestrictedDB::GetGlobalRestrictions(std::vector<std::string>& restrictions
 
     return true;
 }
+
+void CRestrictedDB::GetAllQualifierAddresses(std::vector<std::pair<std::string, std::string> >& entries)
+{
+    std::unique_ptr<CDBIterator> pcursor(NewIterator());
+    std::pair<char, std::pair<std::string, std::string> > key; // qualifier, address
+    for (pcursor->Seek(QULAIFIER_ADDRESS_FLAG); pcursor->Valid() && pcursor->GetKey(key) && key.first == QULAIFIER_ADDRESS_FLAG; pcursor->Next())
+        entries.push_back(key.second);
+}
+
+void CRestrictedDB::GetAllRestrictedAddresses(std::vector<std::pair<std::string, std::string> >& entries)
+{
+    std::unique_ptr<CDBIterator> pcursor(NewIterator());
+    std::pair<char, std::pair<std::string, std::string> > key; // address, restricted asset
+    for (pcursor->Seek(RESTRICTED_ADDRESS_FLAG); pcursor->Valid() && pcursor->GetKey(key) && key.first == RESTRICTED_ADDRESS_FLAG; pcursor->Next())
+        entries.emplace_back(key.second.second, key.second.first);
+}
+
+void CRestrictedDB::GetAllVerifiers(std::vector<std::pair<std::string, std::string> >& entries)
+{
+    std::unique_ptr<CDBIterator> pcursor(NewIterator());
+    std::pair<char, std::string> key;
+    for (pcursor->Seek(VERIFIER_FLAG); pcursor->Valid() && pcursor->GetKey(key) && key.first == VERIFIER_FLAG; pcursor->Next()) {
+        std::string verifier;
+        if (pcursor->GetValue(verifier))
+            entries.emplace_back(key.second, verifier);
+    }
+}

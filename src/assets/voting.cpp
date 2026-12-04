@@ -422,9 +422,9 @@ bool VerifySignedBallot(const SignedBallot& ballot, const uint256& proposal, con
         strError = "bad-redeem-script";
         return false;
     }
-    txnouttype type;
+    txnouttype type, scriptType;
     std::vector<std::vector<unsigned char> > vSolutions;
-    if (!Solver(redeemScript, type, vSolutions) || type != TX_MULTISIG) {
+    if (!Solver(redeemScript, type, scriptType, vSolutions) || type != TX_MULTISIG) {
         strError = "redeem-script-not-multisig";
         return false;
     }

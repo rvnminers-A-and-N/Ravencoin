@@ -362,7 +362,7 @@ int VersionBitsTipStateSinceHeight(const Consensus::Params& params, Consensus::D
 /** Apply the effects of this transaction on the UTXO set represented by view */
 void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, int nHeight);
 
-void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo& txundo, int nHeight, uint256 blockHash, CAssetsCache* assetCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr);
+void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo& txundo, int nHeight, uint256 blockHash, CAssetsCache* assetCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr, int nAssetsV2Height = -1, std::vector<CAssetRecordUndo>* vRecordUndo = nullptr);
 
 /** Transaction validation functions */
 
@@ -606,6 +606,25 @@ bool AreCoinbaseCheckAssetsDeployed();
 
 bool IsTransferOverflowCheckDeployed();
 
+/** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
+bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
+
+/** Are the vote token rules (vote_tokens and assets_v2 both ACTIVE) in force for a block whose parent is pindexPrev? */
+bool IsVoteTokensActiveAfter(const CBlockIndex* pindexPrev);
+/** The same for the block after the tip: for policy, wallet and RPC code */
+bool AreVoteTokensDeployed();
+/** Mempool: drop vote token transactions the tip no longer allows (expiry, rights, activation) */
+void RecheckVoteTokenMempool();
+
+/** Is assets_v2 active for a block whose parent is pindexPrev? Depends on nothing else (no tip, no cached state). */
+bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
+
+/**
+ * Height of the first block with assets_v2 in the chain of pindexPrev, or -1 if it is not active for the block after
+ * pindexPrev. Tells what a coin is (IsAssetsV2Coin in coins.h). Depends on pindexPrev only.
+ */
+int GetAssetsV2Height(const CBlockIndex* pindexPrev);
+
 // Only used by test framework
 void SetEnforcedValues(bool value);
 void SetEnforcedCoinbase(bool value);
@@ -615,6 +634,20 @@ bool IsRip5Active();
 
 
 bool AreTransferScriptsSizeDeployed();
+
+//! Is pay-to-asset-hash (P2AH, part of assets_v2) active for the next block? For policy, wallet and RPC code.
+bool AreAssetsV2Deployed();
+/**
+ * Were the blocks of the active chain that have assets_v2 connected by a release that has it? If not (the node was upgraded
+ * after the activation) their asset state is missing and their form wasn't checked: -reindex.
+ */
+bool AssetsV2BlocksConnectedWithRules();
+/**
+ * Height of the first block with assets_v2 active on the chain that ends in pindexPrev, or -1 if a block on top
+ * of pindexPrev would not have it active. Together with a coin's height this says whether the coin is P2AH
+ * (IsAssetsV2Coin in coins.h). Depends on pindexPrev only.
+ */
+int GetAssetsV2Height(const CBlockIndex* pindexPrev);
 
 bool IsDGWActive(unsigned int nBlockNumber);
 bool IsMessagingActive(unsigned int nBlockNumber);

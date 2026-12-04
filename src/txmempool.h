@@ -470,6 +470,13 @@ public:
 
     std::map<std::string, uint256> mapAssetToHash;
     std::map<uint256, std::string> mapHashToAsset;
+    //! vote_tokens: one unconfirmed claim per (vote, holder); the vote tokens each transaction registers, moves or mints
+    std::map<std::pair<std::string, std::vector<unsigned char>>, uint256> mapVoteClaimToHash;
+    std::map<uint256, std::set<std::pair<std::string, std::vector<unsigned char>>>> mapHashToVoteClaims;
+    std::map<uint256, std::set<std::string>> mapHashToVoteTokens;
+    //! assets_v2: the transaction in the mempool that updates an asset (version 2 form), one per asset
+    std::map<std::string, uint256> mapAssetToUpdate;
+    std::map<uint256, std::string> mapUpdateToAsset;
 
     /** Restricted assets maps */
     // Helper maps for when addresses are marked as frozen
@@ -580,6 +587,8 @@ public:
 
     void removeRecursive(const CTransaction &tx, MemPoolRemovalReason reason = MemPoolRemovalReason::UNKNOWN);
     void removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMemPoolHeight, int flags);
+    //! assets_v2 is active for the next block and wasn't for the one before: remove what was accepted by the old reading
+    void removeForAssetsV2();
     void removeConflicts(const CTransaction &tx);
     void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight, ConnectedBlockAssetData& connectedBlockData );
     void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight);
