@@ -22,6 +22,8 @@ struct PSBTFundOptions
     int nChangePosition = -1;            //!< -1: the wallet chooses
     bool fLockUnspents = false;
     std::set<int> setSubtractFeeFromOutputs;
+    //! Redeem scripts of inputs that are HTLC claims or refunds, known before they are signed (tolls, G4)
+    std::map<COutPoint, CScript> mapRedeemScripts;
 };
 
 struct PSBTFundResult
@@ -29,11 +31,14 @@ struct PSBTFundResult
     CAmount nFee = 0;
     int nChangePosition = -1;
     std::vector<int> vAssetChangePositions;
+    CAmount nTolls = 0; //!< coin added for toll holders (tolls.md, G3), in the outputs
 };
 
 /**
  * Adds inputs and change to a transaction until its coins, its assets and its fee are paid. An asset or owner token that
- * the outputs transfer comes from the inputs that are there and then from the wallet.
+ * the outputs transfer comes from the inputs that are there and then from the wallet. Change of a tolled asset goes back
+ * to the scripts it came from, each up to what it brought; the tolls still owed are added as coin outputs to their
+ * holders (after the asset change, before an issue) and funded.
  *
  * @param[in] mapInputs  the outputs that the inputs of tx spend. They need not be of this wallet
  */

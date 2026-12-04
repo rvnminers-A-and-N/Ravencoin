@@ -20,6 +20,7 @@
 #include "rpc/server.h"
 #include "utilmoneystr.h"
 #include "validation.h"
+#include "assets/tolls.h"
 #include "wallet/fees.h"
 #include "wallet/rpcwallet.h"
 
@@ -239,13 +240,16 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
     CAmount nCoinIn = 0;
     std::map<std::string, CAmount> mapAssetIn;
     std::map<std::string, std::vector<CTxDestination>> mapAssetFrom;
+    std::map<std::string, std::vector<std::pair<std::string, CAmount>>> mapAssetFromScript; // base script, amount
     std::vector<CScript> vInputScripts;
+    std::vector<CTxOut> vPrevouts; // by input: preset, then the wallet's assets
     const auto addAsset = [&](const CTxOut& out) {
         CAssetOutputEntry data;
         if (!out.scriptPubKey.IsAnyAssetScript() || !GetAssetData(out.scriptPubKey, data, AreAssetsV2Deployed()))
             return;
         mapAssetIn[data.assetName] += data.nAmount;
         mapAssetFrom[data.assetName].push_back(data.destination);
+        mapAssetFromScript[data.assetName].emplace_back(GetAssetBaseScript(out.scriptPubKey), data.nAmount);
     };
     for (const CTxIn& txin : tx.vin) {
         auto it = mapInputs.find(txin.prevout);
@@ -265,6 +269,7 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
         }
         addAsset(it->second);
         vInputScripts.push_back(it->second.scriptPubKey);
+        vPrevouts.push_back(it->second);
     }
 
     const uint32_t nSequence = CTxIn::SEQUENCE_FINAL - 1;
@@ -302,6 +307,7 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
             addAsset(coin.txout);
             nCoinIn += coin.txout.nValue;
             vInputScripts.push_back(coin.txout.scriptPubKey);
+            vPrevouts.push_back(coin.txout);
         }
     }
 
@@ -325,10 +331,31 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
     // An issue or reissue has to come last, its owner token just before it. Otherwise the outputs that are there stay
     // where they are, so that a signature of SINGLE fits
     std::vector<CTxOut> vAssetChange;
+    const bool fTolls = AreTollsDeployed();
+    const TollLookup tollLookup = MakeTollLookup(passets);
     for (const auto& in : mapAssetIn) {
-        const CAmount nChange = in.second - (mapAssetNeed.count(in.first) ? mapAssetNeed[in.first] : 0);
+        CAmount nChange = in.second - (mapAssetNeed.count(in.first) ? mapAssetNeed[in.first] : 0);
         if (nChange <= 0)
             continue;
+        CAssetToll toll;
+        if (fTolls && !IsAssetNameAnRestricted(in.first) && IsTollableAssetName(in.first) && tollLookup(in.first, toll) && toll.IsActive()) {
+            // Tolls: change back to the scripts it came from is free, each up to what it brought
+            std::map<std::string, CAmount> mapBack;
+            for (const auto& from : mapAssetFromScript[in.first])
+                if (IsTollHolderScript(from.first) && pwallet->IsMine(CTxOut(0, ScriptFromBytes(from.first))) == ISMINE_SPENDABLE)
+                    mapBack[from.first] += from.second; // only this wallet's: change is never given to the other side
+            for (const auto& back : mapBack) {
+                if (nChange <= 0)
+                    break;
+                const CAmount nBack = std::min(nChange, back.second);
+                CScript script = ScriptFromBytes(back.first);
+                CAssetTransfer(in.first, nBack).ConstructTransaction(script);
+                vAssetChange.push_back(CTxOut(0, script));
+                nChange -= nBack;
+            }
+            if (nChange <= 0)
+                continue;
+        }
         CScript script;
         if (!GetAssetChangeScript(in.first, scriptAssetChange, mapAssetFrom[in.first], script, strError))
             return false;
@@ -338,6 +365,24 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
     }
     const size_t nAssetChangeAt = fIssue ? nFirstAsset : tx.vout.size();
     tx.vout.insert(tx.vout.begin() + nAssetChangeAt, vAssetChange.begin(), vAssetChange.end());
+
+    // Tolls (G3): coin to the holders of what the asset outputs owe, after the asset change (an issue stays last)
+    std::vector<CTxOut> vTollOuts;
+    {
+        CMutableTransaction txTolls(tx);
+        txTolls.vin.insert(txTolls.vin.end(), vAdded.begin(), vAdded.end());
+        const size_t nBefore = txTolls.vout.size();
+        std::vector<CScript> vRedeem;
+        for (const CTxIn& txin : txTolls.vin) {
+            auto it = options.mapRedeemScripts.find(txin.prevout);
+            vRedeem.push_back(it == options.mapRedeemScripts.end() ? CScript() : it->second);
+        }
+        if (!pwallet->AddTolls(txTolls, result.nTolls, strError, &vPrevouts, &vRedeem))
+            return false;
+        vTollOuts.assign(txTolls.vout.begin() + nBefore, txTolls.vout.end());
+        nCoinOut += result.nTolls;
+        tx.vout.insert(tx.vout.begin() + nAssetChangeAt + vAssetChange.size(), vTollOuts.begin(), vTollOuts.end());
+    }
 
     size_t nChangeAt;
     if (options.nChangePosition != -1) {
@@ -357,7 +402,7 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
     const CFeeRate discardRate = GetDiscardRate(::feeEstimator);
     const int nSubtract = options.setSubtractFeeFromOutputs.size();
     // Where an output of the caller is now
-    const auto position = [&](int n) { return (size_t)n < nAssetChangeAt ? n : n + (int)vAssetChange.size(); };
+    const auto position = [&](int n) { return (size_t)n < nAssetChangeAt ? n : n + (int)(vAssetChange.size() + vTollOuts.size()); };
 
     std::vector<COutput> vAvailable, vChoice;
     pwallet->AvailableCoins(vAvailable, true, &options.coinControl);
@@ -626,6 +671,7 @@ UniValue walletcreatefundedpsbt(const JSONRPCRequest& request)
             "{\n"
             "  \"psbt\": \"value\",        (string)  The resulting raw transaction (base64-encoded string)\n"
             "  \"fee\": n,               (numeric) Fee in " + CURRENCY_UNIT + " the resulting transaction pays\n"
+            "  \"tolls\": n,             (numeric, if any) Coin added for toll holders, in the outputs (tolls.md)\n"
             "  \"changepos\": n,         (numeric) The position of the added change output, or -1\n"
             "  \"assetchangepos\": [ n ] (array) The positions of the added outputs with asset change\n"
             "}\n"
@@ -756,6 +802,8 @@ UniValue walletcreatefundedpsbt(const JSONRPCRequest& request)
     UniValue result(UniValue::VOBJ);
     result.pushKV("psbt", EncodeBase64PSBT(psbt));
     result.pushKV("fee", ValueFromAmount(funded.nFee));
+    if (funded.nTolls > 0)
+        result.pushKV("tolls", ValueFromAmount(funded.nTolls));
     result.pushKV("changepos", funded.nChangePosition);
     result.pushKV("assetchangepos", positions);
     return result;

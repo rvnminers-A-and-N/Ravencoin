@@ -107,6 +107,7 @@ static UniValue createoffer(const JSONRPCRequest& request)
             "  \"outpoints\" : [ \"txid:n\" ],\n"
             "  \"setup_txid\" : \"txid\",       (string) If a setup transaction was sent\n"
             "  \"setup_fee\" : x,\n"
+            "  \"setup_tolls\" : x,          (if any) tolls of the setup transaction\n"
             "  \"warnings\" : [ \"text\" ]\n"
             "}\n"
             "\nExamples:\n"
@@ -180,6 +181,8 @@ static UniValue createoffer(const JSONRPCRequest& request)
         result.pushKV("setup_txid", res.setupTxid.GetHex());
     if (res.fNeedsSetup)
         result.pushKV("setup_fee", ValueFromAmount(res.nSetupFee));
+    if (res.nSetupTolls > 0)
+        result.pushKV("setup_tolls", ValueFromAmount(res.nSetupTolls));
     result.pushKV("warnings", warnings);
     return result;
 }
@@ -210,6 +213,7 @@ static UniValue takeoffer(const JSONRPCRequest& request)
             "  \"txid\" : \"txid\",             (string) Not in a dry run\n"
             "  \"hex\" : \"hex\",               (string) The transaction (unsigned in a dry run)\n"
             "  \"fee\" : x,\n"
+            "  \"tolls\" : x,                (if any) coin to toll holders, paid by the taker (tolls.md)\n"
             "  \"you_give\" : {...},\n"
             "  \"you_receive\" : {...},\n"
             "  \"address\" : \"address\",       (string) Where you receive\n"
@@ -253,6 +257,8 @@ static UniValue takeoffer(const JSONRPCRequest& request)
         result.pushKV("txid", res.txid.GetHex());
     result.pushKV("hex", res.strHex);
     result.pushKV("fee", ValueFromAmount(res.nFee));
+    if (res.nTolls > 0)
+        result.pushKV("tolls", ValueFromAmount(res.nTolls));
     result.pushKV("you_give", TradeLegToUniv(res.youGive));
     result.pushKV("you_receive", TradeLegToUniv(res.youReceive));
     if (IsValidDestination(res.receive) && !req.fDryRun)
@@ -517,6 +523,8 @@ static UniValue createhtlc(const JSONRPCRequest& request)
         result.pushKV("txid", res.txid.GetHex());
     if (req.fFund)
         result.pushKV("fee", ValueFromAmount(res.nFee));
+    if (res.nTolls > 0)
+        result.pushKV("tolls", ValueFromAmount(res.nTolls));
     return result;
 }
 
@@ -581,6 +589,8 @@ static UniValue SpendHTLCRPC(const JSONRPCRequest& request, bool fRefund)
         result.pushKV("txid", res.txid.GetHex());
     result.pushKV("hex", res.strHex);
     result.pushKV("fee", ValueFromAmount(res.nFee));
+    if (res.nTolls > 0)
+        result.pushKV("tolls", ValueFromAmount(res.nTolls)); // only for more than the contract held: claims and refunds are free
     UniValue received(UniValue::VARR);
     for (const TradeLeg& leg : res.received)
         received.push_back(TradeLegToUniv(leg));
