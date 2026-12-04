@@ -20,6 +20,7 @@ from test_framework.util import assert_equal, assert_raises_rpc_error, connect_n
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "contrib", "assetvote"))
 import assetvote  # noqa: E402
 
+COIN = 100000000
 CHAIN = "rvn"
 DOC = hashlib.sha256(b"Shall we?").hexdigest()
 GLOBAL_BURN = "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP"
@@ -569,12 +570,18 @@ class AssetVotingTest(RavenTestFramework):
         fork = n2.getblockhash(shot)
         n2.invalidateblock(fork)
         assert_equal(n2.getblockcount(), shot - 1)
+        # Node 2 got the proposal and the ballot back into its mempool. Whether they are valid on its new branch depends on
+        # the coins they spend, so keep them out of its blocks: they have to come back through nodes 0 and 1
+        for t in (txid, vote):
+            n2.prioritisetransaction(t, 0, -COIN)
         n2.transfer("VOTECO", 1, self.a1)
         n2.generate(1)
         other = n2.getvotesnapshot("VOTECO", shot, True)
         assert other["block_hash"] != before["block_hash"]
         assert other["snapshot_hash"] != before["snapshot_hash"]
         n2.generate(90)
+        for t in (txid, vote):
+            n2.prioritisetransaction(t, 0, COIN)
         connect_nodes_bi(self.nodes, 0, 2)
         connect_nodes_bi(self.nodes, 1, 2)
         sync_blocks(self.nodes)
