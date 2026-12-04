@@ -214,8 +214,11 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
             return false;
         }
         int nType = 0;
+        int nScriptType = 0;
+        int nStart = 0;
         bool fIsOwner = false;
-        const bool fAsset = out.scriptPubKey.IsAnyAssetScript(nType, fIsOwner);
+        // As consensus reads it in the next block: before assets_v2 its forms are plain scripts
+        const bool fAsset = out.scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner, nStart, AreAssetsV2Deployed());
         if (!pwallet->CheckAssetAuthDeposit(out.scriptPubKey, strError))
             return false;
         if ((fAsset || out.scriptPubKey.IsNullAsset() || out.scriptPubKey.IsTypedNullAssetForm()) && nFirstAsset == tx.vout.size())

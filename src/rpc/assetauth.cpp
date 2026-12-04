@@ -730,17 +730,17 @@ static const unsigned long MAX_ASSET_AUTH_RESOLVE_STEPS = 8192;
 
 /**
  * Finds tokens that satisfy the preimages. A token exists once, so it is in one place: held by a key (or script) the
- * wallet can sign for, named by the caller, or at a token-controlled address of this wallet, which then has to be opened too. Selected
+ * wallet can sign for, named by the caller, or at a vault of this wallet, which then has to be opened too. Selected
  * tokens serve every preimage that names them, as in consensus.
  */
 struct AssetAuthResolver {
     CWallet* pwallet;
     std::map<std::string, AuthKeyInput> mapRoots;   // tokens that can be moved by signing
-    std::map<std::string, P2AHUtxo> mapVaultTokens; // tokens held at token-controlled addresses
+    std::map<std::string, P2AHUtxo> mapVaultTokens; // tokens held at vaults
     std::vector<AuthKeyInput> vKeyInputs;
     std::vector<AuthP2AHInput> vP2AHInputs;
     std::set<std::string> setSelected;
-    std::set<uint160> setOpening; // token-controlled addresses being resolved, to stop at rings
+    std::set<uint160> setOpening; // vaults being resolved, to stop at rings
     unsigned long nSteps = 0;
 
     AssetAuthResolver(CWallet* pwalletIn, const std::vector<P2AHUtxo>& vUtxos, const std::map<std::string, COutPoint>& mapGivenRoots) : pwallet(pwalletIn)
@@ -795,7 +795,7 @@ struct AssetAuthResolver {
         CAssetAuthPreimage preimage;
         if (held == mapVaultTokens.end() || !GetVaultPreimage(pwallet, held->second.vault, preimage))
             return false;
-        // All or nothing: a token-controlled address that can't be opened leaves nothing selected
+        // All or nothing: a vault that can't be opened leaves nothing selected
         const AssetAuthResolver saved(*this);
         if (Vault(held->second.vault, preimage, nDepth + 1)) {
             vP2AHInputs.push_back(AuthP2AHInput{held->second, preimage});
@@ -894,7 +894,7 @@ static AssetAuthOptions ParseAssetAuthOptions(const UniValue& value)
     return options;
 }
 
-/** A transaction that spends from a token-controlled address */
+/** A transaction that spends from a vault */
 struct AssetAuthTx {
     CMutableTransaction mtx;
     std::vector<CTxOut> vPrevouts; // by input
@@ -904,13 +904,13 @@ struct AssetAuthTx {
     CAmount nTolls = 0; // coin to toll holders (G3), in the outputs
 };
 
-/** What the caller wants from the token-controlled address */
+/** What the caller wants from the vault */
 struct AssetAuthRequest {
     std::vector<CTxOut> vOuts;                  // first outputs
     std::vector<CTxOut> vLastOuts;              // last outputs: new assets and reissues
-    std::map<std::string, CAmount> mapAssetsOut; // assets in vOuts that come from the token-controlled address
-    CTxDestination changeDest;                  // token-controlled address change
-    bool fWalletMayPayOuts = false;             // the wallet pays the coin of vOuts (burns) if the token-controlled address can't
+    std::map<std::string, CAmount> mapAssetsOut; // assets in vOuts that come from the vault
+    CTxDestination changeDest;                  // vault change
+    bool fWalletMayPayOuts = false;             // the wallet pays the coin of vOuts (burns) if the vault can't
 };
 
 static size_t EstimateInputSize(CWallet* pwallet, const CTxOut& prevout, SignatureData& sigdata)
@@ -923,8 +923,8 @@ static size_t EstimateInputSize(CWallet* pwallet, const CTxOut& prevout, Signatu
 }
 
 /**
- * Build the unsigned transaction: the tokens that open the token-controlled address, the address's coins and assets, the outputs, and the
- * fee. Change goes back to where it came from: the address's to the token-controlled address (or the change address the caller gave), the
+ * Build the unsigned transaction: the tokens that open the vault, the vault's coins and assets, the outputs, and the
+ * fee. Change goes back to where it came from: the vault's to the vault (or the change address the caller gave), the
  * wallet's to a new wallet address.
  */
 static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault, const CAssetAuthPreimage& preimage,
@@ -1005,7 +1005,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("%s is in both the outputs and the options", item.first));
     }
 
-    // ---- Assets from the token-controlled address ----
+    // ---- Assets from the vault ----
     CAmount nVaultIn = 0;
     std::map<std::string, CAmount> mapAssetsIn;
     for (const auto& assetOut : requested.mapAssetsOut) {
@@ -1139,7 +1139,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             }
             if (nVaultIn < nRvnOut)
                 throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("Insufficient funds at the P2AH address: need %s, have %s", FormatMoney(nRvnOut), FormatMoney(nVaultIn)));
-            // The token-controlled address can pay the outputs but not the fee
+            // The vault can pay the outputs but not the fee
             fFeeFromWallet = true;
             continue;
         }
@@ -1214,7 +1214,7 @@ static std::string CommitAssetAuthTx(CWallet* pwallet, AssetAuthTx& tx, CReserve
     return wtxNew.GetHash().GetHex();
 }
 
-/** The token-controlled address to spend from and its preimage: given, or known to the wallet */
+/** The vault to spend from and its preimage: given, or known to the wallet */
 static CAssetAuthID ParseVault(CWallet* pwallet, const UniValue& address, const UniValue& preimageHex, CAssetAuthPreimage& preimage)
 {
     CTxDestination dest = DecodeDestination(address.get_str());
@@ -1690,7 +1690,7 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
             AddBurn(requested, AssetType::NULL_ADD_QUALIFIER);
     }
 
-    // The token returns to the token-controlled address
+    // The token returns to the vault
     for (const P2AHUtxo& utxo : CollectVaultUtxos(pwallet)) {
         if (utxo.vault == vault && utxo.assetName == token) {
             nTokenAmount = utxo.assetAmount; // all of one output, for qualifiers
