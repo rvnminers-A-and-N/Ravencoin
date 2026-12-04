@@ -190,6 +190,7 @@ RAVEN_CORE_H = \
   random.h \
   reverse_iterator.h \
   reverselock.h \
+  rpc/assetauth.h \
   rpc/blockchain.h \
   rpc/client.h \
   rpc/mining.h \

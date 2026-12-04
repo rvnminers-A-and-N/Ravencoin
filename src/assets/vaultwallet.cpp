@@ -284,7 +284,12 @@ bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutab
     }
 
     // The node's own vault checks, against the state of the next block
-    const CTransaction tx(mtx);
+    return CheckVaultTransaction(CTransaction(mtx), nCode, strError);
+}
+
+bool CheckVaultTransaction(const CTransaction& tx, int& nCode, std::string& strError)
+{
+    AssertLockHeld(cs_main);
     std::vector<Coin> vSpent;
     {
         LOCK(mempool.cs);
@@ -309,6 +314,11 @@ bool SendVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, std::str
     CMutableTransaction mtx;
     if (!CreateVaultTransaction(pwallet, req, mtx, nFee, nCode, strError))
         return false;
+    return CommitVaultTransaction(pwallet, std::move(mtx), txid, nCode, strError);
+}
+
+bool CommitVaultTransaction(CWallet* pwallet, CMutableTransaction&& mtx, std::string& txid, int& nCode, std::string& strError)
+{
     CWalletTx wtx;
     wtx.fTimeReceivedIsTxTime = true;
     wtx.BindWallet(pwallet);
