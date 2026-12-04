@@ -70,3 +70,26 @@ $AFLPATH/afl-fuzz -i ${AFLIN} -o ${AFLOUT} -m52 -- test/test_raven_fuzzy
 
 You may have to change a few kernel parameters to test optimally - `afl-fuzz`
 will print an error and suggestion if so.
+
+Post-quantum outputs (pq_v2)
+----------------------------
+
+Three targets cover the pq_v2 code (docs/proposals/pq-outputs.md). The first four bytes of an input pick the
+target (little-endian), as for the other targets:
+
+| id | target | input after the id |
+|---|---|---|
+| 18 | `PQ_WITNESS_VERIFY` | mode byte (bit 0: commit to the stack's own leaf and sibling so the signature check is reached; bit 1: P2SH-wrapped), 32-byte program, serialized witness stack |
+| 19 | `PQ_CONTROL_TREE` | scheme byte, 32-byte sibling, public key (an odd input length adds the sibling to the control) |
+| 20 | `PQ_BECH32M_ADDRESS` | network byte (main, test, regtest), then the address string |
+
+The asserts: no input verifies (that would be a forgery); a program built from the stack never fails as a
+program mismatch; the branch hash ignores the order of its children; errors come in the interpreter's order
+(scheme, public key size, signature); Bech32m strings and PQ addresses re-encode to their lower-case form.
+
+Without AFL or libFuzzer, `contrib/fuzz/pq_fuzz_smoke.py` runs the three targets on seeds from
+`src/test/data/pq_vectors.json` and random mutations, one process per input:
+```
+contrib/fuzz/pq_fuzz_smoke.py src/test/test_raven_fuzzy src/test/data/pq_vectors.json --runs 3000
+```
+For AFL, write a few of its seeds into `${AFLIN}` (the script keeps crashing inputs in `--keep`).

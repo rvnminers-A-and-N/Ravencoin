@@ -20,6 +20,13 @@
 #include "undo.h"
 #include "version.h"
 #include "pubkey.h"
+#include "base58.h"
+#include "bech32.h"
+#include "chainparams.h"
+#include "primitives/transaction.h"
+#include "script/interpreter.h"
+#include "script/pq.h"
+#include "script/standard.h"
 
 #include <stdint.h>
 #include <unistd.h>
@@ -47,6 +54,9 @@ enum TEST_ID
     CBLOOMFILTER_DESERIALIZE,
     CDISKBLOCKINDEX_DESERIALIZE,
     CTXOUTCOMPRESSOR_DESERIALIZE,
+    PQ_WITNESS_VERIFY,     // pq_v2 witness: [mode][32-byte program][serialized witness stack]
+    PQ_CONTROL_TREE,       // pq_v2 leaf/branch/control byte: [scheme][sibling 32][pubkey...]
+    PQ_BECH32M_ADDRESS,    // Bech32m and PQ address strings: [network][string]
     TEST_ID_END
 };
 
@@ -63,6 +73,133 @@ bool read_stdin(std::vector<uint8_t> &data)
     return length == 0;
 }
 
+// pq_v2 fuzz targets. None of them may find a spend that verifies (that would be a forgery), and decoding
+// must round-trip.
+static const unsigned int PQ_FUZZ_FLAGS = SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQ_V2;
+
+static bool PQVerify(const CScriptWitness& witness, const uint256& program, bool fWrapped, ScriptError& err)
+{
+    CScript inner = CScript() << OP_2 << std::vector<unsigned char>(program.begin(), program.end());
+    CScript scriptPubKey = fWrapped ? GetScriptForDestination(CScriptID(inner)) : inner;
+    CScript scriptSig = fWrapped ? CScript() << std::vector<unsigned char>(inner.begin(), inner.end()) : CScript();
+    CMutableTransaction spend;
+    spend.nVersion = 2;
+    spend.vin.resize(1);
+    spend.vin[0].prevout = COutPoint(uint256S("01"), 0);
+    spend.vin[0].scriptSig = scriptSig;
+    spend.vin[0].scriptWitness = witness;
+    spend.vout.resize(1);
+    spend.vout[0].nValue = 1;
+    const CTransaction tx(spend);
+    PrecomputedTransactionData txdata(tx);
+    return VerifyScript(scriptSig, scriptPubKey, &witness, PQ_FUZZ_FLAGS, TransactionSignatureChecker(&tx, 0, 100000, txdata), &err);
+}
+
+// The program the interpreter would accept for this stack, if the sizes are valid
+static bool PQProgramOf(const CScriptWitness& witness, uint256& program)
+{
+    if (witness.stack.size() != pq::WITNESS_ITEMS) return false;
+    const std::vector<unsigned char>& control = witness.stack[2];
+    if (control.size() != pq::CONTROL_SIZE_LEAF && control.size() != pq::CONTROL_SIZE_BRANCH) return false;
+    size_t pubSize, sigSize;
+    if (!pq::SchemeSizes(control[0], pubSize, sigSize) || witness.stack[1].size() != pubSize) return false;
+    program = pq::LeafHash(control[0], witness.stack[1]);
+    if (control.size() == pq::CONTROL_SIZE_BRANCH) {
+        uint256 sibling;
+        memcpy(sibling.begin(), control.data() + 1, 32);
+        program = pq::BranchHash(program, sibling);
+    }
+    return true;
+}
+
+static std::string PQLower(std::string s)
+{
+    for (char& c : s) if (c >= 'A' && c <= 'Z') c = c - 'A' + 'a';
+    return s;
+}
+
+static int PQFuzz(uint32_t test_id, const std::vector<uint8_t>& buffer)
+{
+    switch (test_id)
+    {
+        case PQ_WITNESS_VERIFY:
+        {
+            if (buffer.size() < 33) return 0;
+            const uint8_t mode = buffer[0];
+            uint256 program;
+            memcpy(program.begin(), buffer.data() + 1, 32);
+            CScriptWitness witness;
+            try {
+                CDataStream ds(std::vector<uint8_t>(buffer.begin() + 33, buffer.end()), SER_NETWORK, PROTOCOL_VERSION);
+                ds >> witness.stack;
+            } catch (const std::ios_base::failure&) {
+                return 0;
+            }
+            // mode bit 0: commit to the stack's own leaf and sibling, so the signature check is reached
+            if ((mode & 1) && !PQProgramOf(witness, program)) return 0;
+            ScriptError err;
+            const bool ok = PQVerify(witness, program, mode & 2, err);
+            assert(!ok);
+            if (mode & 1) assert(err != SCRIPT_ERR_PQ_PROGRAM_MISMATCH);
+            break;
+        }
+        case PQ_CONTROL_TREE:
+        {
+            if (buffer.size() < 33) return 0;
+            const uint8_t scheme = buffer[0];
+            uint256 sibling;
+            memcpy(sibling.begin(), buffer.data() + 1, 32);
+            const std::vector<unsigned char> pubkey(buffer.begin() + 33, buffer.end());
+            const uint256 leaf = pq::LeafHash(scheme, pubkey);
+            // the branch hash does not depend on the order of its two children, and differs from both
+            assert(pq::BranchHash(leaf, sibling) == pq::BranchHash(sibling, leaf));
+            assert(pq::BranchHash(leaf, sibling) != leaf && pq::BranchHash(leaf, sibling) != sibling);
+            // the leaf commits to the scheme byte
+            assert(pq::LeafHash(scheme ^ 1, pubkey) != leaf);
+            size_t pubSize, sigSize;
+            const bool known = pq::SchemeSizes(scheme, pubSize, sigSize);
+            assert(known == (scheme == pq::SCHEME_MLDSA44 || scheme == pq::SCHEME_SLHDSA_SHA2_128S));
+            // through the interpreter: with the program built from this leaf, the outcome is decided by sizes
+            // and the signature, never by the tree; unknown schemes are refused
+            std::vector<unsigned char> control(1, scheme);
+            if (buffer.size() % 2) control.insert(control.end(), sibling.begin(), sibling.end());
+            CScriptWitness witness;
+            witness.stack = {std::vector<unsigned char>(known ? sigSize : 1, 0x5a), pubkey, control};
+            const uint256 program = control.size() == pq::CONTROL_SIZE_BRANCH ? pq::BranchHash(leaf, sibling) : leaf;
+            ScriptError err;
+            assert(!PQVerify(witness, program, false, err));
+            if (!known) assert(err == SCRIPT_ERR_PQ_SCHEME);
+            else if (pubkey.size() != pubSize) assert(err == SCRIPT_ERR_PQ_PUBKEY_SIZE);
+            else assert(err == SCRIPT_ERR_PQ_SIG);
+            break;
+        }
+        case PQ_BECH32M_ADDRESS:
+        {
+            if (buffer.empty()) return 0;
+            static const std::string networks[] = {CBaseChainParams::MAIN, CBaseChainParams::TESTNET, CBaseChainParams::REGTEST};
+            SelectParams(networks[buffer[0] % 3]);
+            const std::string str(buffer.begin() + 1, buffer.end());
+            const bech32::DecodeResult dec = bech32::Decode(str);
+            if (dec.encoding != bech32::INVALID) {
+                // a valid string is all one case and re-encodes to its lower-case form
+                assert(bech32::Encode(dec.encoding, dec.hrp, dec.data) == PQLower(str));
+            }
+            const CTxDestination dest = DecodeDestination(str);
+            if (const WitnessV2PQDestination* pqdest = boost::get<WitnessV2PQDestination>(&dest)) {
+                assert(dec.encoding == bech32::BECH32M);
+                assert(EncodeDestination(dest) == PQLower(str));
+                const CScript spk = GetScriptForDestination(dest);
+                assert(spk.size() == 34 && spk[0] == OP_2 && spk[1] == 32);
+                assert(memcmp(spk.data() + 2, pqdest->witnessProgram.begin(), 32) == 0);
+            }
+            break;
+        }
+        default:
+            return 0;
+    }
+    return 0;
+}
+
 int test_one_input(std::vector<uint8_t> buffer)
 {
     if (buffer.size() < sizeof(uint32_t)) return 0;
@@ -72,6 +209,7 @@ int test_one_input(std::vector<uint8_t> buffer)
     buffer.erase(buffer.begin(), buffer.begin() + sizeof(uint32_t));
 
     if (test_id >= TEST_ID_END) return 0;
+    if (test_id >= PQ_WITNESS_VERIFY) return PQFuzz(test_id, buffer);
 
     CDataStream ds(buffer, SER_NETWORK, INIT_PROTO_VERSION);
     try
@@ -283,6 +421,7 @@ static std::unique_ptr<ECCVerifyHandle> globalVerifyHandle;
 void initialize()
 {
     globalVerifyHandle = std::unique_ptr<ECCVerifyHandle>(new ECCVerifyHandle());
+    SelectParams(CBaseChainParams::REGTEST);
 }
 
 // This function is used by libFuzzer
