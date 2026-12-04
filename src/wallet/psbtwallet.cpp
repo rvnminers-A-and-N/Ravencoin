@@ -198,6 +198,8 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
 {
     AssertLockHeld(cs_main);
     LOCK(pwallet->cs_wallet);
+    // As consensus reads the outputs in the next block: before p2sh_assets an asset on a P2SH base is a plain script
+    const AssetP2SHReading reading(GetP2SHAssetsHeight(chainActive.Tip()) >= 0);
     const CMutableTransaction txIn(tx);
 
     // What the outputs need

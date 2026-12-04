@@ -128,8 +128,8 @@ Same names and arguments as Bitcoin Core where the function is the same.
 - `wallet`: what this wallet gains or loses;
 - `warnings`: inputs that are spent, unknown or only claimed; another chain or none; hash types other than ALL with what they
   leave open; every owner token that a signature spends, and whether it is this wallet's; assets that don't balance; owner tokens and unique assets that move to another address; a verifier that is set;
-  a freeze of everything; a fee below zero or above `-maxtxfee`; an asset on a P2SH address while the network does not take
-  those yet (Ravencoin before its deployment; Evrmore always takes them).
+  a freeze of everything; a fee below zero or above `-maxtxfee`; an output of the P2SH asset form before assets on P2SH are
+  active (Ravencoin before its deployment: the network reads it as a plain script, and so does the summary; Evrmore always has them).
 
 The fee and the amounts are only as good as the UTXOs: `analyzepsbt` and the warnings say when one is missing.
 

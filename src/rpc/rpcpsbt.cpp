@@ -394,6 +394,10 @@ static bool AddAmount(CAmount& total, CAmount amount)
 UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet* pwallet)
 {
     AssertLockHeld(cs_main);
+    // Outputs (and the inputs, by the same rule) as consensus reads them in the next block: before p2sh_assets an asset
+    // on a P2SH base is a plain script
+    const bool fP2SHAssets = GetP2SHAssetsHeight(chainActive.Tip()) >= 0;
+    const AssetP2SHReading reading(fP2SHAssets);
     const CMutableTransaction& tx = *psbt.tx;
     UniValue warnings(UniValue::VARR);
 
@@ -502,10 +506,8 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     for (unsigned int i = 0; i < tx.vout.size(); ++i) {
         const CTxOut& out = tx.vout[i];
         const OutputOperation op = GetOutputOperation(out);
-        int nAssetType = 0, nBaseType = 0;
-        bool fOwnerToken = false;
-        if (out.scriptPubKey.IsAssetScript(nAssetType, nBaseType, fOwnerToken) && nBaseType == TX_SCRIPTHASH && !AreP2SHAssetsAllowed())
-            warnings.push_back(strprintf("Output %u is an asset on a script (P2SH) address, which the network does not accept before assets on P2SH are active", i));
+        if (!fP2SHAssets && out.scriptPubKey.IsP2SHAssetScript())
+            warnings.push_back(strprintf("Output %u has the form of an asset on a script (P2SH) address, which the network reads as a plain script until assets on P2SH are active: no asset moves", i));
         fRange &= AddAmount(nCoinOut, out.nValue);
         const bool fBurn = GetParams().IsBurnAddress(op.address);
         if (fBurn && out.nValue > 0)
