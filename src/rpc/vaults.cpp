@@ -436,6 +436,7 @@ static UniValue SendFromAddress(CWallet* pwallet, const UniValue& options, const
         throw JSONRPCError(nCode, strError);
 
     PartiallySignedTransaction psbt(built.mtx);
+    psbt.SetChain(GetParams().GenesisBlock().GetHash());
     FillPSBTInputsFromChain(psbt);
     bool fComplete = false;
     std::vector<PSBTInputStatus> statuses;
