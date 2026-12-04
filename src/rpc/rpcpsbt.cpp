@@ -158,7 +158,7 @@ static std::string AmountToString(const CTxOut& out)
 {
     std::string name;
     CAmount amount = 0;
-    if (out.scriptPubKey.IsAssetScript() && GetAssetInfoFromScript(out.scriptPubKey, name, amount))
+    if (out.scriptPubKey.IsAnyAssetScript() && GetAssetInfoFromScript(out.scriptPubKey, name, amount))
         return FormatMoney(amount) + " " + name;
     return FormatMoney(out.nValue) + " " + CURRENCY_UNIT;
 }
@@ -185,7 +185,7 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
     }
     UniValue vaults(UniValue::VARR);
     const CTransaction tx(mtx);
-    const int nAssetAuthHeight = GetAssetAuthHeight(chainActive.Tip());
+    const int nAssetAuthHeight = GetAssetsV2Height(chainActive.Tip());
     std::vector<CAssetAuthInputInfo> info;
     std::string strError;
     const bool fAuthorised = CheckTxAssetAuthInputs(tx, view, nAssetAuthHeight, strError, &info);
@@ -256,7 +256,7 @@ void CheckPSBTAssetAuthConsent(const PartiallySignedTransaction& psbt, const std
         CTxOut utxo;
         std::string strName;
         CAmount nAmount = 0;
-        if (!psbt.GetInputUTXO(utxo, i) || !utxo.scriptPubKey.IsAssetScript() || !GetAssetInfoFromScript(utxo.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
+        if (!psbt.GetInputUTXO(utxo, i) || !utxo.scriptPubKey.IsAnyAssetScript() || !GetAssetInfoFromScript(utxo.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
             continue;
         if (setNamed.count(strName))
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(
@@ -296,7 +296,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
     int nType = 0;
     bool fIsOwner = false;
     std::string address;
-    if (script.IsAssetScript(nType, fIsOwner)) {
+    if (script.IsAnyAssetScript(nType, fIsOwner)) {
         op.type = "unreadable asset";
         CAssetTransfer transfer;
         CNewAsset asset;
@@ -333,7 +333,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
         }
         return op;
     }
-    if (script.IsNullAsset() || (AreAssetAuthDeployed() && script.IsTypedNullAssetForm())) {
+    if (script.IsNullAsset() || (AreAssetsV2Deployed() && script.IsTypedNullAssetForm())) {
         op.type = "unreadable asset data";
         CNullAssetTxData data;
         CNullAssetTxVerifierString verifier;
@@ -1182,7 +1182,7 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
         const CTransaction tx(mtxRules);
         CValidationState state;
         std::vector<std::pair<std::string, uint256>> vReissue;
-        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetAuthHeight(chainActive.Tip()));
+        bool fValid = CheckTransaction(tx, state) && Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissue, GetAssetsV2Height(chainActive.Tip()));
         std::string reason = state.GetRejectReason();
         if (fValid && nFee < 0) {
             fValid = false;

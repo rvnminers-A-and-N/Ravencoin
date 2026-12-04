@@ -700,7 +700,7 @@ bool SignPSBTInput(const CKeyStore* keystore, PartiallySignedTransaction& psbt, 
 
     // A witness signature commits to the amount, but nothing commits to asset data, and a legacy signature commits to
     // neither. What is only claimed isn't enough for those.
-    if (!input.non_witness_utxo && (!info.witness || utxo.scriptPubKey.IsAssetScript() || utxo.nValue == 0)) {
+    if (!input.non_witness_utxo && (!info.witness || utxo.scriptPubKey.IsAnyAssetScript() || utxo.nValue == 0)) {
         status.need_non_witness_utxo = true;
         return false;
     }

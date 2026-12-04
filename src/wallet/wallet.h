@@ -1006,10 +1006,6 @@ public:
     CAmount GetWatchOnlyBalance() const;
     CAmount GetUnconfirmedWatchOnlyBalance() const;
     CAmount GetImmatureWatchOnlyBalance() const;
-    /** The part of the watch-only balances that is at P2AH addresses. Those are vaults: shown apart from the balance */
-    void GetAssetAuthBalances(CAmount& nTrusted, CAmount& nUnconfirmed, CAmount& nImmature) const;
-    /** Does it watch anything but P2AH addresses? It watches those of its tokens by itself */
-    bool HaveWatchOnlyBesidesAssetAuth() const;
     CAmount GetLegacyBalance(const isminefilter& filter, int minDepth, const std::string* account) const;
     CAmount GetAvailableBalance(const CCoinControl* coinControl = nullptr) const;
 

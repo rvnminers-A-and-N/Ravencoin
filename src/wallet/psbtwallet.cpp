@@ -214,7 +214,7 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
         }
         int nType = 0;
         bool fIsOwner = false;
-        const bool fAsset = out.scriptPubKey.IsAssetScript(nType, fIsOwner);
+        const bool fAsset = out.scriptPubKey.IsAnyAssetScript(nType, fIsOwner);
         if (!pwallet->CheckAssetAuthDeposit(out.scriptPubKey, strError))
             return false;
         if ((fAsset || out.scriptPubKey.IsNullAsset() || out.scriptPubKey.IsTypedNullAssetForm()) && nFirstAsset == tx.vout.size())
@@ -225,7 +225,7 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
         std::string strAddress;
         if (nType != TX_TRANSFER_ASSET) {
             fIssue = true;
-        } else if (TransferAssetFromScript(out.scriptPubKey, transfer, strAddress, AreAssetAuthDeployed())) {
+        } else if (TransferAssetFromScript(out.scriptPubKey, transfer, strAddress, AreAssetsV2Deployed())) {
             CAmount& nNeed = mapAssetNeed[transfer.strName];
             nNeed += transfer.nAmount;
             if (transfer.nAmount <= 0 || !MoneyRange(nNeed)) {
@@ -242,7 +242,7 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
     std::vector<CScript> vInputScripts;
     const auto addAsset = [&](const CTxOut& out) {
         CAssetOutputEntry data;
-        if (!out.scriptPubKey.IsAssetScript() || !GetAssetData(out.scriptPubKey, data, AreAssetAuthDeployed()))
+        if (!out.scriptPubKey.IsAnyAssetScript() || !GetAssetData(out.scriptPubKey, data, AreAssetsV2Deployed()))
             return;
         mapAssetIn[data.assetName] += data.nAmount;
         mapAssetFrom[data.assetName].push_back(data.destination);
