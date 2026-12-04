@@ -696,14 +696,16 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
     /** RVN END */
     // The outputs are read as in the block they are in. Before p2sh_assets an asset on P2SH is a script like any other
     // (as for v4.8.0), allowed only where v4.8.0 doesn't look for the place of the asset opcode: beside an issuance.
-    // With p2sh_assets the checks that CheckTransaction made without the P2SH form are made again with it.
+    // With p2sh_assets the checks that CheckTransaction made without the P2SH form are made again with it,
+    // duplicate inputs included: CheckBlock leaves such a transaction to ContextualCheckBlock, and ConnectBlock
+    // calls only CheckBlock, so this is ConnectBlock's recheck of it.
     AssetP2SHReading reading(fP2SHAssets);
     bool fP2SHForm = false;
     for (const auto& txout : tx.vout)
         fP2SHForm = fP2SHForm || txout.scriptPubKey.IsP2SHAssetScript();
     if (fP2SHForm && !fP2SHAssets && !IsLegacyAssetIssuance(tx))
         return state.DoS(0, false, REJECT_INVALID, "bad-txns-p2sh-assets-not-active", false, "", tx.GetHash());
-    if (fP2SHForm && fP2SHAssets && !CheckTransaction(tx, state, false, fCheckMempool, !fCheckMempool))
+    if (fP2SHForm && fP2SHAssets && !CheckTransaction(tx, state, true, fCheckMempool, !fCheckMempool))
         return false;
 
     // Create map that stores the amount of an asset transaction output. Used to verify no assets are burned

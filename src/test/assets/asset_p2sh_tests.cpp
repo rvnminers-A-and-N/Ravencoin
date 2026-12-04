@@ -327,6 +327,46 @@ BOOST_FIXTURE_TEST_SUITE(asset_p2sh_tests, BasicTestingSetup)
         BOOST_CHECK(state4.GetRejectReason() != "bad-txns-p2sh-restricted-asset");
     }
 
+    BOOST_AUTO_TEST_CASE(asset_p2sh_duplicate_inputs_test)
+    {
+        // CheckBlock leaves a transaction with an asset on P2SH to ContextualCheckBlock. ConnectBlock calls only
+        // CheckBlock, so for such a transaction its recheck is CheckTxAssets' call of CheckTransaction: that call
+        // must refuse duplicate inputs too (the CVE-2018-17144 class), in a block and for the mempool.
+        SelectParams(CBaseChainParams::MAIN);
+
+        CScript redeem = CScript() << OP_1;
+        CScript p2shOut = P2SHAssetScript(redeem, "P2SHTEST", 2000);
+        CKey key;
+        key.MakeNewKey(true);
+        CScript p2pkhIn = P2PKHAssetScript(key.GetPubKey().GetID(), "P2SHTEST", 1000);
+
+        CCoinsView view;
+        CCoinsViewCache coins(&view);
+        COutPoint outpoint(uint256S("DF50CB9A63BE0019171456252989A459A7D0A5F494735278290079D22AB704A2"), 1);
+        coins.AddCoin(outpoint, Coin(CTxOut(0, p2pkhIn), 10, 0), true);
+
+        // The one coin of 1000 spent twice: counted twice it would pay for the output of 2000
+        CMutableTransaction mutTx;
+        mutTx.vin.emplace_back(CTxIn(outpoint));
+        mutTx.vin.emplace_back(CTxIn(outpoint));
+        mutTx.vout.emplace_back(CTxOut(0, p2shOut));
+        CTransaction tx(mutTx);
+
+        std::vector<std::pair<std::string, uint256>> vReissueAssets;
+        for (bool fMempool : {false, true}) {
+            CValidationState state;
+            BOOST_CHECK(!Consensus::CheckTxAssets(tx, state, coins, nullptr, fMempool, vReissueAssets, -1, true, nullptr, 0, nullptr, 0));
+            BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-inputs-duplicate");
+        }
+
+        // With the coin once and an output of 1000 the same transaction shape passes
+        CMutableTransaction mutTx2;
+        mutTx2.vin.emplace_back(CTxIn(outpoint));
+        mutTx2.vout.emplace_back(CTxOut(0, P2SHAssetScript(redeem, "P2SHTEST", 1000)));
+        CValidationState state2;
+        BOOST_CHECK_MESSAGE(Consensus::CheckTxAssets(CTransaction(mutTx2), state2, coins, nullptr, false, vReissueAssets, -1, true, nullptr, 0, nullptr, 0), state2.GetRejectReason());
+    }
+
     BOOST_AUTO_TEST_CASE(asset_p2sh_before_activation_test)
     {
         // Before p2sh_assets an asset script on P2SH is a script like any other, as for v4.8.0. A coin of that
