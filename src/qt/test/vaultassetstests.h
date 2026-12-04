@@ -20,6 +20,7 @@ private Q_SLOTS:
     void detailsTest();
     void actionsTest();
     void issueTest();
+    void decisionsTest();
     void votesTest();
     void fromAddressTest();
     void coreCallsTest();

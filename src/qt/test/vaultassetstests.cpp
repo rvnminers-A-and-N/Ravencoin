@@ -284,6 +284,34 @@ void VaultAssetsTests::issueTest()
     QCOMPARE(test.backend.requests.last().rate, (qint64)-100000);
 }
 
+// The owner-approved defaults (spec section 16) as the forms offer them
+void VaultAssetsTests::decisionsTest()
+{
+    TestPage test;
+    test.page.showTab(VaultAssetsPage::TabIssue);
+    QSpinBox* period = test.page.findChild<QSpinBox*>("vaultIssuePeriod");
+    QSpinBox* quorum = test.page.findChild<QSpinBox*>("vaultIssueQuorum");
+    QSpinBox* threshold = test.page.findChild<QSpinBox*>("vaultIssueThreshold");
+    QSpinBox* votePeriod = test.page.findChild<QSpinBox*>("vaultVotePeriod");
+    QVERIFY(period && quorum && threshold && votePeriod);
+    QCOMPARE(period->minimum(), 60);                // VD-5
+    QCOMPARE(period->maximum(), 525600);
+    QCOMPARE(votePeriod->minimum(), 60);
+    QCOMPARE(votePeriod->maximum(), 525600);
+    QCOMPARE(quorum->value(), 5000);                // VD-7
+    QCOMPARE(threshold->value(), 5001);
+    QCOMPARE(threshold->minimum(), 5001);
+    test.line("vaultIssueQty")->setText("10");      // VD-6: at most 10% per period
+    test.line("vaultIssueFund")->setText("10");
+    QVERIFY(test.choose("vaultIssueKind", "interest"));
+    test.line("vaultIssueInterestAddress")->setText("mInterest");
+    test.line("vaultIssueRate")->setText("10");
+    QVERIFY(test.button("vaultIssueButton")->isEnabled());
+    test.line("vaultIssueRate")->setText("10.0000001");
+    QVERIFY(!test.button("vaultIssueButton")->isEnabled());
+    QVERIFY(test.label("vaultIssueSummary")->text().contains("between 0 and 10"));
+}
+
 void VaultAssetsTests::votesTest()
 {
     TestPage test;
