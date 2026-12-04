@@ -410,6 +410,8 @@ RES_ICONS = \
   qt/res/icons/rewards_selected.png \
   qt/res/icons/vaults.png \
   qt/res/icons/vaults_selected.png \
+  qt/res/icons/trade.png \
+  qt/res/icons/trade_selected.png \
   qt/res/icons/restricted_asset.png \
   qt/res/icons/restricted_asset_selected.png \
   qt/res/icons/send.png \

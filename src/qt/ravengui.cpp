@@ -417,7 +417,7 @@ void RavenGUI::createActions()
     vaultsAction->setVisible(false); // until the rules they need are active
     tabGroup->addAction(vaultsAction);
 
-    tradeAction = new QAction(platformStyle->SingleColorIconOnOff(":/icons/tx_atomic_swap", ":/icons/tx_atomic_swap"), tr("Tra&de"), this);
+    tradeAction = new QAction(platformStyle->SingleColorIconOnOff(":/icons/trade_selected", ":/icons/trade"), tr("Tra&de"), this);
     tradeAction->setStatusTip(tr("Offers and swaps of assets, without anybody in the middle"));
     tradeAction->setToolTip(tradeAction->statusTip());
     tradeAction->setCheckable(true);
