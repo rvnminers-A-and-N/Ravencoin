@@ -138,6 +138,7 @@ RAVEN_CORE_H = \
   assets/snapshotrequestdb.h \
   assets/assetsnapshotdb.h \
   assets/assetsv2.h \
+  assets/tolls.h \
   assets/rewards.h \
   base58.h \
   bloom.h \
@@ -275,6 +276,7 @@ libraven_server_a_SOURCES = \
   assets/snapshotrequestdb.cpp \
   assets/assetsnapshotdb.cpp \
   assets/assetsv2.cpp \
+  assets/tolls.cpp \
   assets/rewards.cpp \
   policy/fees.cpp \
   policy/policy.cpp \

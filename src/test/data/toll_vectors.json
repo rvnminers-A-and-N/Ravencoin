@@ -1,0 +1,2926 @@
+{
+ "spec": "assets-v2-spec.md appendix A (tolls)",
+ "layout": 2,
+ "note": "Written by gen_toll_vectors.py from the appendix with Python integers. Holders and scripts are hex. In the tx group 'burn' and 'burn_mint' stand for the scripts of the chain's global burn and burn-mint addresses; 'coins' are the coin outputs (script, value); outputs are the transfer outputs (name, amount, base script) in output order; an input with a fourth element true is spent out of a known HTLC template (credit for any script).",
+ "constants": {
+  "COIN": 100000000,
+  "MAX_MONEY": 2100000000000000000,
+  "MIN_TOLL_AMOUNT": 5000,
+  "MAX_TOLL_AMOUNT": 100000000000000000
+ },
+ "calculate_toll": [
+  {
+   "id": "CT-001",
+   "comment": "both tiny: the minimum",
+   "tollable": 1,
+   "toll_amount": 1,
+   "toll": 5000
+  },
+  {
+   "id": "CT-002",
+   "comment": "one unit, toll just below the minimum",
+   "tollable": 100000000,
+   "toll_amount": 4999,
+   "toll": 5000
+  },
+  {
+   "id": "CT-003",
+   "comment": "one unit, toll at the minimum",
+   "tollable": 100000000,
+   "toll_amount": 5000,
+   "toll": 5000
+  },
+  {
+   "id": "CT-004",
+   "comment": "one unit, toll above the minimum",
+   "tollable": 100000000,
+   "toll_amount": 5001,
+   "toll": 5001
+  },
+  {
+   "id": "CT-005",
+   "comment": "both just below COIN",
+   "tollable": 99999999,
+   "toll_amount": 99999999,
+   "toll": 99999998
+  },
+  {
+   "id": "CT-006",
+   "comment": "both COIN",
+   "tollable": 100000000,
+   "toll_amount": 100000000,
+   "toll": 100000000
+  },
+  {
+   "id": "CT-007",
+   "comment": "rounding down",
+   "tollable": 100000001,
+   "toll_amount": 99999999,
+   "toll": 99999999
+  },
+  {
+   "id": "CT-008",
+   "comment": "10 units at 0.1",
+   "tollable": 1000000000,
+   "toll_amount": 10000000,
+   "toll": 100000000
+  },
+  {
+   "id": "CT-009",
+   "comment": "one base unit at the largest toll",
+   "tollable": 1,
+   "toll_amount": 2100000000000000000,
+   "toll": 21000000000
+  },
+  {
+   "id": "CT-010",
+   "comment": "all units at one base unit per coin",
+   "tollable": 2100000000000000000,
+   "toll_amount": 1,
+   "toll": 21000000000
+  },
+  {
+   "id": "CT-011",
+   "comment": "both largest: the maximum",
+   "tollable": 2100000000000000000,
+   "toll_amount": 2100000000000000000,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-012",
+   "comment": "exactly the maximum",
+   "tollable": 100000000000000000,
+   "toll_amount": 100000000,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-013",
+   "comment": "one above the maximum",
+   "tollable": 100000000000000001,
+   "toll_amount": 100000000,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-014",
+   "comment": "one coin unit above the maximum",
+   "tollable": 100000000000000000,
+   "toll_amount": 100000001,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-015",
+   "comment": "a coin below the maximum",
+   "tollable": 99999999900000000,
+   "toll_amount": 100000000,
+   "toll": 99999999900000000
+  },
+  {
+   "id": "CT-016",
+   "comment": "integer parts just below the bound",
+   "tollable": 3162200000000,
+   "toll_amount": 3162200000000,
+   "toll": 99995088400000000
+  },
+  {
+   "id": "CT-017",
+   "comment": "integer parts just above the bound",
+   "tollable": 3162300000000,
+   "toll_amount": 3162300000000,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-018",
+   "comment": "both 1.5",
+   "tollable": 150000000,
+   "toll_amount": 150000000,
+   "toll": 225000000
+  },
+  {
+   "id": "CT-019",
+   "comment": "fractions",
+   "tollable": 150000001,
+   "toll_amount": 33333333,
+   "toll": 49999999
+  },
+  {
+   "id": "CT-020",
+   "comment": "toll of one base unit per coin",
+   "tollable": 100000000,
+   "toll_amount": 1,
+   "toll": 5000
+  },
+  {
+   "id": "CT-021",
+   "comment": "rounds to the minimum",
+   "tollable": 500000000000,
+   "toll_amount": 1,
+   "toll": 5000
+  },
+  {
+   "id": "CT-022",
+   "comment": "0.005 coins",
+   "tollable": 50000000000000,
+   "toll_amount": 1,
+   "toll": 500000
+  },
+  {
+   "id": "CT-023",
+   "comment": "tiny tollable",
+   "tollable": 7,
+   "toll_amount": 99999999,
+   "toll": 5000
+  },
+  {
+   "id": "CT-024",
+   "comment": "integer and fractional parts on both sides",
+   "tollable": 299999999,
+   "toll_amount": 300000001,
+   "toll": 899999999
+  },
+  {
+   "id": "CT-025",
+   "comment": "largest tollable, toll below COIN",
+   "tollable": 2100000000000000000,
+   "toll_amount": 99999999,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-026",
+   "comment": "tollable below COIN, largest toll",
+   "tollable": 99999999,
+   "toll_amount": 2100000000000000000,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-027",
+   "comment": "below the maximum by a fraction",
+   "tollable": 47619047600000000,
+   "toll_amount": 21000000000,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-028",
+   "comment": "mixed",
+   "tollable": 12345678901,
+   "toll_amount": 98765432,
+   "toll": 12193263099
+  },
+  {
+   "id": "CT-029",
+   "comment": "product far above the maximum",
+   "tollable": 10000000000000,
+   "toll_amount": 100000000000000,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-030",
+   "comment": "one base unit at one coin",
+   "tollable": 1,
+   "toll_amount": 100000000,
+   "toll": 5000
+  },
+  {
+   "id": "CT-031",
+   "comment": "integer toll, tollable below COIN",
+   "tollable": 100000,
+   "toll_amount": 5000000000,
+   "toll": 5000000
+  },
+  {
+   "id": "CT-032",
+   "comment": "fractions both",
+   "tollable": 499999999999,
+   "toll_amount": 20000001,
+   "toll": 100000004999
+  },
+  {
+   "id": "CT-033",
+   "comment": "random",
+   "tollable": 98059911,
+   "toll_amount": 405570963040606733,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-034",
+   "comment": "random",
+   "tollable": 175323187648266529,
+   "toll_amount": 1077604438448530208,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-035",
+   "comment": "random",
+   "tollable": 5691979266199290,
+   "toll_amount": 38293061922,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-036",
+   "comment": "random",
+   "tollable": 6042503,
+   "toll_amount": 35297959,
+   "toll": 2132880
+  },
+  {
+   "id": "CT-037",
+   "comment": "random",
+   "tollable": 35142054345289639,
+   "toll_amount": 60457059650,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-038",
+   "comment": "random",
+   "tollable": 86696006,
+   "toll_amount": 31266251,
+   "toll": 27106590
+  },
+  {
+   "id": "CT-039",
+   "comment": "random",
+   "tollable": 1572427135406626316,
+   "toll_amount": 13182941,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-040",
+   "comment": "random",
+   "tollable": 1973791014348700284,
+   "toll_amount": 77745507,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-041",
+   "comment": "random",
+   "tollable": 1287924379561883157,
+   "toll_amount": 32579233,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-042",
+   "comment": "random",
+   "tollable": 14774576638,
+   "toll_amount": 1500197192612376630,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-043",
+   "comment": "random",
+   "tollable": 88937006416,
+   "toll_amount": 50463531007,
+   "toll": 44880753809435
+  },
+  {
+   "id": "CT-044",
+   "comment": "random",
+   "tollable": 51254970388,
+   "toll_amount": 83228829,
+   "toll": 42658911658
+  },
+  {
+   "id": "CT-045",
+   "comment": "random",
+   "tollable": 17550973814,
+   "toll_amount": 89718636,
+   "toll": 15746494310
+  },
+  {
+   "id": "CT-046",
+   "comment": "random",
+   "tollable": 68911377617,
+   "toll_amount": 75208562,
+   "toll": 51827256160
+  },
+  {
+   "id": "CT-047",
+   "comment": "random",
+   "tollable": 55342731,
+   "toll_amount": 52342337,
+   "toll": 28967678
+  },
+  {
+   "id": "CT-048",
+   "comment": "random",
+   "tollable": 734788568812949693,
+   "toll_amount": 209618664268546165,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-049",
+   "comment": "random",
+   "tollable": 8062612,
+   "toll_amount": 1116193404124882503,
+   "toll": 89994343344181271
+  },
+  {
+   "id": "CT-050",
+   "comment": "random",
+   "tollable": 84528115,
+   "toll_amount": 77939075,
+   "toll": 65880430
+  },
+  {
+   "id": "CT-051",
+   "comment": "random",
+   "tollable": 11575992,
+   "toll_amount": 18808061263,
+   "toll": 2177219667
+  },
+  {
+   "id": "CT-052",
+   "comment": "random",
+   "tollable": 92760075111,
+   "toll_amount": 79044324665,
+   "toll": 73321574930236
+  },
+  {
+   "id": "CT-053",
+   "comment": "random",
+   "tollable": 458475311981304500,
+   "toll_amount": 6008232,
+   "toll": 27546260406560570
+  },
+  {
+   "id": "CT-054",
+   "comment": "random",
+   "tollable": 4158090749542568,
+   "toll_amount": 1070739604391565781,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-055",
+   "comment": "random",
+   "tollable": 1641490041310039162,
+   "toll_amount": 50862384478,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-056",
+   "comment": "random",
+   "tollable": 9172596,
+   "toll_amount": 1087302671107563405,
+   "toll": 99733881317905516
+  },
+  {
+   "id": "CT-057",
+   "comment": "random",
+   "tollable": 2397067141,
+   "toll_amount": 36394137,
+   "toll": 872391899
+  },
+  {
+   "id": "CT-058",
+   "comment": "random",
+   "tollable": 2007430282699787592,
+   "toll_amount": 95312685,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-059",
+   "comment": "random",
+   "tollable": 17850054,
+   "toll_amount": 34600662282,
+   "toll": 6176236901
+  },
+  {
+   "id": "CT-060",
+   "comment": "random",
+   "tollable": 80584611,
+   "toll_amount": 7277928285,
+   "toll": 5864890197
+  },
+  {
+   "id": "CT-061",
+   "comment": "random",
+   "tollable": 86732507145,
+   "toll_amount": 41728392610,
+   "toll": 36192081101961
+  },
+  {
+   "id": "CT-062",
+   "comment": "random",
+   "tollable": 3707864,
+   "toll_amount": 89043607,
+   "toll": 3301615
+  },
+  {
+   "id": "CT-063",
+   "comment": "random",
+   "tollable": 23907877,
+   "toll_amount": 66994501480,
+   "toll": 16016963010
+  },
+  {
+   "id": "CT-064",
+   "comment": "random",
+   "tollable": 1419382852222122228,
+   "toll_amount": 83842352,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-065",
+   "comment": "random",
+   "tollable": 79466901737,
+   "toll_amount": 90156767169,
+   "toll": 71644789575445
+  },
+  {
+   "id": "CT-066",
+   "comment": "random",
+   "tollable": 56111954965,
+   "toll_amount": 76473446837,
+   "toll": 42910746049360
+  },
+  {
+   "id": "CT-067",
+   "comment": "random",
+   "tollable": 1663359101168900409,
+   "toll_amount": 21472368811,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-068",
+   "comment": "random",
+   "tollable": 77781709147,
+   "toll_amount": 71208939018,
+   "toll": 55387529833645
+  },
+  {
+   "id": "CT-069",
+   "comment": "random",
+   "tollable": 55926194,
+   "toll_amount": 76588925704,
+   "toll": 42833271171
+  },
+  {
+   "id": "CT-070",
+   "comment": "random",
+   "tollable": 559519092051270194,
+   "toll_amount": 56689712142,
+   "toll": 100000000000000000
+  },
+  {
+   "id": "CT-071",
+   "comment": "random",
+   "tollable": 16583193055,
+   "toll_amount": 43674584970,
+   "toll": 7242640741545
+  },
+  {
+   "id": "CT-072",
+   "comment": "random",
+   "tollable": 74802766940,
+   "toll_amount": 90121131624,
+   "toll": 67413100052391
+  }
+ ],
+ "issue": [
+  {
+   "id": "TQ-001",
+   "comment": "root, P2PKH holder, both mutable",
+   "data": "030106544f4c4c454400e87648170000000080969800000000001976a914111111111111111111111111111111111111111188ac03",
+   "reject": "",
+   "expect": {
+    "name": "TOLLED",
+    "amount": 100000000000,
+    "units": 0,
+    "toll_amount": 10000000,
+    "toll_holder": "76a914111111111111111111111111111111111111111188ac",
+    "toll_amount_mutable": true,
+    "toll_holder_mutable": true
+   }
+  },
+  {
+   "id": "TQ-002",
+   "comment": "sub, P2SH holder, fixed",
+   "data": "03000a544f4c4c45442f5355420065cd1d0000000008010000000000000017a91422222222222222222222222222222222222222228700",
+   "reject": "",
+   "expect": {
+    "name": "TOLLED/SUB",
+    "amount": 500000000,
+    "units": 8,
+    "toll_amount": 1,
+    "toll_holder": "a914222222222222222222222222222222222222222287",
+    "toll_amount_mutable": false,
+    "toll_holder_mutable": false
+   }
+  },
+  {
+   "id": "TQ-003",
+   "comment": "unique, P2AH holder, amount mutable",
+   "data": "03020a544f4c4c45442341525400e1f50500000000000065cd1d000000001976a9143333333333333333333333333333333333333333877701",
+   "reject": "",
+   "expect": {
+    "name": "TOLLED#ART",
+    "amount": 100000000,
+    "units": 0,
+    "toll_amount": 500000000,
+    "toll_holder": "76a91433333333333333333333333333333333333333338777",
+    "toll_amount_mutable": true,
+    "toll_holder_mutable": false
+   }
+  },
+  {
+   "id": "TQ-004",
+   "comment": "restricted, largest toll",
+   "data": "03010724544f4c4c454400ca9a3b0000000002000052acdfb2241d1976a914444444444444444444444444444444444444444488ac02",
+   "reject": "",
+   "expect": {
+    "name": "$TOLLED",
+    "amount": 1000000000,
+    "units": 2,
+    "toll_amount": 2100000000000000000,
+    "toll_holder": "76a914444444444444444444444444444444444444444488ac",
+    "toll_amount_mutable": false,
+    "toll_holder_mutable": true
+   }
+  },
+  {
+   "id": "TQ-005",
+   "comment": "with metadata and permanent hash",
+   "data": "031a06544f4c4c454400e1f50500000000001220000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f1220000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00e1f505000000001976a914111111111111111111111111111111111111111188ac03",
+   "reject": "",
+   "expect": {
+    "name": "TOLLED",
+    "amount": 100000000,
+    "units": 0,
+    "toll_amount": 100000000,
+    "toll_holder": "76a914111111111111111111111111111111111111111188ac",
+    "toll_amount_mutable": true,
+    "toll_holder_mutable": true
+   }
+  },
+  {
+   "id": "TQ-006",
+   "comment": "toll amount 0",
+   "data": "030006544f4c4c454400e1f505000000000000000000000000001976a914111111111111111111111111111111111111111188ac03",
+   "reject": "bad-asset-toll-amount"
+  },
+  {
+   "id": "TQ-007",
+   "comment": "toll amount negative",
+   "data": "030006544f4c4c454400e1f5050000000000ffffffffffffffff1976a914111111111111111111111111111111111111111188ac03",
+   "reject": "bad-asset-toll-amount"
+  },
+  {
+   "id": "TQ-008",
+   "comment": "toll amount above MAX_MONEY",
+   "data": "030006544f4c4c454400e1f5050000000000010052acdfb2241d1976a914111111111111111111111111111111111111111188ac03",
+   "reject": "bad-asset-toll-amount"
+  },
+  {
+   "id": "TQ-009",
+   "comment": "holder empty",
+   "data": "030006544f4c4c454400e1f505000000000000e1f505000000000003",
+   "reject": "bad-asset-toll-holder"
+  },
+  {
+   "id": "TQ-010",
+   "comment": "holder P2PK",
+   "data": "030006544f4c4c454400e1f505000000000000e1f505000000002321020202020202020202020202020202020202020202020202020202020202020202ac03",
+   "reject": "bad-asset-toll-holder"
+  },
+  {
+   "id": "TQ-011",
+   "comment": "holder P2PKH with an asset",
+   "data": "030006544f4c4c454400e1f505000000000000e1f505000000001a76a914111111111111111111111111111111111111111188acc003",
+   "reject": "bad-asset-toll-holder"
+  },
+  {
+   "id": "TQ-012",
+   "comment": "holder OP_RETURN",
+   "data": "030006544f4c4c454400e1f505000000000000e1f50500000000016a03",
+   "reject": "bad-asset-toll-holder"
+  },
+  {
+   "id": "TQ-013",
+   "comment": "holder P2WPKH",
+   "data": "030006544f4c4c454400e1f505000000000000e1f50500000000160014111111111111111111111111111111111111111103",
+   "reject": "bad-asset-toll-holder"
+  },
+  {
+   "id": "TQ-014",
+   "comment": "toll flag bit 2",
+   "data": "030006544f4c4c454400e1f505000000000000e1f505000000001976a914111111111111111111111111111111111111111188ac07",
+   "reject": "bad-asset-v2-payload"
+  },
+  {
+   "id": "TQ-015",
+   "comment": "toll flag bit 7",
+   "data": "030006544f4c4c454400e1f505000000000000e1f505000000001976a914111111111111111111111111111111111111111188ac83",
+   "reject": "bad-asset-v2-payload"
+  },
+  {
+   "id": "TQ-016",
+   "comment": "toll flags byte missing",
+   "data": "030006544f4c4c454400e1f505000000000000e1f505000000001976a914111111111111111111111111111111111111111188ac",
+   "reject": "bad-asset-v2-payload"
+  },
+  {
+   "id": "TQ-017",
+   "comment": "extra byte",
+   "data": "030006544f4c4c454400e1f505000000000000e1f505000000001976a914111111111111111111111111111111111111111188ac0300",
+   "reject": "bad-asset-v2-payload"
+  },
+  {
+   "id": "TQ-018",
+   "comment": "holder length past the end",
+   "data": "030006544f4c4c454400e1f505000000000000e1f50500000000400000000000000000000000000000000000000000000000000000",
+   "reject": "bad-asset-v2-payload"
+  },
+  {
+   "id": "TQ-019",
+   "comment": "no toll section",
+   "data": "030006544f4c4c454400e1f5050000000000",
+   "reject": "bad-asset-v2-payload"
+  },
+  {
+   "id": "TQ-020",
+   "comment": "version 4",
+   "data": "040006544f4c4c454400e1f505000000000000e1f505000000001976a914111111111111111111111111111111111111111188ac03",
+   "reject": "bad-asset-v2-payload"
+  },
+  {
+   "id": "TQ-021",
+   "comment": "qualifier name",
+   "data": "03000723544f4c4c454400e1f505000000000000e1f505000000001976a914111111111111111111111111111111111111111188ac03",
+   "reject": "bad-asset-v2-name"
+  },
+  {
+   "id": "TQ-022",
+   "comment": "channel name",
+   "data": "03000b544f4c4c45447e4348414e00e1f505000000000000e1f505000000001976a914111111111111111111111111111111111111111188ac03",
+   "reject": "bad-asset-v2-name"
+  },
+  {
+   "id": "TQ-023",
+   "comment": "owner name",
+   "data": "030007544f4c4c45442100e1f505000000000000e1f505000000001976a914111111111111111111111111111111111111111188ac03",
+   "reject": "bad-asset-v2-name"
+  },
+  {
+   "id": "TQ-024",
+   "comment": "unique with units",
+   "data": "030008544f4c4c4544235800e1f505000000000100e1f505000000001976a914111111111111111111111111111111111111111188ac03",
+   "reject": "bad-asset-v2-unique"
+  }
+ ],
+ "update": [
+  {
+   "id": "TR-001",
+   "comment": "metadata operation lowers the toll",
+   "data": "03020306544f4c4c45440000000000000000ff404b4c00000000001976a914222222222222222222222222222222222222222288ac01",
+   "reject": "",
+   "expect": {
+    "name": "TOLLED",
+    "operation": 2,
+    "toll_amount": 5000000,
+    "toll_holder": "76a914222222222222222222222222222222222222222288ac",
+    "toll_amount_mutable": true,
+    "toll_holder_mutable": false
+   }
+  },
+  {
+   "id": "TR-002",
+   "comment": "reissue with toll 0",
+   "data": "03010106544f4c4c454400e1f505000000000000000000000000001976a914222222222222222222222222222222222222222288ac01",
+   "reject": "",
+   "expect": {
+    "name": "TOLLED",
+    "operation": 1,
+    "toll_amount": 0,
+    "toll_holder": "76a914222222222222222222222222222222222222222288ac",
+    "toll_amount_mutable": true,
+    "toll_holder_mutable": false
+   }
+  },
+  {
+   "id": "TR-003",
+   "comment": "unique, P2SH holder",
+   "data": "0302000a544f4c4c4544234152540000000000000000ff404b4c000000000017a91433333333333333333333333333333333333333338700",
+   "reject": "",
+   "expect": {
+    "name": "TOLLED#ART",
+    "operation": 2,
+    "toll_amount": 5000000,
+    "toll_holder": "a914333333333333333333333333333333333333333387",
+    "toll_amount_mutable": false,
+    "toll_holder_mutable": false
+   }
+  },
+  {
+   "id": "TR-004",
+   "comment": "remint with a toll section",
+   "data": "03030406544f4c4c454400e1f50500000000ff404b4c00000000001976a914222222222222222222222222222222222222222288ac01",
+   "reject": "bad-asset-v2-operation"
+  },
+  {
+   "id": "TR-005",
+   "comment": "toll amount negative",
+   "data": "03020306544f4c4c45440000000000000000fffbffffffffffffff1976a914222222222222222222222222222222222222222288ac01",
+   "reject": "bad-asset-toll-amount"
+  },
+  {
+   "id": "TR-006",
+   "comment": "toll amount above MAX_MONEY",
+   "data": "03020306544f4c4c45440000000000000000ff010052acdfb2241d1976a914222222222222222222222222222222222222222288ac01",
+   "reject": "bad-asset-toll-amount"
+  },
+  {
+   "id": "TR-007",
+   "comment": "holder of 24 bytes",
+   "data": "03020306544f4c4c45440000000000000000ff404b4c00000000001876a91411111111111111111111111111111111111111118801",
+   "reject": "bad-asset-toll-holder"
+  },
+  {
+   "id": "TR-008",
+   "comment": "toll flag bit 3",
+   "data": "03020306544f4c4c45440000000000000000ff404b4c00000000001976a914222222222222222222222222222222222222222288ac09",
+   "reject": "bad-asset-v2-payload"
+  },
+  {
+   "id": "TR-009",
+   "comment": "missing toll section",
+   "data": "03020306544f4c4c45440000000000000000ff",
+   "reject": "bad-asset-v2-payload"
+  },
+  {
+   "id": "TR-010",
+   "comment": "trailing byte",
+   "data": "03020306544f4c4c45440000000000000000ff404b4c00000000001976a914222222222222222222222222222222222222222288ac0101",
+   "reject": "bad-asset-v2-payload"
+  }
+ ],
+ "record": [
+  {
+   "id": "TU-001",
+   "comment": "lower the amount",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "update": {
+    "amount": 50000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "reject": "",
+   "result": {
+    "amount": 50000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   }
+  },
+  {
+   "id": "TU-002",
+   "comment": "same amount, new holder",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "update": {
+    "amount": 100000000,
+    "holder": "76a914222222222222222222222222222222222222222288ac",
+    "am": true,
+    "hm": true
+   },
+   "reject": "",
+   "result": {
+    "amount": 100000000,
+    "holder": "76a914222222222222222222222222222222222222222288ac",
+    "am": true,
+    "hm": true
+   }
+  },
+  {
+   "id": "TU-003",
+   "comment": "raise the amount",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "update": {
+    "amount": 100000001,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "reject": "bad-asset-toll-raise"
+  },
+  {
+   "id": "TU-004",
+   "comment": "lower to 0",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "update": {
+    "amount": 0,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "reject": "",
+   "result": {
+    "amount": 0,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   }
+  },
+  {
+   "id": "TU-005",
+   "comment": "asset without a toll",
+   "record": null,
+   "update": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "reject": "bad-asset-toll-none"
+  },
+  {
+   "id": "TU-006",
+   "comment": "toll already 0",
+   "record": {
+    "amount": 0,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "update": {
+    "amount": 0,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "reject": "bad-asset-toll-none"
+  },
+  {
+   "id": "TU-007",
+   "comment": "amount fixed, changed",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": false,
+    "hm": true
+   },
+   "update": {
+    "amount": 50000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": false,
+    "hm": true
+   },
+   "reject": "bad-asset-toll-amount-immutable"
+  },
+  {
+   "id": "TU-008",
+   "comment": "amount fixed, unchanged, new holder",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": false,
+    "hm": true
+   },
+   "update": {
+    "amount": 100000000,
+    "holder": "76a914333333333333333333333333333333333333333388ac",
+    "am": false,
+    "hm": true
+   },
+   "reject": "",
+   "result": {
+    "amount": 100000000,
+    "holder": "76a914333333333333333333333333333333333333333388ac",
+    "am": false,
+    "hm": true
+   }
+  },
+  {
+   "id": "TU-009",
+   "comment": "holder fixed, changed",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": false
+   },
+   "update": {
+    "amount": 100000000,
+    "holder": "a914222222222222222222222222222222222222222287",
+    "am": true,
+    "hm": false
+   },
+   "reject": "bad-asset-toll-holder-immutable"
+  },
+  {
+   "id": "TU-010",
+   "comment": "amount flag 0 to 1",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": false,
+    "hm": true
+   },
+   "update": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "reject": "bad-asset-v2-flag"
+  },
+  {
+   "id": "TU-011",
+   "comment": "holder flag 0 to 1",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": false
+   },
+   "update": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "reject": "bad-asset-v2-flag"
+  },
+  {
+   "id": "TU-012",
+   "comment": "both flags 1 to 0",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "update": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": false,
+    "hm": false
+   },
+   "reject": "",
+   "result": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": false,
+    "hm": false
+   }
+  },
+  {
+   "id": "TU-013",
+   "comment": "lower and fix in one",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "update": {
+    "amount": 1,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": false,
+    "hm": true
+   },
+   "reject": "",
+   "result": {
+    "amount": 1,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": false,
+    "hm": true
+   }
+  },
+  {
+   "id": "TU-014",
+   "comment": "new holder and fix it",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "update": {
+    "amount": 100000000,
+    "holder": "76a91444444444444444444444444444444444444444448777",
+    "am": true,
+    "hm": false
+   },
+   "reject": "",
+   "result": {
+    "amount": 100000000,
+    "holder": "76a91444444444444444444444444444444444444444448777",
+    "am": true,
+    "hm": false
+   }
+  },
+  {
+   "id": "TU-015",
+   "comment": "nothing changes (operation 2 then has no change)",
+   "record": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "update": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   },
+   "reject": "",
+   "result": {
+    "amount": 100000000,
+    "holder": "76a914111111111111111111111111111111111111111188ac",
+    "am": true,
+    "hm": true
+   }
+  }
+ ],
+ "tx": [
+  {
+   "id": "TX-001",
+   "comment": "send to another script, toll paid",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     100000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-002",
+   "comment": "toll short by one base unit",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     99999999
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000
+   },
+   "reject": "bad-txns-toll-insufficient"
+  },
+  {
+   "id": "TX-003",
+   "comment": "change back to the input script is free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     300000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED",
+     700000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     30000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 30000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-004",
+   "comment": "change to a fresh script pays",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     300000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED",
+     700000000,
+     "a914333333333333333333333333333333333333333387"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     30000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000
+   },
+   "reject": "bad-txns-toll-insufficient"
+  },
+  {
+   "id": "TX-005",
+   "comment": "credit is used up in output order",
+   "inputs": [
+    [
+     "TOLLED",
+     500000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     400000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "TOLLED",
+     400000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "TOLLED",
+     200000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     60000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 50000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-006",
+   "comment": "credit per script: another holder's dust buys nothing",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "TOLLED",
+     1,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000001,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     100000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-007",
+   "comment": "two inputs of one script add up",
+   "inputs": [
+    [
+     "TOLLED",
+     400000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "TOLLED",
+     600000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-008",
+   "comment": "consolidation of two of my scripts into one",
+   "inputs": [
+    [
+     "TOLLED",
+     400000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "TOLLED",
+     600000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     40000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 40000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-009",
+   "comment": "to the global burn address: free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914abababababababababababababababababababab88ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-010",
+   "comment": "the minimum applies per output",
+   "inputs": [
+    [
+     "TOLLED",
+     3,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED",
+     1,
+     "a914333333333333333333333333333333333333333387"
+    ],
+    [
+     "TOLLED",
+     1,
+     "76a914111111111111111111111111111111111111119988ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     15000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 15000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-011",
+   "comment": "the minimum per output, one short",
+   "inputs": [
+    [
+     "TOLLED",
+     3,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED",
+     1,
+     "a914333333333333333333333333333333333333333387"
+    ],
+    [
+     "TOLLED",
+     1,
+     "76a914111111111111111111111111111111111111119988ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     14999
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 15000
+   },
+   "reject": "bad-txns-toll-insufficient"
+  },
+  {
+   "id": "TX-012",
+   "comment": "toll paid in two outputs to the holder",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     50000000
+    ],
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     50000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-013",
+   "comment": "toll paid to a script with the same hash but another form",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "a914444444444444444444444444444444444444444487",
+     100000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000
+   },
+   "reject": "bad-txns-toll-insufficient"
+  },
+  {
+   "id": "TX-014",
+   "comment": "two assets, one holder: the sum",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "$TOLLED",
+     10000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "$TOLLED",
+     10000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     100005000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100005000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-015",
+   "comment": "two assets, one holder, short",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "$TOLLED",
+     10000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "$TOLLED",
+     10000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     100000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100005000
+   },
+   "reject": "bad-txns-toll-insufficient"
+  },
+  {
+   "id": "TX-016",
+   "comment": "unique to a buyer",
+   "inputs": [
+    [
+     "TOLLED#ART",
+     100000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED#ART",
+     100000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "a914333333333333333333333333333333333333333387",
+     500000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "a914333333333333333333333333333333333333333387": 500000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-017",
+   "comment": "unique back to the seller's script",
+   "inputs": [
+    [
+     "TOLLED#ART",
+     100000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED#ART",
+     100000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-018",
+   "comment": "owner token never pays",
+   "inputs": [
+    [
+     "TOLLED!",
+     100000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED!",
+     100000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED!": {
+     "amount": 100000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-019",
+   "comment": "asset with toll lowered to 0",
+   "inputs": [
+    [
+     "FREE",
+     100000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "FREE",
+     100000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-020",
+   "comment": "asset without terms",
+   "inputs": [
+    [
+     "OTHER",
+     100000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "OTHER",
+     100000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-021",
+   "comment": "P2SH and P2AH bases",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914111111111111111111111111111111111111111187"
+    ],
+    [
+     "TOLLED",
+     1000000000,
+     "76a91422222222222222222222222222222222222222228777"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a91422222222222222222222222222222222222222228777"
+    ],
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     100000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-022",
+   "comment": "the largest toll, paid",
+   "inputs": [
+    [
+     "BIG",
+     2200000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "BIG",
+     100000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     100000000000000000
+    ]
+   ],
+   "terms": {
+    "BIG": {
+     "amount": 2100000000000000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000000000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-023",
+   "comment": "sum of tolls above MAX_MONEY",
+   "inputs": [
+    [
+     "BIG",
+     2200000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000188ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000288ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000388ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000488ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000588ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000688ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000788ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000888ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000988ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000a88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000b88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000c88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000d88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000e88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000f88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001088ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001188ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001288ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001388ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001488ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001588ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001688ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     2100000000000000000
+    ]
+   ],
+   "terms": {
+    "BIG": {
+     "amount": 2100000000000000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": "bad-txns-toll-out-of-range"
+  },
+  {
+   "id": "TX-024",
+   "comment": "to the burn-mint address: free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-025",
+   "comment": "burn-mint and a sale in one",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     400000000,
+     "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac"
+    ],
+    [
+     "TOLLED",
+     600000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     60000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 60000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-026",
+   "comment": "locking into an HTLC pays",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     100000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-027",
+   "comment": "claim out of an HTLC: free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-028",
+   "comment": "refund out of an HTLC, split: free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     400000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "TOLLED",
+     600000000,
+     "a914333333333333333333333333333333333333333387"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-029",
+   "comment": "out of an HTLC: no more than it held is free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ],
+    [
+     "TOLLED",
+     500000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1200000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED",
+     300000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     20000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 20000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-030",
+   "comment": "out of an HTLC, one short",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ],
+    [
+     "TOLLED",
+     500000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1200000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED",
+     300000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     19999999
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 20000000
+   },
+   "reject": "bad-txns-toll-insufficient"
+  },
+  {
+   "id": "TX-031",
+   "comment": "out of an HTLC: own script first, then the HTLC credit",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ],
+    [
+     "TOLLED",
+     500000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     500000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-032",
+   "comment": "an HTLC's credit is for its own asset only",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ],
+    [
+     "TOLLED#ART",
+     100000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED#ART",
+     100000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "a914333333333333333333333333333333333333333387",
+     500000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "a914333333333333333333333333333333333333333387": 500000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-033",
+   "comment": "sum of tolls at MAX_MONEY",
+   "inputs": [
+    [
+     "BIG",
+     2200000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000188ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000288ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000388ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000488ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000588ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000688ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000788ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000888ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000988ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000a88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000b88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000c88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000d88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000e88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000000f88ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001088ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001188ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001288ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001388ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001488ac"
+    ],
+    [
+     "BIG",
+     100000000,
+     "76a914000000000000000000000000000000000000001588ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     2100000000000000000
+    ]
+   ],
+   "terms": {
+    "BIG": {
+     "amount": 2100000000000000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 2100000000000000000
+   },
+   "reject": ""
+  }
+ ]
+}

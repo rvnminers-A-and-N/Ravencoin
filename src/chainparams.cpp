@@ -180,6 +180,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
+        // tolls (asset royalties, docs/proposals/tolls.md): bit 16 on both chains, not scheduled
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 2016;
 
 
         // The best chain should have at least this much work
@@ -370,6 +377,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
+        // tolls (asset royalties, docs/proposals/tolls.md): bit 16 on both chains, not scheduled
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
@@ -612,6 +626,12 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 144;
+        // tolls (bit 16). Always started on regtest; -vbparams=tolls:... moves it
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 144;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");

@@ -21,6 +21,7 @@ JSON_TEST_FILES = \
   test/data/sighash.json \
   test/data/assets_v2_mineable.json \
   test/data/assets_v2_record.json \
+  test/data/toll_vectors.json \
   test/data/assets_v2_vectors.json \
   test/data/mineable_valid.json \
   test/data/mineable_invalid.json \
@@ -42,6 +43,7 @@ RAVEN_TESTS =\
   test/assets/cache_tests.cpp \
   test/assets/asset_reissue_tests.cpp \
   test/assets/assets_v2_record_tests.cpp \
+  test/assets/toll_tests.cpp \
   test/assets/assets_v2_tests.cpp \
   test/assets/messaging_tests.cpp \
   test/assets/null_asset_data_tests.cpp \
