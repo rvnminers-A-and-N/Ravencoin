@@ -114,6 +114,9 @@ public Q_SLOTS:
     void showAssetUpgrade();
     /** Show what is known about an asset */
     void showAssetDetails();
+
+    /** Switch to the page of asset holder votes */
+    void gotoVotingPage();
     /** RVN END */
 };
 

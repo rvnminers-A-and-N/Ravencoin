@@ -139,6 +139,7 @@ RAVEN_CORE_H = \
   assets/assetsnapshotdb.h \
   assets/assetsv2.h \
   assets/rewards.h \
+  assets/voting.h \
   base58.h \
   bloom.h \
   blockencodings.h \
@@ -194,6 +195,7 @@ RAVEN_CORE_H = \
   rpc/safemode.h \
   rpc/server.h \
   rpc/register.h \
+  rpc/voting.h \
   scheduler.h \
   script/sigcache.h \
   script/sign.h \
@@ -227,6 +229,7 @@ RAVEN_CORE_H = \
   wallet/fees.h \
   wallet/init.h \
   wallet/rpcwallet.h \
+  wallet/voting.h \
   wallet/wallet.h \
   wallet/walletdb.h \
   wallet/bip39.h \
@@ -276,6 +279,7 @@ libraven_server_a_SOURCES = \
   assets/assetsnapshotdb.cpp \
   assets/assetsv2.cpp \
   assets/rewards.cpp \
+  assets/voting.cpp \
   policy/fees.cpp \
   policy/policy.cpp \
   policy/rbf.cpp \
@@ -290,6 +294,7 @@ libraven_server_a_SOURCES = \
   rpc/net.cpp \
   rpc/rawtransaction.cpp \
   rpc/rewards.cpp \
+  rpc/voting.cpp \
   rpc/safemode.cpp \
   rpc/server.cpp \
   script/sigcache.cpp \
@@ -327,6 +332,7 @@ libraven_wallet_a_SOURCES = \
   wallet/rpcdump.cpp \
   wallet/rpcwallet.cpp \
   wallet/wallet.cpp \
+  wallet/voting.cpp \
   wallet/walletdb.cpp \
   wallet/bip39.cpp \
   $(RAVEN_CORE_H)

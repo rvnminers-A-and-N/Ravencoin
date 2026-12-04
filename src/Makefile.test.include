@@ -14,6 +14,7 @@ JSON_TEST_FILES = \
   test/data/script_tests.json \
   test/data/base58_keys_valid.json \
   test/data/p2ah_vectors.json \
+  test/data/asset_vote_vectors.json \
   test/data/base58_encode_decode.json \
   test/data/base58_keys_invalid.json \
   test/data/tx_invalid.json \
@@ -49,6 +50,7 @@ RAVEN_TESTS =\
   test/assets/qualifier_tests.cpp \
   test/assets/unique_tests.cpp \
   test/assets/verifier_string_tests.cpp \
+  test/assets/voting_tests.cpp \
   test/arith_uint256_tests.cpp \
   test/scriptnum10.h \
   test/addrman_tests.cpp \
@@ -129,7 +131,7 @@ test_test_raven_LDADD =
 if ENABLE_WALLET
 test_test_raven_LDADD += $(LIBRAVEN_WALLET)
 endif
-test_test_raven_LDADD += $(LIBRAVEN_SERVER) $(LIBRAVEN_CLI) $(LIBRAVEN_COMMON) $(LIBRAVEN_UTIL) $(LIBRAVEN_CONSENSUS) $(LIBRAVEN_CRYPTO) $(LIBUNIVALUE) \
+test_test_raven_LDADD += $(LIBRAVEN_SERVER) $(LIBRAVEN_WALLET) $(LIBRAVEN_CLI) $(LIBRAVEN_COMMON) $(LIBRAVEN_UTIL) $(LIBRAVEN_CONSENSUS) $(LIBRAVEN_CRYPTO) $(LIBUNIVALUE) \
   $(LIBLEVELDB) $(LIBLEVELDB_SSE42) $(LIBMEMENV) $(BOOST_LIBS) $(BOOST_UNIT_TEST_FRAMEWORK_LIB) $(LIBSECP256K1) $(EVENT_LIBS) $(EVENT_PTHREADS_LIBS)
 test_test_raven_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 

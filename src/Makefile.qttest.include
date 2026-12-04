@@ -21,6 +21,7 @@ TEST_QT_MOC_CPP += \
   qt/test/moc_assetupdatetests.cpp \
   qt/test/moc_mineabletests.cpp \
   qt/test/moc_vaultstests.cpp \
+  qt/test/moc_votingtests.cpp \
   qt/test/moc_paymentservertests.cpp \
   qt/test/moc_wallettests.cpp
 endif
@@ -35,6 +36,7 @@ TEST_QT_H = \
   qt/test/assetupdatetests.h \
   qt/test/mineabletests.h \
   qt/test/vaultstests.h \
+  qt/test/votingtests.h \
   qt/test/rpcnestedtests.h \
   qt/test/unitstests.h \
   qt/test/uritests.h \
@@ -69,6 +71,7 @@ qt_test_test_raven_qt_SOURCES += \
   qt/test/assetupdatetests.cpp \
   qt/test/mineabletests.cpp \
   qt/test/vaultstests.cpp \
+  qt/test/votingtests.cpp \
   qt/test/paymentservertests.cpp \
   qt/test/wallettests.cpp \
   wallet/test/wallet_test_fixture.cpp

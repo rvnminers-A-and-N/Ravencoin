@@ -303,6 +303,9 @@ private Q_SLOTS:
     void gotoVaultsPage();
     /** Switch to the snapshots and rewards page */
     void gotoRewardsPage();
+
+    /** Switch to the page of asset holder votes */
+    void gotoVotingPage();
     /** RVN END */
 
 #endif // ENABLE_WALLET

@@ -29,6 +29,9 @@ void RegisterRewardsRPCCommands(CRPCTable &tableRPC);
 /** Register pay-to-asset-hash (P2AH) RPC commands */
 void RegisterAssetAuthRPCCommands(CRPCTable &tableRPC);
 
+/** Register voting RPC commands */
+void RegisterVotingRPCCommands(CRPCTable &tableRPC);
+
 static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
 {
     RegisterBlockchainRPCCommands(t);
@@ -40,6 +43,7 @@ static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
     RegisterMessageRPCCommands(t);
     RegisterRewardsRPCCommands(t);
     RegisterAssetAuthRPCCommands(t);
+    RegisterVotingRPCCommands(t);
 }
 
 #endif

@@ -276,3 +276,10 @@ void WalletFrame::showAssetDetails()
     if (walletView)
         walletView->showAssetDetails();
 }
+
+void WalletFrame::gotoVotingPage()
+{
+    QMap<QString, WalletView*>::const_iterator i;
+    for (i = mapWalletViews.constBegin(); i != mapWalletViews.constEnd(); ++i)
+        i.value()->gotoVotingPage();
+}

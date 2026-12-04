@@ -36,6 +36,8 @@ class CoreMessagingBackend;
 class CoreRewardsBackend;
 class MessagingPage;
 class RewardsPage;
+class CoreVotingBackend;
+class VotingPage;
 
 QT_BEGIN_NAMESPACE
 class QModelIndex;
@@ -105,6 +107,8 @@ private:
     VaultsPage *vaultsPage;
     CoreMineableBackend *mineableBackend;
     CoreAssetUpdateBackend *assetUpdateBackend;
+    CoreVotingBackend *votingBackend;
+    VotingPage *votingPage;
     /** RVN END */
 
 public Q_SLOTS:
@@ -178,6 +182,9 @@ public Q_SLOTS:
     void showAssetDetails(const QString& name = QString());
     /** Switch to the snapshots and rewards page, with the name of an asset filled in */
     void requestSnapshot(const QString& name);
+
+    /** Switch to the page of asset holder votes */
+    void gotoVotingPage();
 
     /** RVN END */
 

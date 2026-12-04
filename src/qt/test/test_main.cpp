@@ -23,6 +23,7 @@
 #include "rewardstests.h"
 #include "vaultstests.h"
 #include "paymentservertests.h"
+#include "votingtests.h"
 #include "wallettests.h"
 #endif
 
@@ -145,6 +146,10 @@ int main(int argc, char *argv[])
     }
     MessagingTests test6;
     if (QTest::qExec(&test6) != 0) {
+        fInvalid = true;
+    }
+    VotingTests test7;
+    if (QTest::qExec(&test7) != 0) {
         fInvalid = true;
     }
     WalletTests test5;
