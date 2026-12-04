@@ -176,10 +176,13 @@ QT_MOC_CPP = \
   qt/moc_coreassetupdatebackend.cpp \
   qt/moc_coreassetupgrade.cpp \
   qt/moc_coremineablebackend.cpp \
+  qt/moc_corevaultassetsbackend.cpp \
   qt/moc_corevaultsbackend.cpp \
   qt/moc_manageassetspage.cpp \
   qt/moc_mineablebackend.cpp \
   qt/moc_mineablepage.cpp \
+  qt/moc_vaultassetsbackend.cpp \
+  qt/moc_vaultassetspage.cpp \
   qt/moc_vaultsbackend.cpp \
   qt/moc_vaultspage.cpp \
   qt/moc_myrestrictedassettablemodel.cpp \
@@ -289,10 +292,13 @@ RAVEN_QT_H = \
   qt/coreassetupgrade.h \
   qt/corecall.h \
   qt/coremineablebackend.h \
+  qt/corevaultassetsbackend.h \
   qt/corevaultsbackend.h \
   qt/manageassetspage.h \
   qt/mineablebackend.h \
   qt/mineablepage.h \
+  qt/vaultassetsbackend.h \
+  qt/vaultassetspage.h \
   qt/tokenwarnings.h \
   qt/vaultsbackend.h \
   qt/vaultspage.h \
@@ -520,9 +526,11 @@ RAVEN_QT_WALLET_CPP = \
   qt/coreassetupgrade.cpp \
   qt/corecall.cpp \
   qt/coremineablebackend.cpp \
+  qt/corevaultassetsbackend.cpp \
   qt/corevaultsbackend.cpp \
   qt/manageassetspage.cpp \
   qt/mineablepage.cpp \
+  qt/vaultassetspage.cpp \
   qt/tokenwarnings.cpp \
   qt/vaultspage.cpp \
   qt/myrestrictedassettablemodel.cpp \

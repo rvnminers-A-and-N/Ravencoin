@@ -6,6 +6,7 @@
 
 #include "assetupdatepage.h"
 #include "mineablepage.h"
+#include "vaultassetspage.h"
 
 #include <QTabBar>
 #include <QTabWidget>
@@ -22,8 +23,10 @@ ManageAssetsPage::ManageAssetsPage(const PlatformStyle* platformStyle, QWidget* 
     tabs->addTab(reissue, tr("Reissue"));
     assetUpdatePage = new AssetUpdatePage(platformStyle, this);
     assetMineablePage = new MineablePage(platformStyle, this);
+    assetVaultsPage = new VaultAssetsPage(platformStyle, this);
     assetUpdatePage->hide();
     assetMineablePage->hide();
+    assetVaultsPage->hide();
 
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -33,7 +36,7 @@ ManageAssetsPage::ManageAssetsPage(const PlatformStyle* platformStyle, QWidget* 
 
 bool ManageAssetsPage::isActive() const
 {
-    return tabs->count() > 1;
+    return tabs->indexOf(assetUpdatePage) >= 0;
 }
 
 void ManageAssetsPage::setActive(bool fActive)
@@ -50,7 +53,29 @@ void ManageAssetsPage::setActive(bool fActive)
             page->hide();
         }
     }
-    tabs->tabBar()->setVisible(fActive);
+    tabs->tabBar()->setVisible(tabs->count() > 1);
+}
+
+void ManageAssetsPage::setVaultsActive(bool fActive)
+{
+    const bool fShown = tabs->indexOf(assetVaultsPage) >= 0;
+    if (fActive == fShown)
+        return;
+    if (fActive) {
+        tabs->addTab(assetVaultsPage, tr("Vault assets"));
+    } else {
+        if (tabs->currentWidget() == assetVaultsPage)
+            tabs->setCurrentIndex(0);
+        tabs->removeTab(tabs->indexOf(assetVaultsPage));
+        assetVaultsPage->hide();
+    }
+    tabs->tabBar()->setVisible(tabs->count() > 1);
+}
+
+void ManageAssetsPage::showVaults()
+{
+    if (tabs->indexOf(assetVaultsPage) >= 0)
+        tabs->setCurrentWidget(assetVaultsPage);
 }
 
 void ManageAssetsPage::showReissue()

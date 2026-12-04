@@ -17,6 +17,8 @@
 #include "coreassetupgrade.h"
 #include "coremessagingbackend.h"
 #include "coremineablebackend.h"
+#include "corevaultassetsbackend.h"
+#include "vaultassetspage.h"
 #include "corerewardsbackend.h"
 #include "corevaultsbackend.h"
 #include "guiutil.h"
@@ -98,6 +100,8 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     managePage = new ManageAssetsPage(platformStyle, manageAssetsPage);
     mineableBackend = new CoreMineableBackend(this);
     managePage->mineablePage()->setBackend(mineableBackend);
+    vaultAssetsBackend = new CoreVaultAssetsBackend(this);
+    managePage->vaultAssetsPage()->setBackend(vaultAssetsBackend);
     assetUpdateBackend = new CoreAssetUpdateBackend(this);
     managePage->updatePage()->setBackend(assetUpdateBackend);
 
@@ -147,6 +151,12 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     connect(assetDetailsDialog->page(), SIGNAL(snapshotRequested(QString)), this, SLOT(requestSnapshot(QString)));
     connect(assetDetailsDialog->page(), SIGNAL(updateRequested(QString,int)), this, SLOT(updateAsset(QString,int)));
     connect(managePage->mineablePage(), SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
+    connect(managePage->vaultAssetsPage(), SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
+    // The vault assets tab: shown once vault_assets is active (and hidden again by a reorganisation before it)
+    connect(vaultAssetsBackend, &VaultAssetsBackend::statusChanged, [this]() {
+        managePage->setVaultsActive(vaultAssetsBackend->status().state != AssetFeatureStatus::NotActive &&
+                                    vaultAssetsBackend->status().state != AssetFeatureStatus::Unavailable);
+    });
     connect(vaultsPage, SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
     connect(assetUpgradeBackend, SIGNAL(activeChanged(bool)), this, SLOT(setAssetsV2Active(bool)));
     connect(overviewPage, SIGNAL(assetSendClicked(QModelIndex)), assetsPage, SLOT(focusAsset(QModelIndex)));
@@ -222,6 +232,7 @@ void WalletView::setClientModel(ClientModel *_clientModel)
     assetDetailsBackend->setClientModel(_clientModel);
     vaultsBackend->setClientModel(_clientModel);
     mineableBackend->setClientModel(_clientModel);
+    vaultAssetsBackend->setClientModel(_clientModel);
     assetUpdateBackend->setClientModel(_clientModel);
     assetUpgradeBackend->setClientModel(_clientModel);
 }
@@ -248,6 +259,7 @@ void WalletView::setWalletModel(WalletModel *_walletModel)
     assetDetailsBackend->setWalletModel(_walletModel);
     vaultsBackend->setWalletModel(_walletModel);
     mineableBackend->setWalletModel(_walletModel);
+    vaultAssetsBackend->setWalletModel(_walletModel);
     assetUpdateBackend->setWalletModel(_walletModel);
 
     if (_walletModel)

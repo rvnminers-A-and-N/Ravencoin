@@ -9,13 +9,14 @@
 
 class AssetUpdatePage;
 class MineablePage;
+class VaultAssetsPage;
 class PlatformStyle;
 
 QT_BEGIN_NAMESPACE
 class QTabWidget;
 QT_END_NAMESPACE
 
-/** Manage Assets: the form that reissues, and, once their rules are active, the pages for metadata, burning and mineable assets. */
+/** Manage Assets: the form that reissues, and, once their rules are active, the pages for metadata, burning, mineable assets and vault assets. */
 class ManageAssetsPage : public QWidget
 {
     Q_OBJECT
@@ -26,6 +27,7 @@ public:
 
     AssetUpdatePage* updatePage() { return assetUpdatePage; }
     MineablePage* mineablePage() { return assetMineablePage; }
+    VaultAssetsPage* vaultAssetsPage() { return assetVaultsPage; }
     bool isActive() const;
 
 public Q_SLOTS:
@@ -35,12 +37,16 @@ public Q_SLOTS:
     /** tab: of AssetUpdatePage */
     void showUpdate(const QString& name, int tab);
     void showMineable();
+    /** Show the page of the vault assets once vault_assets is active, or hide it */
+    void setVaultsActive(bool fActive);
+    void showVaults();
 
 private:
     QTabWidget* tabs;
     QWidget* reissuePage;
     AssetUpdatePage* assetUpdatePage;
     MineablePage* assetMineablePage;
+    VaultAssetsPage* assetVaultsPage;
 };
 
 #endif // RAVEN_QT_MANAGEASSETSPAGE_H

@@ -28,6 +28,7 @@ class AssetDetailsDialog;
 class CoreAssetUpdateBackend;
 class CoreAssetUpgradeBackend;
 class CoreMineableBackend;
+class CoreVaultAssetsBackend;
 class CoreVaultsBackend;
 class ManageAssetsPage;
 class VaultsPage;
@@ -104,6 +105,7 @@ private:
     CoreVaultsBackend *vaultsBackend;
     VaultsPage *vaultsPage;
     CoreMineableBackend *mineableBackend;
+    CoreVaultAssetsBackend *vaultAssetsBackend;
     CoreAssetUpdateBackend *assetUpdateBackend;
     /** RVN END */
 
