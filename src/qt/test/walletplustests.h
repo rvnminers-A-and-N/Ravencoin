@@ -28,6 +28,9 @@ private Q_SLOTS:
     void addressLabelTest();
     void addressAccessibilityTest();
     void addressScreenshots();
+    // Wallet information
+    void walletInfoTest();
+    void walletInfoScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

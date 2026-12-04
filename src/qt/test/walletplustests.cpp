@@ -9,6 +9,7 @@
 #include "qt/addresslistdialog.h"
 #include "qt/receiverequestdialog.h"
 #include "qt/corepsbtbackend.h"
+#include "qt/corewalletinfo.h"
 #include "qt/guiutil.h"
 #include "qt/receivecoinsdialog.h"
 #include "qt/recentrequeststablemodel.h"
@@ -297,6 +298,18 @@ struct AddressTest {
     }
 };
 
+class FakeWalletInfo : public WalletInfoBackend
+{
+public:
+    WalletInfoData data;
+    QString error;
+    bool info(WalletInfoData& result, QString& message) override
+    {
+        result = data;
+        message = error;
+        return error.isEmpty();
+    }
+};
 
 
 
@@ -309,6 +322,20 @@ struct AddressTest {
 
 
 
+/**
+ * Accessibility, shortcuts and contrast of a window that is made in each mode, as the wallet makes its windows after the mode is
+ * chosen (a selectable label keeps the text colour of the mode it was made in)
+ */
+void checkLooks(const std::function<QWidget*()>& make)
+{
+    inBothModes([&make]() {
+        std::unique_ptr<QWidget> widget(make());
+        widget->show();
+        QCOMPARE(accessibilityProblem(widget.get()), QString());
+        QCOMPARE(shortcutProblem(widget.get()), QString());
+        QCOMPARE(contrastProblem(widget.get()), QString());
+    });
+}
 
 /** Answer the next input dialog with a text, or cancel it */
 void answerInput(const QString& value, bool fAccept = true)
@@ -784,7 +811,96 @@ void WalletPlusTests::addressScreenshots()
     });
 }
 
+void WalletPlusTests::walletInfoTest()
+{
+    // What getwalletinfo says
+    WalletInfoData data;
+    CoreWalletInfoBackend::fromWalletInfo(Json(R"({"walletname": "cold.dat", "walletversion": 169900, "txcount": 12,
+        "keypoolsize": 1000, "keypoolsize_hd_internal": 999, "keypoololdest": 1796000000, "unlocked_until": 0,
+        "hdseedid": "3f1c0e8a9b2d4f6a8c0e2a4c6e8a0c2e4a6c8e0a"})"), data);
+    QCOMPARE(data.name, QString("cold.dat"));
+    QCOMPARE(data.version, 169900);
+    QCOMPARE(data.transactions, 12);
+    QCOMPARE(data.keypool, 1000);
+    QCOMPARE(data.keypoolInternal, 999);
+    QVERIFY(data.fEncrypted);
+    QCOMPARE(data.unlockedUntil, qint64(0));
+    QCOMPARE(data.kind, WalletInfoData::HD);
+    QCOMPARE(data.seedId, QString("3f1c0e8a9b2d4f6a8c0e2a4c6e8a0c2e4a6c8e0a"));
+    WalletInfoData old;
+    CoreWalletInfoBackend::fromWalletInfo(Json(R"({"walletname": "", "keypoolsize": 100, "hdmasterkeyid": "aa"})"), old);
+    QCOMPARE(old.seedId, QString("aa"));
+    QVERIFY(!old.fEncrypted);
+    QCOMPARE(old.keypoolInternal, -1);
+    WalletInfoData plain;
+    CoreWalletInfoBackend::fromWalletInfo(Json(R"({"walletname": "x", "keypoolsize": 100})"), plain);
+    QCOMPARE(plain.kind, WalletInfoData::NotHD);
 
+    FakeWalletInfo backend;
+    backend.data = data;
+    backend.data.kind = WalletInfoData::HD44;
+    backend.data.coinType = 175;
+    backend.data.file = "/home/user/.raven/regtest/cold.dat";
+    backend.data.fWatchOnly = true;
+    WalletInfoDialog dialog(style());
+    dialog.setBackend(&backend);
+    QCOMPARE(dialog.value("infoName"), QString("cold.dat"));
+    QCOMPARE(dialog.value("infoKind"), QString("HD, from 12 words (BIP39 and BIP44)"));
+    QCOMPARE(dialog.value("infoReceivingPath"), QString("m/44'/175'/0'/0/n"));
+    QCOMPARE(dialog.value("infoChangePath"), QString("m/44'/175'/0'/1/n"));
+    QVERIFY(dialog.value("infoKeypool").startsWith("1000 receiving, 999 change (oldest made "));
+    QCOMPARE(dialog.value("infoEncryption"), QString("encrypted, locked"));
+    QCOMPARE(dialog.value("infoWatchOnly"), QString("has addresses it watches without keys"));
+    QCOMPARE(dialog.value("infoFile"), QString("/home/user/.raven/regtest/cold.dat"));
+    dialog.findChild<QAbstractButton*>("infoSeedCopy")->click();
+    QCOMPARE(QApplication::clipboard()->text(), data.seedId);
+
+    backend.data = plain;
+    dialog.refresh();
+    QCOMPARE(dialog.value("infoSeed"), QString("none"));
+    QCOMPARE(dialog.value("infoReceivingPath"), QString("none"));
+    QCOMPARE(dialog.value("infoEncryption"), QString("not encrypted"));
+    backend.data = old;
+    backend.data.kind = WalletInfoData::HD;
+    dialog.refresh();
+    QCOMPARE(dialog.value("infoName"), QString("(default wallet)"));
+    QCOMPARE(dialog.value("infoChangePath"), QString("m/0'/0'/n'"));
+    backend.error = "Method not found";
+    dialog.refresh();
+    QVERIFY(dialog.findChild<QLabel*>("infoError")->isVisibleTo(&dialog));
+
+    backend.error.clear();
+    backend.data = data;
+    dialog.refresh();
+    checkLooks([&backend]() {
+        WalletInfoDialog* other = new WalletInfoDialog(style());
+        other->setBackend(&backend);
+        return other;
+    });
+}
+
+void WalletPlusTests::walletInfoScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("walletinfo", [](const QString& prefix) {
+        FakeWalletInfo backend;
+        backend.data.name = "wallet.dat";
+        backend.data.kind = WalletInfoData::HD44;
+        backend.data.coinType = 175;
+        backend.data.seedId = "3f1c0e8a9b2d4f6a8c0e2a4c6e8a0c2e4a6c8e0a";
+        backend.data.keypool = 1000;
+        backend.data.keypoolInternal = 1000;
+        backend.data.fEncrypted = true;
+        backend.data.transactions = 42;
+        backend.data.version = 169900;
+        backend.data.file = "/home/user/.raven/wallet.dat";
+        WalletInfoDialog dialog(style());
+        dialog.setBackend(&backend);
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
 
 
 

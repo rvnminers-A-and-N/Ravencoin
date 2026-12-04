@@ -185,6 +185,8 @@ public Q_SLOTS:
     void showPsbtDialog(const QString& psbt = QString());
     /** Every address of this wallet */
     void showAddressList();
+    /** Name, type, seed ID, paths, key pool, encryption and file of this wallet */
+    void showWalletInfo();
     /** Switch to the snapshots and rewards page, with the name of an asset filled in */
     void requestSnapshot(const QString& name);
 

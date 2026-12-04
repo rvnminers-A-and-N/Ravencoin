@@ -117,6 +117,7 @@ public Q_SLOTS:
     void showAssetDetails();
     void showPsbtDialog();
     void showAddressList();
+    void showWalletInfo();
 
     /** Switch to the page of asset holder votes */
     void gotoVotingPage();

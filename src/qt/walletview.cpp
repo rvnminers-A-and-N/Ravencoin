@@ -8,6 +8,7 @@
 #include "coreaddresslistbackend.h"
 #include "corecall.h"
 #include "corepsbtbackend.h"
+#include "corewalletinfo.h"
 
 #include "addressbookpage.h"
 #include "askpassphrasedialog.h"
@@ -600,6 +601,12 @@ void WalletView::showAddressList()
 {
     OpenAddressListDialog(platformStyle, walletModel, this);
 }
+
+void WalletView::showWalletInfo()
+{
+    OpenWalletInfoDialog(platformStyle, walletModel, this);
+}
+
 void WalletView::requestSnapshot(const QString& name)
 {
     Q_EMIT rewardsPageRequested();

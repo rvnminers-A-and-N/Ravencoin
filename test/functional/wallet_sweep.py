@@ -50,6 +50,9 @@ class SweepTest(RavenTestFramework):
         owner.sendrawtransaction(owner.signrawtransaction(owner.fundrawtransaction(raw)["hex"])["hex"])
         self.confirm()
 
+        keypool = wallet.getwalletinfo()["keypoolsize"]
+        assert_equal(wallet.getwalletinfo()["keypoolsize"], keypool)
+        assert_equal(wallet.getrawmempool(), [])
         result = wallet.sweepprivkey(key)
         assert_equal(result["inputs"], 4)
         assert_equal(result["amount"] + result["fee"], 10)
