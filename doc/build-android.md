@@ -2,7 +2,7 @@ ANDROID BUILD NOTES
 ===================
 
 This builds a full node for Android: `ravend`, `raven-cli` and `raven-tx` as Android executables, and an app that
-runs the node on a phone. It's cross-compiled on Linux with Google's NDK; tested on Ubuntu 24.04 and 26.04.
+runs the node on a phone. It's cross-compiled on Linux with Google's NDK; tested on Ubuntu 24.04 (26.04 not yet).
 
 The depends support for Android comes from Bitcoin Core (Igor Cota, Block Mechanic and Hennadii Stepanov, MIT
 license), which had it from 0.21 to 27 and removed it in 2024. The app is our own; see [Why not Qt](#why-not-qt).
@@ -170,9 +170,9 @@ On Ubuntu 24.04 (build containers), NDK r30, API level 28, 2026-12-01 to 12-04:
 | | arm64-v8a | x86_64 | armv7a |
 |---|---|---|---|
 | depends (all packages above) | builds | builds | builds |
-| ravend, raven-cli, raven-tx, test_raven | build | build | build (static) |
-| unit tests | 326 pass (qemu-user, Android 14 bionic) | 326 pass (Android 14 bionic, native) | see below |
-| regtest: mine, send, issue, transfer, encrypt, restart, stop | passes (qemu-user) | passes | see below |
-| KawPoW test vectors (kawpow_tests) | pass | pass | pass |
-| 87 main net headers, epochs 170 to 550, full light verification | all valid, results identical on all four builds (with the x86_64 Linux one) | | |
+| ravend, raven-cli, raven-tx, test_raven | build | build | not built yet (src/algo/sha2.c needed a fix first) |
+| unit tests | 326 pass (qemu-user, Android 14 bionic) | 326 pass (Android 14 bionic, native) | |
+| regtest: mine, send, issue, transfer, encrypt, restart, stop | passes (qemu-user) | passes | |
+| KawPoW test vectors (kawpow_tests) | pass | pass | |
+| 87 main net headers, epochs 170 to 550, full light verification | all valid; the same results from the PoW code built for arm64-v8a, armv7a and x86_64 Android and for x86_64 Linux | | |
 | app in the emulator (Android 9, software emulation) | | installs, starts the node in the foreground service, mines/sends/issues over RPC, stops it, starts it again, no process left after force-stop | |
