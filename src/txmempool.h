@@ -585,6 +585,8 @@ public:
     void removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMemPoolHeight, int flags);
     //! assets_v2 is active for the next block and wasn't for the one before: remove what was accepted by the old reading
     void removeForAssetsV2();
+    //! assets_v3 after a block (L3-3): drop what the next block can't take (expired uniques, new forms)
+    void removeForAssetsV3();
     void removeConflicts(const CTransaction &tx);
     void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight, ConnectedBlockAssetData& connectedBlockData );
     void removeForBlock(const std::vector<CTransactionRef>& vtx, unsigned int nBlockHeight);

@@ -612,6 +612,15 @@ bool AreTollsActiveAfter(const CBlockIndex* pindexPrev);
 //! The same for the next block of the active chain. For policy, wallet and RPC code
 bool AreTollsDeployed();
 
+/** assets_v3 (docs/proposals/assets-v3.md, AV-1): active for a block whose parent is pindexPrev when its deployment,
+ * assets_v2 and tolls all are. Depends on pindexPrev only. */
+bool AreAssetsV3ActiveAfter(const CBlockIndex* pindexPrev);
+//! The same for the next block of the active chain. For policy, wallet and RPC code
+bool AreAssetsV3Deployed();
+/** Height of the first block with assets_v3 active on the chain of pindexPrev, or -1 if it is not active for the block
+ * after pindexPrev. With a coin's height it says whether the coin's lock counts (IsAssetsV3Coin, AV-4). */
+int GetAssetsV3Height(const CBlockIndex* pindexPrev);
+
 /**
  * Height of the first block with assets_v2 in the chain of pindexPrev, or -1 if it is not active for the block after
  * pindexPrev. Tells what a coin is (IsAssetsV2Coin in coins.h). Depends on pindexPrev only.

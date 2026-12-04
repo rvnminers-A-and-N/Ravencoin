@@ -35,6 +35,7 @@ enum DeploymentPos
     DEPLOYMENT_TRANSFER_OVERFLOW,   // Deployment of asset transfer qty overflow check   
     DEPLOYMENT_ASSETS_V2,           // assets_v2 (hard fork): the shared asset upgrade of Ravencoin and Evrmore
     DEPLOYMENT_TOLLS,               // tolls (asset royalties), shared with Evrmore (bit 16); needs assets_v2
+    DEPLOYMENT_ASSETS_V3,           // assets_v3 (hard fork, docs/proposals/assets-v3.md): consumable assets, timelocks, percentage tolls, CIDv1 messages; bit 20; needs assets_v2 and tolls
     // DEPLOYMENT_CSV, // Deployment of BIP68, BIP112, and BIP113.
 //    DEPLOYMENT_SEGWIT, // Deployment of BIP141, BIP143, and BIP147.
     // NOTE: Also add new deployments to VersionBitsDeploymentInfo in versionbits.cpp

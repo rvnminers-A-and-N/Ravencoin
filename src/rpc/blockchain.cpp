@@ -1517,6 +1517,7 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
     BIP9SoftForkDescPushBack(bip9_softforks, "transfer_overflow", consensusParams, Consensus::DEPLOYMENT_TRANSFER_OVERFLOW);
     BIP9SoftForkDescPushBack(bip9_softforks, "assets_v2", consensusParams, Consensus::DEPLOYMENT_ASSETS_V2);
     BIP9SoftForkDescPushBack(bip9_softforks, "tolls", consensusParams, Consensus::DEPLOYMENT_TOLLS);
+    BIP9SoftForkDescPushBack(bip9_softforks, "assets_v3", consensusParams, Consensus::DEPLOYMENT_ASSETS_V3);
     obj.push_back(Pair("softforks",             softforks));
     obj.push_back(Pair("bip9_softforks", bip9_softforks));
 

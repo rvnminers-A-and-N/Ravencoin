@@ -188,6 +188,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 1815;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 2016;
+        // assets_v3 (docs/proposals/assets-v3.md): bit 20 on both chains, not scheduled; active only with assets_v2 and tolls
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].bit = 20;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideMinerConfirmationWindow = 2016;
 
 
         // The best chain should have at least this much work
@@ -293,6 +300,9 @@ public:
         // first 21 bytes kept, the checksum recomputed
         strBurnMintAddress = "RXBurnMintXXXXXXXXXXXXXXXXXXYqLr8T";
 
+        // Consume address (assets_v3, CS-4): units sent here are consumed
+        strConsumeAddress = "RXConsumeAssetXXXXXXXXXXXXXXYQE3GH";
+
         // DGW Activation
         nDGWActivationBlock = 338778;
 
@@ -385,6 +395,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 1815;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 2016;
+        // assets_v3 (docs/proposals/assets-v3.md): bit 20 on both chains, not scheduled; active only with assets_v2 and tolls
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].bit = 20;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
@@ -546,6 +563,9 @@ public:
         // first 21 bytes kept, the checksum recomputed
         strBurnMintAddress = "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY";
 
+        // Consume address (assets_v3, CS-4): units sent here are consumed
+        strConsumeAddress = "n1ConsumeAssetXXXXXXXXXXXXXXZKnv8u";
+
         // DGW Activation
         nDGWActivationBlock = 1;
 
@@ -633,6 +653,11 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].bit = 20;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideMinerConfirmationWindow = 144;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");
@@ -775,6 +800,9 @@ public:
         // first 21 bytes kept, the checksum recomputed
         strBurnMintAddress = "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY";
 
+        // Consume address (assets_v3, CS-4): units sent here are consumed
+        strConsumeAddress = "n1ConsumeAssetXXXXXXXXXXXXXXZKnv8u";
+
         // DGW Activation
         nDGWActivationBlock = 200;
 
@@ -858,6 +886,12 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 144;
+        // assets_v3: active from the genesis block (its rules also need assets_v2 and tolls active)
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].bit = 20;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideMinerConfirmationWindow = 144;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");
@@ -932,6 +966,9 @@ public:
 
         // Global Burn Address
         strGlobalBurnAddress = "dXBurnXXXXXXXXXXXXXXXXXXXXXXYZqDpo";
+
+        // Consume address (assets_v3, CS-4): units sent here are consumed
+        strConsumeAddress = "dXConsumeAssetXXXXXXXXXXXXXXYjPX86";
 
         // DGW Activation
         nDGWActivationBlock = 0;

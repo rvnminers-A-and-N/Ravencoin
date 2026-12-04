@@ -119,6 +119,7 @@ public:
     const std::string& IssueMineableAssetBurnAddress() const { return strIssueMineableAssetBurnAddress; }
     const std::string& GlobalBurnAddress() const { return strGlobalBurnAddress; }
     const std::string& BurnMintAddress() const { return strBurnMintAddress; }
+    const std::string& ConsumeAddress() const { return strConsumeAddress; }
 
     //  Indicates whether or not the provided address is a burn address
     bool IsBurnAddress(const std::string & p_address) const
@@ -136,6 +137,7 @@ public:
             || p_address == strIssueMineableAssetBurnAddress
             || p_address == strGlobalBurnAddress
             || p_address == strBurnMintAddress
+            || (!strConsumeAddress.empty() && p_address == strConsumeAddress)
         ) {
             return true;
         }
@@ -208,6 +210,9 @@ protected:
 
     // Burn-mint address (assets_v2): assets sent here can be minted again by the holder of the owner token
     std::string strBurnMintAddress;
+
+    // Consume address (assets_v3): units of consumable assets sent here are consumed for good
+    std::string strConsumeAddress;
 
     unsigned int nDGWActivationBlock;
     unsigned int nMessagingActivationBlock;

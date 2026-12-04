@@ -9,6 +9,7 @@
 #include "assets/mineable.h"
 #include "assets/assetsv2.h"
 #include "assets/tolls.h"
+#include "assets/assetsv3.h"
 #include "chainparams.h"
 #include "consensus/consensus.h"
 #include "consensus/tx_verify.h"
@@ -897,6 +898,50 @@ static bool CheckTollsForMempool(const CTransaction& tx, const CTxMemPool& pool,
     return CheckTxTolls(tx, view, nAssetsV2Height, MakeTollLookup(passets), strReject);
 }
 
+/**
+ * assets_v3 for the next block (L3-3): new forms need the deployment, locks must be mature, and uniques that expired
+ * since the transaction was taken can only be burned or consumed.
+ */
+static bool CheckAssetsV3ForMempool(const CTransaction& tx, const CTxMemPool& pool, const CCoinsViewCache& coins, int nAssetsV2Height,
+                                    int nAssetsV3Height, int nNextHeight)
+{
+    if (nAssetsV3Height < 0)
+        return !TransactionNeedsAssetsV3(tx);
+    bool fAsset = false;
+    for (const CTxOut& out : tx.vout)
+        fAsset = fAsset || out.scriptPubKey.IsAssetScript() || out.scriptPubKey.IsAssetV2Script();
+    if (!fAsset)
+        return true;
+
+    CCoinsView viewDummy;
+    CCoinsViewCache view(&viewDummy);
+    for (const CTxIn& txin : tx.vin) {
+        const CTransactionRef parent = pool.get(txin.prevout.hash);
+        Coin coin = parent ? Coin(parent->vout[txin.prevout.n], MEMPOOL_HEIGHT, false) : coins.AccessCoin(txin.prevout);
+        if (coin.IsSpent())
+            return true; // not for this check to judge
+        view.AddCoin(txin.prevout, std::move(coin), true);
+    }
+    std::string strReject;
+    return CheckTxAssetsV3(tx, view, passets, nAssetsV2Height, nAssetsV3Height, nNextHeight, strReject);
+}
+
+void CTxMemPool::removeForAssetsV3()
+{
+    LOCK(cs);
+    if (!pcoinsTip)
+        return;
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
+    const int nAssetsV3Height = GetAssetsV3Height(chainActive.Tip());
+    if (nAssetsV3Height < 0)
+        return;
+    setEntries setRemove;
+    for (txiter it = mapTx.begin(); it != mapTx.end(); ++it)
+        if (!CheckAssetsV3ForMempool(it->GetTx(), *this, *pcoinsTip, nAssetsV2Height, nAssetsV3Height, chainActive.Height() + 1))
+            CalculateDescendants(it, setRemove);
+    RemoveStaged(setRemove, false, MemPoolRemovalReason::CONFLICT);
+}
+
 void CTxMemPool::removeForAssetsV2()
 {
     LOCK(cs);
@@ -919,10 +964,12 @@ void CTxMemPool::removeForReorg(const CCoinsViewCache *pcoins, unsigned int nMem
     setEntries txToRemove;
     const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     const bool fTolls = AreTollsActiveAfter(chainActive.Tip());
+    const int nAssetsV3Height = GetAssetsV3Height(chainActive.Tip());
     for (indexed_transaction_set::const_iterator it = mapTx.begin(); it != mapTx.end(); it++) {
         const CTransaction& tx = it->GetTx();
         if (!CheckAssetAuthForReorg(tx, *this, *pcoins, nAssetsV2Height) || !CheckAssetsV2ForReorg(tx, nAssetsV2Height) ||
-            !CheckTollsForMempool(tx, *this, *pcoins, nAssetsV2Height, fTolls))
+            !CheckTollsForMempool(tx, *this, *pcoins, nAssetsV2Height, fTolls) ||
+            !CheckAssetsV3ForMempool(tx, *this, *pcoins, nAssetsV2Height, nAssetsV3Height, (int)nMemPoolHeight))
             txToRemove.insert(it);
         LockPoints lp = it->GetLockPoints();
         bool validLP =  TestLockPointValidity(&lp);

@@ -58,6 +58,7 @@
 #include "assets/assetdb.h"
 #include "assets/tolls.h"
 #include "assets/assetsv2.h"
+#include "assets/assetsv3.h"
 #include "base58.h"
 
 #include "assets/snapshotrequestdb.h"
@@ -541,6 +542,10 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active");
     if (!ContextualCheckAssetForm(tx, state, nAssetsV2Height >= 0, fCheckMempool, false))
         return false; // state filled in by ContextualCheckAssetForm
+    // assets_v3: its forms aren't relayed before it is active for the next block (L3-1)
+    const int nAssetsV3Height = GetAssetsV3Height(chainActive.Tip());
+    if (!ContextualCheckAssetV3Form(tx, state, nAssetsV2Height >= 0, nAssetsV3Height >= 0, true))
+        return false;
 
     // Coinbase is only valid in a block, not as a loose transaction
     if (tx.IsCoinBase())
@@ -679,6 +684,11 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                                           nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip())))
                 return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                              FormatStateMessage(state));
+            // assets_v3 rules for the next block (L3-2)
+            std::string strV3Reject;
+            if (nAssetsV3Height >= 0 && !CheckTxAssetsV3(tx, view, GetCurrentAssetCache(), nAssetsV2Height, nAssetsV3Height,
+                                                         chainActive.Height() + 1, strV3Reject))
+                return state.DoS(0, false, REJECT_INVALID, strV3Reject);
         }
 
         // Mineable asset registrations (assets_v2, docs/proposals/mineable-assets.md)
@@ -2083,6 +2093,14 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                         error("%s : Failed to undo a burn of %s", __func__, strBurnName);
                         return DISCONNECT_FAILED;
                     }
+                } else if (AssetConsumeFromOutput(tx.vout[o], strBurnName, nBurnAmount) && !vRecordUndo.empty() &&
+                           vRecordUndo.back().nEvent == CAssetRecordUndo::CONSUME && vRecordUndo.back().nTx == (uint32_t)i &&
+                           vRecordUndo.back().prior.strName == strBurnName) {
+                    // assets_v3 DB-2: a consumption is counted only for a consumable asset, so its undo entry may be absent
+                    if (!TakeRecordUndo(CAssetRecordUndo::CONSUME, i, strBurnName, recordUndo) || !assetsCache->RemoveAssetBurn(recordUndo)) {
+                        error("%s : Failed to undo a consumption of %s", __func__, strBurnName);
+                        return DISCONNECT_FAILED;
+                    }
                 }
             }
         }
@@ -2655,6 +2673,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     // Tolls: active by the parent; the terms of every asset are those of the parent (tolls.md T-6). mapParentTolls
     // keeps the terms of assets that this block issues or updates, from before the first such transaction
     const bool fTolls = AreTollsActiveAfter(pindex->pprev);
+    const int nAssetsV3Height = GetAssetsV3Height(pindex->pprev);
     std::map<std::string, CAssetToll> mapParentTolls;
     const TollLookup lookupCache = MakeTollLookup(assetsCache);
     const TollLookup lookupParentTolls = [&mapParentTolls, &lookupCache](const std::string& name, CAssetToll& toll) {
@@ -2748,6 +2767,12 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     state.SetFailedTransaction(tx.GetHash());
                     return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                                  FormatStateMessage(state));
+                }
+                // assets_v3 rules with the state before this transaction (docs/proposals/assets-v3.md)
+                std::string strV3Reject;
+                if (nAssetsV3Height >= 0 && !CheckTxAssetsV3(tx, view, assetsCache, nAssetsV2Height, nAssetsV3Height, pindex->nHeight, strV3Reject)) {
+                    state.SetFailedTransaction(tx.GetHash());
+                    return state.DoS(100, error("%s: %s, %s", __func__, strV3Reject, tx.GetHash().ToString()), REJECT_INVALID, strV3Reject);
                 }
                 // The terms before this transaction issues or updates an asset (none for a new one)
                 if (fTolls) {
@@ -3615,6 +3640,8 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
     UpdateTip(pindexNew, chainparams);
     if (GetAssetsV2Height(pindexNew) >= 0 && GetAssetsV2Height(pindexNew->pprev) < 0)
         mempool.removeForAssetsV2();
+    if (GetAssetsV3Height(pindexNew) >= 0)
+        mempool.removeForAssetsV3();
 
     int64_t nTime6 = GetTimeMicros(); nTimePostConnect += nTime6 - nTime5; nTimeTotal += nTime6 - nTime1;
     LogPrint(BCLog::BENCH, "  - Connect postprocess: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime6 - nTime5) * MILLI, nTimePostConnect * MICRO, nTimePostConnect * MILLI / nBlocksTotal);
@@ -4485,8 +4512,10 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     /** RVN START */
     // assets_v2: what depends on the state of the parent only
     const bool fAssetsV2 = pindexPrev != nullptr && IsAssetsV2ActiveAfter(pindexPrev);
+    // assets_v3 (docs/proposals/assets-v3.md AV-1): the same
+    const bool fAssetsV3 = pindexPrev != nullptr && AreAssetsV3ActiveAfter(pindexPrev);
     for (const auto& tx : block.vtx) {
-        if (!ContextualCheckAssetForm(*tx, state, fAssetsV2, false, true))
+        if (!ContextualCheckAssetForm(*tx, state, fAssetsV2, false, true) || !ContextualCheckAssetV3Form(*tx, state, fAssetsV2, fAssetsV3, false))
             return state.Invalid(false, state.GetRejectCode(), state.GetRejectReason(),
                                  strprintf("Transaction check failed (tx hash %s) %s", tx->GetHash().ToString(), state.GetDebugMessage()));
     }
@@ -6316,6 +6345,34 @@ bool AreTollsDeployed()
 {
     LOCK(cs_main);
     return AreTollsActiveAfter(chainActive.Tip());
+}
+
+bool AreAssetsV3ActiveAfter(const CBlockIndex* pindexPrev)
+{
+    LOCK(cs_main);
+    return VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V3, versionbitscache) == THRESHOLD_ACTIVE &&
+           AreTollsActiveAfter(pindexPrev);
+}
+
+bool AreAssetsV3Deployed()
+{
+    LOCK(cs_main);
+    return AreAssetsV3ActiveAfter(chainActive.Tip());
+}
+
+int GetAssetsV3Height(const CBlockIndex* pindexPrev)
+{
+    if (pindexPrev == nullptr)
+        return -1;
+    LOCK(cs_main);
+    if (!AreAssetsV3ActiveAfter(pindexPrev))
+        return -1;
+    // ACTIVE is final for each of the three, so the first block with all three is fixed by any block that has them
+    const Consensus::Params& params = GetParams().GetConsensus();
+    int nHeight = 0;
+    for (const Consensus::DeploymentPos pos : {Consensus::DEPLOYMENT_ASSETS_V3, Consensus::DEPLOYMENT_TOLLS, Consensus::DEPLOYMENT_ASSETS_V2})
+        nHeight = std::max(nHeight, VersionBitsStateSinceHeight(pindexPrev, params, pos, versionbitscache));
+    return nHeight;
 }
 
 CAssetsCache* GetCurrentAssetCache()
