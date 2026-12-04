@@ -64,6 +64,9 @@ EXTENDED_SCRIPTS = [
     # Longest test should go first, to favor running tests in parallel
     # Needs a binary of the base release (see the test); about 25 minutes on a busy machine
     'feature_mineable_upgrade.py',
+    # Needs a binary of the base release too
+    'feature_assets_v2_before.py',
+    'feature_assets_v2_refused.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 20m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_fee_estimation.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 5m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
@@ -82,6 +85,8 @@ BASE_SCRIPTS= [
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 45s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'rpc_fundrawtransaction.py',
     'wallet_create_tx.py',
+    'feature_devnet.py',
+    'feature_devnet_solo.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 30s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_rewards.py',
     'wallet_basic.py',
@@ -106,6 +111,12 @@ BASE_SCRIPTS= [
     'feature_assets_v2.py --crash',
     'feature_assets_v2_metadata.py',
     'feature_tolls.py',
+    'feature_assets_v3_consumable.py',
+    'feature_assets_v3_timelocks.py',
+    'feature_assets_v3_tolls.py',
+    'feature_assets_v3_cidv1.py',
+    'feature_assets_v3_activation.py',
+    'feature_assets_v3_join.py',
     'feature_restricted_assets.py',
     'feature_raw_restricted_assets.py',
     'wallet_bip44.py',    

@@ -839,7 +839,8 @@ class P2AHTest(RavenTestFramework):
         wallet = n0.listassetauthaddresses()
         utxos = sorted((u["txid"], u["vout"]) for u in n0.listassetauthutxos(self.acme["address"]))
         for extra in ([], ["-checklevel=4", "-checkblocks=3"], ["-reindex-chainstate"], ["-reindex"], ["-rescan"]):
-            self.restart_node(0, self.extra_args[0] + extra)
+            # the clock from the start: -reindex reads the blocks before the test could set it
+            self.restart_node(0, self.extra_args[0] + extra + ["-mocktime=%d" % self.mocktime])
             set_node_times([n0], self.mocktime)
             wait_height(n0, height)
             assert_equal(n0.getbestblockhash(), tip)

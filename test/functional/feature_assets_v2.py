@@ -34,6 +34,12 @@ from test_framework.util import (assert_equal, assert_raises_rpc_error, bytes_to
 
 LOCATION = "bad-txns-op-rvn-asset-not-in-right-script-location"
 ENVELOPE = "bad-asset-v2-envelope"
+ANYONE = b"\x51"  # redeem script: OP_TRUE
+
+
+def evrlight_script(base, name, amount, pad=b"\x13"):
+    """The transfer that EvrLight's library writes: a byte before the marker, in the same push"""
+    return base + b"\xc0" + push(pad + b"rvn" + transfer_data(name, amount)) + b"\x75"
 
 
 def p2sh_script(redeem):
@@ -62,6 +68,39 @@ class AssetsV2Test(AssetsV2MetadataTest):
 
     def line(self, start, node=None):
         return [x for x in (node or self.nodes[0]).getassetstatedigest(True)["lines"] if x.startswith(start)]
+
+    def evrlight(self, name, when, fP2SH=True):
+        """EvrLight's transfer (c0 <n+1> 13 "rvnt" ...) to P2PKH and, with assets_v2, to P2SH(OP_TRUE), through the mempool;
+        the P2SH coin is then spent as P2SH"""
+        n0 = self.nodes[0]
+        out = max(n0.listmyassets(name, True)[name]["outpoints"], key=lambda o: o["amount"])
+        token = {"txid": out["txid"], "vout": out["vout"], "amount": int(Decimal(str(out["amount"])) * COIN)}
+        script_k = evrlight_script(self.base(), name, 2 * COIN)
+        outputs = [(0, script_k)]
+        if fP2SH:
+            script_s = evrlight_script(p2sh_script(ANYONE), name, 3 * COIN)
+            outputs.insert(0, (0, script_s))
+        sent = 5 * COIN if fP2SH else 2 * COIN
+        hextx = self.build(outputs + [(0, asset_script(self.base(), transfer_data(name, token["amount"] - sent)))], [token])
+        txid = n0.sendrawtransaction(hextx)
+        self.mine()
+        assert_equal(n0.decodescript(bytes_to_hex_str(script_k))["asset"]["amount"], 2)
+        if fP2SH:
+            address_s = n0.decodescript(bytes_to_hex_str(ANYONE))["p2sh"]
+            assert_equal(self.balance(address_s, name), 3)
+            assert_equal(n0.decodescript(bytes_to_hex_str(script_s))["asset"]["amount"], 3)
+            # spent as P2SH: the redeem script runs
+            coin = self.coin()
+            spend = CTransaction()
+            spend.vin.append(CTxIn(COutPoint(int(coin["txid"], 16), coin["vout"]), b"", 0xffffffff))
+            spend.vin.append(CTxIn(COutPoint(int(txid, 16), 1), push(ANYONE), 0xffffffff))  # after build's change
+            spend.vout.append(CTxOut(int(coin["amount"] * COIN) - COIN // 10, CScript(self.base())))
+            spend.vout.append(CTxOut(0, CScript(asset_script(self.base(), transfer_data(name, 3 * COIN)))))
+            signed = n0.signrawtransaction(to_hex(spend))["hex"]
+            n0.sendrawtransaction(self.script_sig_input(signed, {"txid": txid, "vout": 1}, push(ANYONE)))
+            self.mine()
+            assert_equal(self.balance(address_s, name), 0)
+        self.log.info("EvrLight's transfer %s: kept%s" % (when, " on P2SH and P2PKH, the P2SH coin spent as P2SH" if fP2SH else " on P2PKH"))
 
     def script_sig_input(self, hextx, prevout, script):
         """Set the scriptSig of one input"""
@@ -150,6 +189,10 @@ class AssetsV2Test(AssetsV2MetadataTest):
         assert_raises_rpc_error(-32600, "not active", n0.updatemetadata, "ACME", "", CID0B)
         self.address_a = address_a
         self.address_s = address_s
+
+        n0.issue("LIGHT", 1000)
+        self.mine()
+        self.evrlight("LIGHT", "before activation", fP2SH=False)
 
         self.log.info("A legacy issuance can carry anything: coins and data without meaning")
         owner = asset_script(k, b"o" + name_bytes("CARRIER!"))
@@ -362,6 +405,15 @@ class AssetsV2Test(AssetsV2MetadataTest):
                 self.refused(self.build([(0, script), rest], [token]), ENVELOPE)
             # value (S-7)
             self.refused(self.build([(COIN, good), rest], [token]), "bad-txns-asset-transfer-amount-isn't-zero")
+        # EvrLight's transfer: that byte only, a transfer only, P2PKH and P2SH only
+        self.evrlight("LIGHT", "after activation")
+        assert_equal(evrlight_script(bytes.fromhex("a9141560ea68776eb3a8c5d96b221c662aaa5e492f5f87"), "GOLD", 5 * COIN).hex(),
+                     "a9141560ea68776eb3a8c5d96b221c662aaa5e492f5f87c0121372766e74044" "74f4c440065cd1d0000000075")
+        token = self.token("OLD")
+        rest = (0, asset_script(self.base(), transfer_data("OLD", token["amount"] - COIN)))
+        for script in (evrlight_script(self.base(a), "OLD", COIN), evrlight_script(self.base(s), "OLD", COIN, b"\x12"),
+                       evrlight_script(self.base(s), "OLD", COIN).replace(b"rvnt", b"rvno")):
+            self.refused(self.build([(0, script), rest], [token]), ENVELOPE)
         # nothing of it in a coinbase, except claims
         for script in (asset_script(self.base(s), transfer_data("OLD", COIN)), asset_script(self.base(a), transfer_data("OLD", COIN)),
                        asset_script(self.base(s), issue_data("CBASE", COIN, 0, "r")), typed(2, self.hash_s, "#KYC", 0)):
@@ -834,7 +886,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
 
     def test_late_upgrade(self):
         n0, n1, n2 = self.nodes
-        self.log.info("A node that is upgraded after the activation needs -reindex")
+        self.log.info("A node that is upgraded after the activation needs -reindex-chainstate, or -reindex")
         final, tip = self.digest(), n0.getbestblockhash()
         assert_equal(n2.getblockcount(), self.activation_height - 1)
         # blocks that are valid for both, connected by the one that doesn't know the rules
@@ -844,9 +896,16 @@ class AssetsV2Test(AssetsV2MetadataTest):
         self.stop_node(2)
         n2.args[0] = n0.args[0]
         self.assert_start_raises_init_error(2, self.extra_args[0], "You need to rebuild the database using -reindex")
-        self.start_node(2, self.extra_args[0] + ["-reindex", "-mocktime=%d" % self.mocktime])
+        # If it marked the first block with assets_v2 invalid (it usually does), the mark stays with -reindex-chainstate and
+        # the message names -reindex; else -reindex-chainstate is enough
+        with open(os.path.join(self.options.tmpdir, "node2", "regtest", "debug.log"), encoding="utf8", errors="replace") as log:
+            refused = [x for x in log if "connected by a version without it" in x][-1]
+        option = "-reindex" if "and it refused others" in refused else "-reindex-chainstate"
+        assert refused.rstrip().rstrip(".").endswith("using " + option), refused
+        self.log.info("... with %s" % option)
+        self.start_node(2, self.extra_args[0] + [option, "-mocktime=%d" % self.mocktime])
         set_node_times([n2], self.mocktime)
-        wait_until(lambda: n2.getblockcount() == self.activation_height + 2, err_msg="reindex", timeout=240)
+        wait_until(lambda: n2.getblockcount() == self.activation_height + 2, err_msg=option, timeout=240)
         connect_nodes_bi(self.nodes, 0, 2)
         wait_until(lambda: n2.getbestblockhash() == tip, err_msg="sync", timeout=240)
         assert_equal(self.digest(n2), final)

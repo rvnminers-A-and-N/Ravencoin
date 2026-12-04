@@ -69,7 +69,8 @@ struct CAssetRecordUndo
         BURN = 2,   //!< output to the burn-mint address
         TAG = 3,    //!< qualifier added to or removed from an address, in either form
         FREEZE = 4, //!< address frozen or unfrozen, in either form
-        GLOBAL = 5  //!< global freeze or unfreeze
+        GLOBAL = 5, //!< global freeze or unfreeze
+        CONSUME = 6 //!< assets_v3: output to the consume address of a consumable asset (CS-6)
     };
 
     int8_t nEvent = 0;
@@ -140,6 +141,8 @@ public:
     bool EraseAssetData(const std::string& assetName);
     //! Names of the records of mineable ("&") assets
     bool MineableAssetNames(std::vector<std::string>& vNames);
+    //! Erase every balance of an asset in the address index (-assetindex), both directions
+    bool EraseAssetAddressEntries(const std::string& assetName);
     bool EraseMyAssetData(const std::string& assetName);
     bool EraseAssetAddressQuantity(const std::string &assetName, const std::string &address);
     bool EraseAddressAssetQuantity(const std::string &address, const std::string &assetName);

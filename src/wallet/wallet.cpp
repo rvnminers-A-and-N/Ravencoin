@@ -42,6 +42,7 @@
 #include <tinyformat.h>
 
 #include "assets/assets.h"
+#include "assets/assetsv3.h"
 #include "assets/assetsv2.h"
 #include "assets/tolls.h"
 
@@ -2549,6 +2550,7 @@ static bool IsAssetsV2Output(const CWalletTx& wtx)
 }
 
 void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::string, std::vector<COutput> >& mapAssetCoins, bool fGetRVN, bool fGetAssets, bool fOnlySafe, const CCoinControl *coinControl, const CAmount& nMinimumAmount, const CAmount& nMaximumAmount, const CAmount& nMinimumSumAmount, const uint64_t& nMaximumCount, const int& nMinDepth, const int& nMaxDepth) const {
+    const int nWalletAssetsV3Height = fGetAssets ? GetAssetsV3Height(chainActive.Tip()) : -1;
     vCoins.clear();
 
     {
@@ -2669,6 +2671,15 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
                     // An update with amount 0 (assets_v2) is not a coin
                     if (IsUnspendableAssetV2(pcoin->tx->vout[i].scriptPubKey))
                         continue;
+
+                    // assets_v3 NB-4: a lock that isn't mature. (An expired unique stays selectable: it can still be burned
+                    // or consumed, EX-4; a move elsewhere is refused with bad-txns-asset-expired)
+                    if (nWalletAssetsV3Height >= 0) {
+                        const int nCoinHeight = nDepth > 0 ? chainActive.Height() - nDepth + 1 : MEMPOOL_HEIGHT;
+                        if (IsAssetsV3Coin(nCoinHeight, nWalletAssetsV3Height) &&
+                            GetTransferNotBefore(pcoin->tx->vout[i].scriptPubKey) > chainActive.Height() + 1)
+                            continue;
+                    }
 
                     address = EncodeDestination(output_data.destination);
 

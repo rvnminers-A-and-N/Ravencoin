@@ -9,6 +9,7 @@
 #include "assets/assetdb.h"
 #include "assets/assetsv2.h"
 #include "assets/tolls.h"
+#include "assets/assetsv3.h"
 #include <map>
 #include "tinyformat.h"
 //#include <rpc/server.h>
@@ -125,8 +126,18 @@ struct AssetV2Options
     bool fTollAmountMutable = true;
     bool fHasTollAddressMutable = false;
     bool fTollAddressMutable = true;
+    // assets_v3: consumable (CS), expiry of uniques (EX), percentage tolls (PT)
+    bool fHasConsumable = false;
+    bool fConsumable = false;
+    int64_t nExpiresIn = 0;
+    bool fHasTollBps = false;
+    int nTollBps = 0;
+    bool fHasTollBpsMutable = false;
+    bool fTollBpsMutable = true;
 
-    bool HasToll() const { return fHasTollAmount || fHasTollAddress || fHasTollAmountMutable || fHasTollAddressMutable; }
+    bool HasToll() const { return fHasTollAmount || fHasTollAddress || fHasTollAmountMutable || fHasTollAddressMutable || fHasTollBps || fHasTollBpsMutable; }
+    //! Does the call use anything of assets_v3?
+    bool UsesV3() const { return fConsumable || nExpiresIn > 0 || nTollBps > 0; }
 
     explicit AssetV2Options(const UniValue& options)
     {
@@ -155,6 +166,25 @@ struct AssetV2Options
                 if (strTollHolder.empty())
                     throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "toll_address must be a P2PKH, P2SH or token-controlled address: " + value.get_str());
                 fHasTollAddress = true;
+            } else if (key == "consumable") {
+                if (!value.isBool())
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "option consumable must be a boolean");
+                fConsumable = value.get_bool();
+                fHasConsumable = true;
+            } else if (key == "expires_in") {
+                if (!value.isNum() || value.get_int64() < 1 || value.get_int64() > 0x7fffffff)
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "option expires_in must be a number of blocks from 1 to 2147483647");
+                nExpiresIn = value.get_int64();
+            } else if (key == "toll_bps") {
+                if (!value.isNum() || value.get_int() < 0 || value.get_int() > (int)MAX_TOLL_BPS)
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "option toll_bps must be from 0 to 1000 basis points");
+                nTollBps = value.get_int();
+                fHasTollBps = true;
+            } else if (key == "toll_bps_mutable") {
+                if (!value.isBool())
+                    throw JSONRPCError(RPC_INVALID_PARAMETER, "option toll_bps_mutable must be a boolean");
+                fTollBpsMutable = value.get_bool();
+                fHasTollBpsMutable = true;
             } else if (key == "toll_amount_mutable" || key == "toll_address_mutable") {
                 if (!value.isBool())
                     throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("option %s must be a boolean", key));
@@ -183,6 +213,12 @@ static void EnsureTollsActive()
 {
     if (!AreTollsActiveAfter(chainActive.Tip()))
         throw JSONRPCError(RPC_INVALID_REQUEST, "tolls are not active");
+}
+
+static void EnsureAssetsV3Active()
+{
+    if (!AreAssetsV3ActiveAfter(chainActive.Tip()))
+        throw JSONRPCError(RPC_INVALID_REQUEST, "assets_v3 is not active");
 }
 
 static void EnsureAssetsV2Active()
@@ -219,10 +255,15 @@ static std::string ParseIssueHashParam(const std::string& text)
 //! Make the asset of an issue call version 2 if the call asks for it
 static void ApplyIssueOptions(CNewAsset& asset, const AssetV2Options& options, const std::string& permanent)
 {
-    const bool fFeature = !permanent.empty() || options.fMetadataMutable || options.fRemintable || asset.GetMetadataHash().size() == ASSET_HASH_CIDV1_SIZE;
+    const bool fFeature = !permanent.empty() || options.fMetadataMutable || options.fRemintable || asset.GetMetadataHash().size() == ASSET_HASH_CIDV1_SIZE ||
+                          options.UsesV3();
     if (!options.UseV2(fFeature))
         return;
     EnsureAssetsV2Active();
+    if (options.UsesV3())
+        EnsureAssetsV3Active();
+    asset.nConsumable = options.fConsumable ? 1 : 0;
+    asset.nExpiryBlocks = (int32_t)options.nExpiresIn;
     asset.nIssueVersion = 2;
     asset.nRecordVersion = 2;
     asset.nMetadataMutable = options.fMetadataMutable ? 1 : 0;
@@ -240,6 +281,8 @@ static void ApplyIssueOptions(CNewAsset& asset, const AssetV2Options& options, c
         asset.strTollHolder = options.strTollHolder;
         asset.nTollAmountMutable = options.fTollAmountMutable ? 1 : 0;
         asset.nTollHolderMutable = options.fTollAddressMutable ? 1 : 0;
+        asset.nTollBps = (uint16_t)options.nTollBps;
+        asset.nTollBpsMutable = options.nTollBps > 0 && options.fTollBpsMutable ? 1 : 0;
     }
 
     CNewAsset decoded;
@@ -259,6 +302,10 @@ static CReissueAsset MakeAssetUpdate(const CNewAsset& record, AssetUpdateOperati
     update.nReissuable = fReissuable ? 1 : 0;
     update.nMetadataMutable = (options.fHasMetadataMutable ? options.fMetadataMutable : record.IsMetadataMutable()) ? 1 : 0;
     update.nRemintable = (options.fHasRemintable ? options.fRemintable : record.IsRemintable()) ? 1 : 0;
+    // CS-2: consumable is carried, or cleared on request
+    update.nConsumable = (options.fHasConsumable ? options.fConsumable : record.nConsumable != 0) ? 1 : 0;
+    if (update.nConsumable || options.UsesV3())
+        EnsureAssetsV3Active();
     // M-3: an asset of version 1 that becomes fixed gets fixed metadata too
     if (!options.fHasMetadataMutable && record.nIssueVersion == 1 && !fReissuable)
         update.nMetadataMutable = 0;
@@ -270,6 +317,15 @@ static CReissueAsset MakeAssetUpdate(const CNewAsset& record, AssetUpdateOperati
         update.strTollHolder = options.fHasTollAddress ? options.strTollHolder : record.strTollHolder;
         update.nTollAmountMutable = (options.fHasTollAmountMutable ? options.fTollAmountMutable : record.nTollAmountMutable != 0) ? 1 : 0;
         update.nTollHolderMutable = (options.fHasTollAddressMutable ? options.fTollAddressMutable : record.nTollHolderMutable != 0) ? 1 : 0;
+        // PT-3: the percentage stays unless the call changes it; a toll that ends has none
+        update.nTollBps = (uint16_t)(options.fHasTollBps ? options.nTollBps : record.nTollBps);
+        update.nTollBpsMutable = (options.fHasTollBpsMutable ? options.fTollBpsMutable : record.nTollBpsMutable != 0) ? 1 : 0;
+        if (update.nTollAmount == 0 || update.nTollBps == 0) {
+            update.nTollBps = 0;
+            update.nTollBpsMutable = 0;
+        }
+        if (update.nTollBps != record.nTollBps || update.nTollBpsMutable != record.nTollBpsMutable)
+            EnsureAssetsV3Active();
     }
     return update;
 }
@@ -369,7 +425,7 @@ static bool MakeReissueV2(CReissueAsset& reissue, const AssetV2Options& options,
     CNewAsset record;
     const bool fKnown = GetCurrentAssetCache() && GetCurrentAssetCache()->GetAssetMetaDataIfExists(reissue.strName, record);
     const bool fFeature = !permanent.empty() || options.fHasMetadataMutable || options.fHasRemintable || reissue.strIPFSHash.size() == ASSET_HASH_CIDV1_SIZE ||
-                          options.HasToll();
+                          options.HasToll() || options.fHasConsumable;
     if (!options.UseV2(fFeature) && !(fKnown && record.nRecordVersion == 2 && options.nVersion != 1))
         return false;
     EnsureAssetsV2Active();
@@ -434,6 +490,13 @@ static const char* const ASSET_V2_OPTIONS_HELP =
     "       \"toll_address\": \"s\"     (string) who gets the tolls: a P2PKH, P2SH or token-controlled address\n"
     "       \"toll_amount_mutable\": b  (boolean) whether the toll amount can be lowered later (default true)\n"
     "       \"toll_address_mutable\": b (boolean) whether toll_address can be changed later (default true)\n"
+    "       \"toll_bps\": n           (numeric) assets_v3: a percentage toll, 1 to 1000 basis points of the coin the seller\n"
+    "                               receives; toll_amount is then its floor per unit (0: fixed toll only)\n"
+    "       \"toll_bps_mutable\": b   (boolean) assets_v3: whether toll_bps can be lowered later (default true)\n"
+    "       \"consumable\": b         (boolean) assets_v3: units sent with the consume call are consumed (root, sub, unique,\n"
+    "                               restricted). Updates can clear it, never set it\n"
+    "       \"expires_in\": n         (numeric) assets_v3, uniques at issue only: blocks until the unique can only be burned\n"
+    "                               or consumed; the burn scales with it (a hundredth of the unique burn at least, all of it from a year)\n"
     "     }\n"
     "     Needs assets_v2. The flags can be cleared later, never set. New assets: metadata_mutable and remintable default\n"
     "     to false. Updates: the default is to leave them as they are. A toll is set at issue and can only go down, never\n"
@@ -1055,7 +1118,7 @@ UniValue issueunique(const JSONRPCRequest& request)
 
     // One version for the whole transaction (F-3)
     const AssetV2Options options(request.params[6]);
-    bool fFeature = options.fMetadataMutable || options.fRemintable;
+    bool fFeature = options.fMetadataMutable || options.fRemintable || options.UsesV3();
     for (unsigned int i = 0; i < assetTags.size(); i++) {
         if (!permanentHashes.isNull() && !ParseAssetHashParam(permanentHashes[i], "permanent_ipfs_hashes").empty())
             fFeature = true;
@@ -1227,12 +1290,19 @@ UniValue getassetdata(const JSONRPCRequest& request)
                 "  burned_total: (number), units ever sent to the burn-mint address\n"
                 "  currently_burned: (number), of those, not minted again\n"
                 "  reminted_total: (number),\n"
-                "  circulating: (number), amount - currently_burned\n"
+                "  circulating: (number), amount - currently_burned - consumed_total\n"
+                "  consumable: (boolean), whether units sent to the consume address are consumed (assets_v3)\n"
+                "  consumed_total: (number), units consumed, ever (assets_v3)\n"
+                "  expiry_height: (number), a unique can't move from this height on but to be burned or consumed (only if it expires)\n"
+                "  expired: (boolean), whether it has expired for the next block (only if it expires)\n"
                 "  toll_amount: (number), coin paid per unit transferred (only for assets issued with a toll; 0: none)\n"
                 "  toll_address: (string), who gets the tolls (an address, or the script in hex)\n"
                 "  toll_holder: (string), the same as a script in hex\n"
                 "  toll_amount_mutable: (boolean), whether the toll amount can still be lowered\n"
                 "  toll_address_mutable: (boolean), whether toll_address can still be changed\n"
+                "  toll_mode: (string), \"fixed\" or \"percentage\" (of the coin the seller receives; toll_amount is the floor)\n"
+                "  toll_bps: (number), the percentage in basis points (0: fixed)\n"
+                "  toll_bps_mutable: (boolean), whether toll_bps can still be lowered\n"
                 "}\n"
 
                 "\nExamples:\n"
@@ -1281,9 +1351,19 @@ UniValue getassetdata(const JSONRPCRequest& request)
         result.push_back(Pair("burned_total", UnitValueFromAmount(asset.nBurnedTotal, asset.strName)));
         result.push_back(Pair("currently_burned", UnitValueFromAmount(asset.nCurrentlyBurned, asset.strName)));
         result.push_back(Pair("reminted_total", UnitValueFromAmount(asset.nBurnedTotal - asset.nCurrentlyBurned, asset.strName)));
-        result.push_back(Pair("circulating", UnitValueFromAmount(asset.nAmount - asset.nCurrentlyBurned, asset.strName)));
-        if (asset.HasTollData())
+        result.push_back(Pair("circulating", UnitValueFromAmount(asset.nAmount - asset.nCurrentlyBurned - asset.nConsumedTotal, asset.strName)));
+        result.push_back(Pair("consumable", asset.nConsumable != 0));
+        result.push_back(Pair("consumed_total", UnitValueFromAmount(asset.nConsumedTotal, asset.strName)));
+        if (asset.nExpiryHeight > 0) {
+            result.push_back(Pair("expiry_height", asset.nExpiryHeight));
+            result.push_back(Pair("expired", asset.IsExpiredAt(chainActive.Height() + 1)));
+        }
+        if (asset.HasTollData()) {
             AddTollToUniv(asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable != 0, asset.nTollHolderMutable != 0, result);
+            result.push_back(Pair("toll_mode", asset.nTollBps ? "percentage" : "fixed"));
+            result.push_back(Pair("toll_bps", (int)asset.nTollBps));
+            result.push_back(Pair("toll_bps_mutable", asset.nTollBpsMutable != 0));
+        }
 
         return result;
     }
@@ -1557,9 +1637,9 @@ UniValue listaddressesbyasset(const JSONRPCRequest &request)
 
 UniValue transfer(const JSONRPCRequest& request)
 {
-    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 7)
+    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 8)
         throw std::runtime_error(
-                "transfer \"asset_name\" qty \"to_address\" \"message\" expire_time \"change_address\" \"asset_change_address\"\n"
+                "transfer \"asset_name\" qty \"to_address\" \"message\" expire_time \"change_address\" \"asset_change_address\" not_before\n"
                 + AssetActivationWarning() +
                 "\nTransfers a quantity of an owned asset to a given address"
 
@@ -1571,6 +1651,8 @@ UniValue transfer(const JSONRPCRequest& request)
                 "5. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
                 "6. \"change_address\"       (string, optional, default = \"\") the transactions RVN change will be sent to this address\n"
                 "7. \"asset_change_address\"     (string, optional, default = \"\") the transactions Asset change will be sent to this address\n"
+                "8. not_before                 (numeric, optional, default = 0) assets_v3: the output can't be spent before this block height (0: no lock)\n"
+                "\nThe message may also be a CIDv1 (\"b...\") once assets_v3 is active.\n"
 
                 "\nResult:\n"
                 "txid"
@@ -1580,6 +1662,7 @@ UniValue transfer(const JSONRPCRequest& request)
 
                 "\nExamples:\n"
                 + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"address\" \"\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
+                + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"address\" \"\" 0 \"\" \"\" 2000000")
                 + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"address\" \"\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
         );
 
@@ -1627,8 +1710,16 @@ UniValue transfer(const JSONRPCRequest& request)
         }
     }
 
-    if (fMessageCheck)
-        CheckIPFSTxidMessage(message, expireTime);
+    // CID-1: a CIDv1 message needs assets_v3
+    std::string strMessageData;
+    if (fMessageCheck && message.size() == 59 && message[0] == 'b') {
+        EnsureAssetsV3Active();
+        strMessageData = ParseAssetHashParam(UniValue(message), "message");
+    } else {
+        if (fMessageCheck)
+            CheckIPFSTxidMessage(message, expireTime);
+        strMessageData = DecodeAssetData(message);
+    }
 
     std::string rvn_change_address = "";
     if (request.params.size() > 5) {
@@ -1638,6 +1729,19 @@ UniValue transfer(const JSONRPCRequest& request)
     std::string asset_change_address = "";
     if (request.params.size() > 6) {
         asset_change_address = request.params[6].get_str();
+    }
+
+    // NB: a lock above the next block's height
+    int64_t nNotBefore = 0;
+    if (request.params.size() > 7 && !request.params[7].isNull()) {
+        nNotBefore = request.params[7].get_int64();
+        if (nNotBefore < 0 || nNotBefore > 0x7fffffff)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "not_before must be a block height from 0 to 2147483647");
+        if (nNotBefore > 0) {
+            EnsureAssetsV3Active();
+            if (nNotBefore <= chainActive.Height() + 1)
+                throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("not_before must be above the next block's height (%d)", chainActive.Height() + 1));
+        }
     }
 
     CTxDestination rvn_change_dest = DecodeDestination(rvn_change_address);
@@ -1651,7 +1755,8 @@ UniValue transfer(const JSONRPCRequest& request)
     std::pair<int, std::string> error;
     std::vector< std::pair<CAssetTransfer, std::string> >vTransfers;
 
-    CAssetTransfer transfer(asset_name, nAmount, DecodeAssetData(message), expireTime);
+    CAssetTransfer transfer(asset_name, nAmount, strMessageData, expireTime);
+    transfer.nNotBefore = (int32_t)nNotBefore;
 
     vTransfers.emplace_back(std::make_pair(transfer, to_address));
     CReserveKey reservekey(pwallet);
@@ -1783,6 +1888,128 @@ UniValue transfermany(const JSONRPCRequest& request)
         throw JSONRPCError(error.first, error.second);
 
     return txid;
+}
+
+UniValue consume(const JSONRPCRequest& request)
+{
+    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 2 || request.params.size() > 5)
+        throw std::runtime_error(
+                "consume \"asset_name\" qty ( \"memo\" \"change_address\" \"asset_change_address\" )\n"
+                + AssetActivationWarning() +
+                "\nConsumes units of a consumable asset (assets_v3): sends them to the chain's consume address, where they are\n"
+                "destroyed for good and counted in the asset's consumed_total.\n"
+
+                "\nArguments:\n"
+                "1. \"asset_name\"               (string, required) a consumable asset\n"
+                "2. qty                        (numeric, required) units to consume\n"
+                "3. \"memo\"                     (string, optional) an IPFS hash (CIDv0 or CIDv1) or a txid, kept with the consumption\n"
+                "4. \"change_address\"           (string, optional) coin change\n"
+                "5. \"asset_change_address\"     (string, optional) asset change\n"
+
+                "\nResult:\n"
+                "\"txid\"                       (string) the transaction id\n"
+
+                "\nExamples:\n"
+                + HelpExampleCli("consume", "\"TICKET\" 1")
+                + HelpExampleRpc("consume", "\"TICKET\", 1, \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
+        );
+
+    CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(pwallet, request.fHelp))
+        return NullUniValue;
+
+    ObserveSafeMode();
+    LOCK2(cs_main, pwallet->cs_wallet);
+    EnsureWalletIsUnlocked(pwallet);
+    EnsureAssetsV3Active();
+
+    const std::string asset_name = request.params[0].get_str();
+    const CNewAsset record = GetAssetRecord(asset_name);
+    if (!record.nConsumable)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "asset is not consumable: " + asset_name);
+    const CAmount nAmount = AmountFromValue(request.params[1]);
+    if (nAmount <= 0)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "qty must be above 0");
+
+    const std::string memo = request.params.size() > 2 ? ParseAssetHashParam(request.params[2], "memo") : std::string();
+    const std::string change_address = request.params.size() > 3 && !request.params[3].isNull() ? request.params[3].get_str() : "";
+    const std::string asset_change_address = request.params.size() > 4 && !request.params[4].isNull() ? request.params[4].get_str() : "";
+    CTxDestination change_dest = DecodeDestination(change_address);
+    if (!change_address.empty() && !IsValidDestination(change_dest))
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid change address: " + change_address);
+    CTxDestination asset_change_dest = DecodeDestination(asset_change_address);
+    if (!asset_change_address.empty() && !IsValidDestination(asset_change_dest))
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid asset change address: " + asset_change_address);
+
+    std::vector<std::pair<CAssetTransfer, std::string> > vTransfers;
+    vTransfers.emplace_back(CAssetTransfer(asset_name, nAmount, memo, 0), GetParams().ConsumeAddress());
+    std::pair<int, std::string> error;
+    CReserveKey reservekey(pwallet);
+    CWalletTx transaction;
+    CAmount nRequiredFee;
+    CCoinControl ctrl;
+    ctrl.destChange = change_dest;
+    ctrl.assetDestChange = asset_change_dest;
+    if (!CreateTransferAssetTransaction(pwallet, ctrl, vTransfers, "", error, transaction, reservekey, nRequiredFee))
+        throw JSONRPCError(error.first, error.second);
+    CheckRestrictedAssetTransferInputs(transaction, asset_name);
+    std::string txid;
+    if (!SendAssetTransaction(pwallet, transaction, reservekey, error, txid))
+        throw JSONRPCError(error.first, error.second);
+    return txid;
+}
+
+UniValue listlockedassets(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() > 0)
+        throw std::runtime_error(
+                "listlockedassets\n"
+                "\nLists the wallet's asset outputs with a \"not before\" lock (assets_v3) that can't be spent yet.\n"
+                "\nResult:\n"
+                "[ { \"txid\", \"vout\", \"asset\", \"amount\", \"address\", \"not_before\", \"blocks_left\" } ]\n"
+                "\nExamples:\n"
+                + HelpExampleCli("listlockedassets", "")
+                + HelpExampleRpc("listlockedassets", "")
+        );
+
+    CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(pwallet, request.fHelp))
+        return NullUniValue;
+    LOCK2(cs_main, pwallet->cs_wallet);
+
+    UniValue result(UniValue::VARR);
+    const int nAssetsV3Height = GetAssetsV3Height(chainActive.Tip());
+    if (nAssetsV3Height < 0)
+        return result;
+    const int nNext = chainActive.Height() + 1;
+    for (const auto& entry : pwallet->mapWallet) {
+        const CWalletTx& wtx = entry.second;
+        const int nDepth = wtx.GetDepthInMainChain();
+        if (nDepth < 0 || (nDepth == 0 && !wtx.InMempool()))
+            continue;
+        const int nCoinHeight = nDepth > 0 ? chainActive.Height() - nDepth + 1 : MEMPOOL_HEIGHT;
+        if (!IsAssetsV3Coin(nCoinHeight, nAssetsV3Height))
+            continue;
+        for (unsigned int i = 0; i < wtx.tx->vout.size(); i++) {
+            const CTxOut& out = wtx.tx->vout[i];
+            const int32_t nNotBefore = GetTransferNotBefore(out.scriptPubKey);
+            if (nNotBefore <= nNext || pwallet->IsSpent(entry.first, i) || pwallet->IsMine(out) == ISMINE_NO)
+                continue;
+            CAssetOutputEntry data;
+            if (!GetAssetData(out.scriptPubKey, data, true))
+                continue;
+            UniValue obj(UniValue::VOBJ);
+            obj.push_back(Pair("txid", entry.first.GetHex()));
+            obj.push_back(Pair("vout", (int)i));
+            obj.push_back(Pair("asset", data.assetName));
+            obj.push_back(Pair("amount", UnitValueFromAmount(data.nAmount, data.assetName)));
+            obj.push_back(Pair("address", EncodeDestination(data.destination)));
+            obj.push_back(Pair("not_before", nNotBefore));
+            obj.push_back(Pair("blocks_left", nNotBefore - nNext));
+            result.push_back(obj);
+        }
+    }
+    return result;
 }
 
 UniValue transferfromaddresses(const JSONRPCRequest& request)
@@ -2326,6 +2553,71 @@ UniValue getburnaddresses(const JSONRPCRequest& request)
     result.pushKV("add_null_qualifier_tag", params.AddNullQualifierTagBurnAddress());
     result.pushKV("global_burn_address", params.GlobalBurnAddress());
     result.pushKV("burn_mint_address", params.BurnMintAddress());
+    result.pushKV("consume_address", params.ConsumeAddress());
+    return result;
+}
+
+UniValue listassetconsumptions(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 3)
+        throw std::runtime_error(
+                "listassetconsumptions \"asset_name\" ( count start )\n"
+                "\nLists the consumptions of an asset (assets_v3): its transfers to the consume address. Needs -addressindex.\n"
+                "\nArguments:\n"
+                "1. \"asset_name\"   (string, required)\n"
+                "2. count          (numeric, optional, default=50000) how many, from start\n"
+                "3. start          (numeric, optional, default=0) the first to list (negative: from the end)\n"
+                "\nResult:\n"
+                "[ { \"txid\", \"vout\", \"height\", \"amount\", \"memo\" (if any) } ]\n"
+                "\nExamples:\n"
+                + HelpExampleCli("listassetconsumptions", "\"TICKET\"")
+                + HelpExampleRpc("listassetconsumptions", "\"TICKET\"")
+        );
+
+    if (!fAddressIndex)
+        throw JSONRPCError(RPC_MISC_ERROR, "listassetconsumptions needs -addressindex");
+    const std::string asset_name = request.params[0].get_str();
+    int nCount = request.params.size() > 1 ? request.params[1].get_int() : 50000;
+    int nStart = request.params.size() > 2 ? request.params[2].get_int() : 0;
+    if (nCount < 0)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "count must be 0 or more");
+
+    const CTxDestination dest = DecodeDestination(GetParams().ConsumeAddress());
+    const CKeyID* keyID = boost::get<CKeyID>(&dest);
+    if (!keyID)
+        throw JSONRPCError(RPC_MISC_ERROR, "this network has no consume address");
+
+    std::vector<std::pair<CAddressIndexKey, CAmount> > vIndex;
+    if (!GetAddressIndex(uint160(*keyID), 1, asset_name, vIndex))
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "No information available for the consume address");
+    std::vector<std::pair<CAddressIndexKey, CAmount> > vReceived;
+    for (const auto& entry : vIndex)
+        if (!entry.first.spending && entry.second > 0)
+            vReceived.push_back(entry);
+    if (nStart < 0)
+        nStart = std::max(0, (int)vReceived.size() + nStart);
+
+    LOCK(cs_main);
+    UniValue result(UniValue::VARR);
+    for (int i = nStart; i < (int)vReceived.size() && (int)result.size() < nCount; i++) {
+        const CAddressIndexKey& key = vReceived[i].first;
+        UniValue obj(UniValue::VOBJ);
+        obj.push_back(Pair("txid", key.txhash.GetHex()));
+        obj.push_back(Pair("vout", (int)key.index));
+        obj.push_back(Pair("height", key.blockHeight));
+        obj.push_back(Pair("amount", UnitValueFromAmount(vReceived[i].second, asset_name)));
+        // The memo is the transfer's message: read the block it is in
+        if (key.blockHeight >= 0 && key.blockHeight <= chainActive.Height()) {
+            CBlock block;
+            if (ReadBlockFromDisk(block, chainActive[key.blockHeight], GetParams().GetConsensus()) && key.txindex < block.vtx.size() &&
+                key.index < block.vtx[key.txindex]->vout.size()) {
+                CAssetOutputEntry data;
+                if (GetAssetData(block.vtx[key.txindex]->vout[key.index].scriptPubKey, data, true) && !data.message.empty())
+                    obj.push_back(Pair("memo", EncodeAssetHashText(data.message)));
+            }
+        }
+        result.push_back(obj);
+    }
     return result;
 }
 
@@ -4067,9 +4359,9 @@ UniValue listmineableassets(const JSONRPCRequest& request)
 
 UniValue getcalculatedtoll(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size() < 1 || request.params.size() > 4)
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 5)
         throw std::runtime_error(
-                "getcalculatedtoll \"asset_name\" ( amount ) ( change_amount ) ( overwrite_toll_fee )\n"
+                "getcalculatedtoll \"asset_name\" ( amount ) ( change_amount ) ( overwrite_toll_fee ) ( paid )\n"
                 "\nThe toll for sending an amount of an asset to one new holder (tolls). The same rule as consensus: the toll\n"
                 "per output is toll_fee per unit, at least 0.00005 and at most 1000000000 RVN.\n"
                 "\nArguments:\n"
@@ -4077,12 +4369,17 @@ UniValue getcalculatedtoll(const JSONRPCRequest& request)
                 "2. amount                  (numeric, optional, default=1) the amount of the asset being sent\n"
                 "3. change_amount           (numeric, optional, default=0) of that, what goes back to the script it came from\n"
                 "4. overwrite_toll_fee      (numeric, optional) use this toll per unit instead of the asset's\n"
+                "5. paid                    (numeric, optional, default=0) assets_v3 percentage tolls: the coin the seller's\n"
+                "                           source scripts receive (net of their coin inputs); the toll is then\n"
+                "                           max(the fixed toll, floor(paid x toll_bps / 10000))\n"
                 "\nResult:\n"
                 "{\n"
                 "  \"asset_name\": \"s\",          (string) the asset\n"
                 "  \"toll_fee\": n,              (numeric) the toll per unit used\n"
                 "  \"toll_address\": \"s\",        (string) who gets the toll (\"\" if no asset)\n"
                 "  \"amount_sending\": n,        (numeric) amount - change_amount: what pays the toll\n"
+                "  \"toll_mode\": \"s\",           (string) \"fixed\" or \"percentage\"\n"
+                "  \"toll_bps\": n,              (numeric) the percentage in basis points (0: fixed)\n"
                 "  \"est_calculated_toll\": n    (numeric) the toll\n"
                 "}\n"
                 "\nExamples:\n"
@@ -4100,10 +4397,12 @@ UniValue getcalculatedtoll(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "amount - change_amount must be above zero");
 
     CAmount toll_fee = 0;
+    uint16_t toll_bps = 0;
     std::string toll_address;
     if (!asset_name.empty()) {
         const CNewAsset record = GetAssetRecord(asset_name);
         toll_fee = record.HasActiveToll() ? record.nTollAmount : 0;
+        toll_bps = record.HasActiveToll() ? record.nTollBps : 0;
         toll_address = record.HasTollData() ? TollHolderToString(record.strTollHolder) : "";
     } else if (request.params[3].isNull()) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "give asset_name or overwrite_toll_fee");
@@ -4116,7 +4415,11 @@ UniValue getcalculatedtoll(const JSONRPCRequest& request)
     result.pushKV("toll_fee", ValueFromAmount(toll_fee));
     result.pushKV("toll_address", toll_address);
     result.pushKV("amount_sending", ValueFromAmount(amount - change_amount));
-    result.pushKV("est_calculated_toll", ValueFromAmount(toll_fee > 0 ? CalculateToll(amount - change_amount, toll_fee) : 0));
+    const CAmount paid = request.params.size() > 4 && !request.params[4].isNull() ? AmountFromValue(request.params[4]) : 0;
+    const CAmount fixed = toll_fee > 0 ? CalculateToll(amount - change_amount, toll_fee) : 0;
+    result.pushKV("toll_mode", toll_bps ? "percentage" : "fixed");
+    result.pushKV("toll_bps", (int)toll_bps);
+    result.pushKV("est_calculated_toll", ValueFromAmount(toll_bps && fixed > 0 ? std::max(fixed, PercentToll(paid, toll_bps)) : fixed));
     return result;
 }
 
@@ -4230,6 +4533,8 @@ UniValue updatetoll(const JSONRPCRequest& request)
                 "       \"toll_address\": \"s\"       (string) the new toll address\n"
                 "       \"toll_amount_mutable\": b  (boolean) false: the amount can't change any more\n"
                 "       \"toll_address_mutable\": b (boolean) false: the address can't change any more\n"
+                "       \"toll_bps\": n             (numeric) assets_v3: the new percentage, not above the present one (0: none)\n"
+                "       \"toll_bps_mutable\": b     (boolean) false: the percentage can't change any more\n"
                 "     }\n"
                 "3. \"change_address\"           (string, optional, default=\"\") address that the change and the owner token will be sent to\n"
                 "\nResult:\n"
@@ -4251,7 +4556,7 @@ UniValue updatetoll(const JSONRPCRequest& request)
     const CNewAsset record = GetAssetRecord(request.params[0].get_str());
     const AssetV2Options options(request.params[1]);
     if (!options.HasToll() || options.fHasMetadataMutable || options.fHasRemintable || (options.nVersion != 0 && options.nVersion != 3))
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "options takes toll_amount, toll_address, toll_amount_mutable and toll_address_mutable");
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "options takes toll_amount, toll_address, toll_amount_mutable, toll_address_mutable, toll_bps and toll_bps_mutable");
     if (!record.HasActiveToll())
         throw JSONRPCError(RPC_INVALID_PARAMETER, "bad-asset-toll-none: this asset has no toll, and none can be added");
 
@@ -4279,16 +4584,20 @@ static const CRPCCommand commands[] =
     { "assets",   "transferfromaddresses",      &transferfromaddresses,      {"asset_name", "from_addresses", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address"}},
     { "assets",   "transfer",                   &transfer,                   {"asset_name", "qty", "to_address", "message", "expire_time", "change_address", "asset_change_address"}},
     { "assets",   "transfermany",               &transfermany,               {"asset_name", "amounts", "message", "expire_time", "change_address", "asset_change_address"}},
+    { "assets",   "transfer",                   &transfer,                   {"asset_name", "qty", "to_address", "message", "expire_time", "change_address", "asset_change_address", "not_before"}},
+    { "assets",   "consume",                    &consume,                    {"asset_name", "qty", "memo", "change_address", "asset_change_address"}},
+    { "assets",   "listlockedassets",           &listlockedassets,           {}},
     { "assets",   "reissue",                    &reissue,                    {"asset_name", "qty", "to_address", "change_address", "reissuable", "new_units", "new_ipfs", "permanent_ipfs", "options"}},
     { "assets",   "updatemetadata",             &updatemetadata,             {"asset_name", "change_address", "new_ipfs", "permanent_ipfs", "options"}},
     { "assets",   "remint",                     &remint,                     {"asset_name", "qty", "to_address", "change_address", "remintable"}},
     { "assets",   "updatetoll",                 &updatetoll,                 {"asset_name", "options", "change_address"}},
     { "assets",   "estimatetransfertoll",       &estimatetransfertoll,       {"asset_name", "qty", "to_address", "change_address", "asset_change_address"}},
 #endif
-    { "assets",   "getcalculatedtoll",          &getcalculatedtoll,          {"asset_name", "amount", "change_amount", "overwrite_toll_fee"}},
+    { "assets",   "getcalculatedtoll",          &getcalculatedtoll,          {"asset_name", "amount", "change_amount", "overwrite_toll_fee", "paid"}},
     { "assets",   "listassets",                 &listassets,                 {"asset", "verbose", "count", "start"}},
     { "assets",   "getcacheinfo",               &getcacheinfo,               {}},
     { "assets",   "getburnaddresses",           &getburnaddresses,           {}},
+    { "assets",   "listassetconsumptions",      &listassetconsumptions,      {"asset_name", "count", "start"}},
 
 #ifdef ENABLE_WALLET
     { "restricted assets",   "transferqualifier",          &transferqualifier,          {"qualifier_name", "qty", "to_address", "change_address", "message", "expire_time"}},

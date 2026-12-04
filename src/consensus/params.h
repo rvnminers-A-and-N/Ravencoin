@@ -13,6 +13,17 @@
 
 namespace Consensus {
 
+/**
+ * Proof of work of a network. One value holds for the whole chain, from the
+ * genesis block on: it is fixed by the chain parameters, never by an option
+ * and never by a block time.
+ */
+enum class PowAlgo
+{
+    RVN_STANDARD, //!< X16R, X16RV2, then KAWPOW, by block time (main, test, regtest)
+    SHA256D,      //!< SHA256d of the 80 byte header (devnet)
+};
+
 enum DeploymentPos
 {
     DEPLOYMENT_TESTDUMMY,
@@ -24,6 +35,7 @@ enum DeploymentPos
     DEPLOYMENT_TRANSFER_OVERFLOW,   // Deployment of asset transfer qty overflow check   
     DEPLOYMENT_ASSETS_V2,           // assets_v2 (hard fork): the shared asset upgrade of Ravencoin and Evrmore
     DEPLOYMENT_TOLLS,               // tolls (asset royalties), shared with Evrmore (bit 16); needs assets_v2
+    DEPLOYMENT_ASSETS_V3,           // assets_v3 (hard fork, docs/proposals/assets-v3.md): consumable assets, timelocks, percentage tolls, CIDv1 messages; bit 20; needs assets_v2 and tolls
     // DEPLOYMENT_CSV, // Deployment of BIP68, BIP112, and BIP113.
 //    DEPLOYMENT_SEGWIT, // Deployment of BIP141, BIP143, and BIP147.
     // NOTE: Also add new deployments to VersionBitsDeploymentInfo in versionbits.cpp
@@ -46,7 +58,24 @@ struct BIP9Deployment {
     uint32_t nOverrideRuleChangeActivationThreshold;
     /** How many windows the deployment stays LOCKED_IN before it is ACTIVE. 1 is BIP9 */
     uint32_t nLockedInPeriods = 1;
+
+    /**
+     * Special value for nStartTime: the deployment is active from the genesis
+     * block on, without signalling. Only devnet uses it.
+     */
+    static constexpr int64_t ALWAYS_ACTIVE = -1;
 };
+
+/**
+ * Fork deployments (doc/deployments.md) are configured on main net and testnet but not started: their start is
+ * DEPLOYMENT_START_TBD until a release sets a date, the one value to change per deployment and network. Testnet's date is
+ * meant to precede main net's by at least six months.
+ */
+static const int64_t DEPLOYMENT_START_TBD = 4102444800LL; // 2100-01-01 00:00:00 UTC: not scheduled
+//! Signalling window on main net and testnet: one year from the start
+static const int64_t DEPLOYMENT_WINDOW = 365LL * 24 * 60 * 60;
+//! Windows in LOCKED_IN: 22 x 2016 blocks of one minute are 30.8 days, at least 30 days between lock-in and activation
+static const uint32_t DEPLOYMENT_LOCKED_IN_PERIODS = 22;
 
 /**
  * Parameters that influence chain consensus.
@@ -78,12 +107,20 @@ struct Params {
     uint32_t nMinerConfirmationWindow;
     BIP9Deployment vDeployments[MAX_VERSION_BITS_DEPLOYMENTS];
     /** Proof of work parameters */
+    PowAlgo powAlgo = PowAlgo::RVN_STANDARD;
     uint256 powLimit;
     uint256 kawpowLimit;
     bool fPowAllowMinDifficultyBlocks;
     bool fPowNoRetargeting;
     int64_t nPowTargetSpacing;
     int64_t nPowTargetTimespan;
+    /** Number of blocks DarkGravityWave averages over */
+    int64_t nDGWPastBlocks = 180; // ~3hr
+    /**
+     * If not zero: once a block is this many seconds later than its parent, its
+     * target doubles for every further nPowTargetSpacing, up to powLimit.
+     */
+    int64_t nPowEasingDelay = 0;
     int64_t DifficultyAdjustmentInterval() const { return nPowTargetTimespan / nPowTargetSpacing; }
     uint256 nMinimumChainWork;
     uint256 defaultAssumeValid;

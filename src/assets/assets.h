@@ -290,6 +290,8 @@ public :
     bool AddTransferAsset(const CAssetTransfer& transferAsset, const std::string& address, const COutPoint& out, const CTxOut& txOut);
     //! Count units sent to the burn-mint address (assets_v2). undo.prior becomes the record before
     bool AddAssetBurn(const std::string& assetName, const CAmount& nAmount, CAssetRecordUndo& undo);
+    //! assets_v3 CS-6: units sent to the consume address of a consumable asset; undone with RemoveAssetBurn (the prior record)
+    bool AddAssetConsume(const std::string& assetName, const CAmount& nAmount, CAssetRecordUndo& undo);
     bool AddOwnerAsset(const std::string& assetsName, const std::string address);
     bool AddReissueAsset(const CReissueAsset& reissue, const std::string address, const COutPoint& out);
     bool AddQualifierAddress(const std::string& assetName, const std::string& address, const QualifierType type);
@@ -520,6 +522,8 @@ bool CheckTxAssetAuthInputs(const CTransaction& tx, const CCoinsViewCache& input
 //! Check to make sure the script contains the burn transaction
 bool CheckIssueBurnTx(const CTxOut& txOut, const AssetType& type, const int numberIssued);
 bool CheckIssueBurnTx(const CTxOut& txOut, const AssetType& type);
+//! An output of exactly nBurnAmount to the burn address of the type (assets_v3 EX-3: expiring uniques)
+bool CheckIssueBurnTxAmount(const CTxOut& txOut, const AssetType& type, CAmount nBurnAmount);
 
 // TODO, maybe remove this function and input that check into the CheckIssueBurnTx.
 //! Check to make sure the script contains the reissue burn data

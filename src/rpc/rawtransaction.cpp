@@ -35,6 +35,7 @@
 
 #include <stdint.h>
 #include "assets/assets.h"
+#include "assets/assetsv2.h"
 
 #include <univalue.h>
 #include <tinyformat.h>
@@ -985,9 +986,19 @@ static void AddOutputs(CMutableTransaction& rawTx, const UniValue& sendTo, std::
 
                     CAmount nAmount = AmountFromValue(asset_quantity);
 
-                    // Create a new transfer
-                    CAssetTransfer transfer(asset_name, nAmount, DecodeAssetData(message.get_str()),
+                    // Create a new transfer. assets_v3: the message may be a CIDv1 (CID-1), and "not_before" a lock (NB-1)
+                    const std::string& messageText = message.get_str();
+                    const bool fCidV1 = messageText.size() == 59 && messageText[0] == 'b';
+                    CAssetTransfer transfer(asset_name, nAmount, fCidV1 ? DecodeAssetHashText(messageText) : DecodeAssetData(messageText),
                                                 expire_time.get_int64());
+                    if (fCidV1 && transfer.message.size() != ASSET_HASH_CIDV1_SIZE)
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, message is not a CIDv1: " + messageText);
+                    const UniValue& not_before = find_value(transferData, "not_before");
+                    if (!not_before.isNull()) {
+                        if (!not_before.isNum() || not_before.get_int64() < 0 || not_before.get_int64() > 0x7fffffff)
+                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, not_before must be a block height");
+                        transfer.nNotBefore = (int32_t)not_before.get_int64();
+                    }
 
                     // Verify
                     std::string strError = "";
@@ -1002,7 +1013,7 @@ static void AddOutputs(CMutableTransaction& rawTx, const UniValue& sendTo, std::
                     // Push into vouts
                     CTxOut out(0, scriptPubKey);
                     rawTx.vout.push_back(out);
-                    
+
                 } else if (assetKey_ == "issue_restricted") {
                     if (asset_[0].type() != UniValue::VOBJ)
                         throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameter, the format must follow { \"issue_restricted\": {\"key\": value}, ...}"));
@@ -1686,9 +1697,11 @@ UniValue decodescript(const JSONRPCRequest& request)
         r.push_back(Pair("asset_name", transfer.strName));
         r.push_back(Pair("amount", ValueFromAmount(transfer.nAmount)));
         if (!transfer.message.empty())
-            r.push_back(Pair("message", EncodeAssetData(transfer.message)));
+            r.push_back(Pair("message", transfer.message.size() == ASSET_HASH_CIDV1_SIZE ? EncodeAssetHashText(transfer.message) : EncodeAssetData(transfer.message)));
         if (transfer.nExpireTime)
             r.push_back(Pair("expire_time", transfer.nExpireTime));
+        if (transfer.nNotBefore)
+            r.push_back(Pair("not_before", transfer.nNotBefore));
 
     } else if (type.isStr() && type.get_str() == ASSET_REISSUE_STRING) {
         if (!AreAssetsDeployed())

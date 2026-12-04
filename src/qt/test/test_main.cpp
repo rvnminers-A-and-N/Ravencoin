@@ -8,6 +8,7 @@
 #endif
 
 #include "chainparams.h"
+#include "devnetguitests.h"
 #include "rpcnestedtests.h"
 #include "util.h"
 #include "unitstests.h"
@@ -55,11 +56,41 @@ Q_IMPORT_PLUGIN(QCocoaIntegrationPlugin);
 
 extern void noui_connect();
 
+static int RunDevnetGuiTests(int argc, char *argv[])
+{
+    SetupEnvironment();
+    SetupNetworking();
+    SelectParams(CBaseChainParams::MAIN);
+    ClearDatadirCache();
+    const fs::path pathTemp = fs::temp_directory_path() / strprintf("test_raven-qt_devnet_%lu_%i", (unsigned long) GetTime(), (int) GetRand(100000));
+    fs::create_directories(pathTemp);
+    gArgs.ForceSetArg("-datadir", pathTemp.string());
+#if defined(WIN32)
+    _putenv_s("QT_QPA_PLATFORM", "minimal");
+#else
+    setenv("QT_QPA_PLATFORM", "minimal", 0);
+#endif
+    int result;
+    {
+        QApplication app(argc, argv);
+        app.setApplicationName("Raven-Qt-test");
+        Q_INIT_RESOURCE(raven);
+        DevnetGuiTests devnetGuiTests;
+        result = QTest::qExec(&devnetGuiTests);
+    }
+    fs::remove_all(pathTemp);
+    return result;
+}
+
 // This is all you need to run all the tests
 int main(int argc, char *argv[])
 {
     UnitsTests unitsTests;
     if (QTest::qExec(&unitsTests) != 0) {
+        return 1;
+    }
+
+    if (RunDevnetGuiTests(argc, argv) != 0) {
         return 1;
     }
 

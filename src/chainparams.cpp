@@ -13,6 +13,7 @@
 #include "arith_uint256.h"
 
 #include <assert.h>
+#include <limits>
 #include "chainparamsseeds.h"
 
 //TODO: Take these out
@@ -173,19 +174,27 @@ public:
         // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2): assets on P2SH, P2AH, mineable assets, version 2 records. Bit 14 on
         // both Ravencoin and Evrmore. Not scheduled: the start time is set at release (release + 8 weeks,
         // timeout start + 12 months). Threshold 1815 of 2016 (90%).
+        // assets_v2: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
         // tolls (asset royalties, docs/proposals/tolls.md): bit 16 on both chains, not scheduled
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].bit = 16;
-        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = 4102444800LL; // Jan 1 2100: never
-        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime + Consensus::DEPLOYMENT_WINDOW;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 1815;
-        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = 22;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 2016;
+        // assets_v3 (docs/proposals/assets-v3.md): bit 20 on both chains, not scheduled; active only with assets_v2 and tolls
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].bit = 20;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideMinerConfirmationWindow = 2016;
 
 
         // The best chain should have at least this much work
@@ -291,6 +300,9 @@ public:
         // first 21 bytes kept, the checksum recomputed
         strBurnMintAddress = "RXBurnMintXXXXXXXXXXXXXXXXXXYqLr8T";
 
+        // Consume address (assets_v3, CS-4): units sent here are consumed
+        strConsumeAddress = "RXConsumeAssetXXXXXXXXXXXXXXYQE3GH";
+
         // DGW Activation
         nDGWActivationBlock = 338778;
 
@@ -369,19 +381,27 @@ public:
         // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2): assets on P2SH, P2AH, mineable assets, version 2 records. Bit 14 on
         // both Ravencoin and Evrmore. Not scheduled: the start time is set at release (release + 8 weeks,
         // timeout start + 12 months). Threshold 1815 of 2016 (90%).
+        // assets_v2: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
         // tolls (asset royalties, docs/proposals/tolls.md): bit 16 on both chains, not scheduled
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].bit = 16;
-        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = 4102444800LL; // Jan 1 2100: never
-        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime + Consensus::DEPLOYMENT_WINDOW;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 1815;
-        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = 22;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 2016;
+        // assets_v3 (docs/proposals/assets-v3.md): bit 20 on both chains, not scheduled; active only with assets_v2 and tolls
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].bit = 20;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideMinerConfirmationWindow = 2016;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
@@ -543,6 +563,9 @@ public:
         // first 21 bytes kept, the checksum recomputed
         strBurnMintAddress = "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY";
 
+        // Consume address (assets_v3, CS-4): units sent here are consumed
+        strConsumeAddress = "n1ConsumeAssetXXXXXXXXXXXXXXZKnv8u";
+
         // DGW Activation
         nDGWActivationBlock = 1;
 
@@ -600,8 +623,9 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].bit = 8;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nStartTime = 0;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nTimeout = 999999999999ULL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideRuleChangeActivationThreshold = 108;
-        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideMinerConfirmationWindow = 144;
+        // As in v4.8.0: tests run released nodes beside this one, which must activate it at the same height
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideRuleChangeActivationThreshold = 208;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideMinerConfirmationWindow = 288;
         consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].bit = 9;
         consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].nStartTime = 0;
         consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].nTimeout = 999999999999ULL;
@@ -629,6 +653,11 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].bit = 20;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideMinerConfirmationWindow = 144;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x00");
@@ -771,6 +800,9 @@ public:
         // first 21 bytes kept, the checksum recomputed
         strBurnMintAddress = "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY";
 
+        // Consume address (assets_v3, CS-4): units sent here are consumed
+        strConsumeAddress = "n1ConsumeAssetXXXXXXXXXXXXXXZKnv8u";
+
         // DGW Activation
         nDGWActivationBlock = 200;
 
@@ -791,6 +823,174 @@ public:
     }
 };
 
+/**
+ * Development network: the rules of the main network, all deployments active,
+ * mined with SHA256d from the genesis block on. docs/devnet.md has the
+ * parameters and the reasons for them.
+ */
+class CDevNetParams : public CChainParams {
+public:
+    CDevNetParams() {
+        strNetworkID = "devnet";
+        consensus.nSubsidyHalvingInterval = 2100000;  //~ 4 yrs at 1 min block time
+        consensus.nBIP34Enabled = true;
+        consensus.nBIP65Enabled = true;
+        consensus.nBIP66Enabled = true;
+        consensus.nSegwitEnabled = true;
+        consensus.nCSVEnabled = true;
+        consensus.nHeightHeaderCheckActivation = 0;
+
+        consensus.powAlgo = Consensus::PowAlgo::SHA256D;
+        consensus.powLimit = uint256S("0000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"); // 65536 hashes
+        consensus.kawpowLimit = consensus.powLimit; // not used, there are no KAWPOW blocks
+        consensus.nPowTargetTimespan = 2016 * 60; // not used, DGW is active from the first block
+        consensus.nPowTargetSpacing = 1 * 60;
+        consensus.nDGWPastBlocks = 24; // 24 minutes
+        consensus.nPowEasingDelay = 5 * 60;
+        consensus.fPowAllowMinDifficultyBlocks = true; // the target depends on the time of the block
+        consensus.fPowNoRetargeting = false;
+        consensus.nRuleChangeActivationThreshold = 108; // 75%
+        consensus.nMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS].bit = 6;  // Assets (RIP2)
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MSG_REST_ASSETS].bit = 7;  // Assets (RIP5)
+        consensus.vDeployments[Consensus::DEPLOYMENT_MSG_REST_ASSETS].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MSG_REST_ASSETS].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MSG_REST_ASSETS].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_MSG_REST_ASSETS].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].bit = 8;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].bit = 9;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_COINBASE_ASSETS].bit = 10;
+        consensus.vDeployments[Consensus::DEPLOYMENT_COINBASE_ASSETS].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_COINBASE_ASSETS].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_COINBASE_ASSETS].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_COINBASE_ASSETS].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].bit = 11;  // Asset transfer overflow check
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 144;
+        // assets_v3: active from the genesis block (its rules also need assets_v2 and tolls active)
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].bit = 20;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nOverrideMinerConfirmationWindow = 144;
+
+        // The best chain should have at least this much work.
+        consensus.nMinimumChainWork = uint256S("0x00");
+
+        // By default assume that the signatures in ancestors of this block are valid.
+        consensus.defaultAssumeValid = uint256S("0x00");
+
+        pchMessageStart[0] = 0x52; // R
+        pchMessageStart[1] = 0x56; // V
+        pchMessageStart[2] = 0x4E; // N
+        pchMessageStart[3] = 0x44; // D
+        nDefaultPort = 28767;
+        nPruneAfterHeight = 1000;
+
+        const char* pszTimestamp = "Ravencoin devnet 1, 30 November 2026";
+        genesis = CreateGenesisBlock(pszTimestamp, CScript() << OP_RETURN, 1795996800, 47941, 0x1f00ffff, 0x30000000, 5000 * COIN);
+        consensus.hashGenesisBlock = genesis.GetSHA256DHash();
+
+        assert(consensus.hashGenesisBlock == uint256S("0x0000ce592b3f3c7fd11e100890a824d62a78fff03e667b1b1c6ad78b28497f76"));
+        assert(genesis.hashMerkleRoot == uint256S("0x07ebe051caac225398eb4586ee1758a718c580900ca8e5244e34984f40054a27"));
+
+        vFixedSeeds.clear(); // No seeds: nodes are told with -addnode or -connect
+        vSeeds.clear();
+
+        base58Prefixes[PUBKEY_ADDRESS] = std::vector<unsigned char>(1,90);   // 'd'
+        base58Prefixes[SCRIPT_ADDRESS] = std::vector<unsigned char>(1,125);  // 's'
+        base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,226);  // 'a', or '8' if uncompressed
+        base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x08, 0x01, 0x35};           // "rdub"
+        base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x07, 0xFC, 0xF9};           // "rdrv"
+
+        // Raven BIP44 cointype, the one of all test networks
+        nExtCoinType = 1;
+
+        fDefaultConsistencyChecks = false;
+        fRequireStandard = false;
+        fMineBlocksOnDemand = false;
+        fMiningRequiresPeers = false;
+
+        checkpointData = (CCheckpointData) {
+            {
+            }
+        };
+
+        chainTxData = ChainTxData{
+            0,
+            0,
+            0
+        };
+
+        /** RVN Start **/
+        // Burn Amounts
+        nIssueAssetBurnAmount = 500 * COIN;
+        nReissueAssetBurnAmount = 100 * COIN;
+        nIssueSubAssetBurnAmount = 100 * COIN;
+        nIssueUniqueAssetBurnAmount = 5 * COIN;
+        nIssueMsgChannelAssetBurnAmount = 100 * COIN;
+        nIssueQualifierAssetBurnAmount = 1000 * COIN;
+        nIssueSubQualifierAssetBurnAmount = 100 * COIN;
+        nIssueRestrictedAssetBurnAmount = 1500 * COIN;
+        nAddNullQualifierTagBurnAmount = .1 * COIN;
+
+        // Burn Addresses
+        strIssueAssetBurnAddress = "dXissueAssetXXXXXXXXXXXXXXXXY55Vyw";
+        strReissueAssetBurnAddress = "dXReissueAssetXXXXXXXXXXXXXXUoKEfb";
+        strIssueSubAssetBurnAddress = "dXissueSubAssetXXXXXXXXXXXXXYtnvNP";
+        strIssueUniqueAssetBurnAddress = "dXissueUniqueAssetXXXXXXXXXXXEVxp7";
+        strIssueMsgChannelAssetBurnAddress = "dXissueMsgChanneLAssetXXXXXXUcoatt";
+        strIssueQualifierAssetBurnAddress = "dXissueQuaLifierXXXXXXXXXXXXYKfER3";
+        strIssueSubQualifierAssetBurnAddress = "dXissueSubQuaLifierXXXXXXXXXUHS367";
+        strIssueRestrictedAssetBurnAddress = "dXissueRestrictedXXXXXXXXXXXYHBbyP";
+        strAddNullQualifierTagBurnAddress = "dXaddTagBurnXXXXXXXXXXXXXXXXZGC8ga";
+
+        // Global Burn Address
+        strGlobalBurnAddress = "dXBurnXXXXXXXXXXXXXXXXXXXXXXYZqDpo";
+
+        // Consume address (assets_v3, CS-4): units sent here are consumed
+        strConsumeAddress = "dXConsumeAssetXXXXXXXXXXXXXXYjPX86";
+
+        // DGW Activation
+        nDGWActivationBlock = 0;
+
+        nMaxReorganizationDepth = 60; // 60 at 1 minute block timespan is +/- 60 minutes.
+        nMinReorganizationPeers = 4;
+        nMinReorganizationAge = 60 * 60 * 12; // 12 hours
+
+        nAssetActivationHeight = 0; // Asset activated block height
+        nMessagingActivationBlock = 0; // Messaging activated block height
+        nRestrictedActivationBlock = 0; // Restricted activated block height
+
+        // Not used: powAlgo decides. The global nKAWPOWActivationTime is left alone.
+        nKAAAWWWPOWActivationTime = std::numeric_limits<uint32_t>::max();
+
+        // A development chain may rest for days. Nodes that start again must still
+        // serve it to their peers and hand out block templates.
+        nDefaultMaxTipAge = 30 * 24 * 60 * 60;
+        /** RVN End **/
+    }
+};
+
 static std::unique_ptr<CChainParams> globalChainParams;
 
 const CChainParams &GetParams() {
@@ -806,6 +1006,8 @@ std::unique_ptr<CChainParams> CreateChainParams(const std::string& chain)
         return std::unique_ptr<CChainParams>(new CTestNetParams());
     else if (chain == CBaseChainParams::REGTEST)
         return std::unique_ptr<CChainParams>(new CRegTestParams());
+    else if (chain == CBaseChainParams::DEVNET)
+        return std::unique_ptr<CChainParams>(new CDevNetParams());
     throw std::runtime_error(strprintf("%s: Unknown chain %s.", __func__, chain));
 }
 
@@ -816,6 +1018,7 @@ void SelectParams(const std::string& network, bool fForceBlockNetwork)
         bNetwork.SetNetwork(network);
     }
     globalChainParams = CreateChainParams(network);
+    networkPowAlgo = globalChainParams->GetConsensus().powAlgo;
 }
 
 void UpdateAssetAuthEarlyCoins(bool fEarlyCoins)
