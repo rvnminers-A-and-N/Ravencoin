@@ -181,7 +181,7 @@ bool CWallet::PQRootOfScript(const CScript& scriptPubKey, uint256& root) const
     int version;
     std::vector<unsigned char> program;
     CScript script = scriptPubKey;
-    if (scriptPubKey.IsPayToScriptHash()) {
+    if (scriptPubKey.IsPayToScriptHash() || scriptPubKey.IsP2SHAssetScript()) {
         CScript redeem;
         if (!GetCScript(CScriptID(uint160(std::vector<unsigned char>(scriptPubKey.begin() + 2, scriptPubKey.begin() + 22))), redeem))
             return false;

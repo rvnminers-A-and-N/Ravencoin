@@ -12,7 +12,7 @@
 - refusals in the mempool and in blocks (bad signature, malleated witness)
 - reorg back across activation and forward again, restart, -reindex
 - wallet backup and restore (backup file; seed with recoverpqkeys and rescan)
-- migrateexposed and assets to a P2SH-wrapped PQ address (where the chain holds assets on P2SH)
+- migrateexposed and assets to a P2SH-wrapped PQ address (both chains hold assets on P2SH; Ravencoin with assets_v2)
 """
 
 import os
@@ -375,12 +375,10 @@ class PQOutputsTest(RavenTestFramework):
         self.sync_all()
         holder = n1.getnewaddress("", "pq-p2sh")
         assert_equal(n1.getpqaddressinfo(holder)["wrapped"], True)
-        try:
-            n0.transfer("PQASSET", 100, holder)
-            p2sh_assets = True
-        except Exception as e:
-            p2sh_assets = False
-            self.log.info("this chain refuses assets on P2SH addresses (%s): Ravencoin needs assets_v2 for that" % e)
+        # both chains hold assets on P2SH (Ravencoin with assets_v2, active here like pq_v2); the holder's
+        # signature commits to the full P2SH asset script
+        n0.transfer("PQASSET", 100, holder)
+        p2sh_assets = True
         if p2sh_assets:
             sync_mempools(self.nodes)
             n0.generate(1)

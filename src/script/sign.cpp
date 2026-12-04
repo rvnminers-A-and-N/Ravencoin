@@ -291,8 +291,9 @@ bool ProduceSignature(const BaseSignatureCreator& creator, const CScript& fromPu
     if (fPQ && creator.IsDummy())
         return solved;
 
-    // Test solution
-    return solved && VerifyScript(sigdata.scriptSig, modifiedScript, &sigdata.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS, creator.Checker());
+    // Test solution. A pq_v2 signature commits to the full spent script (with the asset data of a P2SH asset
+    // output), so it is checked against that script, as validation does.
+    return solved && VerifyScript(sigdata.scriptSig, fPQ ? fromPubKey : modifiedScript, &sigdata.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS, creator.Checker());
 }
 
 SignatureData DataFromTransaction(const CMutableTransaction& tx, unsigned int nIn)
