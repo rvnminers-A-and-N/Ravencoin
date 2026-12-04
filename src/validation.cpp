@@ -4070,9 +4070,26 @@ bool CheckBlock(const CBlock& block, CValidationState& state, const Consensus::P
             fCheckBlock = CHECK_BLOCK_TRANSACTION_FALSE;
         }
 
-        // Without context: an asset on P2SH is read as before p2sh_assets; ConnectBlock checks it again in the block's
-        AssetP2SHReading reading(false);
-        if (!CheckTransaction(*tx, state, fCheckDuplicates, fCheckMempool, fCheckBlock)) {
+        // Without context: an asset on P2SH is read as before p2sh_assets, and ConnectBlock checks it again in the block's
+        // reading (CheckTxAssets). A transaction with that form that is valid only as read with p2sh_assets is left to
+        // ConnectBlock too: the mempool reads it as the next block does, so block templates have such transactions.
+        bool fTxValid;
+        {
+            CValidationState stateBefore;
+            AssetP2SHReading reading(false);
+            fTxValid = CheckTransaction(*tx, stateBefore, fCheckDuplicates, fCheckMempool, fCheckBlock);
+            if (!fTxValid) {
+                bool fP2SHForm = false;
+                for (const CTxOut& txout : tx->vout)
+                    fP2SHForm = fP2SHForm || txout.scriptPubKey.IsP2SHAssetScript();
+                AssetP2SHReading readingWith(true);
+                if (!fP2SHForm || !CheckTransaction(*tx, state, fCheckDuplicates, fCheckMempool, fCheckBlock))
+                    state = stateBefore;
+                else
+                    fTxValid = true;
+            }
+        }
+        if (!fTxValid) {
             state.SetFailedTransaction(tx->GetHash());
             return state.Invalid(false, state.GetRejectCode(), state.GetRejectReason(),
                                  strprintf("Transaction check failed (tx hash %s) %s %s", tx->GetHash().ToString(),

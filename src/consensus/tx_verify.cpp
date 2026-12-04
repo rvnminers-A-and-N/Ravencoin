@@ -703,7 +703,8 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         fP2SHForm = fP2SHForm || txout.scriptPubKey.IsP2SHAssetScript();
     if (fP2SHForm && !fP2SHAssets && !IsLegacyAssetIssuance(tx))
         return state.DoS(0, false, REJECT_INVALID, "bad-txns-p2sh-assets-not-active", false, "", tx.GetHash());
-    if (fP2SHForm && fP2SHAssets && !CheckTransaction(tx, state, false, fCheckMempool, !fCheckMempool))
+    // Either way: CheckBlock leaves a transaction that is valid in one of the readings to here
+    if (fP2SHForm && !CheckTransaction(tx, state, false, fCheckMempool, !fCheckMempool))
         return false;
 
     // Create map that stores the amount of an asset transaction output. Used to verify no assets are burned
