@@ -10,6 +10,7 @@
 #include "corepsbtbackend.h"
 #include "corewalletinfo.h"
 #include "uniquebatchdialog.h"
+#include "taglookupdialog.h"
 #include "consolidatedialog.h"
 #include "eciesdialog.h"
 #include "hardwarewalletdialog.h"
@@ -732,6 +733,16 @@ void WalletView::showConsolidate()
         amount = value;
         return true;
     });
+    dialog->setBackend(backend);
+    dialog->show();
+}
+
+void WalletView::showTagLookup()
+{
+    TagLookupDialog* dialog = new TagLookupDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CoreTagBackend* backend = new CoreTagBackend(CoreCallerFor(walletModel ? walletModel->getWallet() : nullptr));
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
     dialog->setBackend(backend);
     dialog->show();
 }

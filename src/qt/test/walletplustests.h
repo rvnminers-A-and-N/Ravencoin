@@ -79,6 +79,10 @@ private Q_SLOTS:
     void consolidateCallsTest();
     void consolidateDialogTest();
     void consolidateScreenshots();
+    // Tags and freezes
+    void tagLookupCallsTest();
+    void tagLookupDialogTest();
+    void tagLookupScreenshots();
     // Several unique assets
     void uniqueBatchTest();
     void uniqueBatchDialogTest();

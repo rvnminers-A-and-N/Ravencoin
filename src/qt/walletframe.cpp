@@ -340,6 +340,13 @@ void WalletFrame::showConsolidate()
         walletView->showConsolidate();
 }
 
+void WalletFrame::showTagLookup()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showTagLookup();
+}
+
 void WalletFrame::showUniqueBatch()
 {
     WalletView* walletView = currentWalletView();

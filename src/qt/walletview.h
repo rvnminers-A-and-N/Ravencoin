@@ -189,6 +189,8 @@ public Q_SLOTS:
     void showWalletInfo();
     /** Issue several unique assets in one transaction (issueunique) */
     void showUniqueBatch();
+    /** Look up the tags and freezes of restricted assets */
+    void showTagLookup();
     /** Merge small coins (consolidateutxos), with a preview */
     void showConsolidate();
     /** Encrypt or decrypt a message (ECIES, Electrum compatible) */

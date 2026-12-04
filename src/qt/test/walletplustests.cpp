@@ -37,6 +37,7 @@
 #include "qt/seedcheckdialog.h"
 #include "qt/sendcoinsdialog.h"
 #include "qt/sweepdialog.h"
+#include "qt/taglookupdialog.h"
 #include "qt/transactiondetail.h"
 #include "qt/uniquebatchdialog.h"
 #include "qt/watchonlydialog.h"
@@ -677,6 +678,46 @@ public:
         address = "Rminer";
         coins = 627;
         return true;
+    }
+};
+
+class FakeTags : public TagBackend
+{
+public:
+    QStringList calls;
+    QString fail;
+    QMutex mutex;
+    bool answer(const QString& call, QString& error)
+    {
+        QMutexLocker lock(&mutex);
+        calls << call;
+        error = fail;
+        return fail.isEmpty();
+    }
+    bool addressesForTag(const QString& tag, QStringList& addresses, QString& error) override
+    {
+        addresses = tag == "#KYC" ? QStringList({"Ralice", "Rbob"}) : QStringList();
+        return answer("addresses " + tag, error);
+    }
+    bool tagsForAddress(const QString& address, QStringList& tags, QString& error) override
+    {
+        tags = QStringList({"#KYC", "#US"});
+        return answer("tags " + address, error);
+    }
+    bool hasTag(const QString& address, const QString& tag, bool& fHas, QString& error) override
+    {
+        fHas = tag == "#KYC";
+        return answer("has " + address + " " + tag, error);
+    }
+    bool isFrozen(const QString& address, const QString& restricted, bool& fFrozen, QString& error) override
+    {
+        fFrozen = address == "Rbob";
+        return answer("frozen " + address + " " + restricted, error);
+    }
+    bool isGloballyFrozen(const QString& restricted, bool& fFrozen, QString& error) override
+    {
+        fFrozen = false;
+        return answer("global " + restricted, error);
     }
 };
 
@@ -2541,6 +2582,122 @@ void WalletPlusTests::consolidateScreenshots()
         dialog.setBackend(&backend);
         waitFor(&dialog);
         Widgets(&dialog).button("buttonPreviewConsolidate")->click();
+        waitFor(&dialog);
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
+
+void WalletPlusTests::tagLookupCallsTest()
+{
+    QStringList methods;
+    const CoreCaller caller = [&methods](const std::string& method, const UniValue& params, UniValue& out, QString& error) {
+        methods << QString::fromStdString(method + " " + params.write());
+        if (method == "listaddressesfortag" || method == "listtagsforaddress")
+            return out.read("[\"Rz\",\"Ra\"]");
+        if (method == "checkaddresstag") {
+            out = UniValue(true);
+            return true;
+        }
+        if (method == "checkaddressrestriction") {
+            out = UniValue(1);    // not a bool
+            return true;
+        }
+        error = "Restricted asset database not available";
+        return false;
+    };
+    CoreTagBackend backend(caller);
+    QStringList items;
+    QString error;
+    bool fYes = false;
+    QVERIFY(backend.addressesForTag("#KYC", items, error));
+    QCOMPARE(items, QStringList({"Ra", "Rz"}));
+    QVERIFY(backend.tagsForAddress("Ra", items, error));
+    QVERIFY(backend.hasTag("Ra", "#KYC", fYes, error));
+    QVERIFY(fYes);
+    QVERIFY(!backend.isFrozen("Ra", "$GOLD", fYes, error));
+    QVERIFY(error.startsWith("Unexpected answer"));
+    QVERIFY(!backend.isGloballyFrozen("$GOLD", fYes, error));
+    QCOMPARE(error, QString("Restricted asset database not available"));
+    QCOMPARE(methods, QStringList({"listaddressesfortag [\"#KYC\"]", "listtagsforaddress [\"Ra\"]", "checkaddresstag [\"Ra\",\"#KYC\"]",
+                                   "checkaddressrestriction [\"Ra\",\"$GOLD\"]", "checkglobalrestriction [\"$GOLD\"]"}));
+
+    QCOMPARE(TagLookupDialog::queryFor("", "", error), TagLookupDialog::None);
+    QCOMPARE(TagLookupDialog::queryFor("Ra", "", error), TagLookupDialog::TagsForAddress);
+    QCOMPARE(TagLookupDialog::queryFor("", "#KYC", error), TagLookupDialog::AddressesForTag);
+    QCOMPARE(TagLookupDialog::queryFor(" ", "$GOLD", error), TagLookupDialog::CheckGlobalFreeze);
+    QCOMPARE(TagLookupDialog::queryFor("Ra", "#KYC", error), TagLookupDialog::CheckTag);
+    QCOMPARE(TagLookupDialog::queryFor("Ra", "$GOLD", error), TagLookupDialog::CheckFreeze);
+    error.clear();
+    QCOMPARE(TagLookupDialog::queryFor("Ra", "GOLD", error), TagLookupDialog::None);
+    QVERIFY(!error.isEmpty());
+}
+
+void WalletPlusTests::tagLookupDialogTest()
+{
+    FakeTags backend;
+    TagLookupDialog dialog(style());
+    dialog.setBackend(&backend);
+    Widgets w(&dialog);
+    QVERIFY(!w.button("buttonTagLookUp")->isEnabled());
+    w.line("tagLookupAsset")->setText("#kyc");
+    QCOMPARE(w.label("tagLookupHint")->text(), QString("Lists the addresses that have this tag."));
+    w.button("buttonTagLookUp")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls.last(), QString("addresses #KYC"));
+    QCOMPARE(w.label("tagLookupResult")->text(), QString("2 address(es) have #KYC:"));
+    QCOMPARE(w.find<QPlainTextEdit>("tagLookupList")->toPlainText(), QString("Ralice\nRbob"));
+
+    w.line("tagLookupAddress")->setText("Rbob");
+    w.line("tagLookupAsset")->setText("$GOLD");
+    w.button("buttonTagLookUp")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("tagLookupResult")->text(), QString("$GOLD is frozen at Rbob: it can't be sent from there."));
+    QVERIFY(w.find<QPlainTextEdit>("tagLookupList")->isHidden());
+
+    w.line("tagLookupAsset")->setText("#US");
+    w.button("buttonTagLookUp")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("tagLookupResult")->text(), QString("Rbob does not have the tag #US."));
+
+    w.line("tagLookupAsset")->clear();
+    w.button("buttonTagLookUp")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("tagLookupResult")->text(), QString("Rbob has 2 tag(s):"));
+
+    w.line("tagLookupAddress")->clear();
+    w.line("tagLookupAsset")->setText("$GOLD");
+    w.button("buttonTagLookUp")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("tagLookupResult")->text(), QString("$GOLD is not frozen for everyone."));
+
+    w.line("tagLookupAsset")->setText("GOLD");
+    QVERIFY(!w.button("buttonTagLookUp")->isEnabled());
+    QCOMPARE(w.label("tagLookupHint")->text(), QString("A tag starts with # and a restricted asset with $."));
+
+    backend.fail = "Restricted assets are not active";
+    w.line("tagLookupAsset")->setText("#KYC");
+    w.button("buttonTagLookUp")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("tagLookupResult")->text(), QString("No answer: Restricted assets are not active"));
+
+    checkLooks([&backend]() {
+        TagLookupDialog* look = new TagLookupDialog(style());
+        look->setBackend(&backend);
+        return look;
+    });
+}
+
+void WalletPlusTests::tagLookupScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("taglookup", [](const QString& prefix) {
+        FakeTags backend;
+        TagLookupDialog dialog(style());
+        dialog.setBackend(&backend);
+        Widgets(&dialog).line("tagLookupAsset")->setText("#KYC");
+        Widgets(&dialog).button("buttonTagLookUp")->click();
         waitFor(&dialog);
         dialog.show();
         shot(&dialog, prefix + "1");

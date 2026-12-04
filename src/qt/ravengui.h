@@ -144,6 +144,7 @@ private:
     QAction *addressListAction = nullptr;
     QAction *walletInfoAction = nullptr;
     QAction *uniqueBatchAction = nullptr;
+    QAction *tagLookupAction = nullptr;
     QAction *consolidateAction = nullptr;
     QAction *eciesAction = nullptr;
     QAction *hardwareWalletAction = nullptr;
