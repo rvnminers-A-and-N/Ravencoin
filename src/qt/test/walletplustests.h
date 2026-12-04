@@ -90,6 +90,8 @@ private Q_SLOTS:
     // Options: the asset index
     void assetIndexOptionTest();
 
+    void qrDecodeTest();
+    void qrSendEntryTest();
     void immatureAssetTest();
 };
 

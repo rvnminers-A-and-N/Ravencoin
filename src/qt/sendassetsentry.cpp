@@ -15,6 +15,8 @@
 #include "walletmodel.h"
 #include "assetcontroldialog.h"
 #include "guiconstants.h"
+#include "qrreader.h"
+#include "base58.h"
 
 #include "wallet/coincontrol.h"
 #include "assets/assets.h"
@@ -52,6 +54,10 @@ SendAssetsEntry::SendAssetsEntry(const PlatformStyle *_platformStyle, const QStr
 
     // normal raven address field
     GUIUtil::setupAddressWidget(ui->payTo, this);
+
+    // An address in a QR code (a payment URI gives its address): from a picture file or from the screen
+    qrButton = QrReader::button(platformStyle, this, [this](const QString& text) { return useQrText(text); });
+    ui->payToLayout->insertWidget(ui->payToLayout->indexOf(ui->pasteButton) + 1, qrButton);
     // just a label for displaying raven address(es)
     ui->payTo_is->setFont(GUIUtil::fixedPitchFont());
 
@@ -138,6 +144,18 @@ SendAssetsEntry::SendAssetsEntry(const PlatformStyle *_platformStyle, const QStr
 SendAssetsEntry::~SendAssetsEntry()
 {
     delete ui;
+}
+
+bool SendAssetsEntry::useQrText(const QString& text)
+{
+    QString address = text.trimmed();
+    SendCoinsRecipient recipient;
+    if (GUIUtil::parseRavenURI(address, &recipient))
+        address = recipient.address;
+    if (!IsValidDestinationString(address.toStdString()))
+        return false;
+    ui->payTo->setText(address);
+    return true;
 }
 
 void SendAssetsEntry::on_pasteButton_clicked()
@@ -313,7 +331,8 @@ QWidget *SendAssetsEntry::setupTabChain(QWidget *prev)
     QWidget::setTabOrder(prev, ui->payTo);
     QWidget::setTabOrder(ui->payTo, ui->addAsLabel);
     QWidget::setTabOrder(ui->addressBookButton, ui->pasteButton);
-    QWidget::setTabOrder(ui->pasteButton, ui->deleteButton);
+    QWidget::setTabOrder(ui->pasteButton, qrButton);
+    QWidget::setTabOrder(qrButton, ui->deleteButton);
     QWidget::setTabOrder(ui->deleteButton, ui->payAssetAmount);
     QWidget::setTabOrder(ui->payAssetAmount, ui->memoBox);
     return ui->memoBox;

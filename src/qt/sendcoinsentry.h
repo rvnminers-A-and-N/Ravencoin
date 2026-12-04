@@ -11,6 +11,7 @@
 #include <QStackedWidget>
 
 class WalletModel;
+class QToolButton;
 class PlatformStyle;
 
 namespace Ui {
@@ -39,6 +40,8 @@ public:
 
     void setValue(const SendCoinsRecipient &value);
     void setAddress(const QString &address);
+    /** Takes the text of a QR code: a payment URI or an address of this network. False for anything else. */
+    bool useQrText(const QString &text);
     void setAmount(const CAmount &amount);
 
     /** Set up the tab chain manually, as Qt messes up the tab chain by default in some cases
@@ -67,6 +70,7 @@ private Q_SLOTS:
     void updateDisplayUnit();
 
 private:
+    QToolButton *qrButton;
     SendCoinsRecipient recipient;
     Ui::SendCoinsEntry *ui;
     WalletModel *model;

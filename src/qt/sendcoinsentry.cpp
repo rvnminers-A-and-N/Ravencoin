@@ -14,6 +14,9 @@
 #include "walletmodel.h"
 #include "guiconstants.h"
 #include "darkstyle.h"
+#include "qrreader.h"
+
+#include "base58.h"
 
 #include <QGraphicsDropShadowEffect>
 #include <QApplication>
@@ -43,6 +46,10 @@ SendCoinsEntry::SendCoinsEntry(const PlatformStyle *_platformStyle, QWidget *par
 
     // normal raven address field
     GUIUtil::setupAddressWidget(ui->payTo, this);
+
+    // A payment request or an address in a QR code: from a picture file or from the screen
+    qrButton = QrReader::button(platformStyle, this, [this](const QString& text) { return useQrText(text); });
+    ui->payToLayout->insertWidget(ui->payToLayout->indexOf(ui->pasteButton) + 1, qrButton);
     // just a label for displaying raven address(es)
     ui->payTo_is->setFont(GUIUtil::getSubLabelFont());
 
@@ -80,6 +87,21 @@ SendCoinsEntry::SendCoinsEntry(const PlatformStyle *_platformStyle, QWidget *par
 SendCoinsEntry::~SendCoinsEntry()
 {
     delete ui;
+}
+
+bool SendCoinsEntry::useQrText(const QString& text)
+{
+    const QString trimmed = text.trimmed();
+    SendCoinsRecipient recipient;
+    if (GUIUtil::parseRavenURI(trimmed, &recipient) && IsValidDestinationString(recipient.address.toStdString())) {
+        setValue(recipient);
+        return true;
+    }
+    if (IsValidDestinationString(trimmed.toStdString())) {
+        setAddress(trimmed);
+        return true;
+    }
+    return false;
 }
 
 void SendCoinsEntry::on_pasteButton_clicked()
@@ -217,7 +239,8 @@ QWidget *SendCoinsEntry::setupTabChain(QWidget *prev)
     QWidget::setTabOrder(w, ui->checkboxSubtractFeeFromAmount);
     QWidget::setTabOrder(ui->checkboxSubtractFeeFromAmount, ui->addressBookButton);
     QWidget::setTabOrder(ui->addressBookButton, ui->pasteButton);
-    QWidget::setTabOrder(ui->pasteButton, ui->deleteButton);
+    QWidget::setTabOrder(ui->pasteButton, qrButton);
+    QWidget::setTabOrder(qrButton, ui->deleteButton);
     return ui->deleteButton;
 }
 

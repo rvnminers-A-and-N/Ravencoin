@@ -12,6 +12,7 @@
 
 class WalletModel;
 class PlatformStyle;
+class QToolButton;
 class QStringListModel;
 class QSortFilterProxyModel;
 class QCompleter;
@@ -42,6 +43,8 @@ public:
 
     void setValue(const SendAssetsRecipient &value);
     void setAddress(const QString &address);
+    /** Takes the text of a QR code: an address of this network, or the address of a payment URI. False for anything else. */
+    bool useQrText(const QString &text);
     void CheckOwnerBox();
     void IsAssetControl(bool fIsAssetControl, bool fIsOwner);
     void setCurrentIndex(int index);
@@ -84,6 +87,7 @@ private Q_SLOTS:
     void onSendOwnershipChanged();
 
 private:
+    QToolButton *qrButton;
     SendAssetsRecipient recipient;
     Ui::SendAssetsEntry *ui;
     WalletModel *model;

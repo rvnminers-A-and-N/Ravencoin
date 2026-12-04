@@ -41,8 +41,13 @@
 #include "qt/transactiondetail.h"
 #include "qt/uniquebatchdialog.h"
 #include "qt/watchonlydialog.h"
+#include "qt/qrreader.h"
+#include "qt/sendcoinsentry.h"
+#include "qt/sendassetsentry.h"
 #include "qt/assettablemodel.h"
 #include "qt/assetrecord.h"
+#include "qt/platformstyle.h"
+#include "qt/ravenamountfield.h"
 
 #include <univalue.h>
 
@@ -62,6 +67,10 @@
 #include <QMutex>
 #include <QPlainTextEdit>
 #include <QTableWidget>
+#include <QPainter>
+#include <QToolButton>
+#include <QMenu>
+#include <QLineEdit>
 
 using namespace AssetTest;
 
@@ -2836,6 +2845,128 @@ void WalletPlusTests::uniqueBatchScreenshots()
         dialog.show();
         shot(&dialog, prefix + "1");
     });
+}
+
+/** "QR test 1: pay-to field", version 2-M (made with segno) */
+static const char* const QR_TEST_ROWS[] = {
+    "#######.#..####.#.#######",
+    "#.....#.##.####.#.#.....#",
+    "#.###.#.#....#....#.###.#",
+    "#.###.#....#.#.##.#.###.#",
+    "#.###.#.#####.#.#.#.###.#",
+    "#.....#..#..###.#.#.....#",
+    "#######.#.#.#.#.#.#######",
+    "...........####.#........",
+    "#..#######..#.##.#..#.###",
+    "###....##.#.####.#..#.#..",
+    "#..##.#..##...####.###.##",
+    ".##.#..#.#.##.#..#...###.",
+    "#....###.#......###....##",
+    "#.#.#..#....####...###.##",
+    "####..#.###..###..##.####",
+    "#.##.#..#...#...#.#.#####",
+    "#.#.####.#####..#########",
+    "........####.#.##...###.#",
+    "#######.#...##..#.#.#.#.#",
+    "#.....#.#..#.####...##.#.",
+    "#.###.#.#####.#######..##",
+    "#.###.#.##..#.#####...###",
+    "#.###.#...###..#....#.###",
+    "#.....#..#.##....##..####",
+    "#######.##.####.###.#...#",
+};
+static const char* const QR_TEST_TEXT = "QR test 1: pay-to field";
+
+/** The code drawn as on a page: modules of `scale` pixels and a quiet zone of four modules */
+static QImage qrTestImage(int scale, bool fTransparent = false)
+{
+    const int modules = sizeof(QR_TEST_ROWS) / sizeof(QR_TEST_ROWS[0]);
+    QImage image((modules + 8) * scale, (modules + 8) * scale, QImage::Format_ARGB32);
+    image.fill(fTransparent ? Qt::transparent : Qt::white);
+    QPainter painter(&image);
+    for (int y = 0; y < modules; y++) {
+        for (int x = 0; x < modules; x++) {
+            if (QR_TEST_ROWS[y][x] == '#')
+                painter.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale, Qt::black);
+        }
+    }
+    return image;
+}
+
+void WalletPlusTests::qrDecodeTest()
+{
+    QCOMPARE(QrReader::decode(qrTestImage(8)), QStringList() << QR_TEST_TEXT);
+    QCOMPARE(QrReader::decode(qrTestImage(3)), QStringList() << QR_TEST_TEXT);
+    // Turned, as a phone picture may be, and on a transparent background
+    QCOMPARE(QrReader::decode(qrTestImage(6).transformed(QTransform().rotate(90))), QStringList() << QR_TEST_TEXT);
+    QCOMPARE(QrReader::decode(qrTestImage(6, true)), QStringList() << QR_TEST_TEXT);
+    // Mirrored
+    QCOMPARE(QrReader::decode(qrTestImage(6).mirrored(true, false)), QStringList() << QR_TEST_TEXT);
+    // Somewhere in a bigger picture, as a screen shows it
+    {
+        QImage screen(1280, 800, QImage::Format_RGB32);
+        screen.fill(QColor("#3050a0"));
+        QPainter painter(&screen);
+        painter.drawImage(700, 300, qrTestImage(5));
+        painter.end();
+        QCOMPARE(QrReader::decode(screen), QStringList() << QR_TEST_TEXT);
+    }
+    // Nothing to find, or no picture at all
+    QImage blank(200, 200, QImage::Format_RGB32);
+    blank.fill(Qt::white);
+    QCOMPARE(QrReader::decode(blank), QStringList());
+    QCOMPARE(QrReader::decode(QImage()), QStringList());
+
+    // What the button says
+    QStringList given;
+    const auto none = [&given](const QString& text) { given << text; return false; };
+    QVERIFY(QrReader::use(QImage(), none).contains("can't be read"));
+    QVERIFY(QrReader::use(blank, none).contains("No QR code"));
+    QVERIFY(QrReader::use(qrTestImage(6), none).contains(QR_TEST_TEXT));
+    QCOMPARE(given, QStringList() << QR_TEST_TEXT);
+    QCOMPARE(QrReader::use(qrTestImage(6), [](const QString&) { return true; }), QString());
+
+    // The icon has something drawn
+    QVERIFY(!QrReader::icon(nullptr).isNull());
+}
+
+void WalletPlusTests::qrSendEntryTest()
+{
+    BasicTestingSetup setup(CBaseChainParams::REGTEST);
+    std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
+    CKey key;
+    key.MakeNewKey(true);
+    const QString address = QString::fromStdString(EncodeDestination(key.GetPubKey().GetID()));
+
+    SendCoinsEntry entry(platformStyle.get());
+    QToolButton* button = entry.findChild<QToolButton*>("qrReadButton");
+    QVERIFY(button);
+    QCOMPARE(button->accessibleName(), QString("Read a QR code"));
+    QVERIFY(button->menu() && button->menu()->actions().size() == 2);
+    QVERIFY(entry.findChild<QAction*>("qrFromFile") && entry.findChild<QAction*>("qrFromScreen"));
+
+    // A payment URI fills in the address, the amount and the label
+    QVERIFY(entry.useQrText(" raven:" + address + "?amount=1.5&label=Shop\n"));
+    QCOMPARE(entry.getValue().address, address);
+    QCOMPARE(entry.getValue().amount, CAmount(150000000));
+    QCOMPARE(entry.getValue().label, QString("Shop"));
+    // An address alone
+    entry.clear();
+    QVERIFY(entry.useQrText(address));
+    QCOMPARE(entry.getValue().address, address);
+    // Text of another kind or another network is refused and changes nothing
+    QVERIFY(!entry.useQrText("hello"));
+    QVERIFY(!entry.useQrText("bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT"));
+    QVERIFY(!entry.useQrText("raven:notanaddress?amount=1"));
+    QCOMPARE(entry.getValue().address, address);
+
+    // The asset entry takes the address of either
+    SendAssetsEntry assetEntry(platformStyle.get(), QStringList());
+    QVERIFY(assetEntry.findChild<QToolButton*>("qrReadButton"));
+    QVERIFY(assetEntry.useQrText("raven:" + address + "?amount=2"));
+    QCOMPARE(assetEntry.findChild<QLineEdit*>("payTo")->text(), address);
+    QVERIFY(!assetEntry.useQrText("hello"));
+
 }
 
 void WalletPlusTests::immatureAssetTest()
