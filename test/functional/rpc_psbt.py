@@ -660,23 +660,23 @@ class PSBTTest(RavenTestFramework):
             self.log.info("Assets on P2SH: not on this chain, skipped")
             return
         self.log.info("Assets on P2SH: 2 of 3 custody of an asset and of an owner token")
-        n0.issue("VAULT", 100, "", "", 0, True)
+        n0.issue("CUSTODY", 100, "", "", 0, True)
         self.mine()
-        n0.transfer("VAULT", 100, self.multi["address"])
-        n0.transfer("VAULT!", 1, self.multi["address"])
+        n0.transfer("CUSTODY", 100, self.multi["address"])
+        n0.transfer("CUSTODY!", 1, self.multi["address"])
         self.mine()
         outs = {}
         tip = n0.getblock(n0.getbestblockhash(), 2)
         for tx in tip["tx"]:
             for out in tx["vout"]:
                 asset = out["scriptPubKey"].get("asset")
-                if asset and asset["name"].startswith("VAULT") and self.multi["address"] in out["scriptPubKey"]["addresses"]:
+                if asset and asset["name"].startswith("CUSTODY") and self.multi["address"] in out["scriptPubKey"]["addresses"]:
                     outs[asset["name"]] = {"txid": tx["txid"], "vout": out["n"]}
-        assert_equal(set(outs), {"VAULT", "VAULT!"})
+        assert_equal(set(outs), {"CUSTODY", "CUSTODY!"})
 
         # Transfer, change back to the custody address, fee from n0
         dest = n2.getnewaddress()
-        funded = n0.walletcreatefundedpsbt([outs["VAULT"]], [{dest: {"transfer": {"VAULT": 30}}}], 0, {"assetChangeAddress": self.multi["address"]})
+        funded = n0.walletcreatefundedpsbt([outs["CUSTODY"]], [{dest: {"transfer": {"CUSTODY": 30}}}], 0, {"assetChangeAddress": self.multi["address"]})
         assert_equal(n3.decodepsbt(funded["psbt"])["summary"]["assets"][0]["in"], 100)
         paid = n0.walletprocesspsbt(funded["psbt"], True, "ALL", True, False)["psbt"]
         # Somebody without the script or keys
@@ -684,15 +684,15 @@ class PSBTTest(RavenTestFramework):
         done = n2.walletprocesspsbt(paid)
         assert_equal(done["complete"], True)
         self.complete_and_send(done["psbt"], n3)
-        assert_equal(n2.listmyassets("VAULT")["VAULT"], 30)
+        assert_equal(n2.listmyassets("CUSTODY")["CUSTODY"], 30)
 
         # Reissue with an owner token in custody, two signers at the same time, n2 pays
-        funded = n2.walletcreatefundedpsbt([outs["VAULT!"]], [{BURN_REISSUE: 100}, {dest: {"reissue": {"asset_name": "VAULT", "asset_quantity": 5, "owner_change_address": self.multi["address"]}}}])
+        funded = n2.walletcreatefundedpsbt([outs["CUSTODY!"]], [{BURN_REISSUE: 100}, {dest: {"reissue": {"asset_name": "CUSTODY", "asset_quantity": 5, "owner_change_address": self.multi["address"]}}}])
         fee = n2.walletprocesspsbt(funded["psbt"], True, "ALL", True, False)["psbt"]
         combined = n3.combinepsbt([fee, n1.walletprocesspsbt(funded["psbt"], True, "ALL", True, False)["psbt"]])
         assert_equal(n3.finalizepsbt(combined)["complete"], True)
         self.complete_and_send(combined, n3)
-        assert_equal(n2.listmyassets("VAULT")["VAULT"], 35)
+        assert_equal(n2.listmyassets("CUSTODY")["CUSTODY"], 35)
 
 
     def test_malformed(self):

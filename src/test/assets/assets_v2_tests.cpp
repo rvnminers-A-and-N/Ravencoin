@@ -354,7 +354,8 @@ BOOST_AUTO_TEST_CASE(deployment_parameters)
         for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++)
             if (i != Consensus::DEPLOYMENT_ASSETS_V2) {
                 BOOST_CHECK(GetParams().GetConsensus().vDeployments[i].bit != 14);
-                if (i != Consensus::DEPLOYMENT_VAULT_ASSETS) // its own long lock-in (vault_tests)
+                // tolls have the same mechanics (toll_tests); vault_assets has its own long lock-in (vault_tests)
+                if (i != Consensus::DEPLOYMENT_TOLLS && i != Consensus::DEPLOYMENT_VAULT_ASSETS)
                     BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
             }
     }

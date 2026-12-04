@@ -179,6 +179,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        // tolls (asset royalties, docs/proposals/tolls.md): bit 16 on both chains, not scheduled
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = 4102444800LL; // Jan 1 2100: never
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = 22;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 2016;
         // vault_assets: vault assets ^NAME (docs/proposals/vault-assets.md), own deployment, needs assets_v2. Bit 18 on both
         // Ravencoin and Evrmore (14 assets_v2, 15 pq_v2, 16 tolls, 17 vote tokens). Not scheduled.
         consensus.vDeployments[Consensus::DEPLOYMENT_VAULT_ASSETS].bit = 18;
@@ -376,6 +383,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        // tolls (asset royalties, docs/proposals/tolls.md): bit 16 on both chains, not scheduled
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = 4102444800LL; // Jan 1 2100: never
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = 4133980800LL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nLockedInPeriods = 22;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 2016;
         // vault_assets: vault assets ^NAME (docs/proposals/vault-assets.md), own deployment, needs assets_v2. Bit 18 on both
         // Ravencoin and Evrmore (14 assets_v2, 15 pq_v2, 16 tolls, 17 vote tokens). Not scheduled.
         consensus.vDeployments[Consensus::DEPLOYMENT_VAULT_ASSETS].bit = 18;
@@ -625,6 +639,12 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 144;
+        // tolls (bit 16). Always started on regtest; -vbparams=tolls:... moves it
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 144;
         // vault_assets (vault assets ^NAME, needs assets_v2). Always started on regtest.
         consensus.vDeployments[Consensus::DEPLOYMENT_VAULT_ASSETS].bit = 18;
         consensus.vDeployments[Consensus::DEPLOYMENT_VAULT_ASSETS].nStartTime = 0;

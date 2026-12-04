@@ -32,6 +32,8 @@ void RegisterRewardsRPCCommands(CRPCTable &tableRPC);
 void RegisterAssetAuthRPCCommands(CRPCTable &tableRPC);
 /** Register vault asset RPC commands (vault_assets) */
 void RegisterVaultRPCCommands(CRPCTable &tableRPC);
+/** Register trade offer and HTLC RPC commands that need no wallet */
+void RegisterOfferRPCCommands(CRPCTable &tableRPC);
 
 static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
 {
@@ -46,6 +48,7 @@ static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
     RegisterRewardsRPCCommands(t);
     RegisterAssetAuthRPCCommands(t);
     RegisterVaultRPCCommands(t);
+    RegisterOfferRPCCommands(t);
 }
 
 #endif

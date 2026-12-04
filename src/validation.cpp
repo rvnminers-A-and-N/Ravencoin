@@ -57,6 +57,7 @@
 #include "assets/mineable.h"
 #include "assets/vault.h"
 #include "assets/assetdb.h"
+#include "assets/tolls.h"
 #include "assets/assetsv2.h"
 #include "base58.h"
 
@@ -680,7 +681,8 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         }
 
         if (AreAssetsDeployed()) {
-            if (!Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissueAssets, nAssetsV2Height, false, nullptr, 0, nullptr, fVaultNext))
+            if (!Consensus::CheckTxAssets(tx, state, view, GetCurrentAssetCache(), true, vReissueAssets, nAssetsV2Height, false,
+                                          nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip()), nullptr, fVaultNext))
                 return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                              FormatStateMessage(state));
         }
@@ -2707,6 +2709,18 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     /** RVN START */
     // assets_v2: from the parent only
     const int nAssetsV2Height = GetAssetsV2Height(pindex->pprev);
+    // Tolls: active by the parent; the terms of every asset are those of the parent (tolls.md T-6). mapParentTolls
+    // keeps the terms of assets that this block issues or updates, from before the first such transaction
+    const bool fTolls = AreTollsActiveAfter(pindex->pprev);
+    std::map<std::string, CAssetToll> mapParentTolls;
+    const TollLookup lookupCache = MakeTollLookup(assetsCache);
+    const TollLookup lookupParentTolls = [&mapParentTolls, &lookupCache](const std::string& name, CAssetToll& toll) {
+        auto it = mapParentTolls.find(name);
+        if (it == mapParentTolls.end())
+            return lookupCache(name, toll);
+        toll = it->second;
+        return !toll.holder.empty();
+    };
     const bool fAssetsV2 = nAssetsV2Height >= 0;
     std::vector<CAssetRecordUndo> vRecordUndo;
     /** RVN END */
@@ -2805,10 +2819,24 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
             if (AreAssetsDeployed()) {
                 std::vector<std::pair<std::string, uint256>> vReissueAssets;
-                if (!Consensus::CheckTxAssets(tx, state, view, assetsCache, false, vReissueAssets, nAssetsV2Height, false, &setMessages, block.nTime, &myNullAssetData, fVaultAssets)) {
+                if (!Consensus::CheckTxAssets(tx, state, view, assetsCache, false, vReissueAssets, nAssetsV2Height, false, &setMessages, block.nTime, &myNullAssetData,
+                                              fTolls, &lookupParentTolls, fVaultAssets)) {
                     state.SetFailedTransaction(tx.GetHash());
                     return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                                  FormatStateMessage(state));
+                }
+                // The terms before this transaction issues or updates an asset (none for a new one)
+                if (fTolls) {
+                    for (const CTxOut& out : tx.vout) {
+                        CAssetOutputEntry data;
+                        if (GetAssetData(out.scriptPubKey, data, nAssetsV2Height >= 0) && data.type != TX_TRANSFER_ASSET &&
+                            !mapParentTolls.count(data.assetName)) {
+                            CAssetToll toll;
+                            if (!lookupCache(data.assetName, toll))
+                                toll = CAssetToll();
+                            mapParentTolls.emplace(data.assetName, toll);
+                        }
+                    }
                 }
             }
 
@@ -6370,6 +6398,19 @@ bool IsVaultAssetsActiveAfter(const CBlockIndex* pindexPrev)
     return pindexPrev != nullptr &&
            VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache) == THRESHOLD_ACTIVE &&
            VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_VAULT_ASSETS, versionbitscache) == THRESHOLD_ACTIVE;
+}
+
+bool AreTollsActiveAfter(const CBlockIndex* pindexPrev)
+{
+    LOCK(cs_main);
+    return VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_TOLLS, versionbitscache) == THRESHOLD_ACTIVE &&
+           IsAssetsV2ActiveAfter(pindexPrev);
+}
+
+bool AreTollsDeployed()
+{
+    LOCK(cs_main);
+    return AreTollsActiveAfter(chainActive.Tip());
 }
 
 CAssetsCache* GetCurrentAssetCache()

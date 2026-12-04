@@ -43,6 +43,7 @@
 
 #include "assets/assets.h"
 #include "assets/assetsv2.h"
+#include "assets/tolls.h"
 
 std::vector<CWalletRef> vpwallets;
 /** Transaction fee set by the user */
@@ -412,6 +413,43 @@ bool CWallet::AddAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage
     return CWalletDB(*dbw).WriteAssetAuthPreimage(Hash160(vchPreimage), vchPreimage);
 }
 
+/** RVN START - asset offers and HTLCs */
+bool CWallet::SetOfferRecord(const COutPoint& outpoint, const std::string& record)
+{
+    AssertLockHeld(cs_wallet);
+    mapOfferRecords[outpoint] = record;
+    return CWalletDB(*dbw).WriteOfferRecord(outpoint, record);
+}
+
+bool CWallet::EraseOfferRecord(const COutPoint& outpoint)
+{
+    AssertLockHeld(cs_wallet);
+    mapOfferRecords.erase(outpoint);
+    return CWalletDB(*dbw).EraseOfferRecord(outpoint);
+}
+
+void CWallet::LoadOfferRecord(const COutPoint& outpoint, const std::string& record)
+{
+    AssertLockHeld(cs_wallet);
+    mapOfferRecords[outpoint] = record;
+    // An offered output is locked, so that an ordinary send doesn't cancel the offer by accident
+    setLockedCoins.insert(outpoint);
+}
+
+bool CWallet::SetHTLCRecord(const uint160& id, const std::string& record)
+{
+    AssertLockHeld(cs_wallet);
+    mapHTLCRecords[id] = record;
+    return CWalletDB(*dbw).WriteHTLCRecord(id, record);
+}
+
+void CWallet::LoadHTLCRecord(const uint160& id, const std::string& record)
+{
+    AssertLockHeld(cs_wallet);
+    mapHTLCRecords[id] = record;
+}
+/** RVN END */
+
 bool CWallet::LoadAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage)
 {
     if (vchPreimage.size() > MAX_SCRIPT_ELEMENT_SIZE)
@@ -456,7 +494,7 @@ bool CWallet::WatchAssetAuth(const CAssetAuthPreimage& preimage, int64_t nCreate
 }
 
 /** Watch the 1-of-1 P2AH address of every owner and unique token this wallet receives, so that a restored wallet
- *  finds those vaults again. Other preimages can't be derived and need a backup. */
+ *  finds those token-controlled addresses again. Other preimages can't be derived and need a backup. */
 void CWallet::WatchAssetAuthOfTokens(const CTransaction& tx, int64_t nTime)
 {
     AssertLockHeld(cs_wallet);
@@ -493,9 +531,9 @@ void CWallet::WatchAssetAuthOfHeldTokens()
 
 /**
  * May this output be created? Refuses P2AH outputs that the sender would regret: before activation (an open hash
- * lock), to a vault that names an asset nobody has issued (whoever issues it would own the deposit), and deposits of
- * a token into a vault that then can't be opened any more as far as this wallet knows (A! into P2AH(A!), or a ring
- * of vaults). Only vaults whose preimage this wallet knows can be judged.
+ * lock), to a token-controlled address that names an asset nobody has issued (whoever issues it would own the deposit), and deposits of
+ * a token into a token-controlled address that then can't be opened any more as far as this wallet knows (A! into P2AH(A!), or a ring
+ * of token-controlled addresses). Only token-controlled addresses whose preimage this wallet knows can be judged.
  */
 bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& strError, bool fAllowUnissued, bool fAllowSelfLock) const
 {
@@ -514,7 +552,7 @@ bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& st
     std::string strDecode;
     if (!AssetAuthHashFromScript(scriptPubKey, hash) || !GetAssetAuthPreimage(hash, vchPreimage) ||
         !AssetAuthPreimageStrictFromRaw(vchPreimage, preimage, strDecode))
-        return true; // nothing known about this vault
+        return true; // nothing known about this token-controlled address
 
     if (!fAllowUnissued) {
         CAssetsCache* cache = GetCurrentAssetCache();
@@ -532,7 +570,7 @@ bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& st
     if (fAllowSelfLock || !scriptPubKey.IsAnyAssetScript() || !GetAssetInfoFromScript(scriptPubKey, strToken, nAmount) || !IsAssetAuthName(strToken))
         return true;
 
-    // Where the tokens are, after this deposit, as far as this wallet knows: token -> vault
+    // Where the tokens are, after this deposit, as far as this wallet knows: token -> token-controlled address
     std::map<std::string, uint160> mapTokenVault;
     for (const auto& entry : mapWallet) {
         for (unsigned int i = 0; i < entry.second.tx->vout.size(); i++) {
@@ -546,7 +584,7 @@ bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& st
     }
     mapTokenVault[strToken] = hash;
 
-    // Which vaults can be opened? Tokens that are not in a vault we know count as free.
+    // Which token-controlled addresses can be opened? Tokens that are not in a token-controlled address we know count as free.
     const AssetAuthPreimageMap mapPreimages = GetAssetAuthPreimages();
     std::set<uint160> setOpen;
     for (bool fProgress = true; fProgress;) {
@@ -3436,6 +3474,38 @@ bool CWallet::FundTransaction(CMutableTransaction& tx, CAmount& nFeeRet, int& nC
     return true;
 }
 
+void CWallet::GetTransactionTolls(const CTransaction& tx, std::vector<CTollLine>& vLines, std::map<std::string, CAmount>& mapPaid) const
+{
+    vLines.clear();
+    mapPaid.clear();
+    std::vector<CTollAssetAmount> vInputs, vTransfers;
+    for (const CTxIn& txin : tx.vin) {
+        auto prev = mapWallet.find(txin.prevout.hash);
+        if (prev == mapWallet.end() || txin.prevout.n >= prev->second.tx->vout.size())
+            continue;
+        const CScript& script = prev->second.tx->vout[txin.prevout.n].scriptPubKey;
+        CAssetOutputEntry data;
+        if (GetAssetData(script, data, true))
+            vInputs.push_back({data.assetName, data.nAmount, GetAssetBaseScript(script)});
+    }
+    std::vector<unsigned int> vIndex;
+    for (unsigned int i = 0; i < tx.vout.size(); i++) {
+        CAssetOutputEntry data;
+        if (GetAssetData(tx.vout[i].scriptPubKey, data, true) && data.type == TX_TRANSFER_ASSET) {
+            vTransfers.push_back({data.assetName, data.nAmount, GetAssetBaseScript(tx.vout[i].scriptPubKey)});
+            vIndex.push_back(i);
+        }
+    }
+    std::map<std::string, CAmount> mapRequired;
+    std::string strReject;
+    if (!GetRequiredTolls(vInputs, vTransfers, MakeTollLookup(passets), GetTollFreeBurnBase(), mapRequired, strReject, &vLines))
+        return;
+    for (CTollLine& line : vLines) {
+        line.nOutput = vIndex[line.nOutput]; // the index in the transaction
+        mapPaid[line.holder] = GetTollPaid(tx.vout, line.holder);
+    }
+}
+
 bool CWallet::CreateTransactionWithAssets(const std::vector<CRecipient>& vecSend, CWalletTx& wtxNew, CReserveKey& reservekey, CAmount& nFeeRet, int& nChangePosInOut,
                                std::string& strFailReason, const CCoinControl& coin_control, const std::vector<CNewAsset> assets, const CTxDestination destination, const AssetType& type, bool sign)
 {
@@ -3660,6 +3730,18 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
             bool pick_new_inputs = true;
             CAmount nValueIn = 0;
 
+            /** RVN START */
+            // Tolls (tolls.md): coin that the transfer outputs owe their holders, by the terms of the tip. nTollReserve
+            // only grows, so that the loop ends; what it holds above the tolls goes to the change
+            const bool fTolls = AreTollsDeployed() && !mapAssetValue.empty();
+            const TollLookup tollLookup = MakeTollLookup(passets);
+            CAmount nTollReserve = 0;
+            const auto IsTolledAsset = [&](const std::string& name) {
+                CAssetToll toll;
+                return fTolls && IsTollableAssetName(name) && tollLookup(name, toll) && toll.IsActive();
+            };
+            /** RVN END */
+
             // Start with no fee and loop until there is enough fee
             while (true)
             {
@@ -3670,7 +3752,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                 wtxNew.fFromMe = true;
                 bool fFirst = true;
 
-                CAmount nValueToSelect = nValue;
+                CAmount nValueToSelect = nValue + nTollReserve;
 
                 if (nSubtractFeeFromAmount == 0)
                     nValueToSelect += nFeeRet;
@@ -3741,7 +3823,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                     /** RVN END */
                 }
 
-                const CAmount nChange = nValueIn - nValueToSelect;
+                CAmount nChange = nValueIn - nValueToSelect;
 
                 /** RVN START */
                 if (AreAssetsDeployed()) {
@@ -3754,6 +3836,42 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                     }
 
                     for (auto assetChange : mapAssetChange) {
+                        // Change of an asset with a toll goes back to the scripts it came from, each up to what it
+                        // brought in: that is credited and pays nothing (T-4). Restricted: only scripts that pass the
+                        // verifier. What can't go back goes to the change address and pays the toll
+                        if (assetChange.second > 0 && IsTolledAsset(assetChange.first)) {
+                            std::string verifier;
+                            CNullAssetTxVerifierString verifierString;
+                            if (IsAssetNameAnRestricted(assetChange.first) && passets->GetAssetVerifierStringIfExists(assetChange.first, verifierString))
+                                verifier = verifierString.verifier_string;
+                            std::map<std::string, CAmount> mapBack;
+                            std::vector<std::string> vBases;
+                            for (const auto& input : setAssets) {
+                                CAssetOutputEntry inputData;
+                                if (!GetAssetData(input.txout.scriptPubKey, inputData, true) || inputData.assetName != assetChange.first)
+                                    continue;
+                                const std::string base = GetAssetBaseScript(input.txout.scriptPubKey);
+                                if (base.empty())
+                                    continue;
+                                if (!mapBack.count(base))
+                                    vBases.push_back(base);
+                                mapBack[base] += inputData.nAmount;
+                            }
+                            for (const std::string& base : vBases) {
+                                if (assetChange.second <= 0)
+                                    break;
+                                std::string strVerifierError;
+                                CTxDestination baseDest;
+                                if (!verifier.empty() && (!ExtractDestination(ScriptFromBytes(base), baseDest) ||
+                                                          !ContextualCheckVerifierString(passets, verifier, EncodeDestination(baseDest), strVerifierError)))
+                                    continue;
+                                const CAmount nBack = std::min(assetChange.second, mapBack[base]);
+                                CScript scriptBack = ScriptFromBytes(base);
+                                CAssetTransfer(assetChange.first, nBack).ConstructTransaction(scriptBack);
+                                txNew.vout.emplace_back(0, scriptBack);
+                                assetChange.second -= nBack;
+                            }
+                        }
                         if (assetChange.second > 0) {
                             if (IsAssetNameAnRestricted(assetChange.first))
                             {
@@ -3828,6 +3946,38 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                                 txNew.vout.emplace_back(newAssetTxOut);
                             }
                         }
+                    }
+
+                    // The tolls of the transfer outputs, by the rule of the chain, paid to their holders
+                    if (fTolls) {
+                        std::vector<CTollAssetAmount> vTollInputs, vTollTransfers;
+                        for (const auto& input : setAssets) {
+                            CAssetOutputEntry inputData;
+                            if (GetAssetData(input.txout.scriptPubKey, inputData, true))
+                                vTollInputs.push_back({inputData.assetName, inputData.nAmount, GetAssetBaseScript(input.txout.scriptPubKey)});
+                        }
+                        for (const CTxOut& out : txNew.vout) {
+                            CAssetOutputEntry outData;
+                            if (GetAssetData(out.scriptPubKey, outData, true) && outData.type == TX_TRANSFER_ASSET)
+                                vTollTransfers.push_back({outData.assetName, outData.nAmount, GetAssetBaseScript(out.scriptPubKey)});
+                        }
+                        std::map<std::string, CAmount> mapTolls;
+                        std::string strTollReject;
+                        if (!GetRequiredTolls(vTollInputs, vTollTransfers, tollLookup, GetTollFreeBurnBase(), mapTolls, strTollReject)) {
+                            strFailReason = _("The tolls of this transfer are out of range");
+                            return false;
+                        }
+                        CAmount nTolls = 0;
+                        for (const auto& toll : mapTolls)
+                            nTolls += toll.second;
+                        if (nTolls > nTollReserve) {
+                            nTollReserve = nTolls;
+                            pick_new_inputs = true;
+                            continue;
+                        }
+                        for (const auto& toll : mapTolls)
+                            txNew.vout.emplace_back(toll.second, ScriptFromBytes(toll.first));
+                        nChange += nTollReserve - nTolls;
                     }
                 }
                 /** RVN END */

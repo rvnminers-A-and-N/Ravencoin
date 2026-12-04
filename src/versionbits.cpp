@@ -44,6 +44,10 @@ const struct VBDeploymentInfo VersionBitsDeploymentInfo[Consensus::MAX_VERSION_B
         /*.gbt_force =*/ true,
     },
     {
+        /*.name =*/ "tolls",
+        /*.gbt_force =*/ true,
+    },
+    {
         /*.name =*/ "vault_assets",
         /*.gbt_force =*/ true,
     }
