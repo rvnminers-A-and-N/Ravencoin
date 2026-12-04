@@ -53,6 +53,10 @@ private Q_SLOTS:
     void labelsScreenshots();
     // Address reuse
     void addressReuseTest();
+    // Seed check
+    void seedCompareTest();
+    void seedDialogTest();
+    void seedScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

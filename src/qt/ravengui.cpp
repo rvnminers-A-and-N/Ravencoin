@@ -518,6 +518,9 @@ void RavenGUI::createActions()
     labelsAction = new QAction(platformStyle->TextColorIcon(":/icons/edit"), tr("&Labels (BIP329)..."), this);
     labelsAction->setObjectName("labelsAction");
     labelsAction->setStatusTip(tr("Export and import address and transaction labels in the format of Electrum, Sparrow and others"));
+    seedCheckAction = new QAction(platformStyle->TextColorIcon(":/icons/key"), tr("Chec&k my words..."), this);
+    seedCheckAction->setObjectName("seedCheckAction");
+    seedCheckAction->setStatusTip(tr("Check a written backup of the 12 words without showing them"));
     walletInfoAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Wallet &information..."), this);
     walletInfoAction->setObjectName("walletInfoAction");
     walletInfoAction->setStatusTip(tr("Name, type, seed ID, key paths, encryption and file of this wallet"));
@@ -575,6 +578,7 @@ void RavenGUI::createActions()
         connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
         connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
+        connect(seedCheckAction, SIGNAL(triggered()), walletFrame, SLOT(showSeedCheck()));
         connect(labelsAction, SIGNAL(triggered()), walletFrame, SLOT(showLabels()));
         connect(invoicesAction, SIGNAL(triggered()), walletFrame, SLOT(showInvoices()));
         connect(watchOnlyAction, SIGNAL(triggered()), walletFrame, SLOT(showWatchOnly()));
@@ -627,6 +631,7 @@ void RavenGUI::createMenuBar()
         settings->addAction(backupWalletAction);
         settings->addAction(changePassphraseAction);
         settings->addAction(getMyWordsAction);
+        settings->addAction(seedCheckAction);
         settings->addAction(walletInfoAction);
         settings->addAction(watchOnlyAction);
         settings->addSeparator();
@@ -1141,6 +1146,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     loadPsbtAction->setEnabled(enabled);
     addressListAction->setEnabled(enabled);
     walletInfoAction->setEnabled(enabled);
+    seedCheckAction->setEnabled(enabled);
     labelsAction->setEnabled(enabled);
     invoicesAction->setEnabled(enabled);
     watchOnlyAction->setEnabled(enabled);

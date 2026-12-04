@@ -9,6 +9,7 @@
 #include "corecall.h"
 #include "corepsbtbackend.h"
 #include "corewalletinfo.h"
+#include "seedcheckdialog.h"
 #include "labelsdialog.h"
 #include "invoicesdialog.h"
 #include "watchonlydialog.h"
@@ -651,6 +652,16 @@ void WalletView::showLabels()
     LabelsDialog* dialog = new LabelsDialog(platformStyle, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     CoreLabelBackend* backend = new CoreLabelBackend(walletModel ? walletModel->getWallet() : nullptr);
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
+    dialog->setBackend(backend);
+    dialog->show();
+}
+
+void WalletView::showSeedCheck()
+{
+    SeedCheckDialog* dialog = new SeedCheckDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CoreSeedBackend* backend = new CoreSeedBackend(walletModel);
     connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
     dialog->setBackend(backend);
     dialog->show();

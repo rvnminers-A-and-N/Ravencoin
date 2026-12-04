@@ -25,6 +25,7 @@
 #include "streams.h"
 #include "test/test_raven.h"
 #include "qt/psbtdialog.h"
+#include "qt/seedcheckdialog.h"
 #include "qt/sendcoinsdialog.h"
 #include "qt/transactiondetail.h"
 #include "qt/watchonlydialog.h"
@@ -513,6 +514,26 @@ public:
     }
 };
 
+class FakeSeed : public SeedBackend
+{
+public:
+    bool fWords = true;
+    bool fLocked = false;
+    QString words = "abandon ability able about above absent absorb abstract absurd abuse access accident";
+    QString passphrase;
+    int checks = 0;
+    bool hasWords() override { return fWords; }
+    SeedCheck check(const QString& typed, const QString& typedPassphrase) override
+    {
+        checks++;
+        if (fLocked) {
+            SeedCheck locked;
+            locked.result = SeedCheck::Locked;
+            return locked;
+        }
+        return CoreSeedBackend::compare(typed, typedPassphrase, words, passphrase);
+    }
+};
 
 
 
@@ -1626,8 +1647,83 @@ void WalletPlusTests::addressReuseTest()
     });
 }
 
+void WalletPlusTests::seedCompareTest()
+{
+    const QString words = "abandon ability able about above absent absorb abstract absurd abuse access accident";
+    QCOMPARE(CoreSeedBackend::normalise("  Abandon\tABILITY\n able  "), QString("abandon ability able"));
+    QCOMPARE(CoreSeedBackend::compare(" ABANDON ability able about above absent\nabsorb abstract absurd abuse access accident ", "", words, "").result, SeedCheck::Match);
+    SeedCheck wrong = CoreSeedBackend::compare("abandon ability able about above absent absorb abstract absurd abuse access actor", "", words, "");
+    QCOMPARE(wrong.result, SeedCheck::WrongWords);
+    QCOMPARE(wrong.firstWrong, 12);
+    QCOMPARE(wrong.wordCount, 12);
+    SeedCheck shorter = CoreSeedBackend::compare("abandon ability", "", words, "");
+    QCOMPARE(shorter.result, SeedCheck::WrongWords);
+    QCOMPARE(shorter.wordCount, 2);
+    // The passphrase is compared as it is
+    QCOMPARE(CoreSeedBackend::compare(words, "Secret", words, "secret").result, SeedCheck::WrongPassphrase);
+    QCOMPARE(CoreSeedBackend::compare(words, "secret", words, "secret").result, SeedCheck::Match);
+}
 
+void WalletPlusTests::seedDialogTest()
+{
+    FakeSeed backend;
+    SeedCheckDialog dialog(style());
+    dialog.setBackend(&backend);
+    Widgets w(&dialog);
+    QPlainTextEdit* words = w.find<QPlainTextEdit>("seedWords");
+    QVERIFY(!w.button("buttonCheckSeed")->isEnabled());
+    QCOMPARE(w.line("seedPassphrase")->echoMode(), QLineEdit::Password);
+    words->setPlainText("abandon ability able about above absent absorb abstract absurd abuse access actor");
+    QVERIFY(w.button("buttonCheckSeed")->isEnabled());
+    w.button("buttonCheckSeed")->click();
+    QCOMPARE(w.label("seedResult")->text(), QString("These are not the words of this wallet. Word 12 is the first that differs."));
+    words->setPlainText("abandon ability able");
+    w.button("buttonCheckSeed")->click();
+    QCOMPARE(w.label("seedResult")->text(), QString("These are 3 words; the backup has 12."));
+    words->setPlainText(backend.words.toUpper());
+    w.button("buttonCheckSeed")->click();
+    QCOMPARE(w.label("seedResult")->text(), QString("These are the words of this wallet. Keep the backup safe and offline."));
+    backend.passphrase = "secret";
+    w.button("buttonCheckSeed")->click();
+    QVERIFY(w.label("seedResult")->text().startsWith("The words are right, but the passphrase is not."));
+    w.line("seedPassphrase")->setText("secret");
+    w.button("buttonCheckSeed")->click();
+    QVERIFY(w.label("seedResult")->text().startsWith("These are the words"));
+    backend.fLocked = true;
+    w.button("buttonCheckSeed")->click();
+    QCOMPARE(w.label("seedResult")->text(), QString("The wallet has to be unlocked for the check."));
 
+    // A wallet without words can't be checked
+    FakeSeed none;
+    none.fWords = false;
+    SeedCheckDialog other(style());
+    other.setBackend(&none);
+    Widgets(&other).find<QPlainTextEdit>("seedWords")->setPlainText("abandon");
+    QVERIFY(!Widgets(&other).button("buttonCheckSeed")->isEnabled());
+    QVERIFY(Widgets(&other).label("seedResult")->text().startsWith("This wallet was not made from words"));
+    QCOMPARE(none.checks, 0);
+
+    checkLooks([&backend]() {
+        SeedCheckDialog* look = new SeedCheckDialog(style());
+        look->setBackend(&backend);
+        return look;
+    });
+}
+
+void WalletPlusTests::seedScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("seedcheck", [](const QString& prefix) {
+        FakeSeed backend;
+        SeedCheckDialog dialog(style());
+        dialog.setBackend(&backend);
+        Widgets(&dialog).find<QPlainTextEdit>("seedWords")->setPlainText("abandon ability able about above absent absorb abstract absurd abuse access actor");
+        Widgets(&dialog).button("buttonCheckSeed")->click();
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
 
 
 

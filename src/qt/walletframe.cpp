@@ -298,6 +298,13 @@ void WalletFrame::showLabels()
         walletView->showLabels();
 }
 
+void WalletFrame::showSeedCheck()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showSeedCheck();
+}
+
 void WalletFrame::showWalletInfo()
 {
     WalletView* walletView = currentWalletView();
