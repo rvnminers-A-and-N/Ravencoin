@@ -88,6 +88,7 @@ BASE_SCRIPTS= [
     'feature_vote_tokens.py',
     'feature_vote_tokens_base_node.py',
     'feature_vote_tokens_oldshape.py',
+    'feature_vote_tokens_p2ah.py',
     'wallet_basic.py',
     'mempool_limit.py',
     'feature_assets.py',

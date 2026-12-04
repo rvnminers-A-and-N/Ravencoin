@@ -79,6 +79,8 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "castvotetoken", 1, "option"},
     { "castvotetoken", 2, "amount"},
     { "castvotetoken", 3, "claim"},
+    { "castvotetoken", 4, "options"},
+    { "claimvotetokens", 4, "options"},
     { "reissue", 5, "new_unit"},
     { "listmyassets", 1, "verbose" },
     { "listmyassets", 2, "count" },

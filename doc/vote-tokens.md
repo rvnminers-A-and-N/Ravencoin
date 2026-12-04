@@ -315,8 +315,8 @@ against the state before the block). All failures are `REJECT_INVALID`, DoS 100.
 | `listvotetokens` | ( source include_expired=true ) | array of the same |
 | `getvotetokentally` | vote_name ( with_snapshot=false ) | per option: address, amount, share; minted, cast, not_cast; final (tip >= E + 60); with_snapshot: eligible from the phase-1 snapshot code, quorum met, passed; winner; tally text and `tally_hash` |
 | `getvotetokenrights` | vote_name address | credited, claimed, available now; `unspent_snapshot` (the address's coins created at or before S, from the chain state) and `claimable` |
-| `claimvotetokens` | vote_name ( to_address amount addresses ) | `txid minted`: spends the wallet's snapshot coins (sending them back to the same holder), mints all available rights (or `amount`), to `to_address` or a new wallet address |
-| `castvotetoken` | vote_name option ( amount claim=true ) | `txid minted tally_address`: sends held vote tokens (and, with claim, newly claimed ones in the same transaction) to tally(V, option) |
+| `claimvotetokens` | vote_name ( to_address amount addresses options ) | `txid minted`: spends the wallet's snapshot coins (sending them back to the same holder), mints all available rights (or `amount`), to `to_address` or a new wallet address. With `options.from_address` (a token-controlled address): `psbt complete required_tokens fee minted (txid)` |
+| `castvotetoken` | vote_name option ( amount claim=true options ) | `txid minted tally_address`: sends held vote tokens (and, with claim, newly claimed ones in the same transaction) to tally(V, option) |
 | `listvotetokenbalances` | ( vote_name ) | the wallet's vote tokens per vote with rights and window state |
 
 Delegation is the existing `transfer`/`transferfromaddress`. Errors: -8 parameter, -5 unknown vote/address, -6 funds, -4 wallet,
@@ -340,6 +340,13 @@ Vote token burn addresses (assets_v2 AD-4, text padded with X):
 
 - Wallet: claims spend the wallet's snapshot coins back to the same script; vote token coins of an expired vote are never selected and
   are shown as expired; casting asks for the option and amount; delegation is a transfer with a warning that it can't be taken back.
+- A token-controlled address (P2AH) as holder: `claimvotetokens` and `castvotetoken` take `options` `{from_address, roots, preimage,
+  root_change, token_outputs, fee_from=address|wallet, broadcast}`. The transaction is a spend of the address (as `createassetauthtx`
+  builds it): a claim sends the address's snapshot coins back to it (or spends one of its coins, for credited rights only); a cast
+  moves its tokens to the tally address; with claim, both in one transaction. It is checked against the vote token rules of the next
+  block and returned as a PSBT signed for this wallet's tokens; the other holders sign in turn (`walletprocesspsbt` with
+  `allow_assetauth`), then `finalizepsbt` and `sendrawtransaction`. If this wallet's tokens are enough it is sent at once. Without
+  `from_address` the wallet leaves such addresses alone and says so (feature_vote_tokens_p2ah.py).
 - Qt (extends the voting page of feat/qt-voting): "New proposal" asks for the kind: **Ballots (no fork)**, phase 1, or **Vote tokens
   (consensus)**, with a short explanation of each (ballots: free to start, weight from the snapshot, votes can be changed; tokens: the
   owner pays 100 coins, holders claim tokens and may pass them on, a cast vote is final, the node counts). Proposal list shows both kinds

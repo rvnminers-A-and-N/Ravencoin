@@ -19,6 +19,9 @@
 #include <crypto/sha256.h>
 #include <net.h>
 #include <policy/policy.h>
+#include <psbt.h>
+#include <rpc/assetauth.h>
+#include <rpc/rpcpsbt.h>
 #include <rpc/protocol.h>
 #include <rpc/safemode.h>
 #include <txdb.h>
@@ -33,6 +36,7 @@
 #ifdef ENABLE_WALLET
 #include <wallet/coincontrol.h>
 #include <wallet/fees.h>
+#include <wallet/psbtwallet.h>
 #include <wallet/rpcwallet.h>
 #include <wallet/wallet.h>
 #endif
@@ -540,6 +544,11 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
         const CAmount nAvailAll = VoteTokenRightsValue(right.nCredited + h.nSnapshot, r.reg.nRatioNum, r.reg.nRatioDen, r.reg.nUnits) - right.nClaimed;
         if (nAvailAll <= 0)
             continue;
+        if (holder.IsPayToAssetAuthHash()) {
+            // Its tokens authorise a spend of it, not a key of the wallet (G5)
+            vReasons.push_back(strprintf("%s is a token-controlled address: claim for it with the option from_address", strHolder));
+            continue;
+        }
         auto itPending = mapPendingClaim.find(key);
         if (itPending != mapPendingClaim.end()) {
             vReasons.push_back(strprintf("a claim of %s for %s is waiting in the mempool (%s): one unconfirmed claim per vote and holder, claim the rest after it confirms",
@@ -676,8 +685,8 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
                 if (nHeldIn >= nHeldToUse)
                     break;
                 CAssetOutputEntry data;
-                if (!GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data, true))
-                    continue;
+                if (out.tx->tx->vout[out.i].scriptPubKey.IsAssetAuthScript() || !GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data, true))
+                    continue; // tokens at a token-controlled address move with from_address
                 const COutPoint o(out.tx->GetHash(), out.i);
                 if (setUsed.insert(o).second) {
                     mtx.vin.push_back(CTxIn(o));
@@ -827,14 +836,231 @@ UniValue issuevotetoken(const JSONRPCRequest& request)
     return result;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// From a token-controlled address (impact matrix G5): built as a spend of the address, signed in turn through PSBT
+
+static const std::vector<std::string> vVoteFromAddressKeys = {"from_address", "roots", "preimage", "root_change", "token_outputs",
+                                                             "fee_from", "broadcast"};
+
+static const std::string strVoteFromAddressHelp =
+    "     {\n"
+    "       \"from_address\": \"address\"  (string) a token-controlled address that this wallet watches: the holder. The\n"
+    "                                  transaction spends from it with the tokens that control it; the other holders of\n"
+    "                                  those tokens sign the PSBT of the result in turn (walletprocesspsbt with\n"
+    "                                  allow_assetauth=true), then finalizepsbt and sendrawtransaction. If this wallet's\n"
+    "                                  tokens are enough it is sent at once\n"
+    "       \"fee_from\": \"address|wallet\" (string, default address)\n"
+    "       \"roots\", \"preimage\", \"root_change\", \"token_outputs\"  as for createassetauthtx\n"
+    "       \"broadcast\": true|false    (boolean, default true) send a complete transaction\n"
+    "     }\n";
+
+static bool VoteFromAddress(const UniValue& options)
+{
+    if (options.isNull())
+        return false;
+    for (const std::string& key : options.getKeys())
+        if (std::find(vVoteFromAddressKeys.begin(), vVoteFromAddressKeys.end(), key) == vVoteFromAddressKeys.end())
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown option " + key);
+    if (!options.exists("from_address"))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "These options need from_address");
+    return true;
+}
+
+/** Unspent outputs of the wallet whose holder (VoteTokenHolder) is holder, with their coins */
+static std::vector<std::pair<COutPoint, Coin>> HolderCoins(CWallet* pwallet, const CScript& holder, int nAssetsV2Height)
+{
+    std::vector<std::pair<COutPoint, Coin>> v;
+    for (const auto& entry : pwallet->mapWallet) {
+        const CWalletTx& wtx = entry.second;
+        for (unsigned int i = 0; i < wtx.tx->vout.size(); i++) {
+            const COutPoint outpoint(entry.first, i);
+            if (pwallet->IsSpent(entry.first, i))
+                continue;
+            const Coin& coin = pcoinsTip->AccessCoin(outpoint);
+            if (coin.IsSpent() || VoteTokenHolder(coin, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height)) != holder)
+                continue;
+            v.emplace_back(outpoint, coin);
+        }
+    }
+    return v;
+}
+
+static CScript VoteTokenOutput(const CScript& dest, const std::string& strName, CAmount nAmount)
+{
+    CScript script = dest;
+    CAssetTransfer(strName, nAmount).ConstructTransaction(script);
+    return script;
+}
+
+/**
+ * A claim (nMintWanted, or all with fMintAll) and/or a cast of held tokens (nHeldToUse) by the token-controlled address in
+ * options, tokens to destScript. Returns { psbt, complete, required_tokens, fee, minted, (txid) }.
+ */
+static UniValue BuildVoteTxFromAddress(CWallet* pwallet, const CVoteRecord& r, CAmount nMintWanted, bool fMintAll, CAmount nHeldToUse,
+                                       const CScript& destScript, const UniValue& options)
+{
+    AssertLockHeld(cs_main);
+    AssertLockHeld(pwallet->cs_wallet);
+    const std::string& strVote = r.reg.strName;
+    const int nNext = chainActive.Height() + 1;
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
+    const std::string strAddress = options["from_address"].get_str();
+    const CTxDestination dest = DecodeDestination(strAddress);
+    const CScript holder = GetScriptForDestination(dest);
+    if (!IsValidDestination(dest) || !holder.IsPayToAssetAuthHash())
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "from_address is not a token-controlled address");
+    const VoteRightKey key(strVote, std::vector<unsigned char>(holder.begin(), holder.end()));
+    {
+        LOCK(mempool.cs);
+        auto it = mempool.mapVoteClaimToHash.find(key);
+        if (it != mempool.mapVoteClaimToHash.end() && (fMintAll || nMintWanted > 0))
+            throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("A claim of %s for %s is waiting in the mempool (%s): one unconfirmed "
+                "claim per vote and holder, claim the rest after it confirms", strVote, strAddress, it->second.GetHex()));
+    }
+
+    // What the address holds: snapshot coins of the source, and the vote token
+    std::map<std::string, CAmount> mapSnapshot;
+    CAmount nSnapshot = 0, nHeld = 0;
+    for (const auto& item : HolderCoins(pwallet, holder, nAssetsV2Height)) {
+        const bool fV2 = IsAssetsV2Coin(item.second.nHeight, nAssetsV2Height);
+        std::string strName;
+        CAmount nAmount = 0;
+        if (!item.second.IsAsset(fV2) || !GetAssetInfoFromScript(item.second.out.scriptPubKey, strName, nAmount, fV2))
+            continue;
+        if (strName == strVote)
+            nHeld += nAmount;
+        else if (VoteTokenSourceMatches(r.reg.strSource, strName) && item.second.nHeight <= (uint32_t)r.nSnapshotHeight) {
+            mapSnapshot[strName] += nAmount;
+            nSnapshot += nAmount;
+        }
+    }
+    if (nHeldToUse > nHeld)
+        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("%s holds %s of %s", strAddress, FormatMoney(nHeld), strVote));
+    const bool fClaim = fMintAll || nMintWanted > 0;
+    const CVoteRight right = voteRegistry.GetRight(strVote, holder);
+    const auto Avail = [&](CAmount nSpent) {
+        return VoteTokenRightsValue(right.nCredited + nSpent, r.reg.nRatioNum, r.reg.nRatioDen, r.reg.nUnits) - right.nClaimed;
+    };
+    CAmount nMint = 0;
+    AssetAuthSpendRequest spend;
+    if (fClaim) {
+        if (!r.InCreditWindow(nNext))
+            throw JSONRPCError(RPC_INVALID_REQUEST, strprintf("Claims are possible in blocks %d to %d", r.nSnapshotHeight + 1, r.End()));
+        const CAmount nAvail = Avail(nSnapshot);
+        if (nAvail <= 0)
+            throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("Nothing to claim: %s has no rights in this vote, or all claimed", strAddress));
+        if (!fMintAll && nMintWanted > nAvail)
+            throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("%s can claim %s", strAddress, FormatMoney(nAvail)));
+        nMint = fMintAll ? nAvail : nMintWanted;
+        // The snapshot coins go back to the address; without them one of its coins authorises the claim
+        for (const auto& a : mapSnapshot) {
+            spend.vOuts.emplace_back(0, VoteTokenOutput(holder, a.first, a.second));
+            spend.mapAssetsOut[a.first] = a.second;
+        }
+        spend.fNeedAddressInput = mapSnapshot.empty();
+    }
+    const size_t nTokenOut = spend.vOuts.size();
+    spend.vOuts.emplace_back(0, VoteTokenOutput(destScript, strVote, nMint + nHeldToUse));
+    if (nHeldToUse > 0) {
+        spend.vOuts.back() = CTxOut(0, VoteTokenOutput(destScript, strVote, nMint + nHeldToUse));
+        spend.mapAssetsOut[strVote] = nHeldToUse;
+    }
+
+    UniValue authOptions(UniValue::VOBJ);
+    bool fBroadcast = true;
+    std::string strFeeFrom = "address";
+    for (const std::string& k : options.getKeys()) {
+        if (k == "broadcast")
+            fBroadcast = options[k].get_bool();
+        else if (k == "fee_from")
+            strFeeFrom = options[k].get_str();
+        else if (k != "from_address")
+            authOptions.pushKV(k, options[k]);
+    }
+    if (strFeeFrom != "address" && strFeeFrom != "wallet")
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "fee_from must be \"address\" or \"wallet\"");
+    authOptions.pushKV("fee_from", strFeeFrom == "address" ? "vault" : "wallet"); // "vault": the builder's older name, still taken
+    AssetAuthSpendResult built = BuildAssetAuthSpend(pwallet, strAddress, spend, authOptions);
+
+    if (fClaim) {
+        // The builder picks the address's coins: count the snapshot coins it took, and mint what they and the credit allow
+        CAmount nSpent = 0;
+        for (const CTxIn& in : built.mtx.vin) {
+            const Coin& coin = pcoinsTip->AccessCoin(in.prevout);
+            const bool fV2 = IsAssetsV2Coin(coin.nHeight, nAssetsV2Height);
+            std::string strName;
+            CAmount nAmount = 0;
+            if (!coin.IsSpent() && coin.nHeight <= (uint32_t)r.nSnapshotHeight && VoteTokenHolder(coin, fV2) == holder &&
+                coin.IsAsset(fV2) && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount, fV2) &&
+                VoteTokenSourceMatches(r.reg.strSource, strName))
+                nSpent += nAmount;
+        }
+        const CAmount nAvail = Avail(nSpent);
+        if (nAvail < nMint) {
+            if (!fMintAll || nAvail <= 0)
+                throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("%s can claim %s with the coins chosen", strAddress, FormatMoney(std::max<CAmount>(nAvail, 0))));
+            nMint = nAvail;
+        }
+        const CScript out = VoteTokenOutput(destScript, strVote, nMint + nHeldToUse);
+        for (CTxOut& txout : built.mtx.vout)
+            if (txout.scriptPubKey == spend.vOuts[nTokenOut].scriptPubKey)
+                txout.scriptPubKey = out;
+    }
+
+    // The vote token rules of the next block, after the mempool
+    {
+        CCoinsViewMemPool viewPool(pcoinsTip, mempool);
+        CCoinsViewCache view(&viewPool);
+        std::set<VoteRightKey> setHolders;
+        std::string strError;
+        LOCK(mempool.cs);
+        const CTransaction tx(built.mtx);
+        const VotePriorTxs vPrior = VoteTokenMempoolAncestors(tx, mempool, pcoinsTip);
+        if (!CheckVoteTokenMempoolTx(tx, view, GetCurrentAssetCache(), nNext, nAssetsV2Height, setHolders, strError, &vPrior))
+            throw JSONRPCError(RPC_VERIFY_REJECTED, strError);
+    }
+
+    PartiallySignedTransaction psbt(built.mtx);
+    psbt.SetChain(GetParams().GenesisBlock().GetHash());
+    FillPSBTInputsFromChain(psbt);
+    bool fComplete = false;
+    std::vector<PSBTInputStatus> statuses;
+    std::string strError;
+    if (!FillPSBT(pwallet, psbt, SIGHASH_ALL, true, true, true, fComplete, statuses, strError))
+        throw JSONRPCError(RPC_WALLET_ERROR, strError);
+    UniValue o(UniValue::VOBJ);
+    o.pushKV("psbt", EncodeBase64PSBT(psbt));
+    o.pushKV("complete", fComplete);
+    o.pushKV("required_tokens", built.requiredTokens);
+    o.pushKV("fee", ValueFromAmount(built.nFee));
+    o.pushKV("minted", ValueFromAmount(nMint));
+    if (nHeldToUse > 0)
+        o.pushKV("cast", ValueFromAmount(nHeldToUse + nMint));
+    if (fComplete && fBroadcast) {
+        CMutableTransaction mtx;
+        if (!FinalizeAndExtractPSBT(psbt, mtx))
+            throw JSONRPCError(RPC_WALLET_ERROR, "The transaction could not be finalized");
+        CWalletTx wtx;
+        wtx.fTimeReceivedIsTxTime = true;
+        wtx.BindWallet(pwallet);
+        wtx.SetTx(MakeTransactionRef(std::move(mtx)));
+        CReserveKey reservekey(pwallet);
+        CValidationState state;
+        if (!pwallet->CommitTransaction(wtx, reservekey, g_connman.get(), state))
+            throw JSONRPCError(RPC_WALLET_ERROR, strprintf("The transaction was rejected: %s", state.GetRejectReason()));
+        o.pushKV("txid", wtx.GetHash().GetHex());
+    }
+    return o;
+}
+
 UniValue claimvotetokens(const JSONRPCRequest& request)
 {
     CWallet* const pwallet = GetWalletForJSONRPCRequest(request);
     if (!EnsureWalletIsAvailable(pwallet, request.fHelp))
         return NullUniValue;
-    if (request.fHelp || request.params.size() < 1 || request.params.size() > 4)
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 5)
         throw std::runtime_error(
-            "claimvotetokens \"vote_name\" ( \"to_address\" amount [\"address\",...] )\n"
+            "claimvotetokens \"vote_name\" ( \"to_address\" amount [\"address\",...] options )\n"
             "\nTurns the claim rights of the wallet's holders into vote tokens: spends their snapshot coins of the source back to the\n"
             "same addresses and mints what the rights are worth. Holders with credited rights only need any coin to sign with.\n"
             + HelpRequiringPassphrase(pwallet) +
@@ -843,8 +1069,11 @@ UniValue claimvotetokens(const JSONRPCRequest& request)
             "2. \"to_address\"    (string, optional) where the tokens go; default a new wallet address. A tally address casts at once\n"
             "3. amount          (numeric, optional) default everything claimable\n"
             "4. addresses       (array, optional) only these holders\n"
+            "5. options         (object, optional) to claim as a token-controlled address:\n"
+            + strVoteFromAddressHelp +
             "\nResult:\n"
             "{ \"txid\", \"minted\" }\n"
+            "With from_address: { \"psbt\", \"complete\", \"required_tokens\", \"fee\", \"minted\", \"txid\" (when sent) }\n"
             "\nExamples:\n"
             + HelpExampleCli("claimvotetokens", "\"ACME^BOARD\""));
     ObserveSafeMode();
@@ -872,6 +1101,11 @@ UniValue claimvotetokens(const JSONRPCRequest& request)
     std::set<CScript> setAddresses;
     if (request.params.size() > 3 && !request.params[3].isNull())
         setAddresses = AddressesParam(request.params[3].get_array());
+    if (request.params.size() > 4 && VoteFromAddress(request.params[4])) {
+        if (!setAddresses.empty())
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "addresses and from_address can't be used together");
+        return BuildVoteTxFromAddress(pwallet, r, nAmount, fAll, 0, dest, request.params[4]);
+    }
     CAmount nMinted = 0;
     const std::string txid = BuildVoteTx(pwallet, r, nAmount, fAll, 0, dest, setAddresses.empty() ? nullptr : &setAddresses, nMinted);
     UniValue result(UniValue::VOBJ);
@@ -885,9 +1119,9 @@ UniValue castvotetoken(const JSONRPCRequest& request)
     CWallet* const pwallet = GetWalletForJSONRPCRequest(request);
     if (!EnsureWalletIsAvailable(pwallet, request.fHelp))
         return NullUniValue;
-    if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 5)
         throw std::runtime_error(
-            "castvotetoken \"vote_name\" option ( amount claim )\n"
+            "castvotetoken \"vote_name\" option ( amount claim options )\n"
             "\nCasts vote tokens: sends them to the tally address of the option. Final: nobody can spend a tally address.\n"
             + HelpRequiringPassphrase(pwallet) +
             "\nArguments:\n"
@@ -895,6 +1129,8 @@ UniValue castvotetoken(const JSONRPCRequest& request)
             "2. option        (numeric, required) the option, from 0\n"
             "3. amount        (numeric, optional) default everything the wallet holds and (with claim) can claim\n"
             "4. claim         (boolean, optional, default=true) claim the wallet's rights in the same transaction\n"
+            "5. options       (object, optional) to cast as a token-controlled address (its tokens, and its rights with claim):\n"
+            + strVoteFromAddressHelp +
             "\nResult:\n"
             "{ \"txid\", \"cast\", \"minted\", \"tally_address\" }\n"
             "\nExamples:\n"
@@ -922,10 +1158,45 @@ UniValue castvotetoken(const JSONRPCRequest& request)
     if (mapAssetCoins.count(r.reg.strName))
         for (const COutput& out : mapAssetCoins.at(r.reg.strName)) {
             CAssetOutputEntry data;
-            if (GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data, true))
+            if (!out.tx->tx->vout[out.i].scriptPubKey.IsAssetAuthScript() && GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data, true))
                 nHeld += data.nAmount;
         }
     const CScript tally = VoteTokenTallyScript(r.reg.strName, nOption);
+    if (request.params.size() > 4 && VoteFromAddress(request.params[4])) {
+        CTxDestination dTally;
+        ExtractDestination(tally, dTally);
+        const UniValue& options = request.params[4];
+        const CScript holder = GetScriptForDestination(DecodeDestination(options["from_address"].get_str()));
+        CAmount nHeldAt = 0;
+        for (const auto& item : HolderCoins(pwallet, holder, GetAssetsV2Height(chainActive.Tip()))) {
+            std::string strName;
+            CAmount nAmount = 0;
+            if (GetAssetInfoFromScript(item.second.out.scriptPubKey, strName, nAmount) && strName == r.reg.strName)
+                nHeldAt += nAmount;
+        }
+        UniValue o;
+        if (request.params.size() > 2 && !request.params[2].isNull()) {
+            const CAmount nAmount = AmountFromValue(request.params[2]);
+            const CAmount nFromHeld = std::min(nAmount, nHeldAt);
+            if (nAmount - nFromHeld > 0 && !fClaim)
+                throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("The address holds %s", FormatMoney(nHeldAt)));
+            o = BuildVoteTxFromAddress(pwallet, r, nAmount - nFromHeld, false, nFromHeld, tally, options);
+        } else if (fClaim) {
+            try {
+                o = BuildVoteTxFromAddress(pwallet, r, 0, true, nHeldAt, tally, options);
+            } catch (const UniValue& e) {
+                if (nHeldAt <= 0)
+                    throw;
+                o = BuildVoteTxFromAddress(pwallet, r, 0, false, nHeldAt, tally, options);
+            }
+        } else {
+            if (nHeldAt <= 0)
+                throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "The address holds none of this vote token");
+            o = BuildVoteTxFromAddress(pwallet, r, 0, false, nHeldAt, tally, options);
+        }
+        o.pushKV("tally_address", EncodeDestination(dTally));
+        return o;
+    }
     CAmount nMinted = 0;
     std::string txid;
     if (request.params.size() > 2 && !request.params[2].isNull()) {
@@ -1053,8 +1324,8 @@ static const CRPCCommand commands[] =
     { "votetokens",         "getvotetokenrights",           &getvotetokenrights,           {"vote_name", "address"} },
 #ifdef ENABLE_WALLET
     { "votetokens",         "issuevotetoken",               &issuevotetoken,               {"source", "part", "options", "end_height", "settings"} },
-    { "votetokens",         "claimvotetokens",              &claimvotetokens,              {"vote_name", "to_address", "amount", "addresses"} },
-    { "votetokens",         "castvotetoken",                &castvotetoken,                {"vote_name", "option", "amount", "claim"} },
+    { "votetokens",         "claimvotetokens",              &claimvotetokens,              {"vote_name", "to_address", "amount", "addresses", "options"} },
+    { "votetokens",         "castvotetoken",                &castvotetoken,                {"vote_name", "option", "amount", "claim", "options"} },
     { "votetokens",         "listvotetokenbalances",        &listvotetokenbalances,        {"vote_name"} },
 #endif
 };
