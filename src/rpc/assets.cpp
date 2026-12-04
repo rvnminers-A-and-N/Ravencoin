@@ -8,6 +8,7 @@
 #include "assets/mineable.h"
 #include "assets/assetdb.h"
 #include "assets/assetsv2.h"
+#include "assets/names.h"
 #include <map>
 #include "tinyformat.h"
 //#include <rpc/server.h>
@@ -1487,20 +1488,22 @@ UniValue listaddressesbyasset(const JSONRPCRequest &request)
 
 UniValue transfer(const JSONRPCRequest& request)
 {
-    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 7)
+    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 8)
         throw std::runtime_error(
-                "transfer \"asset_name\" qty \"to_address\" \"message\" expire_time \"change_address\" \"asset_change_address\"\n"
+                "transfer \"asset_name\" qty \"to_address\" \"message\" expire_time \"change_address\" \"asset_change_address\" \"expected_address\"\n"
                 + AssetActivationWarning() +
                 "\nTransfers a quantity of an owned asset to a given address"
 
                 "\nArguments:\n"
                 "1. \"asset_name\"               (string, required) name of asset\n"
                 "2. \"qty\"                      (numeric, required) number of assets you want to send to the address\n"
-                "3. \"to_address\"               (string, required) address to send the asset to\n"
+                "3. \"to_address\"               (string, required) address to send the asset to, or a name (" + names::NameSuffix() + ", see resolvename)\n"
                 "4. \"message\"                  (string, optional) Once RIP5 is voted in ipfs hash or txid hash to send along with the transfer\n"
                 "5. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
                 "6. \"change_address\"       (string, optional, default = \"\") the transactions RVN change will be sent to this address\n"
                 "7. \"asset_change_address\"     (string, optional, default = \"\") the transactions Asset change will be sent to this address\n"
+                "8. \"expected_address\"     (string, optional) needed when to_address is a name: the address it resolves to now (resolvename);\n"
+                "                               the call refuses to send if the name points elsewhere\n"
 
                 "\nResult:\n"
                 "txid"
@@ -1531,6 +1534,15 @@ UniValue transfer(const JSONRPCRequest& request)
     CAmount nAmount = AmountFromValue(request.params[1]);
 
     std::string to_address = request.params[2].get_str();
+    {
+        // A name: the caller confirms the address it resolves to (expected_address)
+        int nCode = 0;
+        std::string strError, strName, resolved;
+        std::string expected = request.params.size() > 7 ? request.params[7].get_str() : "";
+        if (!names::ResolveSendTarget(to_address, expected, pwallet, resolved, strName, nCode, strError))
+            throw JSONRPCError(nCode, strError);
+        to_address = resolved;
+    }
     CTxDestination to_dest = DecodeDestination(to_address);
     if (!IsValidDestination(to_dest)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid Raven address: ") + to_address);
@@ -4009,7 +4021,7 @@ static const CRPCCommand commands[] =
 #ifdef ENABLE_WALLET
     { "assets",   "transferfromaddress",        &transferfromaddress,        {"asset_name", "from_address", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address"}},
     { "assets",   "transferfromaddresses",      &transferfromaddresses,      {"asset_name", "from_addresses", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address"}},
-    { "assets",   "transfer",                   &transfer,                   {"asset_name", "qty", "to_address", "message", "expire_time", "change_address", "asset_change_address"}},
+    { "assets",   "transfer",                   &transfer,                   {"asset_name", "qty", "to_address", "message", "expire_time", "change_address", "asset_change_address", "expected_address"}},
     { "assets",   "transfermany",               &transfermany,               {"asset_name", "amounts", "message", "expire_time", "change_address", "asset_change_address"}},
     { "assets",   "reissue",                    &reissue,                    {"asset_name", "qty", "to_address", "change_address", "reissuable", "new_units", "new_ipfs", "permanent_ipfs", "options"}},
     { "assets",   "updatemetadata",             &updatemetadata,             {"asset_name", "change_address", "new_ipfs", "permanent_ipfs", "options"}},

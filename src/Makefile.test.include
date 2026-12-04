@@ -45,6 +45,7 @@ RAVEN_TESTS =\
   test/assets/assets_v2_record_tests.cpp \
   test/assets/assets_v2_tests.cpp \
   test/assets/messaging_tests.cpp \
+  test/assets/names_tests.cpp \
   test/assets/null_asset_data_tests.cpp \
   test/assets/restricted_tests.cpp \
   test/assets/qualifier_tests.cpp \

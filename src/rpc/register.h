@@ -30,6 +30,8 @@ void RegisterMessageRPCCommands(CRPCTable &tableRPC);
 void RegisterRewardsRPCCommands(CRPCTable &tableRPC);
 /** Register pay-to-asset-hash (P2AH) RPC commands */
 void RegisterAssetAuthRPCCommands(CRPCTable &tableRPC);
+/** Register name RPC commands (names phase 1) */
+void RegisterNameRPCCommands(CRPCTable &tableRPC);
 
 static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
 {
@@ -43,6 +45,7 @@ static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
     RegisterMessageRPCCommands(t);
     RegisterRewardsRPCCommands(t);
     RegisterAssetAuthRPCCommands(t);
+    RegisterNameRPCCommands(t);
 }
 
 #endif

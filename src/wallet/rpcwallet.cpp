@@ -29,6 +29,7 @@
 #include "wallet/psbtwallet.h"
 #include "wallet/wallet.h"
 #include "wallet/walletdb.h"
+#include "assets/names.h"
 
 #include <init.h>  // For StartShutdown
 
@@ -474,13 +475,13 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
         return NullUniValue;
     }
 
-    if (request.fHelp || request.params.size() < 2 || request.params.size() > 7)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 8)
         throw std::runtime_error(
-            "sendtoaddress \"address\" amount ( \"comment\" \"comment_to\" subtractfeefromamount conf_target \"estimate_mode\")\n"
-            "\nSend an amount to a given address.\n"
+            "sendtoaddress \"address\" amount ( \"comment\" \"comment_to\" subtractfeefromamount conf_target \"estimate_mode\" \"expected_address\")\n"
+            "\nSend an amount to a given address or name.\n"
             + HelpRequiringPassphrase(pwallet) +
             "\nArguments:\n"
-            "1. \"address\"            (string, required) The raven address to send to.\n"
+            "1. \"address\"            (string, required) The raven address to send to, or a name (" + names::NameSuffix() + ", see resolvename).\n"
             "2. \"amount\"             (numeric or string, required) The amount in " + CURRENCY_UNIT + " to send. eg 0.1\n"
             "3. \"comment\"            (string, optional) A comment used to store what the transaction is for. \n"
             "                             This is not part of the transaction, just kept in your wallet.\n"
@@ -495,6 +496,8 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
             "       \"UNSET\"\n"
             "       \"ECONOMICAL\"\n"
             "       \"CONSERVATIVE\"\n"
+            "8. \"expected_address\"   (string, optional) Needed when \"address\" is a name: the address the name resolves to, as\n"
+            "                             resolvename shows it. The call refuses to send if the name points elsewhere now.\n"
             "\nResult:\n"
             "\"txid\"                  (string) The transaction id.\n"
             "\nExamples:\n"
@@ -505,9 +508,20 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
         );
 
     ObserveSafeMode();
+
+    // A name resolves before the wallet lock is taken (the resolver takes cs_main, then the wallet)
+    std::string strTo, strName;
+    {
+        int nCode = 0;
+        std::string strError;
+        std::string expected = request.params[7].isNull() ? "" : request.params[7].get_str();
+        if (!names::ResolveSendTarget(request.params[0].get_str(), expected, pwallet, strTo, strName, nCode, strError))
+            throw JSONRPCError(nCode, strError);
+    }
+
     LOCK2(cs_main, pwallet->cs_wallet);
 
-    CTxDestination dest = DecodeDestination(request.params[0].get_str());
+    CTxDestination dest = DecodeDestination(strTo);
     if (!IsValidDestination(dest)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid address");
     }
@@ -523,6 +537,10 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
         wtx.mapValue["comment"] = request.params[2].get_str();
     if (!request.params[3].isNull() && !request.params[3].get_str().empty())
         wtx.mapValue["to"]      = request.params[3].get_str();
+    if (!strName.empty()) {
+        wtx.mapValue["name"] = strName;
+        if (!wtx.mapValue.count("to")) wtx.mapValue["to"] = strName;
+    }
 
     bool fSubtractFeeFromAmount = false;
     if (!request.params[4].isNull()) {
@@ -534,12 +552,13 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
 //        coin_control.signalRbf = request.params[5].get_bool();
 //    }
 
+    // conf_target is argument 6 and estimate_mode argument 7 (indexes 5 and 6); 4.8.0 read indexes 6 and 7
     if (!request.params[5].isNull()) {
-        coin_control.m_confirm_target = ParseConfirmTarget(request.params[6]);
+        coin_control.m_confirm_target = ParseConfirmTarget(request.params[5]);
     }
 
     if (!request.params[6].isNull()) {
-        if (!FeeModeFromString(request.params[7].get_str(), coin_control.m_fee_mode)) {
+        if (!FeeModeFromString(request.params[6].get_str(), coin_control.m_fee_mode)) {
             throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid estimate_mode parameter");
         }
     }
@@ -3574,7 +3593,7 @@ static const CRPCCommand commands[] =
     { "wallet",             "move",                     &movecmd,                  {"fromaccount","toaccount","amount","minconf","comment"} },
     { "wallet",             "sendfrom",                 &sendfrom,                 {"fromaccount","toaddress","amount","minconf","comment","comment_to"} },
     { "wallet",             "sendmany",                 &sendmany,                 {"fromaccount","amounts","minconf","comment","subtractfeefrom", "conf_target","estimate_mode"} },
-    { "wallet",             "sendtoaddress",            &sendtoaddress,            {"address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode"} },
+    { "wallet",             "sendtoaddress",            &sendtoaddress,            {"address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode","expected_address"} },
     { "wallet",             "sendfromaddress",          &sendfromaddress,          {"from_address","address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode"} },
     { "wallet",             "setaccount",               &setaccount,               {"address","account"} },
     { "wallet",             "settxfee",                 &settxfee,                 {"amount"} },
