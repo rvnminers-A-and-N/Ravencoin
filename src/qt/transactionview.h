@@ -83,6 +83,8 @@ private:
     QDateTimeEdit *dateTo;
     QAction *assetDetailsAction = nullptr;
     QAction *abandonAction;
+    QAction *speedUpAction = nullptr;
+    const PlatformStyle *cpfpStyle = nullptr;
     QAction *bumpFeeAction;
 
     QWidget *createDateRangeWidget();
@@ -105,6 +107,7 @@ private Q_SLOTS:
     void openThirdPartyTxUrl(QString url);
     void updateWatchOnlyColumn(bool fHaveWatchOnly);
     void abandonTx();
+    void speedUp();
     void bumpFee();
 
 Q_SIGNALS:

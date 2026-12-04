@@ -43,6 +43,10 @@ private Q_SLOTS:
     void watchOnlyCallTest();
     void watchOnlyDialogTest();
     void watchOnlyScreenshots();
+    // CPFP
+    void cpfpFeeTest();
+    void cpfpDialogTest();
+    void cpfpScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

@@ -10,6 +10,7 @@
 #include "qt/receiverequestdialog.h"
 #include "qt/corepsbtbackend.h"
 #include "qt/corewalletinfo.h"
+#include "qt/cpfpdialog.h"
 #include "qt/guiutil.h"
 #include "qt/invoicesdialog.h"
 #include "qt/receivecoinsdialog.h"
@@ -431,6 +432,49 @@ public:
     }
 };
 
+class FakeCpfp : public CpfpBackend
+{
+public:
+    CpfpParent tx;
+    QString fail, refuse;
+    QStringList calls;
+    bool parent(const QString& txid, CpfpParent& parent, QString& error) override
+    {
+        if (!refuse.isEmpty()) {
+            error = refuse;
+            return false;
+        }
+        parent = tx;
+        parent.txid = txid;
+        return true;
+    }
+    qint64 suggestedFeeRate() override { return 1000000; }   // 0.01 per kB
+    bool send(const QString& txid, int vout, qint64 amount, qint64 fee, QString& child, QString& error) override
+    {
+        calls << QString("send %1 %2 %3 %4").arg(txid).arg(vout).arg(amount).arg(fee);
+        if (!fail.isEmpty()) {
+            error = fail;
+            return false;
+        }
+        child = "c1d";
+        return true;
+    }
+    static CpfpParent Stuck()
+    {
+        CpfpParent p;
+        p.size = 226;
+        p.fee = 22600;           // 0.001 per kB
+        CpfpParent::Output a, b;
+        a.vout = 1;
+        a.amount = 2 * UNIT;
+        a.address = "RchangeOne";
+        b.vout = 0;
+        b.amount = 50000;        // too small for the fee
+        b.address = "Rdust";
+        p.outputs << a << b;
+        return p;
+    }
+};
 
 
 
@@ -1353,8 +1397,84 @@ void WalletPlusTests::watchOnlyScreenshots()
     });
 }
 
+void WalletPlusTests::cpfpFeeTest()
+{
+    // Both together pay the rate: 0.01 per kB on 226 + 192 bytes is 418000, the parent paid 22600
+    QCOMPARE(CpfpDialog::childFee(226, 22600, 1000000), (qint64)(418000 - 22600));
+    // The child pays at least the rate for itself, even when the parent paid much
+    QCOMPARE(CpfpDialog::childFee(226, 10 * UNIT, 1000000), (qint64)192000);
+    // A fee that isn't known counts as none
+    QCOMPARE(CpfpDialog::childFee(226, -1, 1000000), (qint64)418000);
+    QCOMPARE(CpfpDialog::childFee(1000, 0, 1001, 192), (qint64)1194);
+}
 
+void WalletPlusTests::cpfpDialogTest()
+{
+    FakeCpfp backend;
+    backend.tx = FakeCpfp::Stuck();
+    CpfpDialog dialog(style());
+    QVERIFY(dialog.setTransaction(&backend, "77aa"));
+    Widgets w(&dialog);
+    QComboBox* output = w.combo("cpfpOutput");
+    QCOMPARE(output->count(), 2);
+    QVERIFY(output->itemText(0).contains("RchangeOne"));
+    // The rate offered is the estimate, or twice the parent's rate if that is higher
+    QDoubleSpinBox* rate = w.find<QDoubleSpinBox>("cpfpRate");
+    QCOMPARE(std::llround(rate->value() * 1e8), (qint64)1000000);
+    QCOMPARE(dialog.currentChildFee(), (qint64)395400);
+    QVERIFY(w.label("cpfpParent")->text().contains("226 byte"));
+    QVERIFY(w.button("buttonSpeedUp")->isEnabled());
+    QVERIFY(!w.label("cpfpWarning")->isVisible() || w.label("cpfpWarning")->text().isEmpty());
 
+    // The small coin can't pay it
+    output->setCurrentIndex(1);
+    QVERIFY(!w.button("buttonSpeedUp")->isEnabled());
+    QVERIFY(w.label("cpfpWarning")->text().contains("too small"));
+    output->setCurrentIndex(0);
+
+    checkLooks([&backend]() {
+        CpfpDialog* other = new CpfpDialog(style());
+        other->setTransaction(&backend, "77aa");
+        return other;
+    });
+
+    // Asks first; a failure is shown and can be tried again
+    answerBox(QMessageBox::Cancel);
+    w.button("buttonSpeedUp")->click();
+    QVERIFY(backend.calls.isEmpty());
+    backend.fail = "min relay fee not met";
+    answerBox(QMessageBox::Yes);
+    w.button("buttonSpeedUp")->click();
+    QCOMPARE(w.label("cpfpResult")->text(), QString("Not sent: min relay fee not met"));
+    backend.fail.clear();
+    answerBox(QMessageBox::Yes);
+    w.button("buttonSpeedUp")->click();
+    QCOMPARE(backend.calls.last(), QString("send 77aa 1 %1 395400").arg(2 * UNIT));
+    QCOMPARE(dialog.childTxid(), QString("c1d"));
+    QVERIFY(!w.button("buttonSpeedUp")->isEnabled());
+
+    // A transaction that can't be sped up says why
+    FakeCpfp confirmed;
+    confirmed.refuse = "The transaction is confirmed already";
+    CpfpDialog other(style());
+    QVERIFY(!other.setTransaction(&confirmed, "88"));
+    QVERIFY(Widgets(&other).label("cpfpParent")->text().contains("confirmed already"));
+    QVERIFY(!Widgets(&other).button("buttonSpeedUp")->isEnabled());
+}
+
+void WalletPlusTests::cpfpScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("cpfp", [](const QString& prefix) {
+        FakeCpfp backend;
+        backend.tx = FakeCpfp::Stuck();
+        CpfpDialog dialog(style());
+        dialog.setTransaction(&backend, "77aa1c0ffee");
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
 
 
 

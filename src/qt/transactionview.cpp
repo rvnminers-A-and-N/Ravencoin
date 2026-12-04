@@ -16,6 +16,7 @@
 #include "transactiondescdialog.h"
 #include "transactiondetail.h"
 #include "corecall.h"
+#include "cpfpdialog.h"
 #include "transactionfilterproxy.h"
 #include "transactionrecord.h"
 #include "transactiontablemodel.h"
@@ -53,6 +54,7 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     QHBoxLayout *hlayout = new QHBoxLayout();
     hlayout->setContentsMargins(0,0,0,0);
 
+    cpfpStyle = platformStyle;
     if (platformStyle->getUseExtraSpacing()) {
         hlayout->setSpacing(5);
         hlayout->addSpacing(26);
@@ -173,6 +175,8 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
 
     // Actions
     abandonAction = new QAction(tr("Abandon transaction"), this);
+    speedUpAction = new QAction(tr("Speed up (child pays for parent)..."), this);
+    speedUpAction->setObjectName("speedUpAction");
 //    bumpFeeAction = new QAction(tr("Increase transaction fee"), this);
 //    bumpFeeAction->setObjectName("bumpFeeAction");
     QAction *copyAddressAction = new QAction(tr("Copy address"), this);
@@ -195,6 +199,7 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     contextMenu->addAction(showDetailsAction);
     contextMenu->addSeparator();
 //    contextMenu->addAction(bumpFeeAction);
+    contextMenu->addAction(speedUpAction);
     contextMenu->addAction(abandonAction);
     contextMenu->addAction(editLabelAction);
 
@@ -219,6 +224,7 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
 
 //    connect(bumpFeeAction, SIGNAL(triggered()), this, SLOT(bumpFee()));
     connect(abandonAction, SIGNAL(triggered()), this, SLOT(abandonTx()));
+    connect(speedUpAction, SIGNAL(triggered()), this, SLOT(speedUp()));
     connect(copyAddressAction, SIGNAL(triggered()), this, SLOT(copyAddress()));
     connect(copyLabelAction, SIGNAL(triggered()), this, SLOT(copyLabel()));
     connect(copyAmountAction, SIGNAL(triggered()), this, SLOT(copyAmount()));
@@ -473,6 +479,7 @@ void TransactionView::contextualMenu(const QPoint &point)
     uint256 hash;
     hash.SetHex(selection.at(0).data(TransactionTableModel::TxHashRole).toString().toStdString());
     abandonAction->setEnabled(model->transactionCanBeAbandoned(hash));
+    speedUpAction->setEnabled(CoreCpfpBackend::canSpeedUp(model->getWallet(), QString::fromStdString(hash.GetHex())));
 //    bumpFeeAction->setEnabled(model->transactionCanBeBumped(hash));
 
     if (assetDetailsAction)
@@ -608,6 +615,24 @@ void TransactionView::editLabel()
             dlg.exec();
         }
     }
+}
+
+void TransactionView::speedUp()
+{
+    if (!transactionView || !transactionView->selectionModel() || !model)
+        return;
+    QModelIndexList selection = transactionView->selectionModel()->selectedRows(0);
+    if (selection.empty())
+        return;
+    const QString txid = selection.at(0).data(TransactionTableModel::TxHashRole).toString();
+    CpfpDialog* dialog = new CpfpDialog(cpfpStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CoreCpfpBackend* backend = new CoreCpfpBackend(model->getWallet(), CoreCallerFor(model->getWallet()));
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
+    WalletModel* walletModel = model;
+    dialog->setCoinFormatter([walletModel](qint64 amount) { return RavenUnits::formatWithUnit(walletModel->getOptionsModel()->getDisplayUnit(), amount); });
+    dialog->setTransaction(backend, txid);
+    dialog->show();
 }
 
 void TransactionView::showDetails()
