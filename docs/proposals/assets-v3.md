@@ -73,7 +73,8 @@ The **consume address** of each network is a provably unspendable address made f
 | Ravencoin main | `RXConsumeAssetXXXXXXXXXXXXXXYQE3GH` | `f07e7fd002968cf3ff6a67cf2131c5811e311608` |
 | Evrmore main | `EXConsumeAssetXXXXXXXXXXXXXXYyPtDR` | `9a1e3fccb9b2ffc80d96c038a6e0467c56e1788a` |
 | Testnet, regtest (both) | `n1ConsumeAssetXXXXXXXXXXXXXXZKnv8u` | `d7f3ee2e670079577b17d4d5acaf0a4c390bf4ac` |
-| Devnet (both) | `dXConsumeAssetXXXXXXXXXXXXXXYjPX86` | `c3160b7680a60faf92dcf0163244dbb4e05964c0` |
+| Ravencoin devnet | `dXConsumeAssetXXXXXXXXXXXXXXYjPX86` | `c3160b7680a60faf92dcf0163244dbb4e05964c0` |
+| Evrmore devnet | `vEConsumeAssetXXXXXXXXXXXXXXZfj6Tx` | `4847ede3d14246cd002538da3de727dbd548af09` |
 
 The **consume holder** is the P2PKH script of that address. To consume, a holder sends units with an ordinary `t` output
 to the consume holder. The `t` message field, if present, is the consumption's memo (a receipt, a CID of the redemption
@@ -173,8 +174,8 @@ The toll section of version `03` data (T-1) becomes:
 | 1 | toll_flags | bit 0 toll_amount_mutable, bit 1 holder_mutable, **bit 2 percentage, bit 3 bps_mutable**; bits 4 to 7 zero |
 | 2 | bps | only with bit 2: `u16` basis points, little-endian, 1 to 1000 (0.01% to 10%) |
 
-- **PT-1** Nothing follows bps (or toll_flags without bit 2). bit 3 without bit 2, or bps outside 1 to 1000:
-  `bad-asset-toll-bps`. An `R` with toll_amount 0 (which ends the toll for good, A.2) MUST NOT have bit 2
+- **PT-1** Nothing follows bps (or toll_flags without bit 2). Bit 3 without bit 2 is malformed:
+  `bad-asset-v2-payload` (as T-1 treats unknown flags). bps outside 1 to 1000: `bad-asset-toll-bps`. An `R` with toll_amount 0 (which ends the toll for good, A.2) MUST NOT have bit 2
   (`bad-asset-toll-bps`).
 - **PT-2** Bits 2 and 3 are `bad-asset-v2-payload` before activation (T-1 as it stands).
 - **PT-3** Record update (after A.2's steps 1 to 5, against the record before the `R`):
