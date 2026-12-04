@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft 1, for review by the maintainers of both chains. Nothing is scheduled. |
+| Status | Draft 1. The owner approved every open decision (VD-1..VD-14) at its recommended default on 2026-12-04. Nothing is scheduled. |
 | Date | 2026-12-04 |
 | Type | Hard fork (consensus), its own deployment `vault_assets`, on top of `assets_v2`; with policy, RPC, wallet, Qt and index parts |
 | Chains | Ravencoin (feat/assets-v2) and Evrmore (feat/assets-v2 on 1.1); identical rules, formats, RPCs and vectors |
@@ -355,7 +355,9 @@ H|name|holder|balance|snap_epoch|snap_balance|ballot_epoch|choice
 | Burn and remint (assets-v2 section 10) | not for vault names; MELT and REMINT are their own. |
 | Messages | none of their own: the owner announces with the owner token or a channel. |
 | Rewards, snapshots (`requestsnapshot`) | work on `^N` like any asset; rewards pay holders, they don't touch the fund. |
-| Tolls (appendix A) | none in version 1. Evrmore's "% of face value" toll is possible later with this record. |
+| Tolls (appendix A) | a vault name never has a toll: only root, sub, unique and restricted names do (tolls T-1), and vault names are issued by MINT, never by a `Q` or `R`. Transfers of vault units therefore pay none, even when the base asset is tolled; `updatetoll` on a vault name fails with `bad-asset-toll-none`. MINT, melts and the other operations move no tolled units (the owner token is never tolled). Evrmore's "% of face value" toll is not part of version 1. |
+| Trade offers, HTLCs (asset-offers) | vault units trade and lock like any asset (key-hash offers; HTLCs hold them on a P2SH base). `decodeoffer` adds `face_value` and `melt_value` to a vault leg and warns when the coins side is below the melt value or a holder vote is open; `decodehtlc` adds `melt_value` to vault outputs. Units in an HTLC can't vote or be melted until claimed or refunded. |
+| Replace-by-fee | not in these trees yet; a replacement of a vault operation would have to pass VL-2 and VL-3 like the original. |
 | Reorganisations | section 10. |
 | Coin supply | VE-3. |
 
@@ -449,9 +451,12 @@ Vectors are run by the unit tests of both nodes and by the generator's own Pytho
 | D-14 | `unmeltasset` with qty 0 prints AQ and EF | `getvaultinfo` | read and write apart |
 | D-15 | monetize allowed at any time | refused when C = 0 | the next unmelter would get it for free |
 
-## 16. Open decisions (recommended default first)
+## 16. Decisions (approved by the owner on 2026-12-04 at the defaults below)
 
-| # | Question | Default |
+Each one is pinned by the unit test `vault_owner_approved_defaults` and, where an RPC shows it, by `test_decisions` in
+feature_vault_assets.py.
+
+| # | Question | Approved |
 |---|---|---|
 | VD-1 | Deployment bit and protocol | bit 18, protocol 70032, separate from assets_v2 and requiring it |
 | VD-2 | Escrow as balances (D-4) or as one escrow UTXO per vault (Drivechain-style) | balances: no contention between holders melting at once, no special UTXO |
@@ -498,3 +503,6 @@ Vectors are run by the unit tests of both nodes and by the generator's own Pytho
 - 2026-12-04: draft 1.
 - 2026-12-04: melt, top-up and votes from a token-controlled address (`from_address`, section 13), signed in turn by
   the holders of its tokens through PSBT.
+- 2026-12-04: the owner approved VD-1..VD-14 at their defaults (section 16); every default is pinned in tests, the
+  sketch names are in the help (VD-12). Interactions with tolls, offers and HTLCs written down (section 12) and tested in
+  feature_vault_assets_interop.py on feat/vault-assets-interop (feat/vault-assets + feat/tolls + feat/asset-offers).

@@ -325,6 +325,34 @@ class VaultAssetsTest(RavenTestFramework):
         assert_raises_rpc_error(-8, "Invalid vault name", n0.getvaultinfo, "^A")
         assert_raises_rpc_error(-32600, "owner token", n1.issuevault, "^DAO", 1, 0)
 
+    def test_decisions(self):
+        n0 = self.nodes[0]
+        self.log.info("The owner-approved defaults VD-1..VD-14 as the RPCs show them")
+        assert n0.getnetworkinfo()["protocolversion"] >= 70032                      # VD-1
+        n0.issue("DECIDE")
+        self.mine()
+        iaddr = n0.getnewaddress()
+        for period in (59, 525601):                                                  # VD-5
+            assert_raises_rpc_error(-8, "period 60-525600", n0.issuevault, "^DECIDE", 10, 1,
+                                    {"period": period, "rate_percent": 1, "interest_address": iaddr})
+        assert_raises_rpc_error(-8, "at most 10", n0.issuevault, "^DECIDE", 10, 1,  # VD-6
+                                {"period": 60, "rate_percent": 11, "interest_address": iaddr})
+        assert_raises_rpc_error(-8, "at most 100000000", n0.issuevault, "^DECIDE", 10, 1,
+                                {"period": 60, "rate": -100000001, "interest_address": iaddr})
+        assert_raises_rpc_error(-8, "threshold_min 5001-10000", n0.issuevault, "^DECIDE", 10, 1, {"threshold_min": 5000})
+        n0.issuevault("^DECIDE", 10, 1, {"period": 525600, "rate_percent": 10, "interest_address": iaddr, "reserve": 1})
+        self.mine()
+        i = self.info("^DECIDE")
+        assert_equal((i["quorum_min"], i["threshold_min"]), (5000, 5001))              # VD-7
+        assert_equal((i["terms"]["period"], i["terms"]["rate"]), (525600, 100000000))
+        assert_raises_rpc_error(-26, "bad-vault-reserve-locked", n0.withdrawvaultreserve, "^DECIDE", 1)  # VD-4
+        for old, new in (("mintasset", "issuevault"), ("monetizeasset", "topupvault"), ("meltasset", "meltvault"),
+                         ("unmeltasset", "unmeltvault"), ("remintasset", "remintvault")):    # VD-12
+            assert "called this %s; that name is not an alias" % old in n0.help(new)
+            assert_raises_rpc_error(-32601, "Method not found", getattr(n0, old), "^DECIDE", 1)
+        assert_raises_rpc_error(-8, "Invalid vault name", n0.getvaultinfo, "DECIDE^VOTE")    # VD-14
+        assert_raises_rpc_error(-8, "Invalid vault name", n0.getvaultinfo, "^DECIDE^VOTE")
+
     def test_melt_unmelt_remint(self):
         n0, n1 = self.nodes[0:2]
         self.log.info("melt, unmelt, remint, top-up: face value and escrow")
@@ -576,6 +604,7 @@ class VaultAssetsTest(RavenTestFramework):
         self.test_before_activation()
         self.test_activation()
         self.test_issue()
+        self.test_decisions()
         self.test_melt_unmelt_remint()
         self.test_interest()
         self.test_votes()
