@@ -15,6 +15,7 @@ JSON_TEST_FILES = \
   test/data/base58_keys_valid.json \
   test/data/base58_encode_decode.json \
   test/data/pq_acvp_kat.json \
+  test/data/pq_vectors.json \
   test/data/base58_keys_invalid.json \
   test/data/tx_invalid.json \
   test/data/tx_valid.json \
@@ -47,6 +48,7 @@ RAVEN_TESTS =\
   test/bech32_tests.cpp \
   test/pqkey_tests.cpp \
   test/pq_kat_tests.cpp \
+  test/pq_script_tests.cpp \
   test/base64_tests.cpp \
   test/bip32_tests.cpp \
   test/blockencodings_tests.cpp \

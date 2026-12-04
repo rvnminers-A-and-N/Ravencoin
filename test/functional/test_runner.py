@@ -88,6 +88,7 @@ BASE_SCRIPTS= [
     'mempool_limit.py',
     'feature_assets.py',
     'wallet_quantum_readiness.py',
+    'feature_pq_outputs.py',
     'feature_messaging.py',
     'feature_assets_reorg.py',
     'feature_assets_mempool.py',
