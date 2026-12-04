@@ -42,7 +42,7 @@ QList<WalletAddressEntry> CoreAddressListBackend::addresses()
             if (meta != wallet->mapKeyMetadata.end())
                 e.path = QString::fromStdString(meta->second.hdKeypath);
             const isminetype mine = ::IsMine(*wallet, dest);
-            e.fWatchOnly = mine == ISMINE_WATCH_ONLY;
+            e.fWatchOnly = (mine & ISMINE_WATCH_ONLY) && !(mine & ISMINE_SPENDABLE);   // solvable (key known) or not
         }
         return e;
     };
