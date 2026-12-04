@@ -29,6 +29,7 @@
 #include "wallet/coincontrol.h"
 #include "wallet/fees.h"
 #include "wallet/wallet.h"
+#include "policy/rbf.h"
 #include "wallet/rpcwallet.h"
 #endif
 
@@ -833,6 +834,8 @@ struct AssetAuthOptions {
     bool fAllowUnissued = false;
     bool fAllowSelfLock = false;
     bool fBroadcast = true;
+    bool fReplaceable = fWalletRbf; // BIP 125 opt-in of every input
+    uint32_t Sequence() const { return fReplaceable ? MAX_BIP125_RBF_SEQUENCE : CTxIn::SEQUENCE_FINAL; }
 };
 
 static const std::string strAssetAuthOptionsHelp =
@@ -844,7 +847,8 @@ static const std::string strAssetAuthOptionsHelp =
     "                                  keys of this wallet go: a new address, or the address they came from\n"
     "       \"token_outputs\": {\"NAME!\":\"address\"}  (object) New holders for tokens that authorize this spend\n"
     "       \"allow_unissued\": bool     (boolean, default false) Allow outputs to P2AH addresses that name unissued assets\n"
-    "       \"allow_selflock\": bool     (boolean, default false) Allow outputs that lock a token for ever\n";
+    "       \"allow_selflock\": bool     (boolean, default false) Allow outputs that lock a token for ever\n"
+    "       \"replaceable\": bool        (boolean, default -walletrbf) Allow a replacement with a higher fee (BIP 125, see bumpfee)\n";
 
 static CTxDestination ParseAssetAuthDestination(const std::string& str)
 {
@@ -887,6 +891,8 @@ static AssetAuthOptions ParseAssetAuthOptions(const UniValue& value)
             options.fAllowSelfLock = v.get_bool();
         } else if (key == "broadcast") {
             options.fBroadcast = v.get_bool();
+        } else if (key == "replaceable") {
+            options.fReplaceable = v.get_bool();
         } else {
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Unknown option %s", key));
         }
@@ -948,7 +954,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
     auto addInput = [&](const COutPoint& outpoint, const CTxOut& prevout) {
         if (!setUsed.insert(outpoint).second)
             throw JSONRPCError(RPC_WALLET_ERROR, "Internal error: input selected twice");
-        mtx.vin.push_back(CTxIn(outpoint));
+        mtx.vin.push_back(CTxIn(outpoint, CScript(), options.Sequence()));
         result.vPrevouts.push_back(prevout);
     };
 
@@ -1106,12 +1112,12 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
         nVaultIn = 0;
         CAmount nWalletIn = 0;
         for (size_t i = 0; i < nVaultCoins; i++) {
-            mtx.vin.push_back(CTxIn(vVaultCoins[i].outpoint));
+            mtx.vin.push_back(CTxIn(vVaultCoins[i].outpoint, CScript(), options.Sequence()));
             result.vPrevouts.push_back(vVaultCoins[i].txout);
             nVaultIn += vVaultCoins[i].txout.nValue;
         }
         for (size_t i = 0; i < nWalletCoins; i++) {
-            mtx.vin.push_back(CTxIn(vWalletCoins[i].first));
+            mtx.vin.push_back(CTxIn(vWalletCoins[i].first, CScript(), options.Sequence()));
             result.vPrevouts.push_back(vWalletCoins[i].second);
             nWalletIn += vWalletCoins[i].second.nValue;
         }

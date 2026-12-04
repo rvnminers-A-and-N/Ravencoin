@@ -278,7 +278,6 @@ libraven_server_a_SOURCES = \
   assets/rewards.cpp \
   policy/fees.cpp \
   policy/policy.cpp \
-  policy/rbf.cpp \
   pow.cpp \
   rest.cpp \
   rpc/assetauth.cpp \
@@ -435,6 +434,7 @@ libraven_common_a_SOURCES = \
   netaddress.cpp \
   netbase.cpp \
   policy/feerate.cpp \
+  policy/rbf.cpp \
   protocol.cpp \
   scheduler.cpp \
   script/sign.cpp \
