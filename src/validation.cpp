@@ -4221,7 +4221,7 @@ static bool FindUndoPos(CValidationState &state, int nFile, CDiskBlockPos &pos, 
 static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true)
 {
     // If we are checking a KAWPOW block below a know checkpoint height. We can validate the proof of work using the mix_hash
-    if (fCheckPOW && block.nTime >= nKAWPOWActivationTime) {
+    if (fCheckPOW && IsKAWPOWBlockTime(block.nTime)) {
         CBlockIndex* pcheckpoint = Checkpoints::GetLastCheckpoint(GetParams().Checkpoints());
         if (fCheckPOW && pcheckpoint && block.nHeight <= (uint32_t)pcheckpoint->nHeight) {
            if (!CheckProofOfWork(block.GetHash(), block.nBits, consensusParams)) {
@@ -4238,7 +4238,7 @@ static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state,
         return state.DoS(50, false, REJECT_INVALID, "high-hash", false, "proof of work failed");
     }
 
-    if (fCheckPOW && block.nTime >= nKAWPOWActivationTime) {
+    if (fCheckPOW && IsKAWPOWBlockTime(block.nTime)) {
         if (mix_hash != block.mix_hash) {
             return state.DoS(50, false, REJECT_INVALID, "invalid-mix-hash", false, "mix_hash validity failed");
         }
@@ -4421,7 +4421,7 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
     // The height declared inside the KAWPOW header feeds the PoW hash, the DAG epoch
     // and the ProgPoW period. It must match the actual height of the block.
     if (nHeight >= consensusParams.nHeightHeaderCheckActivation &&
-        block.nTime >= nKAWPOWActivationTime &&
+        IsKAWPOWBlockTime(block.nTime) &&
         block.nHeight != (uint32_t)nHeight) {
         return state.DoS(100,
                          error("%s: declared header height %u does not match chain height %d",
