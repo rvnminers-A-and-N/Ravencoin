@@ -185,10 +185,10 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
     }
     UniValue vaults(UniValue::VARR);
     const CTransaction tx(mtx);
-    const int nAssetAuthHeight = GetAssetsV2Height(chainActive.Tip());
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
     std::vector<CAssetAuthInputInfo> info;
     std::string strError;
-    const bool fAuthorised = CheckTxAssetAuthInputs(tx, view, nAssetAuthHeight, strError, &info);
+    const bool fAuthorised = CheckTxAssetAuthInputs(tx, view, nAssetsV2Height, strError, &info);
     for (unsigned int i = 0; i < tx.vin.size(); ++i) {
         const Coin& coin = view.AccessCoin(tx.vin[i].prevout);
         if (coin.IsSpent() || !coin.out.scriptPubKey.IsAssetAuthScript())
@@ -219,7 +219,7 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
                 tokens.push_back(name);
         }
         vault.pushKV("tokens", tokens);
-        vault.pushKV("authorised", UniValue(fInput && nAssetAuthHeight >= 0));
+        vault.pushKV("authorised", UniValue(fInput && nAssetsV2Height >= 0));
         vaults.push_back(vault);
         warnings.push_back(strprintf("Input %u spends from a token-controlled address, which has no signature of its own: %s", i, AmountToString(coin.out)));
     }
@@ -256,7 +256,7 @@ void CheckPSBTAssetAuthConsent(const PartiallySignedTransaction& psbt, const std
         CTxOut utxo;
         std::string strName;
         CAmount nAmount = 0;
-        if (!psbt.GetInputUTXO(utxo, i) || !utxo.scriptPubKey.IsAssetScript() || !GetAssetInfoFromScript(utxo.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
+        if (!psbt.GetInputUTXO(utxo, i) || !utxo.scriptPubKey.IsAnyAssetScript() || !GetAssetInfoFromScript(utxo.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
             continue;
         if (setNamed.count(strName))
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(
@@ -286,6 +286,10 @@ static std::string ScriptAddress(const CScript& script)
     return EncodeDestination(dest);
 }
 
+/**
+ * How consensus reads the output in the next block. Before assets_v2 the forms it brings (an asset on a P2SH base, the
+ * letters Q and R) are plain scripts that move no asset, so they are shown as such.
+ */
 static OutputOperation GetOutputOperation(const CTxOut& out)
 {
     const CScript& script = out.scriptPubKey;
@@ -293,15 +297,18 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
     op.type = "coin";
     op.address = ScriptAddress(script);
 
+    const bool fAssetsV2 = AreAssetsV2Deployed();
     int nType = 0;
+    int nScriptType = 0;
+    int nStart = 0;
     bool fIsOwner = false;
     std::string address;
-    if (script.IsAnyAssetScript(nType, fIsOwner)) {
+    if (script.IsAssetScript(nType, nScriptType, fIsOwner, nStart, fAssetsV2)) {
         op.type = "unreadable asset";
         CAssetTransfer transfer;
         CNewAsset asset;
         CReissueAsset reissue;
-        if (nType == TX_TRANSFER_ASSET && TransferAssetFromScript(script, transfer, address, true)) {
+        if (nType == TX_TRANSFER_ASSET && TransferAssetFromScript(script, transfer, address, fAssetsV2)) {
             op.type = "transfer";
             op.asset = transfer.strName;
             op.amount = transfer.nAmount;
@@ -310,10 +317,10 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
                 if (transfer.nExpireTime)
                     op.details.pushKV("expire_time", transfer.nExpireTime);
             }
-        } else if (nType == TX_NEW_ASSET && fIsOwner && OwnerAssetFromScript(script, op.asset, address, true)) {
+        } else if (nType == TX_NEW_ASSET && fIsOwner && OwnerAssetFromScript(script, op.asset, address, fAssetsV2)) {
             op.type = "issue owner token";
             op.amount = OWNER_ASSET_AMOUNT;
-        } else if (nType == TX_NEW_ASSET && !fIsOwner && AssetFromScript(script, asset, address, true)) {
+        } else if (nType == TX_NEW_ASSET && !fIsOwner && AssetFromScript(script, asset, address, fAssetsV2)) {
             op.type = "issue";
             op.asset = asset.strName;
             op.amount = asset.nAmount;
@@ -321,7 +328,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
             op.details.pushKV("reissuable", UniValue(asset.nReissuable != 0));
             if (asset.nHasIPFS)
                 op.details.pushKV("ipfs_hash", EncodeAssetData(asset.strIPFSHash));
-        } else if (nType == TX_REISSUE_ASSET && ReissueAssetFromScript(script, reissue, address, true)) {
+        } else if (nType == TX_REISSUE_ASSET && ReissueAssetFromScript(script, reissue, address, fAssetsV2)) {
             op.type = "reissue";
             op.asset = reissue.strName;
             op.amount = reissue.nAmount;
@@ -333,11 +340,11 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
         }
         return op;
     }
-    if (script.IsNullAsset() || (AreAssetsV2Deployed() && script.IsTypedNullAssetForm())) {
+    if (script.IsNullAsset() || (fAssetsV2 && script.IsTypedNullAssetForm())) {
         op.type = "unreadable asset data";
         CNullAssetTxData data;
         CNullAssetTxVerifierString verifier;
-        if (AnyAssetNullDataFromScript(script, data, address, true)) {
+        if (AnyAssetNullDataFromScript(script, data, address, fAssetsV2)) {
             const bool fQualifier = IsAssetNameAQualifier(data.asset_name);
             op.type = fQualifier ? (data.flag ? "tag address" : "untag address") : (data.flag ? "freeze address" : "unfreeze address");
             op.asset = data.asset_name;
@@ -502,6 +509,8 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     for (unsigned int i = 0; i < tx.vout.size(); ++i) {
         const CTxOut& out = tx.vout[i];
         const OutputOperation op = GetOutputOperation(out);
+        if (!out.scriptPubKey.IsAssetScript() && out.scriptPubKey.IsAnyAssetScript() && !AreAssetsV2Deployed())
+            warnings.push_back(strprintf("Output %u has the form of an asset that only assets_v2 brings, which is not active: the network reads it as a plain script, and no asset moves", i));
         fRange &= AddAmount(nCoinOut, out.nValue);
         const bool fBurn = GetParams().IsBurnAddress(op.address);
         if (fBurn && out.nValue > 0)
@@ -652,6 +661,8 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     summary.pushKV("owner_tokens", owners);
     summary.pushKV("restricted_assets", restricted);
     summary.pushKV("token_controlled_inputs", vaults);
+    // Deprecated: the name in builds before the wording "token-controlled address"; goes in the release after the next
+    summary.pushKV("vaults", vaults);
     summary.pushKV("outputs", operations);
     summary.pushKV("change", change);
 #ifdef ENABLE_WALLET
@@ -814,6 +825,7 @@ static UniValue decodepsbt(const JSONRPCRequest& request)
             "    \"owner_tokens\" : [ ... ],      (array) Like assets\n"
             "    \"restricted_assets\" : [ ... ], (array) Names of restricted assets that are moved or changed\n"
             "    \"token_controlled_inputs\" : [ { \"input\", \"address\", \"spends\", \"required\", \"names\", \"tokens\", \"authorised\" } ],  (array) Inputs from token-controlled (P2AH) addresses\n"
+            "    \"vaults\" : [ ... ],            (array) Deprecated: the same as token_controlled_inputs, for one release\n"
             "    \"outputs\" : [ { \"vout\", \"type\", \"asset\", \"asset_amount\", \"amount\", \"address\", \"burn\", \"change\", ... } ],\n"
             "    \"change\" : [ n, ... ],         (array) Outputs that look like change; outputs[].change says why\n"
             "    \"wallet\" : { \"inputs\", \"outputs\", \"coins\", \"assets\" },  (json object) What the wallet gains or loses, if there is one\n"

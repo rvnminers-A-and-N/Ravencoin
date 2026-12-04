@@ -80,6 +80,11 @@ class PSBTP2AHTest(RavenTestFramework):
         psbt = self.build(two, {dest: 20}, roots)
         shown = n1.decodepsbt(psbt)
         controlled = shown["summary"]["token_controlled_inputs"]
+        # Ravencoin keeps the old name of the field, deprecated, for one release; Evrmore never had it
+        if "Ravencoin" in n1.getnetworkinfo()["subversion"]:
+            assert_equal(shown["summary"]["vaults"], controlled)
+        else:
+            assert "vaults" not in shown["summary"]
         assert_equal(len(controlled), 1)
         spend = controlled[0]
         assert_equal((spend["address"], spend["spends"].split()[0], spend["authorised"]), (two, "50.00", True))
@@ -202,6 +207,12 @@ class PSBTP2AHTest(RavenTestFramework):
         # A token that no token-controlled input of the transaction names needs no consent
         moved = n0.walletcreatefundedpsbt([], [{n0.getnewaddress(): {"transfer": {"TOKENA!": 1}}}])
         assert_equal(n0.walletprocesspsbt(moved["psbt"])["complete"], True)
+        # With assets_v2 active an asset output on a script address (and a token-controlled one) is an asset in the summary too
+        multi = n0.addmultisigaddress(1, [n0.getnewaddress()])
+        for address in (multi, two):
+            summary = n0.decodepsbt(n0.createpsbt([], [{address: {"transfer": {"GOLD": 1}}}]))["summary"]
+            assert_equal([(o["type"], o["asset"]) for o in summary["outputs"]], [("transfer", "GOLD")])
+            assert_equal([a["name"] for a in summary["assets"]], ["GOLD"])
 
     def tca_out(self, txid, address):
         for out in self.nodes[0].getrawtransaction(txid, 1)["vout"]:
