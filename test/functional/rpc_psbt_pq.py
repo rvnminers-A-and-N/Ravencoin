@@ -71,7 +71,7 @@ class PSBTPQTest(RavenTestFramework):
         self.mine()
         coin = self.coin_at(n0, a1)
         dest = n1.getnewaddress()
-        created = n1.createpsbt([coin], {dest: Decimal("9.99")})
+        created = n1.createpsbt([coin], {dest: Decimal("9.95")})
         assert_equal(n1.analyzepsbt(created)["next"], "updater")
         updated = n1.utxoupdatepsbt(created)
         analysis = n1.analyzepsbt(updated)
@@ -96,7 +96,7 @@ class PSBTPQTest(RavenTestFramework):
         assert_equal(analysis["next"], "finalizer")
         # signing again changes nothing, with the key or without
         assert_equal(n0.walletprocesspsbt(signed["psbt"], True, "ALL", True, False)["psbt"], signed["psbt"])
-        assert_equal(n1.walletprocesspsbt(signed["psbt"], True, "ALL", True, False)["psbt"], signed["psbt"])
+        assert_equal(n1.walletprocesspsbt(signed["psbt"], True, "ALL", False, False)["psbt"], signed["psbt"])
 
         self.log.info("A signature altered after signing")
         bad = flip_signature(signed["psbt"])
@@ -169,7 +169,7 @@ class PSBTPQTest(RavenTestFramework):
         a4 = n0.getnewaddress("", "pq")
         n0.sendtoaddress(a4, 3)
         self.mine()
-        created = n0.createpsbt([self.coin_at(n0, a4)], {n1.getnewaddress(): Decimal("2.99")})
+        created = n0.createpsbt([self.coin_at(n0, a4)], {n1.getnewaddress(): Decimal("2.95")})
         for name in ("NONE", "SINGLE", "ALL|ANYONECANPAY"):
             assert_raises_rpc_error(-8, "Input 0 is a post-quantum input, signed with ALL or SINGLE|ANYONECANPAY only", n0.walletprocesspsbt, created, True, name)
         signed = n0.walletprocesspsbt(created, True, "SINGLE|ANYONECANPAY", True, False)

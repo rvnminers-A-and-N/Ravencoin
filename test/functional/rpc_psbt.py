@@ -93,7 +93,9 @@ class PSBTTest(RavenTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 4
-        self.extra_args = [["-assetindex", "-fallbackfee=0.01"] for _ in range(4)]
+        # -avoidpartialspends (on by default with the quantum readiness wallet) would add every coin of an address
+        # an input spends; the input counts here are those of plain coin selection
+        self.extra_args = [["-assetindex", "-fallbackfee=0.01", "-avoidpartialspends=0"] for _ in range(4)]
 
     def mine(self, blocks=1):
         self.sync_all()
