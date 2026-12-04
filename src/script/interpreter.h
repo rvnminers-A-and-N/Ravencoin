@@ -112,9 +112,10 @@ enum
             SCRIPT_VERIFY_WITNESS_PUBKEYTYPE = (1U << 15),
 
     // Post-quantum outputs (pq_v2, docs/proposals/pq-outputs.md): witness version 2 programs of 32 bytes
-    // are spent by a post-quantum signature of one leaf of the committed tree
+    // are spent by a post-quantum signature of one leaf of the committed tree. Bit 18: bits 16 and 17 are taken by
+    // assets_v2 (SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL and the chain's P2SH asset flag)
     //
-            SCRIPT_VERIFY_PQ_V2 = (1U << 16),
+            SCRIPT_VERIFY_PQ_V2 = (1U << 18),
 };
 
 bool CheckSignatureEncoding(const std::vector<unsigned char> &vchSig, unsigned int flags, ScriptError *serror);
