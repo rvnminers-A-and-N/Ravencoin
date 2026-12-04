@@ -2747,7 +2747,7 @@ UniValue unfreezerestrictedasset(const JSONRPCRequest& request)
                 "\nArguments:\n"
                 "1. \"asset_name\"       (string, required) the name of the restricted asset you want to unfreeze\n"
                 "2. \"change_address\"   (string, optional) The change address for the owner token of the restricted asset\n"
-                "4. \"asset_data\"       (string, optional) The asset data (ipfs or a hash) to be applied to the transfer of the owner token\n"
+                "3. \"asset_data\"       (string, optional) The asset data (ipfs or a hash) to be applied to the transfer of the owner token\n"
 
                 "\nResult:\n"
                 "\"txid\"                     (string) The transaction id\n"
@@ -2985,14 +2985,14 @@ UniValue checkaddresstag(const JSONRPCRequest& request)
 
                 "\nArguments:\n"
                 "1. \"address\"          (string, required) the RVN address to search\n"
-                "1. \"tag_name\"         (string, required) the tag to search\n"
+                "2. \"tag_name\"         (string, required) the tag to search\n"
 
                 "\nResult:\n"
                 "\"true/false\", (boolean) If the address has the tag\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("checkaddresstag", "\"address\" \"tag_name\"")
-                + HelpExampleRpc("checkaddresstag", "\"address\" \"tag_name\"")
+                + HelpExampleRpc("checkaddresstag", "\"address\", \"tag_name\"")
         );
 
     if (!prestricteddb)
@@ -3026,14 +3026,14 @@ UniValue checkaddressrestriction(const JSONRPCRequest& request)
 
                 "\nArguments:\n"
                 "1. \"address\"          (string, required) the RVN address to search\n"
-                "1. \"restricted_name\"   (string, required) the restricted asset to search\n"
+                "2. \"restricted_name\"   (string, required) the restricted asset to search\n"
 
                 "\nResult:\n"
                 "\"true/false\", (boolean) If the address is frozen\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("checkaddressrestriction", "\"address\" \"restricted_name\"")
-                + HelpExampleRpc("checkaddressrestriction", "\"address\" \"restricted_name\"")
+                + HelpExampleRpc("checkaddressrestriction", "\"address\", \"restricted_name\"")
         );
 
     if (!prestricteddb)

@@ -242,7 +242,7 @@ UniValue importaddress(const JSONRPCRequest& request)
             "importaddress \"address\" ( \"label\" rescan p2sh )\n"
             "\nAdds a script (in hex) or address that can be watched as if it were in your wallet but cannot be used to spend.\n"
             "\nArguments:\n"
-            "1. \"script\"           (string, required) The hex-encoded script (or address)\n"
+            "1. \"address\"          (string, required) The address or the hex-encoded script\n"
             "2. \"label\"            (string, optional, default=\"\") An optional label\n"
             "3. rescan               (boolean, optional, default=true) Rescan the wallet for transactions\n"
             "4. p2sh                 (boolean, optional, default=false) Add the P2SH version of the script as well\n"
@@ -541,7 +541,7 @@ UniValue removewatchonly(const JSONRPCRequest& request)
             "The public key and the redeem script of the address are no longer watched either, and the label the\n"
             "import gave the address is removed. Transactions that were found stay in the wallet.\n"
             "\nArguments:\n"
-            "1. \"script\"           (string, required) The address (or hex-encoded script) to stop watching\n"
+            "1. \"address\"          (string, required) The address (or hex-encoded script) to stop watching\n"
             "\nExamples:\n"
             + HelpExampleCli("removewatchonly", "\"myaddress\"") +
             "\nAs a JSON-RPC call\n"

@@ -164,8 +164,8 @@ UniValue listsnapshotrequests(const JSONRPCRequest& request) {
                 "\nList snapshot request details.\n"
 
                 "\nArguments:\n"
-                "asset_name: (string, optional) List only requests for a specific asset (default is \"\" for ALL)\n"
-                "block_height: (number, optional) List only requests for a particular block height (default is 0 for ALL)\n"
+                "1. \"asset_name\"    (string, optional, default=\"\") List only requests for a specific asset (\"\" for all)\n"
+                "2. block_height      (number, optional, default=0) List only requests for a particular block height (0 for all)\n"
 
                 "\nResult:\n"
                 "[\n"

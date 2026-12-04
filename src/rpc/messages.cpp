@@ -525,7 +525,7 @@ static const CRPCCommand commands[] =
             { "messages",       "subscribetochannel",         &subscribetochannel,         {"channel_name"}},
             { "messages",       "unsubscribefromchannel",     &unsubscribefromchannel,     {"channel_name"}},
 #ifdef ENABLE_WALLET
-            { "messages",       "sendmessage",                &sendmessage,                {"channel", "ipfs_hash", "expire_time"}},
+            { "messages",       "sendmessage",                &sendmessage,                {"channel_name|channel", "ipfs_hash", "expire_time"}},
             { "messages",       "scanmessagechannels",        &scanmessagechannels,        {}},
             {"restricted",        "viewmytaggedaddresses",      &viewmytaggedaddresses,       {}},
             {"restricted",        "viewmyrestrictedaddresses",  &viewmyrestrictedaddresses,   {}},
