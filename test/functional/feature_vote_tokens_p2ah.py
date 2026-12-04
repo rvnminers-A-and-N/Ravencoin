@@ -109,6 +109,14 @@ class VoteTokensP2AHTest(RavenTestFramework):
         self.cosign(result)
         tally = [o["votes"] for o in n0.getvotetokentally(vote)["options"]]
         assert_equal(tally, [35, 25])
+        # The eligible supply counts every holder that has rights: the wallet's key address (940) and the
+        # token-controlled address (60). Voting's snapshot counts a token-controlled holder from payload version 2 on
+        # (assets voting v2); a node without it has no version argument and counts the key holders only.
+        eligible = n0.getvotetokentally(vote, True)["eligible_supply"]
+        if "version" in n0.help("getvotesnapshot"):
+            assert_equal(eligible, 1000)
+        else:
+            self.log.info("Without payload version 2 the snapshot counts the key holders only: %s" % eligible)
         assert_equal(self.balance(two, vote), 0)
         assert_raises_rpc_error(-6, "holds none of this vote token", n0.castvotetoken, vote, 0, None, False,
                                 {"from_address": two, "roots": self.root(n1, "KEYB!")})
