@@ -28,7 +28,7 @@ from test_framework.mininode import COutPoint, CTxIn
 from test_framework.script import CScript
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import (assert_equal, assert_raises_rpc_error, bytes_to_hex_str, connect_nodes_bi, hex_str_to_bytes,
-                                 set_node_times, sync_blocks, wait_until)
+                                 set_node_times, sync_blocks, sync_mempools, wait_until)
 
 NEVER = 4102444800  # Jan 1 2100
 WINDOW = 144
@@ -97,7 +97,7 @@ class VaultAssetsTest(RavenTestFramework):
         vb = "-vbparams=vault_assets:%d:999999999999" % self.vault_start
         never = "-vbparams=vault_assets:%d:%d" % (NEVER, NEVER + 1)
         self.old_binary = os.getenv("RVN_OLD_RAVEND")
-        indexes = ["-assetindex", "-addressindex", "-spentindex", "-timestampindex", "-txindex", "-fallbackfee=0.0001"]
+        indexes = ["-assetindex", "-addressindex", "-spentindex", "-timestampindex", "-txindex", "-fallbackfee=0.0001", "-acceptnonstdtxn=0"]
         self.extra_args = [
             indexes + [vb],
             ["-fallbackfee=0.0001", "-acceptnonstdtxn=0", vb],
@@ -106,14 +106,19 @@ class VaultAssetsTest(RavenTestFramework):
         ]
 
     def setup_nodes(self):
-        self.add_nodes(self.num_nodes, self.extra_args, False, binary=[None, None, None, self.old_binary])
+        # timewait: reorganisations over ~2000 blocks take longer than the default 60 s on a busy machine
+        self.add_nodes(self.num_nodes, self.extra_args, False, timewait=600, binary=[None, None, None, self.old_binary])
         self.start_nodes()
 
     # ---- helpers
 
-    def mine(self, n=1, node=None):
+    def mine(self, n=1, node=None, relay=False):
         node = node or self.nodes[0]
-        hashes = node.generate(n)
+        if relay:  # transactions sent by another node must reach the miner first
+            sync_mempools(self.live)
+        hashes = []
+        while len(hashes) < n:  # in pieces, so that no call runs into the RPC timeout on a busy machine
+            hashes += node.generate(min(100, n - len(hashes)))
         sync_blocks(self.live)
         return hashes
 
@@ -331,7 +336,7 @@ class VaultAssetsTest(RavenTestFramework):
         # n1 melts 30: payout 15 (fee from the payout), n1 needs no coin of its own
         r = n1.meltvault("^ACME", 30)
         assert_equal(r["payout"], 15)
-        self.mine()
+        self.mine(relay=True)
         i = self.info("^ACME")
         assert_equal((i["circulating"], i["melted"], i["fund"]), (970, 30, Decimal("485")))
         assert_equal(n1.listmyassets("^ACME")["^ACME"], 70)
@@ -342,7 +347,7 @@ class VaultAssetsTest(RavenTestFramework):
         assert_raises_rpc_error(-8, "payout is at most", n1.meltvault, "^ACME", 1, "", {"payout": 0.51})
         # Top-up by anybody raises the face value
         n1.topupvault("^ACME", 97)
-        self.mine()
+        self.mine(relay=True)
         i = self.info("^ACME")
         assert_equal((i["fund"], i["face_value"]), (582, Decimal("0.6")))
         self.check_supply()
@@ -368,8 +373,9 @@ class VaultAssetsTest(RavenTestFramework):
         assert_raises_rpc_error(-26, "bad-vault-flag", n0.remintvault, "^ACME", 0, "", {"unmelt_by_vote": False})
         # One unconfirmed operation per vault
         n1.topupvault("^ACME", 1)
+        sync_mempools(self.live)
         assert_raises_rpc_error(-26, "vault-op-already-in-mempool", n0.topupvault, "^ACME", 1)
-        self.mine()
+        self.mine(relay=True)
         self.check_supply()
         self.digest_after_ops = self.same_state()
 
@@ -402,7 +408,7 @@ class VaultAssetsTest(RavenTestFramework):
         self.mine(120)
         assert_equal(self.info("^BOND")["fund"], 106)
         n1.fundvaultreserve("^BOND", 2)
-        self.mine()
+        self.mine(relay=True)
         stored = self.model("^BOND")
         self.mine(130)
         expect = settle(stored, n0.getblockcount())
@@ -454,15 +460,16 @@ class VaultAssetsTest(RavenTestFramework):
         assert_raises_rpc_error(-32600, "open until", n0.proposevaultaction, "^DAO", action)
         # Up to the snapshot, then a transfer after it: weights stay those after block S
         self.mine(p["snapshot_height"] - n0.getblockcount())
-        n1.transfer("^DAO", 10, n0.getnewaddress())  # n1 still weighs 40
-        self.mine(p["voting_starts"] - n0.getblockcount() - 1)
+        n1.transfer("^DAO", 10, n0.getnewaddress())  # n1 still weighs 40, at b1 (its 30 left went to a new address)
+        n0.sendtoaddress(b1, 1)  # a coin for b1 to sign the ballot with
+        self.mine(p["voting_starts"] - n0.getblockcount() - 1, relay=True)
         n1.votevault(p["txid"], "yes")
-        self.mine()
+        self.mine(relay=True)
         v = n0.getvaultvote(p["txid"])["proposal"]
         assert_equal((v["yes"], v["no"], v["eligible"]), (40, 0, 100))
         n1.votevault(p["txid"], "no")  # replaces the first ballot
         n0.votevault(p["txid"], "yes")
-        self.mine()
+        self.mine(relay=True)
         v = n0.getvaultvote("^DAO")["proposal"]
         assert_equal((v["yes"], v["no"], v["state"]), (60, 40, "voting"))
         assert_equal(v["passed"], True)
@@ -485,7 +492,7 @@ class VaultAssetsTest(RavenTestFramework):
         self.mine(p["voting_starts"] - n0.getblockcount() - 1)
         n0.votevault(p["txid"], "yes")  # n0 holds 60 + 10 + 10 - 20 = 60 of 90
         n1.votevault(p["txid"], "no")   # 30
-        self.mine(p["end_height"] - n0.getblockcount() + 1)
+        self.mine(p["end_height"] - n0.getblockcount() + 1, relay=True)
         v = n0.getvaultvote("^DAO")["proposal"]
         assert_equal((v["yes"], v["no"], v["passed"]), (60, 30, True))
         n0.executevaultaction("^DAO", action)
@@ -496,7 +503,7 @@ class VaultAssetsTest(RavenTestFramework):
         self.mine(p["voting_starts"] - n0.getblockcount() - 1)
         n1.votevault(p["txid"], "yes")       # 30
         n0.votevault(p["txid"], "abstain")   # 65: counts for the quorum, not for the threshold
-        self.mine(p["end_height"] - n0.getblockcount() + 1)
+        self.mine(p["end_height"] - n0.getblockcount() + 1, relay=True)
         v = n0.getvaultvote("^DAO")["proposal"]
         assert_equal((v["yes"], v["no"], v["abstain"], v["eligible"], v["passed"]), (30, 0, 65, 95, True))
         n0.executevaultaction("^DAO", action)
@@ -509,7 +516,7 @@ class VaultAssetsTest(RavenTestFramework):
         self.mine(p["voting_starts"] - n0.getblockcount() - 1)
         n1.votevault(p["txid"], "yes")  # 30
         n0.votevault(p["txid"], "no")   # 65
-        self.mine(p["end_height"] - n0.getblockcount() + 1)
+        self.mine(p["end_height"] - n0.getblockcount() + 1, relay=True)
         v = n0.getvaultvote("^DAO")["proposal"]
         assert_equal((v["yes"], v["no"], v["passed"], v["executable"]), (30, 65, False, False))
         assert_raises_rpc_error(-26, "bad-vault-execute", n0.executevaultaction, "^DAO", action)
@@ -520,13 +527,13 @@ class VaultAssetsTest(RavenTestFramework):
         self.log.info("Reorganisations: back over every kind of vault block, and forward again")
         tip = n0.getblockcount()
         digest = self.same_state()
-        target = self.activation_height + 1
-        n0.invalidateblock(n0.getblockhash(target))
+        target = n0.getblockhash(self.info("^ACME")["mint_height"])  # the first vault block
+        n0.invalidateblock(target)
         assert n0.getblockcount() < tip
         assert_equal(n0.listvaults(), [])
         assert_equal(n0.getvaultsupply()["escrow"], 0)
-        n0.reconsiderblock(n0.getblockhash(target))
-        wait_until(lambda: n0.getblockcount() == tip, timeout=120)
+        n0.reconsiderblock(target)
+        wait_until(lambda: n0.getblockcount() == tip, err_msg="back at the tip", timeout=120)
         assert_equal(self.digest(), digest)
         # A competing branch: n1 alone mines a longer chain without the last 5 blocks of n0
         self.log.info("A competing branch replaces the last vault blocks")
@@ -550,12 +557,14 @@ class VaultAssetsTest(RavenTestFramework):
         n0, n1 = self.nodes[0:2]
         self.log.info("Restart, -reindex, -checklevel=4")
         digest = self.same_state()
-        self.restart_node(0, self.extra_args[0])
+        # The blocks carry the mocked time of the test: a restarted node needs it too, or it refuses them as too new
+        mock = ["-mocktime=%d" % (n0.getblockheader(n0.getbestblockhash())["time"] + 60)]
+        self.restart_node(0, self.extra_args[0] + mock)
         assert_equal(self.digest(n0), digest)
-        self.restart_node(1, self.extra_args[1] + ["-reindex"])
-        wait_until(lambda: self.nodes[1].getblockcount() == self.nodes[0].getblockcount(), timeout=300)
+        self.restart_node(1, self.extra_args[1] + mock + ["-reindex"])
+        wait_until(lambda: self.nodes[1].getblockcount() == self.nodes[0].getblockcount(), err_msg="reindex caught up", timeout=300)
         assert_equal(self.digest(self.nodes[1]), digest)
-        self.restart_node(0, self.extra_args[0] + ["-checklevel=4", "-checkblocks=400"])
+        self.restart_node(0, self.extra_args[0] + mock + ["-checklevel=4", "-checkblocks=400"])
         assert_equal(self.digest(self.nodes[0]), digest)
         connect_nodes_bi(self.nodes, 0, 1)
         self.live = self.nodes[0:2]
