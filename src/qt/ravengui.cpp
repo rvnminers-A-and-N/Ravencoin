@@ -530,6 +530,9 @@ void RavenGUI::createActions()
     hardwareWalletAction = new QAction(platformStyle->TextColorIcon(":/icons/key"), tr("&Hardware wallet..."), this);
     hardwareWalletAction->setObjectName("hardwareWalletAction");
     hardwareWalletAction->setStatusTip(tr("Watch the addresses of a hardware wallet and sign on it, through an HWI-compatible signer program"));
+    eciesAction = new QAction(platformStyle->TextColorIcon(":/icons/lock_closed"), tr("&Encrypt/decrypt message..."), this);
+    eciesAction->setObjectName("eciesAction");
+    eciesAction->setStatusTip(tr("Encrypt a message to a public key, or decrypt one with a key of this wallet (as Electrum does)"));
     walletInfoAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Wallet &information..."), this);
     walletInfoAction->setObjectName("walletInfoAction");
     walletInfoAction->setStatusTip(tr("Name, type, seed ID, key paths, encryption and file of this wallet"));
@@ -587,6 +590,7 @@ void RavenGUI::createActions()
         connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
         connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
+        connect(eciesAction, SIGNAL(triggered()), walletFrame, SLOT(showEcies()));
         connect(hardwareWalletAction, SIGNAL(triggered()), walletFrame, SLOT(showHardwareWallet()));
         connect(multisigAction, SIGNAL(triggered()), walletFrame, SLOT(showMultisig()));
         connect(sweepAction, SIGNAL(triggered()), walletFrame, SLOT(showSweep()));
@@ -624,6 +628,7 @@ void RavenGUI::createMenuBar()
         file->addAction(openAction);
         file->addAction(signMessageAction);
         file->addAction(verifyMessageAction);
+        file->addAction(eciesAction);
         file->addSeparator();
         file->addAction(usedSendingAddressesAction);
         file->addAction(usedReceivingAddressesAction);
@@ -1161,6 +1166,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     loadPsbtAction->setEnabled(enabled);
     addressListAction->setEnabled(enabled);
     walletInfoAction->setEnabled(enabled);
+    eciesAction->setEnabled(enabled);
     hardwareWalletAction->setEnabled(enabled);
     multisigAction->setEnabled(enabled);
     sweepAction->setEnabled(enabled);

@@ -71,6 +71,10 @@ private Q_SLOTS:
     void externalSignerTest();
     void hardwareDialogTest();
     void hardwareScreenshots();
+    // Message encryption
+    void eciesTest();
+    void eciesDialogTest();
+    void eciesScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

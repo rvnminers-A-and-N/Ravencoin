@@ -326,6 +326,13 @@ void WalletFrame::showHardwareWallet()
         walletView->showHardwareWallet();
 }
 
+void WalletFrame::showEcies()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showEcies();
+}
+
 void WalletFrame::showWalletInfo()
 {
     WalletView* walletView = currentWalletView();

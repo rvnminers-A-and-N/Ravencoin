@@ -12,6 +12,7 @@
 #include "qt/corepsbtbackend.h"
 #include "qt/corewalletinfo.h"
 #include "qt/cpfpdialog.h"
+#include "qt/eciesdialog.h"
 #include "qt/guiutil.h"
 #include "qt/hardwarewalletdialog.h"
 #include "qt/invoicesdialog.h"
@@ -634,6 +635,54 @@ public:
     }
 };
 
+/** Encrypts for real with a key of its own; "Rmine" is its address */
+class FakeEcies : public EciesBackend
+{
+public:
+    CKey key;
+    FakeEcies()
+    {
+        const std::vector<unsigned char> secret(32, 0x01);
+        key.Set(secret.begin(), secret.end(), true);
+    }
+    bool publicKey(const QString& what, QString& pubkey, QString& error) override
+    {
+        if (what == "Rmine") {
+            const CPubKey pub = key.GetPubKey();
+            pubkey = QString::fromStdString(HexStr(pub.begin(), pub.end()));
+            return true;
+        }
+        if (what.size() == 66) {
+            pubkey = what;
+            return true;
+        }
+        error = "The public key of this address is not known";
+        return false;
+    }
+    bool encrypt(const QString& pubkey, const QString& message, QString& encrypted, QString& error) override
+    {
+        const std::vector<unsigned char> bytes = ParseHex(pubkey.toStdString());
+        std::string out;
+        if (!Ecies::encrypt(CPubKey(bytes.begin(), bytes.end()), message.toStdString(), out)) {
+            error = "bad key";
+            return false;
+        }
+        encrypted = QString::fromStdString(out);
+        return true;
+    }
+    bool decrypt(const QString& address, const QString& encrypted, QString& message, QString& error) override
+    {
+        if (address != "Rmine") {
+            error = "Not an address of this wallet";
+            return false;
+        }
+        std::string plain;
+        if (!Ecies::decrypt(key, encrypted.toStdString(), plain, error))
+            return false;
+        message = QString::fromStdString(plain);
+        return true;
+    }
+};
 
 /**
  * Accessibility, shortcuts and contrast of a window that is made in each mode, as the wallet makes its windows after the mode is
@@ -2192,5 +2241,110 @@ void WalletPlusTests::hardwareScreenshots()
     });
 }
 
+void WalletPlusTests::eciesTest()
+{
+    BasicTestingSetup setup(CBaseChainParams::REGTEST);
+    // Vectors from Electrum's encrypt_message, written with the cryptography package (scripts/ecies_ref.py of feat/qt-wallet-plus)
+    auto keyOf = [](unsigned char byte) {
+        const std::vector<unsigned char> secret(32, byte);
+        CKey key;
+        key.Set(secret.begin(), secret.end(), true);
+        return key;
+    };
+    const CKey recipient = keyOf(0x01), ephemeral = keyOf(0x02), other = keyOf(0x03);
+    const CPubKey pub = recipient.GetPubKey();
+    QCOMPARE(QString::fromStdString(HexStr(pub.begin(), pub.end())), QString("031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"));
+    const std::string vector = "QklFMQJNS2zRNhAyypvSrrnZAKpNRdnq2ArJQjN0xFGnJU0HZq57VaHSiVbVRKB7euK8/72zwBJtzHlAPw8AVCBSd4smNwKw/vXcxS2as9jm/MLCgQ==";
+    std::string encrypted, message;
+    QVERIFY(Ecies::encrypt(pub, "Hello, Electrum", encrypted, &ephemeral));
+    QCOMPARE(QString::fromStdString(encrypted), QString::fromStdString(vector));
+    QString error;
+    QVERIFY(Ecies::decrypt(recipient, vector, message, error));
+    QCOMPARE(QString::fromStdString(message), QString("Hello, Electrum"));
+    // The empty message is one block of padding
+    QVERIFY(Ecies::decrypt(recipient, "QklFMQJTH+YGgTRQPScjEzInyGesj6bIPFN+mkTDxb29yx/jN3PHebdJ9VFvE0khqhR75LRYfRGXys0cWDI6J0WHuUAEz99v+DGGTU04uUGdDE1AUw==", message, error));
+    QCOMPARE(message, std::string());
 
+    // Random ephemeral keys, long and binary messages, line breaks in the base64
+    const std::string longer(1000, 'x');
+    QVERIFY(Ecies::encrypt(pub, longer, encrypted));
+    QVERIFY(encrypted != vector);
+    std::string wrapped = encrypted.substr(0, 40) + "\n" + encrypted.substr(40);
+    QVERIFY(Ecies::decrypt(recipient, wrapped, message, error));
+    QCOMPARE(message, longer);
 
+    // Another key, a changed byte, other formats
+    QVERIFY(!Ecies::decrypt(other, vector, message, error));
+    QCOMPARE(error, QString("This message is not for this key, or it was changed"));
+    std::string changed = vector;
+    changed[60] = changed[60] == 'A' ? 'B' : 'A';
+    QVERIFY(!Ecies::decrypt(recipient, changed, message, error));
+    QVERIFY(!Ecies::decrypt(recipient, "aGVsbG8=", message, error));
+    QCOMPARE(error, QString("This is not an encrypted message"));
+    QVERIFY(!Ecies::decrypt(recipient, EncodeBase64(std::string("BIE2") + std::string(33 + 16 + 32, 'a')), message, error));
+    QVERIFY(error.contains("BIE1"));
+    QVERIFY(!Ecies::encrypt(CPubKey(), "x", encrypted));
+}
+
+void WalletPlusTests::eciesDialogTest()
+{
+    BasicTestingSetup setup(CBaseChainParams::REGTEST);
+    FakeEcies backend;
+    EciesDialog dialog(style());
+    dialog.setBackend(&backend);
+    Widgets w(&dialog);
+    QVERIFY(!w.button("buttonEncrypt")->isEnabled());
+    w.line("encryptTo")->setText("Rmine");
+    w.find<QPlainTextEdit>("encryptMessage")->setPlainText("Meet at noon");
+    w.button("buttonEncrypt")->click();
+    const QString encrypted = w.find<QPlainTextEdit>("encryptOutput")->toPlainText();
+    QVERIFY(encrypted.startsWith("QklFMQ"));
+    QCOMPARE(QApplication::clipboard()->text(), encrypted);
+    QVERIFY(w.label("encryptResult")->text().startsWith("Encrypted to 031b84c5567b1264..."));
+    w.line("encryptTo")->setText("Rsomeone");
+    w.button("buttonEncrypt")->click();
+    QCOMPARE(w.label("encryptResult")->text(), QString("The public key of this address is not known"));
+    QVERIFY(w.find<QPlainTextEdit>("encryptOutput")->toPlainText().isEmpty());
+
+    dialog.tabs()->setCurrentIndex(1);
+    QVERIFY(!w.button("buttonDecrypt")->isEnabled());
+    w.line("decryptAddress")->setText("Rmine");
+    w.find<QPlainTextEdit>("decryptInput")->setPlainText(encrypted);
+    w.button("buttonDecrypt")->click();
+    QCOMPARE(w.find<QPlainTextEdit>("decryptOutput")->toPlainText(), QString("Meet at noon"));
+    w.button("buttonShowPublicKey")->click();
+    QCOMPARE(QApplication::clipboard()->text(), QString("031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"));
+    w.find<QPlainTextEdit>("decryptInput")->setPlainText("garbage");
+    w.button("buttonDecrypt")->click();
+    QCOMPARE(w.label("decryptResult")->text(), QString("This is not an encrypted message"));
+    QVERIFY(w.find<QPlainTextEdit>("decryptOutput")->toPlainText().isEmpty());
+
+    checkLooks([&backend]() {
+        EciesDialog* look = new EciesDialog(style());
+        look->setBackend(&backend);
+        return look;
+    });
+    checkLooks([&backend]() {
+        EciesDialog* look = new EciesDialog(style());
+        look->setBackend(&backend);
+        look->tabs()->setCurrentIndex(1);
+        return look;
+    });
+}
+
+void WalletPlusTests::eciesScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    BasicTestingSetup setup(CBaseChainParams::REGTEST);
+    screenshots("ecies", [](const QString& prefix) {
+        FakeEcies backend;
+        EciesDialog dialog(style());
+        dialog.setBackend(&backend);
+        Widgets(&dialog).line("encryptTo")->setText("Rmine");
+        Widgets(&dialog).find<QPlainTextEdit>("encryptMessage")->setPlainText("Meet at noon");
+        Widgets(&dialog).button("buttonEncrypt")->click();
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}

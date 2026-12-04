@@ -9,6 +9,7 @@
 #include "corecall.h"
 #include "corepsbtbackend.h"
 #include "corewalletinfo.h"
+#include "eciesdialog.h"
 #include "hardwarewalletdialog.h"
 #include "multisigdialog.h"
 #include "sweepdialog.h"
@@ -700,6 +701,16 @@ void WalletView::showHardwareWallet()
     dialog->setBackendFactory([wallet](const QString& command) -> HardwareBackend* {
         return new CoreHardwareBackend(wallet, CoreCallerFor(wallet), ExternalSigner::processRunner(command));
     });
+    dialog->show();
+}
+
+void WalletView::showEcies()
+{
+    EciesDialog* dialog = new EciesDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CoreEciesBackend* backend = new CoreEciesBackend(walletModel);
+    connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
+    dialog->setBackend(backend);
     dialog->show();
 }
 

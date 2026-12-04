@@ -187,6 +187,8 @@ public Q_SLOTS:
     void showAddressList();
     /** Name, type, seed ID, paths, key pool, encryption and file of this wallet */
     void showWalletInfo();
+    /** Encrypt or decrypt a message (ECIES, Electrum compatible) */
+    void showEcies();
     /** Use a hardware wallet through an external signer */
     void showHardwareWallet();
     /** Make or add a multisig address */
