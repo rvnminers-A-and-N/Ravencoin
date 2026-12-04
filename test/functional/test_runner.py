@@ -108,6 +108,7 @@ BASE_SCRIPTS= [
     'feature_tolls.py',
     'feature_vault_assets.py',
     'feature_vault_assets_p2ah.py',
+    'feature_vault_assets_interop.py',
     'feature_restricted_assets.py',
     'feature_raw_restricted_assets.py',
     'wallet_bip44.py',    

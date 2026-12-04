@@ -661,6 +661,23 @@ bool CVaultState::ProposalPassed(CAmount nEligible) const
     return true;
 }
 
+bool VaultMeltValue(const std::string& strName, CAmount nAmount, int nHeight, CAmount& nValue, CAmount* pFaceOne, int* pVoteEnd)
+{
+    CVaultState st;
+    if (!IsVaultName(strName) || !vaultRegistry.GetVault(strName, st))
+        return false;
+    st = VaultSettledAt(st, nHeight);
+    const CAmount nCirculating = st.Circulating();
+    nValue = nCirculating > 0 && nAmount > 0 ? st.FaceDown(std::min(nAmount, nCirculating)) : 0;
+    if (pFaceOne) {
+        const CAmount nOne = nCirculating > 0 ? std::min<CAmount>(COIN, nCirculating) : 0;
+        *pFaceOne = nOne > 0 ? st.FaceDown(nOne) * (COIN / nOne) : 0;
+    }
+    if (pVoteEnd)
+        *pVoteEnd = st.HasOpenProposal(nHeight) ? st.nEndHeight : -1;
+    return true;
+}
+
 CVaultState VaultSettledAt(const CVaultState& state, int nHeight)
 {
     CVaultState s = state;

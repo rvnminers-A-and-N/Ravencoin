@@ -6,6 +6,7 @@
 
 #include "arith_uint256.h"
 #include "assets/assets.h"
+#include "assets/vault.h"
 #include "base58.h"
 #include "chainparams.h"
 #include "coins.h"
@@ -195,6 +196,7 @@ std::string OfferAssetKind(const std::string& name)
     case AssetType::SUB_QUALIFIER: return "sub qualifier";
     case AssetType::RESTRICTED: return "restricted";
     case AssetType::OWNER: return "owner token";
+    case AssetType::VAULT: return "vault";
     default: return name[0] == '&' ? "mineable" : "other";
     }
 }
@@ -485,6 +487,25 @@ void CheckOffer(OfferInfo& info)
     for (const TradeLeg* leg : {&info.give, &info.want}) {
         if (leg->fAsset && OfferAssetKind(leg->asset) == "unique")
             info.warnings.push_back(strprintf("%s is a unique asset", leg->asset));
+    }
+    // Vault units (vault-assets.md section 12): an ordinary transfer, but melting them pays coins out of the fund
+    for (const TradeLeg* leg : {&info.give, &info.want}) {
+        CAmount nValue = 0;
+        int nVoteEnd = -1;
+        if (!leg->fAsset || !IsVaultName(leg->asset))
+            continue;
+        {
+            LOCK(cs_main);
+            if (!VaultMeltValue(leg->asset, leg->amount, info.nTipHeight + 1, nValue, nullptr, &nVoteEnd))
+                continue;
+        }
+        const TradeLeg& other = leg == &info.give ? info.want : info.give;
+        if (!other.fAsset && other.amount < nValue)
+            info.warnings.push_back(strprintf("%s coins for %s %s, whose face value is %s coins: melting them pays more",
+                                              FormatMoney(other.amount), FormatMoney(leg->amount), leg->asset, FormatMoney(nValue)));
+        if (nVoteEnd >= 0)
+            info.warnings.push_back(strprintf("holders of %s are voting until height %d; the action may change its terms or reserve",
+                                              leg->asset, nVoteEnd));
     }
     if (out0.scriptPubKey.IsAssetAuthScript())
         info.warnings.push_back("output 0 pays a token-controlled address");
