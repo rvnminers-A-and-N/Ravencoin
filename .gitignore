@@ -76,6 +76,7 @@ src/qt/test/moc*.cpp
 
 *.json.h
 *.raw.h
+src/qt/test/data/buyerd/*.h
 
 #libtool object files
 *.lo
