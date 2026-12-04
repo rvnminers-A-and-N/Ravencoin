@@ -78,7 +78,7 @@ class TransferManyTest(RavenTestFramework):
         assert_raises_rpc_error(None, "must always be 1", n0.transfermany, "MANY!", {first: 2})
         assert_raises_rpc_error(None, "Wallet doesn't have asset: NOT_MINE", n0.transfermany, "NOT_MINE", {first: 1})
         assert_raises_rpc_error(-8, "transferqualifier", n0.transfermany, "#MANY", {first: 1})
-        assert_raises_rpc_error(-32602, "Invalid IPFS", n0.transfermany, "MANY", {first: 1}, "x" * 46)
+        assert_raises_rpc_error(-8, "Invalid IPFS", n0.transfermany, "MANY", {first: 1}, "x" * 46)
         assert_raises_rpc_error(-8, "RVN change address must be a valid address", n0.transfermany, "MANY", {first: 1}, "", 0, "nonsense")
         assert_raises_rpc_error(-8, "Asset change address must be a valid address", n0.transfermany, "MANY", {first: 1}, "", 0, "", "nonsense")
         assert_raises_rpc_error(None, "units", n0.transfermany, "MANY", {first: 1, third: "1.001"})
