@@ -460,6 +460,10 @@ void VotingTests::filterTest()
     QCOMPARE(Assets(model), QStringList({"BETA#", "BETA/SUB"}));
     text->setText(Txid(OPEN));
     QCOMPARE(model->rowCount(), 1);
+    // The only one left is selected
+    QCOMPARE(test.page.currentProposal()->txid, Txid(OPEN));
+    text->setText(Txid(CLOSING));
+    QCOMPARE(test.page.currentProposal()->txid, Txid(CLOSING));
     text->setText("nothing");
     QCOMPARE(model->rowCount(), 0);
     QVERIFY(!test.view("proposalView")->shownEmptyText().isEmpty());

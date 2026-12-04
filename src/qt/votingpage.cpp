@@ -339,7 +339,7 @@ VotingPage::WorkLine VotingPage::createWorkLine(const QString& name, QWidget* pa
     line.bar->setRange(0, 100);
     line.bar->setAccessibleName(tr("Progress"));
     line.bar->hide();
-    line.cancel = CreateButton(name + "Cancel", tr("Cancel"), tr("Stop this work"), line.widget);
+    line.cancel = CreateButton(name + "Cancel", tr("S&top"), tr("Stop this work"), line.widget);
     line.cancel->hide();
     connect(line.cancel, &QPushButton::clicked, [this]() { if (backend) backend->cancelWork(); });
 
@@ -514,7 +514,7 @@ QWidget* VotingPage::createBallot()
     weightLayout->addLayout(weightButtons);
     weightLayout->addWidget(addressView);
 
-    choiceBox = new QGroupBox(tr("Choice"), page);
+    choiceBox = new QGroupBox(tr("&Choice"), page); // the key goes to the options
     choiceBox->setObjectName("choiceBox");
     choiceLayout = new QVBoxLayout(choiceBox);
     choiceWidget = nullptr;
@@ -533,8 +533,8 @@ QWidget* VotingPage::createBallot()
     signedText->setAccessibleName(tr("Signed ballots"));
     signedText->setTabChangesFocus(true);
     signedText->setMinimumHeight(signedText->fontMetrics().height() * 6);
-    buttonCopySigned = CreateButton("buttonCopySigned", tr("Copy ballots"), tr("Copy the signed ballots, for whoever collects them"), page);
-    buttonSaveSigned = CreateButton("buttonSaveSigned", tr("Save ballots..."), tr("Write the signed ballots to a file"), page);
+    buttonCopySigned = CreateButton("buttonCopySigned", tr("Cop&y ballots"), tr("Copy the signed ballots, for whoever collects them"), page);
+    buttonSaveSigned = CreateButton("buttonSaveSigned", tr("&Save ballots..."), tr("Write the signed ballots to a file"), page);
     QHBoxLayout* signedButtons = new QHBoxLayout();
     signedButtons->addWidget(buttonCopySigned);
     signedButtons->addWidget(buttonSaveSigned);
@@ -965,6 +965,9 @@ void VotingPage::keepSelection()
     else if (!proposalView->selectionModel()->isRowSelected(index.row(), QModelIndex()))
         proposalView->selectRow(index.row());
     fListChanging = false;
+    // A filter that leaves one proposal selects it
+    if (!index.isValid() && proxy->rowCount() == 1)
+        proposalView->selectRow(0);
 }
 
 void VotingPage::filterProposals()
