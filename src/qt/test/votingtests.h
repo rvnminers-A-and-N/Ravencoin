@@ -39,6 +39,9 @@ private Q_SLOTS:
     void parseBallotsTest();
     void coreBackendTest();
     void screenshots();
+    void tokenFormTest();
+    void tokenPanelTest();
+    void tokenScreenshots();
 
 private:
     QTemporaryDir settingsDir;

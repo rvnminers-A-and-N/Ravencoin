@@ -180,6 +180,46 @@ public:
     int finalHeight = 0;
 };
 
+/** A vote token BASE^PART (consensus votes, deployment vote_tokens), without types of the core. */
+struct TokenVote
+{
+    QString name;                   //!< BASE^PART
+    QString source;                 //!< BASE, $BASE, BASE# or &BASE
+    QString state;                  //!< before_snapshot, open, expired, pruned (as the RPCs say it)
+    QString documentHash;
+    int options = 2;
+    int units = 0;
+    int registrationHeight = 0;
+    int snapshotHeight = 0;
+    int endHeight = 0;              //!< last block in which tokens can be claimed, moved or cast
+    int finalHeight = 0;
+    int quorum = 0;                 //!< 1/10000
+    int threshold = 0;
+    qint64 minted = 0;
+    QList<qint64> tallies;          //!< votes per option, as every node counts them
+    QStringList tallyAddresses;
+    qint64 held = 0;                //!< tokens of this wallet, not cast
+    qint64 credited = 0;            //!< rights of the wallet's holders from snapshot coins spent since
+    qint64 claimed = 0;
+    qint64 claimable = 0;           //!< what a claim could mint now
+    bool fOwner = false;            //!< the wallet holds BASE!
+
+    qint64 cast() const { qint64 n = 0; for (qint64 t : tallies) n += t; return n; }
+};
+
+/** What the form for a new vote token holds. */
+struct TokenVoteDraft
+{
+    QString source;
+    QString part;
+    QString documentHash;           //!< IPFS hash (Qm...) or txid, may be empty
+    int options = 2;
+    int snapshotHeight = 0;         //!< 0: the block with the registration
+    int length = 43200;             //!< blocks from the snapshot to the end
+    int quorum = 1000;
+    int threshold = 5000;
+};
+
 /**
  * What the voting page needs from the core and the wallet. The page and its models only know this interface, so they can
  * be tested without a node, and are the same on every chain.
@@ -225,6 +265,17 @@ public:
     virtual bool send(PendingVote& pending, QStringList& txids, QString& error) = 0;
     /** Signed ballots, as text. The wallet must be unlocked. */
     virtual bool signBallots(const VoteProposal& proposal, quint16 choice, const QStringList& addresses, QString& ballots, QString& error) = 0;
+
+    /** Vote tokens (consensus votes). The defaults say "not available", so a backend may leave them out. */
+    virtual bool tokenVotesActive() const { return false; }
+    virtual QList<TokenVote> tokenVotes() const { return QList<TokenVote>(); }
+    /** Sources whose owner token the wallet holds: it can register a vote on them */
+    virtual QStringList tokenVoteSources() const { return QStringList(); }
+    virtual bool issueTokenVote(const TokenVoteDraft& draft, QString& txid, QString& error) { error = tr("Vote tokens aren't available"); return false; }
+    virtual bool claimTokens(const QString& name, QString& txid, qint64& minted, QString& error) { error = tr("Vote tokens aren't available"); return false; }
+    /** amount 0: everything the wallet holds and can claim */
+    virtual bool castTokens(const QString& name, int option, qint64 amount, QString& txid, QString& error) { error = tr("Vote tokens aren't available"); return false; }
+    virtual bool delegateTokens(const QString& name, const QString& address, qint64 amount, QString& txid, QString& error) { error = tr("Vote tokens aren't available"); return false; }
 
     virtual QString formatAmount(qint64 amount) const = 0;
     /** Address of the IPFS viewer of the user, with %s for the hash */

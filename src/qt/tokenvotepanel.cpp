@@ -1,0 +1,510 @@
+// Copyright (c) 2026 The Raven Core developers
+// Distributed under the MIT software license, see the accompanying
+// file COPYING or http://www.opensource.org/licenses/mit-license.php.
+
+#include "tokenvotepanel.h"
+
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QRegExp>
+#include <QSpinBox>
+#include <QStandardItemModel>
+#include <QTableView>
+#include <QVBoxLayout>
+
+static const qint64 TOKEN_COIN = 100000000;
+
+static bool AskUser(QWidget* parent, const QString& title, const QString& text)
+{
+    return QMessageBox::question(parent, title, text, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes;
+}
+
+static QLabel* Text(const QString& name, QWidget* parent)
+{
+    QLabel* label = new QLabel(parent);
+    label->setObjectName(name);
+    label->setWordWrap(true);
+    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    return label;
+}
+
+static QPushButton* Button(const QString& name, const QString& text, const QString& tip, QWidget* parent)
+{
+    QPushButton* button = new QPushButton(text, parent);
+    button->setObjectName(name);
+    button->setToolTip(tip);
+    return button;
+}
+
+QString TokenVotePanel::amountText(qint64 amount)
+{
+    QString s = QString::number(amount / TOKEN_COIN);
+    qint64 frac = amount % TOKEN_COIN;
+    if (frac) {
+        QString f = QString("%1").arg(frac, 8, 10, QChar('0'));
+        while (f.endsWith('0'))
+            f.chop(1);
+        s += "." + f;
+    }
+    return s;
+}
+
+QString TokenVotePanel::stateText(const QString& state)
+{
+    if (state == "before_snapshot")
+        return tr("Waiting for the snapshot");
+    if (state == "open")
+        return tr("Open");
+    if (state == "expired")
+        return tr("Ended");
+    if (state == "pruned")
+        return tr("Ended, tokens removed");
+    return state;
+}
+
+TokenVotePanel::TokenVotePanel(QWidget* parent) :
+    QWidget(parent), backend(nullptr)
+{
+    confirm = [this](const QString& title, const QString& text) { return AskUser(this, title, text); };
+
+    intro = Text("tokenIntro", this);
+    intro->setText(tr("Vote tokens are counted by every node. The owner of an asset registers a vote; whoever held the asset after the snapshot "
+                      "block claims tokens (one per unit), may pass them on to someone who votes for them, and casts them by sending them to "
+                      "the address of an option. A cast vote can't be changed. After the last block of the vote the tokens can't move any more."));
+
+    model = new QStandardItemModel(0, 7, this);
+    model->setHorizontalHeaderLabels({tr("Vote"), tr("Source"), tr("State"), tr("Last block"), tr("Yours"), tr("To claim"), tr("Cast")});
+    view = new QTableView(this);
+    view->setObjectName("tokenVoteView");
+    view->setModel(model);
+    view->setSelectionBehavior(QAbstractItemView::SelectRows);
+    view->setSelectionMode(QAbstractItemView::SingleSelection);
+    view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    view->verticalHeader()->hide();
+    view->horizontalHeader()->setStretchLastSection(true);
+    view->setAccessibleName(tr("Vote tokens"));
+
+    details = Text("tokenDetails", this);
+    optionModel = new QStandardItemModel(0, 4, this);
+    optionModel->setHorizontalHeaderLabels({tr("Option"), tr("Votes"), tr("Share"), tr("Tally address")});
+    optionView = new QTableView(this);
+    optionView->setObjectName("tokenOptionView");
+    optionView->setModel(optionModel);
+    optionView->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    optionView->verticalHeader()->hide();
+    optionView->horizontalHeader()->setStretchLastSection(true);
+    optionView->setAccessibleName(tr("Votes per option"));
+
+    rightsText = Text("tokenRights", this);
+    buttonClaim = Button("buttonClaimTokens", tr("C&laim my tokens"), tr("Spend the wallet's snapshot coins back to the same addresses and mint the vote tokens they are worth"), this);
+
+    castOption = new QComboBox(this);
+    castOption->setObjectName("castOption");
+    castOption->setAccessibleName(tr("Option to vote for"));
+    castAmount = new QDoubleSpinBox(this);
+    castAmount->setObjectName("castAmount");
+    castAmount->setDecimals(8);
+    castAmount->setRange(0, 21e9);
+    castAmount->setSpecialValueText(tr("All"));
+    castAmount->setAccessibleName(tr("Votes to cast, 0 for all"));
+    buttonCast = Button("buttonCastTokens", tr("Ca&st"), tr("Send the tokens to the tally address of the option. Final."), this);
+
+    delegateAddress = new QLineEdit(this);
+    delegateAddress->setObjectName("delegateAddress");
+    delegateAddress->setPlaceholderText(tr("Address of the person who votes for you"));
+    delegateAmount = new QDoubleSpinBox(this);
+    delegateAmount->setObjectName("delegateAmount");
+    delegateAmount->setDecimals(8);
+    delegateAmount->setRange(0, 21e9);
+    delegateAmount->setAccessibleName(tr("Votes to pass on"));
+    buttonDelegate = Button("buttonDelegateTokens", tr("&Pass on"), tr("Send tokens to someone who votes for you. They can't be called back."), this);
+    resultText = Text("tokenResult", this);
+
+    QGroupBox* actions = new QGroupBox(tr("Your votes"), this);
+    QFormLayout* form = new QFormLayout(actions);
+    form->addRow(rightsText);
+    QHBoxLayout* claimRow = new QHBoxLayout();
+    claimRow->addWidget(buttonClaim);
+    claimRow->addStretch(1);
+    form->addRow(tr("Claim:"), claimRow);
+    QHBoxLayout* castRow = new QHBoxLayout();
+    castRow->addWidget(castOption, 1);
+    castRow->addWidget(castAmount);
+    castRow->addWidget(buttonCast);
+    form->addRow(tr("Vote for:"), castRow);
+    QHBoxLayout* delegateRow = new QHBoxLayout();
+    delegateRow->addWidget(delegateAddress, 1);
+    delegateRow->addWidget(delegateAmount);
+    delegateRow->addWidget(buttonDelegate);
+    form->addRow(tr("Delegate:"), delegateRow);
+    form->addRow(resultText);
+
+    QVBoxLayout* layout = new QVBoxLayout(this);
+    layout->addWidget(intro);
+    layout->addWidget(view, 2);
+    layout->addWidget(details);
+    layout->addWidget(optionView, 1);
+    layout->addWidget(actions);
+
+    connect(view->selectionModel(), SIGNAL(selectionChanged(QItemSelection,QItemSelection)), this, SLOT(selectionChanged()));
+    connect(buttonClaim, SIGNAL(clicked()), this, SLOT(claimClicked()));
+    connect(buttonCast, SIGNAL(clicked()), this, SLOT(castClicked()));
+    connect(buttonDelegate, SIGNAL(clicked()), this, SLOT(delegateClicked()));
+    connect(delegateAddress, SIGNAL(textChanged(QString)), this, SLOT(updateButtons()));
+    connect(delegateAmount, SIGNAL(valueChanged(double)), this, SLOT(updateButtons()));
+    selectionChanged();
+}
+
+void TokenVotePanel::setBackend(VotingBackend* _backend)
+{
+    if (backend)
+        disconnect(backend, 0, this, 0);
+    backend = _backend;
+    if (backend) {
+        connect(backend, SIGNAL(statusChanged()), this, SLOT(refresh()));
+        connect(backend, SIGNAL(walletChanged()), this, SLOT(refresh()));
+        connect(backend, SIGNAL(proposalsChanged()), this, SLOT(refresh()));
+    }
+    refresh();
+}
+
+void TokenVotePanel::refresh()
+{
+    const QString keep = current;
+    votes = backend ? backend->tokenVotes() : QList<TokenVote>();
+    const bool fActive = backend && backend->tokenVotesActive();
+    model->removeRows(0, model->rowCount());
+    for (const TokenVote& v : votes) {
+        QList<QStandardItem*> row;
+        row << new QStandardItem(v.name) << new QStandardItem(v.source) << new QStandardItem(stateText(v.state))
+            << new QStandardItem(QString::number(v.endHeight)) << new QStandardItem(amountText(v.held))
+            << new QStandardItem(amountText(v.claimable)) << new QStandardItem(amountText(v.cast()) + " / " + amountText(v.minted));
+        model->appendRow(row);
+    }
+    if (!fActive)
+        intro->setText(tr("Vote tokens are not active on this chain (deployment vote_tokens). Proposals with ballots work without them."));
+    view->resizeColumnsToContents();
+    current.clear();
+    if (!keep.isEmpty())
+        selectVote(keep);
+    if (current.isEmpty() && model->rowCount() > 0)
+        view->selectRow(0);
+    selectionChanged();
+}
+
+void TokenVotePanel::selectVote(const QString& name)
+{
+    for (int i = 0; i < votes.size(); i++)
+        if (votes[i].name == name) {
+            view->selectRow(i);
+            current = name;
+        }
+}
+
+const TokenVote* TokenVotePanel::currentVote() const
+{
+    for (const TokenVote& v : votes)
+        if (v.name == current)
+            return &v;
+    return nullptr;
+}
+
+void TokenVotePanel::selectionChanged()
+{
+    const QModelIndexList rows = view->selectionModel()->selectedRows();
+    current = rows.isEmpty() ? QString() : model->item(rows.first().row(), 0)->text();
+    const TokenVote* v = currentVote();
+    optionModel->removeRows(0, optionModel->rowCount());
+    castOption->clear();
+    if (!v) {
+        details->setText(votes.isEmpty() ? tr("No vote token on the chain yet. The owner of an asset registers one in New proposal.") : QString());
+        rightsText->clear();
+        updateButtons();
+        return;
+    }
+    QString text = tr("<b>%1</b> on %2. Snapshot after block %3; claims, transfers and votes up to block %4; the count is final with block %5.")
+                       .arg(v->name.toHtmlEscaped(), v->source.toHtmlEscaped()).arg(v->snapshotHeight).arg(v->endHeight).arg(v->finalHeight);
+    if (!v->documentHash.isEmpty())
+        text += " " + tr("Document: %1").arg(v->documentHash.toHtmlEscaped());
+    text += " " + tr("Minted %1, cast %2, not cast %3.").arg(amountText(v->minted), amountText(v->cast()), amountText(v->minted - v->cast()));
+    details->setText(text);
+    const qint64 cast = v->cast();
+    for (int i = 0; i < v->tallies.size(); i++) {
+        QList<QStandardItem*> row;
+        const double share = cast > 0 ? 100.0 * v->tallies[i] / cast : 0;
+        row << new QStandardItem(QString::number(i)) << new QStandardItem(amountText(v->tallies[i]))
+            << new QStandardItem(QString::number(share, 'f', 2) + "%") << new QStandardItem(v->tallyAddresses.value(i));
+        optionModel->appendRow(row);
+        castOption->addItem(tr("Option %1").arg(i), i);
+    }
+    optionView->resizeColumnsToContents();
+    rightsText->setText(tr("This wallet holds %1 tokens of this vote and can claim %2 more (claimed so far: %3).")
+                            .arg(amountText(v->held), amountText(v->claimable), amountText(v->claimed)));
+    updateButtons();
+}
+
+void TokenVotePanel::updateButtons()
+{
+    const TokenVote* v = currentVote();
+    const bool fOpen = v && v->state == "open" && backend && backend->tokenVotesActive();
+    buttonClaim->setEnabled(fOpen && v->claimable > 0);
+    buttonCast->setEnabled(fOpen && (v->held > 0 || v->claimable > 0));
+    castOption->setEnabled(fOpen);
+    castAmount->setEnabled(fOpen);
+    buttonDelegate->setEnabled(fOpen && v->held > 0 && !delegateAddress->text().trimmed().isEmpty() && delegateAmount->value() > 0);
+    delegateAddress->setEnabled(fOpen);
+    delegateAmount->setEnabled(fOpen);
+}
+
+void TokenVotePanel::showResult(const QString& text)
+{
+    resultText->setText(text);
+}
+
+void TokenVotePanel::claimClicked()
+{
+    const TokenVote* v = currentVote();
+    if (!v || !backend)
+        return;
+    const QString name = v->name;
+    if (!confirm(tr("Claim vote tokens"), tr("Claim %1 tokens of %2? The wallet's snapshot coins of %3 are sent back to the same addresses in the same transaction; it pays a normal fee.")
+                                              .arg(amountText(v->claimable), name, v->source)))
+        return;
+    QString txid, error;
+    qint64 minted = 0;
+    if (!backend->claimTokens(name, txid, minted, error)) {
+        showResult(tr("The claim failed: %1").arg(error));
+        return;
+    }
+    showResult(tr("Claimed %1 tokens. Transaction: %2").arg(amountText(minted), txid));
+}
+
+void TokenVotePanel::castClicked()
+{
+    const TokenVote* v = currentVote();
+    if (!v || !backend || castOption->currentIndex() < 0)
+        return;
+    const QString name = v->name;
+    const int option = castOption->currentData().toInt();
+    const qint64 amount = (qint64)(castAmount->value() * TOKEN_COIN + 0.5);
+    const QString what = amount ? amountText(amount) : tr("all your");
+    if (!confirm(tr("Cast votes"), tr("Send %1 tokens of %2 to option %3 (%4)? A cast vote can't be changed or taken back, and everybody can see it.")
+                                       .arg(what, name).arg(option).arg(v->tallyAddresses.value(option))))
+        return;
+    QString txid, error;
+    if (!backend->castTokens(name, option, amount, txid, error)) {
+        showResult(tr("The vote failed: %1").arg(error));
+        return;
+    }
+    showResult(tr("Voted for option %1. Transaction: %2").arg(option).arg(txid));
+}
+
+void TokenVotePanel::delegateClicked()
+{
+    const TokenVote* v = currentVote();
+    if (!v || !backend)
+        return;
+    const QString name = v->name, address = delegateAddress->text().trimmed();
+    const qint64 amount = (qint64)(delegateAmount->value() * TOKEN_COIN + 0.5);
+    if (!confirm(tr("Pass on vote tokens"), tr("Send %1 tokens of %2 to %3? Whoever holds them votes with them; you can't call them back.")
+                                                 .arg(amountText(amount), name, address)))
+        return;
+    QString txid, error;
+    if (!backend->delegateTokens(name, address, amount, txid, error)) {
+        showResult(tr("Passing on failed: %1").arg(error));
+        return;
+    }
+    delegateAddress->clear();
+    showResult(tr("Passed on. Transaction: %1").arg(txid));
+}
+
+// ----- the form
+
+TokenVoteForm::TokenVoteForm(QWidget* parent) :
+    QWidget(parent), backend(nullptr)
+{
+    confirm = [this](const QString& title, const QString& text) { return AskUser(this, title, text); };
+
+    source = new QComboBox(this);
+    source->setObjectName("tokenSource");
+    source->setEditable(true);
+    source->setInsertPolicy(QComboBox::NoInsert);
+    source->setToolTip(tr("NAME, $NAME (its restricted asset), NAME# (all its unique assets, one vote each) or &NAME (its mineable asset). The wallet must hold NAME!."));
+    part = new QLineEdit(this);
+    part->setObjectName("tokenPart");
+    part->setMaxLength(30);
+    part->setPlaceholderText(tr("BOARD2027"));
+    nameText = Text("tokenNameText", this);
+    document = new QLineEdit(this);
+    document->setObjectName("tokenDocument");
+    document->setPlaceholderText(tr("IPFS hash (Qm...) or transaction ID of the document, optional"));
+    options = new QSpinBox(this);
+    options->setObjectName("tokenOptions");
+    options->setRange(1, 15);
+    options->setValue(2);
+    snapshot = new QSpinBox(this);
+    snapshot->setObjectName("tokenSnapshot");
+    snapshot->setRange(0, 99999999);
+    snapshot->setSpecialValueText(tr("The block with the registration"));
+    length = new QSpinBox(this);
+    length->setObjectName("tokenLength");
+    length->setRange(60, 525600);
+    length->setValue(43200);
+    length->setSingleStep(1440);
+    length->setSuffix(tr(" blocks"));
+    quorum = new QDoubleSpinBox(this);
+    quorum->setObjectName("tokenQuorum");
+    quorum->setRange(0, 100);
+    quorum->setValue(10);
+    quorum->setSuffix("%");
+    threshold = new QDoubleSpinBox(this);
+    threshold->setObjectName("tokenThreshold");
+    threshold->setRange(0, 100);
+    threshold->setValue(50);
+    threshold->setSuffix("%");
+    explanation = Text("tokenExplanation", this);
+    buttonSend = Button("buttonSendTokenVote", tr("Re&gister vote..."), tr("Show the vote and its cost, and ask before anything is sent"), this);
+    resultText = Text("tokenFormResult", this);
+
+    QFormLayout* form = new QFormLayout();
+    form->addRow(tr("Source asset:"), source);
+    form->addRow(tr("Vote name:"), part);
+    form->addRow(nameText);
+    form->addRow(tr("Document:"), document);
+    form->addRow(tr("Options:"), options);
+    form->addRow(tr("Snapshot:"), snapshot);
+    form->addRow(tr("Voting time:"), length);
+    form->addRow(tr("Quorum:"), quorum);
+    form->addRow(tr("Threshold:"), threshold);
+    QHBoxLayout* buttons = new QHBoxLayout();
+    buttons->addWidget(buttonSend);
+    buttons->addStretch(1);
+    QVBoxLayout* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addLayout(form);
+    layout->addWidget(explanation);
+    layout->addLayout(buttons);
+    layout->addWidget(resultText);
+    layout->addStretch(1);
+
+    connect(source, SIGNAL(editTextChanged(QString)), this, SLOT(updateForm()));
+    connect(part, SIGNAL(textChanged(QString)), this, SLOT(updateForm()));
+    connect(document, SIGNAL(textChanged(QString)), this, SLOT(updateForm()));
+    connect(snapshot, SIGNAL(valueChanged(int)), this, SLOT(updateForm()));
+    connect(length, SIGNAL(valueChanged(int)), this, SLOT(updateForm()));
+    connect(buttonSend, SIGNAL(clicked()), this, SLOT(sendClicked()));
+    updateForm();
+}
+
+void TokenVoteForm::setBackend(VotingBackend* _backend)
+{
+    if (backend)
+        disconnect(backend, 0, this, 0);
+    backend = _backend;
+    if (backend) {
+        connect(backend, SIGNAL(walletChanged()), this, SLOT(refresh()));
+        connect(backend, SIGNAL(statusChanged()), this, SLOT(refresh()));
+    }
+    refresh();
+}
+
+void TokenVoteForm::refresh()
+{
+    const QString keep = source->currentText();
+    const bool fBlocked = source->blockSignals(true);
+    source->clear();
+    if (backend)
+        source->addItems(backend->tokenVoteSources());
+    if (!keep.isEmpty())
+        source->setEditText(keep);
+    source->blockSignals(fBlocked);
+    updateForm();
+}
+
+TokenVoteDraft TokenVoteForm::draft() const
+{
+    TokenVoteDraft d;
+    d.source = source->currentText().trimmed();
+    d.part = part->text().trimmed();
+    d.documentHash = document->text().trimmed();
+    d.options = options->value();
+    d.snapshotHeight = snapshot->value();
+    d.length = length->value();
+    d.quorum = (int)(quorum->value() * 100 + 0.5);
+    d.threshold = (int)(threshold->value() * 100 + 0.5);
+    return d;
+}
+
+static QString SourceBase(const QString& source)
+{
+    if (source.startsWith('$') || source.startsWith('&'))
+        return source.mid(1);
+    if (source.endsWith('#'))
+        return source.left(source.size() - 1);
+    return source;
+}
+
+QString TokenVoteForm::problem() const
+{
+    const TokenVoteDraft d = draft();
+    if (!backend || !backend->tokenVotesActive())
+        return tr("Vote tokens are not active on this chain yet.");
+    if (d.source.isEmpty())
+        return tr("Choose the asset whose holders vote.");
+    if (d.part.isEmpty() || !QRegExp("[A-Z0-9._]+").exactMatch(d.part))
+        return tr("The vote name is made of A-Z, 0-9, . and _.");
+    if ((SourceBase(d.source) + "^" + d.part).size() > 31)
+        return tr("The whole name may have at most 31 characters.");
+    if (!backend->tokenVoteSources().contains(d.source))
+        return tr("This wallet doesn't hold the owner token %1!; only the owner can register a vote.").arg(SourceBase(d.source));
+    if (!d.documentHash.isEmpty() && !(d.documentHash.size() == 46 && d.documentHash.startsWith("Qm")) &&
+        !(d.documentHash.size() == 64 && QRegExp("[0-9a-fA-F]+").exactMatch(d.documentHash)))
+        return tr("The document is an IPFS hash (Qm..., 46 characters) or a transaction ID (64 hexadecimal digits).");
+    return QString();
+}
+
+void TokenVoteForm::updateForm()
+{
+    const TokenVoteDraft d = draft();
+    nameText->setText(d.source.isEmpty() || d.part.isEmpty() ? QString() : tr("The tokens will be called %1.").arg(SourceBase(d.source) + "^" + d.part));
+    const int tip = backend ? backend->tipHeight() : 0;
+    const int nSnapshot = d.snapshotHeight ? d.snapshotHeight : tip + 1;
+    explanation->setText(tr("Registering costs 100 coins, burned. Everybody who holds %1 after block %2 can claim one token per unit; units moved "
+                            "later stay with the earlier holder. Tokens can be passed on and cast up to block %3, and are removed from block %4 on. "
+                            "The result is counted by every node and can't be changed by anyone.")
+                             .arg(d.source.isEmpty() ? tr("the asset") : d.source).arg(nSnapshot).arg(nSnapshot + d.length).arg(nSnapshot + d.length + 61));
+    const QString p = problem();
+    buttonSend->setEnabled(p.isEmpty());
+    if (!p.isEmpty() && resultText->property("sent").toString().isEmpty())
+        resultText->setText(p);
+}
+
+void TokenVoteForm::sendClicked()
+{
+    resultText->setProperty("sent", QString());
+    if (!backend || !problem().isEmpty())
+        return;
+    const TokenVoteDraft d = draft();
+    const QString name = SourceBase(d.source) + "^" + d.part;
+    if (!confirm(tr("Register vote token"), tr("Register %1 on %2 with %3 options? 100 coins are burned and can't be had back. The vote is public and can't be "
+                                               "changed; it doesn't change the rules of the chain.").arg(name, d.source).arg(d.options)))
+        return;
+    QString txid, error;
+    if (!backend->issueTokenVote(d, txid, error)) {
+        resultText->setText(tr("The vote couldn't be registered: %1").arg(error));
+        return;
+    }
+    resultText->setProperty("sent", txid);
+    resultText->setText(tr("Registered %1. Transaction: %2. Holders can claim tokens from the block after the snapshot.").arg(name, txid));
+    part->clear();
+    Q_EMIT sent(name, txid);
+}

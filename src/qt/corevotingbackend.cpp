@@ -12,6 +12,9 @@
 #include "assets/assets.h"
 #include "chain.h"
 #include "rpc/voting.h"
+#include "rpc/server.h"
+#include "rpc/protocol.h"
+#include "core_io.h"
 #include "sync.h"
 #include "util.h"
 #include "utilstrencodings.h"
@@ -910,4 +913,184 @@ QString CoreVotingBackend::formatAmount(qint64 amount) const
 QString CoreVotingBackend::gatewayUrl() const
 {
     return walletModel && walletModel->getOptionsModel() ? walletModel->getOptionsModel()->getIpfsUrl() : QString();
+}
+
+// ----- Vote tokens: through the RPC table, so the page does exactly what the RPCs do (doc/vote-tokens.md 12)
+
+namespace {
+qint64 ToAmount(const UniValue& value)
+{
+    if (value.isNull())
+        return 0;
+    try {
+        return AmountFromValue(value);
+    } catch (...) {
+        return 0;
+    }
+}
+
+UniValue CallRpc(const std::string& method, const UniValue& params, QString& error)
+{
+    JSONRPCRequest request;
+    request.strMethod = method;
+    request.params = params;
+    request.fHelp = false;
+    try {
+        return tableRPC.execute(request);
+    } catch (const UniValue& e) {
+        error = QString::fromStdString(find_value(e, "message").get_str());
+    } catch (const std::exception& e) {
+        error = QString::fromStdString(e.what());
+    }
+    return NullUniValue;
+}
+
+UniValue AmountValue(qint64 amount)
+{
+    return ValueFromAmount(amount);
+}
+} // namespace
+
+bool CoreVotingBackend::tokenVotesActive() const
+{
+    return AreVoteTokensDeployed();
+}
+
+QStringList CoreVotingBackend::tokenVoteSources() const
+{
+    QStringList list;
+    if (!walletModel || !walletModel->getWallet())
+        return list;
+    CWallet* wallet = walletModel->getWallet();
+    LOCK2(cs_main, wallet->cs_wallet);
+    std::map<std::string, std::vector<COutput>> mapAssetCoins;
+    wallet->AvailableAssets(mapAssetCoins);
+    for (const auto& item : mapAssetCoins) {
+        if (!IsAssetNameAnOwner(item.first))
+            continue;
+        const std::string base = item.first.substr(0, item.first.size() - 1);
+        list << QString::fromStdString(base);
+        auto cache = GetCurrentAssetCache();
+        CNewAsset restricted;
+        if (cache && cache->GetAssetMetaDataIfExists("$" + base, restricted))
+            list << QString::fromStdString("$" + base);
+        list << QString::fromStdString(base + "#");
+    }
+    return list;
+}
+
+QList<TokenVote> CoreVotingBackend::tokenVotes() const
+{
+    QList<TokenVote> list;
+    QString error;
+    UniValue votes = CallRpc("listvotetokens", UniValue(UniValue::VARR), error);
+    if (!votes.isArray())
+        return list;
+    std::map<std::string, UniValue> balances;
+    if (walletModel && walletModel->getWallet()) {
+        UniValue b = CallRpc("listvotetokenbalances", UniValue(UniValue::VARR), error);
+        if (b.isArray())
+            for (size_t i = 0; i < b.size(); i++)
+                balances[b[i]["name"].get_str()] = b[i];
+    }
+    const QStringList owned = tokenVoteSources();
+    for (size_t i = 0; i < votes.size(); i++) {
+        const UniValue& v = votes[i];
+        TokenVote t;
+        t.name = QString::fromStdString(v["name"].get_str());
+        t.source = QString::fromStdString(v["source"].get_str());
+        t.state = QString::fromStdString(v["state"].get_str());
+        t.options = v["options"].get_int();
+        t.units = v["units"].get_int();
+        t.registrationHeight = v["registration_height"].get_int();
+        t.snapshotHeight = v["snapshot_height"].get_int();
+        t.endHeight = v["end_height"].get_int();
+        t.finalHeight = v["final_at_height"].get_int();
+        t.quorum = v["quorum"].get_int();
+        t.threshold = v["threshold"].get_int();
+        t.minted = ToAmount(v["minted"]);
+        if (v.exists("document_hash"))
+            t.documentHash = QString::fromStdString(v["document_hash"].get_str());
+        const UniValue& tallies = v["tallies"];
+        for (size_t j = 0; j < tallies.size(); j++) {
+            t.tallies << ToAmount(tallies[j]["votes"]);
+            t.tallyAddresses << QString::fromStdString(tallies[j]["tally_address"].get_str());
+        }
+        auto it = balances.find(v["name"].get_str());
+        if (it != balances.end()) {
+            t.held = ToAmount(it->second["held"]);
+            t.credited = ToAmount(it->second["credited"]);
+            t.claimed = ToAmount(it->second["claimed"]);
+            t.claimable = ToAmount(it->second["claimable"]);
+        }
+        const QString base = t.name.left(t.name.indexOf('^'));
+        t.fOwner = owned.contains(base);
+        list << t;
+    }
+    return list;
+}
+
+bool CoreVotingBackend::issueTokenVote(const TokenVoteDraft& draft, QString& txid, QString& error)
+{
+    UniValue params(UniValue::VARR);
+    params.push_back(draft.source.toStdString());
+    params.push_back(draft.part.toStdString());
+    params.push_back(draft.options);
+    const int nSnapshot = draft.snapshotHeight ? draft.snapshotHeight : tipHeight() + 1;
+    params.push_back(nSnapshot + draft.length);
+    UniValue settings(UniValue::VOBJ);
+    settings.pushKV("snapshot_height", draft.snapshotHeight);
+    if (!draft.documentHash.isEmpty())
+        settings.pushKV("document_hash", draft.documentHash.toStdString());
+    settings.pushKV("quorum", draft.quorum);
+    settings.pushKV("threshold", draft.threshold);
+    params.push_back(settings);
+    UniValue result = CallRpc("issuevotetoken", params, error);
+    if (!result.isObject())
+        return false;
+    txid = QString::fromStdString(result["txid"].get_str());
+    Q_EMIT walletChanged();
+    return true;
+}
+
+bool CoreVotingBackend::claimTokens(const QString& name, QString& txid, qint64& minted, QString& error)
+{
+    UniValue params(UniValue::VARR);
+    params.push_back(name.toStdString());
+    UniValue result = CallRpc("claimvotetokens", params, error);
+    if (!result.isObject())
+        return false;
+    txid = QString::fromStdString(result["txid"].get_str());
+    minted = ToAmount(result["minted"]);
+    Q_EMIT walletChanged();
+    return true;
+}
+
+bool CoreVotingBackend::castTokens(const QString& name, int option, qint64 amount, QString& txid, QString& error)
+{
+    UniValue params(UniValue::VARR);
+    params.push_back(name.toStdString());
+    params.push_back(option);
+    if (amount > 0)
+        params.push_back(AmountValue(amount));
+    UniValue result = CallRpc("castvotetoken", params, error);
+    if (!result.isObject())
+        return false;
+    txid = QString::fromStdString(result["txid"].get_str());
+    Q_EMIT walletChanged();
+    return true;
+}
+
+bool CoreVotingBackend::delegateTokens(const QString& name, const QString& address, qint64 amount, QString& txid, QString& error)
+{
+    UniValue params(UniValue::VARR);
+    params.push_back(name.toStdString());
+    params.push_back(AmountValue(amount));
+    params.push_back(address.toStdString());
+    UniValue result = CallRpc("transfer", params, error);
+    if (result.isNull())
+        return false;
+    txid = result.isArray() && result.size() ? QString::fromStdString(result[0].get_str()) : QString::fromStdString(result.write());
+    Q_EMIT walletChanged();
+    return true;
 }

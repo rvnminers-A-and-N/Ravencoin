@@ -35,6 +35,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QTableView>
 #include <QStandardItemModel>
 #include <QTabWidget>
 #include <QTimer>
@@ -170,6 +171,53 @@ public:
         sent.append("signed " + proposal.txid);
         return true;
     }
+    // Vote tokens
+    bool fTokensActive = true;
+    QList<TokenVote> tokens;
+    QStringList tokenSources;
+    QString tokenError;
+    QStringList tokenCalls;
+    bool tokenVotesActive() const override { return fTokensActive; }
+    QList<TokenVote> tokenVotes() const override { return tokens; }
+    QStringList tokenVoteSources() const override { return tokenSources; }
+    bool issueTokenVote(const TokenVoteDraft& draft, QString& txid, QString& error) override
+    {
+        error = tokenError;
+        if (!error.isEmpty())
+            return false;
+        tokenCalls << QString("issue %1 %2 %3 %4 %5 %6 %7").arg(draft.source, draft.part).arg(draft.options).arg(draft.snapshotHeight).arg(draft.length).arg(draft.quorum).arg(draft.threshold);
+        txid = Txid(777);
+        return true;
+    }
+    bool claimTokens(const QString& name, QString& txid, qint64& minted, QString& error) override
+    {
+        error = tokenError;
+        if (!error.isEmpty())
+            return false;
+        tokenCalls << "claim " + name;
+        txid = Txid(778);
+        minted = 30000000000;
+        return true;
+    }
+    bool castTokens(const QString& name, int option, qint64 amount, QString& txid, QString& error) override
+    {
+        error = tokenError;
+        if (!error.isEmpty())
+            return false;
+        tokenCalls << QString("cast %1 %2 %3").arg(name).arg(option).arg(amount);
+        txid = Txid(779);
+        return true;
+    }
+    bool delegateTokens(const QString& name, const QString& address, qint64 amount, QString& txid, QString& error) override
+    {
+        error = tokenError;
+        if (!error.isEmpty())
+            return false;
+        tokenCalls << QString("delegate %1 %2 %3").arg(name, address).arg(amount);
+        txid = Txid(780);
+        return true;
+    }
+    void walletHasChanged() { Q_EMIT walletChanged(); }
     QString formatAmount(qint64 amount) const override { return QString::number(amount / 100000000.0, 'f', 8) + " COIN"; }
     QString gatewayUrl() const override { return gateway; }
 
@@ -212,6 +260,36 @@ void FillBackend(FakeBackend& backend)
     backend.list = {notOpen, open, closing, final, invalid, collected, approval};
     backend.assets = QStringList({"ALPHA", "BETA#"});
     backend.owners = QStringList({"ALPHA"});
+
+    TokenVote board;
+    board.name = "ALPHA^BOARD";
+    board.source = "ALPHA";
+    board.state = "open";
+    board.options = 3;
+    board.registrationHeight = board.snapshotHeight = TIP - 100;
+    board.endHeight = TIP + 43100;
+    board.finalHeight = board.endHeight + 60;
+    board.quorum = 1000;
+    board.threshold = 5000;
+    board.minted = 70000000000;
+    board.tallies = {10000000000, 40000000000, 0};
+    board.tallyAddresses = {"mTallyZero111111111111111111111111", "mTallyOne2222222222222222222222222", "mTallyTwo3333333333333333333333333"};
+    board.held = 5000000000;
+    board.claimable = 30000000000;
+    board.fOwner = true;
+    TokenVote old = board;
+    old.name = "BETA^OLD";
+    old.source = "BETA#";
+    old.state = "expired";
+    old.endHeight = TIP - 10;
+    old.held = 0;
+    old.claimable = 0;
+    old.tallies = {300000000, 100000000};
+    old.tallyAddresses = {"mOldZero", "mOldOne"};
+    old.options = 2;
+    old.minted = 500000000;
+    backend.tokens = {board, old};
+    backend.tokenSources = QStringList({"ALPHA", "ALPHA#"});
 }
 
 VoteWeights MakeWeights(int n)
@@ -1482,4 +1560,161 @@ void VotingTests::screenshots()
     }
     darkModeEnabled = false;
     QApplication::setFont(font);
+}
+
+void VotingTests::tokenFormTest()
+{
+    TestPage test;
+    test.page.showTab(3);
+    QComboBox* kind = test.page.proposalKind();
+    QCOMPARE(kind->count(), 2);
+    QCOMPARE(kind->currentIndex(), 0);
+    QVERIFY(test.text("formKindText").contains("No fork"));
+    kind->setCurrentIndex(1);
+    QVERIFY(test.text("formKindText").contains("consensus"));
+    TokenVoteForm* form = test.page.tokenForm();
+    QVERIFY(form->isVisibleTo(&test.page) || !test.page.isVisible());
+    QCOMPARE(form->sourceBox()->count(), 2);
+    QPushButton* send = form->sendButton();
+    QVERIFY(!send->isEnabled()); // no name yet
+    form->sourceBox()->setEditText("ALPHA");
+    form->partEdit()->setText("lower");
+    QVERIFY(!send->isEnabled());
+    QVERIFY(form->resultLabel()->text().contains("A-Z"));
+    form->partEdit()->setText("BOARD2");
+    QVERIFY(send->isEnabled());
+    QVERIFY(test.text("tokenNameText").contains("ALPHA^BOARD2"));
+    QVERIFY(test.text("tokenExplanation").contains("100 coins"));
+    // Not the owner of BETA
+    form->sourceBox()->setEditText("BETA");
+    QVERIFY(!send->isEnabled());
+    QVERIFY(form->resultLabel()->text().contains("owner token BETA!"));
+    form->sourceBox()->setEditText("ALPHA");
+    // The user says no, then yes
+    int asked = 0;
+    form->confirm = [&asked](const QString&, const QString& text) { asked++; return asked > 1 && text.contains("100 coins"); };
+    send->click();
+    QCOMPARE(test.backend.tokenCalls.size(), 0);
+    send->click();
+    QCOMPARE(test.backend.tokenCalls, QStringList({"issue ALPHA BOARD2 2 0 43200 1000 5000"}));
+    QVERIFY(form->resultLabel()->text().contains(Txid(777)));
+    // A failure is shown
+    test.backend.tokenError = "bad-vote-too-many-open";
+    form->partEdit()->setText("BOARD3");
+    send->click();
+    QVERIFY(form->resultLabel()->text().contains("bad-vote-too-many-open"));
+    // Not active: nothing can be sent
+    test.backend.tokenError.clear();
+    test.backend.fTokensActive = false;
+    form->updateForm();
+    QVERIFY(!send->isEnabled());
+    QVERIFY(form->resultLabel()->text().contains("not active"));
+}
+
+void VotingTests::tokenPanelTest()
+{
+    TestPage test;
+    test.page.showTab(4);
+    TokenVotePanel* panel = test.page.tokenPanel();
+    QTableView* table = panel->table();
+    QCOMPARE(table->model()->rowCount(), 2);
+    QCOMPARE(table->model()->index(0, 0).data().toString(), QString("ALPHA^BOARD"));
+    QCOMPARE(table->model()->index(0, 2).data().toString(), QString("Open"));
+    QCOMPARE(table->model()->index(1, 2).data().toString(), QString("Ended"));
+    QCOMPARE(table->model()->index(0, 4).data().toString(), QString("50"));
+    QCOMPARE(table->model()->index(0, 5).data().toString(), QString("300"));
+    QCOMPARE(table->model()->index(0, 6).data().toString(), QString("500 / 700"));
+    QCOMPARE(panel->currentName(), QString("ALPHA^BOARD"));
+    QTableView* options = Find<QTableView>(test.page, "tokenOptionView");
+    QCOMPARE(options->model()->rowCount(), 3);
+    QCOMPARE(options->model()->index(1, 1).data().toString(), QString("400"));
+    QCOMPARE(options->model()->index(1, 2).data().toString(), QString("80.00%"));
+    QCOMPARE(options->model()->index(2, 3).data().toString(), QString("mTallyTwo3333333333333333333333333"));
+    QVERIFY(test.text("tokenRights").contains("can claim 300"));
+
+    QStringList asked;
+    bool answer = true;
+    panel->confirm = [&asked, &answer](const QString& title, const QString&) { asked << title; return answer; };
+    QPushButton* claim = test.button("buttonClaimTokens");
+    QVERIFY(claim->isEnabled());
+    claim->click();
+    QCOMPARE(test.backend.tokenCalls.last(), QString("claim ALPHA^BOARD"));
+    QVERIFY(test.text("tokenResult").contains("Claimed 300"));
+
+    QComboBox* option = Find<QComboBox>(test.page, "castOption");
+    QCOMPARE(option->count(), 3);
+    option->setCurrentIndex(1);
+    Find<QDoubleSpinBox>(test.page, "castAmount")->setValue(12.5);
+    answer = false;
+    test.button("buttonCastTokens")->click();
+    QCOMPARE(test.backend.tokenCalls.size(), 1);
+    answer = true;
+    test.button("buttonCastTokens")->click();
+    QCOMPARE(test.backend.tokenCalls.last(), QString("cast ALPHA^BOARD 1 1250000000"));
+    QVERIFY(test.text("tokenResult").contains("option 1"));
+
+    QPushButton* delegate = test.button("buttonDelegateTokens");
+    QVERIFY(!delegate->isEnabled());
+    Find<QLineEdit>(test.page, "delegateAddress")->setText(ADDRESS_2);
+    Find<QDoubleSpinBox>(test.page, "delegateAmount")->setValue(20);
+    QVERIFY(delegate->isEnabled());
+    delegate->click();
+    QCOMPARE(test.backend.tokenCalls.last(), QString("delegate ALPHA^BOARD %1 2000000000").arg(ADDRESS_2));
+    QCOMPARE(asked, QStringList({"Claim vote tokens", "Cast votes", "Cast votes", "Pass on vote tokens"}));
+
+    // An ended vote: nothing can be done, the count stays
+    panel->selectVote("BETA^OLD");
+    QCOMPARE(panel->currentName(), QString("BETA^OLD"));
+    QVERIFY(!claim->isEnabled());
+    QVERIFY(!test.button("buttonCastTokens")->isEnabled());
+    QCOMPARE(options->model()->rowCount(), 2);
+    QCOMPARE(options->model()->index(0, 2).data().toString(), QString("75.00%"));
+    // A failure is shown; the selection survives a refresh
+    test.backend.tokenError = "bad-vote-claim-frozen";
+    panel->selectVote("ALPHA^BOARD");
+    claim->click();
+    QVERIFY(test.text("tokenResult").contains("bad-vote-claim-frozen"));
+    test.backend.walletHasChanged();
+    QCOMPARE(panel->currentName(), QString("ALPHA^BOARD"));
+    // Not active
+    test.backend.fTokensActive = false;
+    test.backend.changed();
+    QVERIFY(!claim->isEnabled());
+    QVERIFY(test.text("tokenIntro").contains("not active"));
+    // No votes
+    test.backend.tokens.clear();
+    test.backend.walletHasChanged();
+    QVERIFY(test.text("tokenDetails").contains("No vote token"));
+}
+
+void VotingTests::tokenScreenshots()
+{
+    const QString dir = QString::fromLocal8Bit(qgetenv("VOTE_TOKEN_SCREENSHOTS"));
+    if (dir.isEmpty())
+        QSKIP("VOTE_TOKEN_SCREENSHOTS is not set");
+    QVERIFY(QDir().mkpath(dir));
+    for (bool fDark : {false, true}) {
+        if (fDark)
+            QApplication::setStyle(new DarkStyle);
+        darkModeEnabled = fDark;
+        const QString prefix = QString("%1/%2-").arg(dir, fDark ? "dark" : "light");
+        TestPage test;
+        test.page.resize(1150, 760);
+        test.page.show();
+        test.page.showTab(4);
+        QTest::qWait(50);
+        QVERIFY(test.page.grab().save(prefix + "tokens.png"));
+        test.page.tokenPanel()->selectVote("BETA^OLD");
+        QTest::qWait(50);
+        QVERIFY(test.page.grab().save(prefix + "tokens-ended.png"));
+        test.page.showTab(3);
+        test.page.proposalKind()->setCurrentIndex(1);
+        test.page.tokenForm()->sourceBox()->setEditText("ALPHA");
+        test.page.tokenForm()->partEdit()->setText("BOARD2027");
+        QTest::qWait(50);
+        QVERIFY(test.page.grab().save(prefix + "new-token-vote.png"));
+        test.page.proposalKind()->setCurrentIndex(0);
+        QTest::qWait(50);
+        QVERIFY(test.page.grab().save(prefix + "new-ballot-proposal.png"));
+    }
 }

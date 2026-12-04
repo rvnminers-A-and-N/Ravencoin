@@ -8,6 +8,7 @@
 #include "assetpage.h"
 #include "voteproposalmodel.h"
 #include "votingbackend.h"
+#include "tokenvotepanel.h"
 
 #include <QMap>
 
@@ -26,6 +27,7 @@ class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
+class QStackedWidget;
 class QStandardItemModel;
 class QUrl;
 class QVBoxLayout;
@@ -54,6 +56,10 @@ public:
     void setBackend(VotingBackend* backend);
 
     VoteProposalModel* getModel() const { return model; }
+    /** Vote tokens (consensus votes): the tab and the form in New proposal */
+    TokenVotePanel* tokenPanel() const { return tokenVotes; }
+    TokenVoteForm* tokenForm() const { return tokenVoteForm; }
+    QComboBox* proposalKind() const { return formKind; }
     /** The proposal the tabs are about, null if there is none */
     const VoteProposal* currentProposal() const;
     void selectProposal(const QString& txid);
@@ -117,6 +123,7 @@ private Q_SLOTS:
     void saveResult();
 
     void chooseDocument();
+    void kindChanged();
     void updateForm();
     void createClicked();
 
@@ -215,6 +222,11 @@ private:
     QString auditNote;
 
     // New proposal
+    QComboBox* formKind;
+    QLabel* formKindText;
+    QStackedWidget* formStack;
+    TokenVoteForm* tokenVoteForm;
+    TokenVotePanel* tokenVotes;
     QComboBox* formAsset;
     QLabel* formAssetText;
     QCheckBox* formOfficial;

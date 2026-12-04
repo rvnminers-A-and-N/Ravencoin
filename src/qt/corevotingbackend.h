@@ -60,6 +60,14 @@ public:
     QString formatAmount(qint64 amount) const override;
     QString gatewayUrl() const override;
 
+    bool tokenVotesActive() const override;
+    QList<TokenVote> tokenVotes() const override;
+    QStringList tokenVoteSources() const override;
+    bool issueTokenVote(const TokenVoteDraft& draft, QString& txid, QString& error) override;
+    bool claimTokens(const QString& name, QString& txid, qint64& minted, QString& error) override;
+    bool castTokens(const QString& name, int option, qint64 amount, QString& txid, QString& error) override;
+    bool delegateTokens(const QString& name, const QString& address, qint64 amount, QString& txid, QString& error) override;
+
     /** Signed ballots as they are in files: a list, one ballot, or one per line */
     static bool parseBallots(const QString& text, std::vector<voting::SignedBallot>& ballots, QString& error);
 

@@ -35,6 +35,7 @@
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QTabWidget>
 #include <QTimer>
@@ -57,7 +58,8 @@ enum Tab {
     TAB_PROPOSALS,
     TAB_BALLOT,
     TAB_RESULT,
-    TAB_CREATE
+    TAB_CREATE,
+    TAB_TOKENS
 };
 
 namespace {
@@ -319,6 +321,9 @@ VotingPage::VotingPage(const PlatformStyle* _platformStyle, QWidget* parent) :
     addTab(createBallot(), tr("&Ballot"), true);
     addTab(createResult(), tr("&Result"), true);
     addTab(createForm(), tr("&New proposal"), true);
+    tokenVotes = new TokenVotePanel(this);
+    tokenVotes->setObjectName("tokenVotePanel");
+    addTab(tokenVotes, tr("Vote &tokens"));
     tabs()->setObjectName("votingTabs");
     // Plain widgets get the background of the main window, which isn't the one of the page
     for (QScrollArea* area : findChildren<QScrollArea*>())
@@ -790,12 +795,45 @@ QWidget* VotingPage::createForm()
     buttonLayout->addWidget(buttonCreate);
     buttonLayout->addStretch(1);
 
+    // Two kinds of proposal: ballots (phase 1, no fork) and vote tokens (consensus, deployment vote_tokens)
+    QWidget* ballotPage = new QWidget(page);
+    QVBoxLayout* ballotLayout = new QVBoxLayout(ballotPage);
+    ballotLayout->setContentsMargins(0, 0, 0, 0);
+    ballotLayout->addLayout(form);
+    ballotLayout->addLayout(buttonLayout);
+    ballotLayout->addWidget(formText);
+    ballotLayout->addStretch(1);
+    tokenVoteForm = new TokenVoteForm(page);
+    tokenVoteForm->setObjectName("tokenVoteForm");
+    formStack = new QStackedWidget(page);
+    formStack->addWidget(ballotPage);
+    formStack->addWidget(tokenVoteForm);
+
+    formKind = new QComboBox(page);
+    formKind->setObjectName("formKind");
+    formKind->addItem(tr("Ballots (no fork)"));
+    formKind->addItem(tr("Vote tokens (consensus)"));
+    formKind->setAccessibleName(tr("Kind of proposal"));
+    formKindText = CreateText("formKindText", page);
+    QLabel* kindLabel = new QLabel(tr("&Kind:"), page);
+    kindLabel->setBuddy(formKind);
+    QHBoxLayout* kindLayout = new QHBoxLayout();
+    kindLayout->addWidget(kindLabel);
+    kindLayout->addWidget(formKind);
+    kindLayout->addStretch(1);
+
     QVBoxLayout* layout = new QVBoxLayout(page);
-    layout->addLayout(form);
-    layout->addLayout(buttonLayout);
-    layout->addWidget(formText);
+    layout->addLayout(kindLayout);
+    layout->addWidget(formKindText);
+    layout->addWidget(formStack);
     layout->addStretch(1);
 
+    connect(formKind, SIGNAL(currentIndexChanged(int)), this, SLOT(kindChanged()));
+    connect(tokenVoteForm, &TokenVoteForm::sent, [this](const QString& name, const QString&) {
+        tokenVotes->refresh();
+        tokenVotes->selectVote(name);
+    });
+    kindChanged();
     connect(formAsset, SIGNAL(editTextChanged(QString)), this, SLOT(updateForm()));
     connect(formOfficial, SIGNAL(toggled(bool)), this, SLOT(updateForm()));
     connect(formDocument, SIGNAL(textChanged(QString)), this, SLOT(updateForm()));
@@ -810,11 +848,29 @@ QWidget* VotingPage::createForm()
     return page;
 }
 
+void VotingPage::kindChanged()
+{
+    const bool fTokens = formKind->currentIndex() == 1;
+    formStack->setCurrentIndex(fTokens ? 1 : 0);
+    if (fTokens)
+        formKindText->setText(tr("Counted by every node (consensus, deployment vote_tokens). Only the owner of the asset registers a vote, for 100 coins. "
+                                 "Holders claim one token per unit they held after the snapshot, may pass tokens on to a delegate, and vote by "
+                                 "sending them to the address of an option. A cast vote is final; after the last block the tokens can't move."));
+    else
+        formKindText->setText(tr("No fork: works with the nodes of today. Anyone can make a proposal; the owner's are shown as official. Each holder "
+                                 "votes with what it held after the snapshot block, by a small transaction or a signed message, and can change "
+                                 "the vote later. Anyone counts again from the blocks and gets the same result."));
+    if (fTokens && tokenVoteForm)
+        tokenVoteForm->refresh();
+}
+
 void VotingPage::setBackend(VotingBackend* _backend)
 {
     if (backend)
         disconnect(backend, 0, this, 0);
     backend = _backend;
+    tokenVotes->setBackend(backend);
+    tokenVoteForm->setBackend(backend);
     if (backend) {
         connect(backend, SIGNAL(statusChanged()), this, SLOT(updateStatus()));
         connect(backend, SIGNAL(proposalsChanged()), this, SLOT(reloadProposals()));
