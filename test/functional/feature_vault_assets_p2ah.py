@@ -105,6 +105,10 @@ class VaultAssetsP2AHTest(RavenTestFramework):
         coins = self.held(two)["balance"]
         result = n0.meltvault("^SHARE", 10, "", {"from_address": two, "roots": self.root(n1, "KEYB!")})
         assert_equal(result["payout"] + result["fee"], Decimal("10.5"))
+        # The escrow release counts with the inputs: the PSBT shows the real fee, not a negative one
+        coins_view = n2.decodepsbt(result["psbt"])["summary"]["coins"]
+        assert_equal((coins_view["vault_release"], coins_view["fee"]), (Decimal("10.5"), result["fee"]))
+        assert_equal(n2.analyzepsbt(result["psbt"])["fee"], result["fee"])
         self.cosign(result)
         info = n0.getvaultinfo("^SHARE")
         assert_equal((info["fund"], info["circulating"], info["melted"]), (Decimal("94.5"), 90, 10))

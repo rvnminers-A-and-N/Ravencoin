@@ -1155,7 +1155,9 @@ void CTxMemPool::removeForBlock(const std::vector<CTransactionRef>& vtx, unsigne
                     if (i != mapTx.end()) {
                         CValidationState state;
                         std::vector<std::pair<std::string, uint256>> vReissueAssets;
-                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, nAssetsV2Height, false, nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip()))) {
+                        if (!setAlreadyRemoving.count(hash) && !Consensus::CheckTxAssets(i->GetTx(), state, pcoinsTip, passets, false, vReissueAssets, nAssetsV2Height,
+                                                                                         false, nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip()), nullptr,
+                                                                                         IsVaultAssetsActiveAfter(chainActive.Tip()))) {
                             entries.push_back(&*i);
                             trans.emplace_back(i->GetTx());
                             setAlreadyRemoving.insert(hash);
