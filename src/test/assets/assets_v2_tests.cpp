@@ -354,7 +354,9 @@ BOOST_AUTO_TEST_CASE(deployment_parameters)
         for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++)
             if (i != Consensus::DEPLOYMENT_ASSETS_V2) {
                 BOOST_CHECK(GetParams().GetConsensus().vDeployments[i].bit != 14);
-                BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
+                // pq_v2: the same lock-in on main net and testnet (deployments_tests)
+                if (i != Consensus::DEPLOYMENT_PQ_V2)
+                    BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
             }
     }
     BOOST_CHECK_EQUAL(ASSETS_V2_VERSION, 70031);

@@ -371,9 +371,9 @@ Changed, with the reason:
 
 - **Main net and testnet dates:** `pq_v2` is configured (D-1) with the placeholder start; a release sets the dates.
 - **Native asset form on v2 outputs** (D-10).
-  On Ravencoin, assets to P2SH-wrapped PQ holders also need `assets_v2`, because
-  the current rules refuse assets on P2SH addresses; the functional test checks
-  that and goes on. On Evrmore the P2SH-wrapped path runs end to end.
+  Assets go to P2SH-wrapped PQ holders on both chains; on Ravencoin that needs
+  `assets_v2` active, which brings assets on P2SH. The functional tests run the
+  wrapped path end to end on both chains.
 - **Coverage-guided fuzzing:** the targets exist (`PQ_WITNESS_VERIFY`,
   `PQ_CONTROL_TREE`, `PQ_BECH32M_ADDRESS` in the fuzz binary, doc/fuzzing.md) and
   pass a smoke run of seeds and random mutations

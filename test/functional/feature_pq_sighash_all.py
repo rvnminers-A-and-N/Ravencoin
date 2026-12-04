@@ -69,7 +69,7 @@ class PQSighashAllTest(RavenTestFramework):
         self.log.info("The wallet signs ALL: accepted")
         spend = n0.spendassetauth(tca["address"], {n0.getnewaddress(): 1})
         n0.generate(1)
-        assert_equal(n0.getrawtransaction(spend, 1)["confirmations"], 1)
+        assert_equal(n0.getrawtransaction(spend["txid"], 1)["confirmations"], 1)
 
         self.log.info("The PQ input signed SINGLE|ANYONECANPAY next to a P2AH input: refused")
         token = n0.listmyassets("PQA!", True)["PQA!"]["outpoints"][0]
@@ -94,7 +94,7 @@ class PQSighashAllTest(RavenTestFramework):
         assert len(acp_witness.scriptWitness.stack[0]) == len(bad.wit.vtxinwit[0].scriptWitness.stack[0]) + 1
         bad.wit.vtxinwit[0] = acp_witness
         bad.rehash()
-        assert_raises_rpc_error(-26, "Signature hash type missing or not understood", n0.sendrawtransaction, bad.serialize().hex())
+        assert_raises_rpc_error(-26, "Signature hash type missing or not understood", n0.sendrawtransaction, bad.serialize_with_witness().hex())
         self.submit_block(n0, [bad], False)
 
         self.log.info("ALL on the same transaction: accepted")
@@ -115,7 +115,7 @@ class PQSighashAllTest(RavenTestFramework):
                                       "SINGLE|ANYONECANPAY")
         full.wit.vtxinwit[0] = tx_from_hex(alone["hex"]).wit.vtxinwit[0]
         full.rehash()
-        txid = n0.sendrawtransaction(full.serialize().hex())
+        txid = n0.sendrawtransaction(full.serialize_with_witness().hex())
         n0.generate(1)
         assert_equal(n0.getrawtransaction(txid, 1)["confirmations"], 1)
 

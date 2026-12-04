@@ -10,6 +10,7 @@
 // writes the vectors again (deterministic: ML-DSA with rnd = 0, SLH-DSA without
 // added randomness).
 
+#include "assets/assets.h"
 #include "base58.h"
 #include "bech32.h"
 #include "chainparams.h"
@@ -582,6 +583,22 @@ BOOST_AUTO_TEST_CASE(p2sh_wrapped)
     uint256 h = SignatureHash(redeem, CTransaction(wrong), 0, SIGHASH_ALL, nValue, SIGVERSION_WITNESS_V2_PQ);
     wrong.vin[0].scriptWitness.stack[0] = t.SignMl(h, pq::SignatureContext());
     BOOST_CHECK_EQUAL(Verify(wrong, spk, nValue, PQ_FLAGS), SCRIPT_ERR_PQ_SIG);
+
+    // Sigops: the wrapped program counts as the bare one, in a P2SH output and in a P2SH asset output, and so does
+    // every other witness program there: one rule on both chains (assets_v2_tests/wrapped_witness has the rest)
+    BOOST_CHECK_EQUAL(CountWitnessSigOps(tx.vin[0].scriptSig, spk, &tx.vin[0].scriptWitness, PQ_FLAGS), pq::SIGOPS_MLDSA44);
+    CScript assetSpk = spk;
+    CAssetTransfer("ACME", COIN).ConstructTransaction(assetSpk);
+    BOOST_CHECK(assetSpk.IsP2SHAssetScript());
+    BOOST_CHECK_EQUAL(CountWitnessSigOps(tx.vin[0].scriptSig, assetSpk, &tx.vin[0].scriptWitness, PQ_FLAGS), pq::SIGOPS_MLDSA44);
+    BOOST_CHECK_EQUAL(CountWitnessSigOps(tx.vin[0].scriptSig, assetSpk, &tx.vin[0].scriptWitness, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS), 0U);
+    CScriptWitness backup = tx.vin[0].scriptWitness;
+    backup.stack[2][0] = pq::SCHEME_SLHDSA_SHA2_128S;
+    BOOST_CHECK_EQUAL(CountWitnessSigOps(tx.vin[0].scriptSig, assetSpk, &backup, PQ_FLAGS), pq::SIGOPS_SLHDSA_SHA2_128S);
+    const CScript keyProgram = CScript() << OP_0 << std::vector<unsigned char>(20, 7);
+    CScript keySpk = GetScriptForDestination(CScriptID(keyProgram));
+    CAssetTransfer("ACME", COIN).ConstructTransaction(keySpk);
+    BOOST_CHECK_EQUAL(CountWitnessSigOps(CScript() << std::vector<unsigned char>(keyProgram.begin(), keyProgram.end()), keySpk, nullptr, PQ_FLAGS), 1U);
 }
 
 BOOST_AUTO_TEST_CASE(sigops_and_weight)
