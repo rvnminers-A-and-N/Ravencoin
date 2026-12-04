@@ -246,6 +246,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "consolidateutxos", 3, "min_amount" },
     { "consolidateutxos", 4, "max_amount" },
     { "consolidateutxos", 5, "other_addresses" },
+    { "consolidateutxos", 6, "preview" },
     { "logging", 0, "include" },
     { "logging", 1, "exclude" },
     { "disconnectnode", 1, "nodeid" },

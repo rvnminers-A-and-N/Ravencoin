@@ -3529,9 +3529,9 @@ UniValue consolidateutxos(const JSONRPCRequest& request)
         return NullUniValue;
     }
 
-    if (request.fHelp || request.params.size() < 1 || request.params.size() > 6)
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 7)
         throw std::runtime_error(
-            "consolidateutxos \"address\" ( min_utxos max_batches min_amount max_amount other_addresses )\n"
+            "consolidateutxos \"address\" ( min_utxos max_batches min_amount max_amount other_addresses preview )\n"
             "\nMerges many small " + CURRENCY_UNIT + " coins of the wallet into few, by sending them to one of its addresses.\n"
             "Wallets of miners and pools get slow, and their transactions too large, when they hold many small coins.\n"
             "The smallest coins are merged first, at most " + std::to_string(CONSOLIDATE_MAX_INPUTS) + " in one transaction.\n"
@@ -3546,6 +3546,8 @@ UniValue consolidateutxos(const JSONRPCRequest& request)
             "5. max_amount           (numeric or string, optional) Only merge coins of at most this many " + CURRENCY_UNIT + "\n"
             "6. other_addresses      (boolean, optional, default=false) Also merge coins of other addresses of the wallet.\n"
             "                        This shows everyone that the addresses belong together.\n"
+            "7. preview              (boolean, optional, default=false) Only say what would be sent: the transactions are made\n"
+            "                        but not signed or sent, and there is no txid\n"
             "\nResult:\n"
             "{\n"
             "  \"transactions\": [      (array) The transactions that were sent\n"
@@ -3556,7 +3558,8 @@ UniValue consolidateutxos(const JSONRPCRequest& request)
             "      \"fee\": x.xxx       (numeric) The fee in " + CURRENCY_UNIT + "\n"
             "    }, ...\n"
             "  ],\n"
-            "  \"remaining\": n         (numeric) The number of coins left to merge\n"
+            "  \"remaining\": n,        (numeric) The number of coins left to merge\n"
+            "  \"preview\": true        (boolean) Only there for a preview\n"
             "}\n"
             "\nExamples:\n"
             "\nMerge up to " + std::to_string(CONSOLIDATE_MAX_INPUTS) + " coins of an address\n"
@@ -3587,10 +3590,12 @@ UniValue consolidateutxos(const JSONRPCRequest& request)
     if (min_amount > max_amount)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "min_amount must not be larger than max_amount");
     const bool other_addresses = request.params[5].isNull() ? false : request.params[5].get_bool();
+    const bool preview = request.params[6].isNull() ? false : request.params[6].get_bool();
 
-    EnsureWalletIsUnlocked(pwallet);
+    if (!preview)
+        EnsureWalletIsUnlocked(pwallet);
 
-    if (pwallet->GetBroadcastTransactions() && !g_connman)
+    if (!preview && pwallet->GetBroadcastTransactions() && !g_connman)
         throw JSONRPCError(RPC_CLIENT_P2P_DISABLED, "Error: Peer-to-peer functionality missing or disabled");
 
     const CAmount input_fee = GetMinimumFee(CONSOLIDATE_INPUT_SIZE, CCoinControl(), ::mempool, ::feeEstimator, nullptr);
@@ -3629,14 +3634,16 @@ UniValue consolidateutxos(const JSONRPCRequest& request)
             int change_pos = -1;
             std::string error;
             const std::vector<CRecipient> recipients{{GetScriptForDestination(dest), total, true}};
-            if (!pwallet->CreateTransaction(recipients, wtx, reservekey, fee, change_pos, error, coin_control))
-                throw JSONRPCError(RPC_WALLET_ERROR, strprintf("%s (%u transactions were sent)", error, transactions.size()));
-            CValidationState state;
-            if (!pwallet->CommitTransaction(wtx, reservekey, g_connman.get(), state))
-                throw JSONRPCError(RPC_WALLET_ERROR, strprintf("The transaction was rejected: %s (%u transactions were sent)", FormatStateMessage(state), transactions.size()));
-
+            // A preview is not signed: the size of the signatures is estimated, as for the fee of an unsigned transaction
+            if (!pwallet->CreateTransaction(recipients, wtx, reservekey, fee, change_pos, error, coin_control, !preview))
+                throw JSONRPCError(RPC_WALLET_ERROR, strprintf("%s (%u transactions were sent)", error, preview ? 0 : transactions.size()));
             UniValue entry(UniValue::VOBJ);
-            entry.push_back(Pair("txid", wtx.GetHash().GetHex()));
+            if (!preview) {
+                CValidationState state;
+                if (!pwallet->CommitTransaction(wtx, reservekey, g_connman.get(), state))
+                    throw JSONRPCError(RPC_WALLET_ERROR, strprintf("The transaction was rejected: %s (%u transactions were sent)", FormatStateMessage(state), transactions.size()));
+                entry.push_back(Pair("txid", wtx.GetHash().GetHex()));
+            }
             entry.push_back(Pair("inputs", (uint64_t)inputs));
             entry.push_back(Pair("amount", ValueFromAmount(total - fee)));
             entry.push_back(Pair("fee", ValueFromAmount(fee)));
@@ -3647,6 +3654,8 @@ UniValue consolidateutxos(const JSONRPCRequest& request)
     UniValue result(UniValue::VOBJ);
     result.push_back(Pair("transactions", transactions));
     result.push_back(Pair("remaining", (uint64_t)(coins.size() - next)));
+    if (preview)
+        result.push_back(Pair("preview", true));
     return result;
 }
 
@@ -3676,7 +3685,7 @@ static const CRPCCommand commands[] =
     { "wallet",             "addwitnessaddress",        &addwitnessaddress,        {"address"} },
     { "wallet",             "backupwallet",             &backupwallet,             {"destination"} },
     { "wallet",             "bumpfee",                  &bumpfee,                  {"txid", "options"} },
-    { "wallet",             "consolidateutxos",         &consolidateutxos,         {"address","min_utxos","max_batches","min_amount","max_amount","other_addresses"} },
+    { "wallet",             "consolidateutxos",         &consolidateutxos,         {"address","min_utxos","max_batches","min_amount","max_amount","other_addresses","preview"} },
     { "wallet",             "dumpprivkey",              &dumpprivkey,              {"address"}  },
     { "wallet",             "dumpwallet",               &dumpwallet,               {"filename"} },
     { "wallet",             "encryptwallet",            &encryptwallet,            {"passphrase"} },

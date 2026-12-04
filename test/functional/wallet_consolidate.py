@@ -45,7 +45,16 @@ class ConsolidateTest(RavenTestFramework):
 
         self.log.info("Coins of one address become one coin")
         self.fund(other, 3, 2)
+        # a preview says the same and sends nothing
+        preview = node.consolidateutxos(address, 2, 1, 0, 21000000000, False, True)
+        assert preview["preview"]
+        assert "txid" not in preview["transactions"][0]
+        assert_equal(preview["transactions"][0]["inputs"], 20)
+        assert_equal(node.getrawmempool(), [])
+        assert_equal(len(self.coins(address)), 20)
         result = node.consolidateutxos(address)
+        assert "preview" not in result
+        assert_equal(result["transactions"][0]["fee"], preview["transactions"][0]["fee"])
         assert_equal(result["remaining"], 0)
         assert_equal(len(result["transactions"]), 1)
         sent = result["transactions"][0]
@@ -121,6 +130,8 @@ class ConsolidateTest(RavenTestFramework):
         node.node_encrypt_wallet("pass")
         self.start_node(1)
         assert_raises_rpc_error(-13, "walletpassphrase", node.consolidateutxos, many)
+        # a preview needs no passphrase
+        assert node.consolidateutxos(many, 2, 1, 0, 21000000000, False, True)["preview"]
 
 
 if __name__ == '__main__':
