@@ -521,7 +521,12 @@ UniValue setmocktime(const JSONRPCRequest& request)
             "\nSet the local time to given timestamp (-regtest only)\n"
             "\nArguments:\n"
             "1. timestamp  (integer, required) Unix seconds-since-epoch timestamp\n"
-            "   Pass 0 to go back to using the system time."
+            "   Pass 0 to go back to using the system time.\n"
+            "\nResult:\n"
+            "null    (json null)\n"
+            "\nExamples:\n"
+            + HelpExampleCli("setmocktime", "1700000000")
+            + HelpExampleRpc("setmocktime", "0")
         );
 
     if (!GetParams().MineBlocksOnDemand())
@@ -692,8 +697,14 @@ UniValue echo(const JSONRPCRequest& request)
         throw std::runtime_error(
             "echo|echojson \"message\" ...\n"
             "\nSimply echo back the input arguments. This command is for testing.\n"
-            "\nThe difference between echo and echojson is that echojson has argument conversion enabled in the client-side table in"
-            "raven-cli and the GUI. There is no server-side difference."
+            "\nThe difference between echo and echojson is that echojson has argument conversion enabled in the client-side table in "
+            "raven-cli and the GUI. There is no server-side difference.\n"
+            "\nResult:\n"
+            "[ arg, ... ]    (json array) The arguments as they were received\n"
+            "\nExamples:\n"
+            + HelpExampleCli("echo", "\"hello\" 1")
+            + HelpExampleCli("echojson", "\"hello\" 1 '{\\\"a\\\":[1,2]}'")
+            + HelpExampleRpc("echo", "\"hello\", 1")
         );
 
     return request.params;

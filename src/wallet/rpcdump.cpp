@@ -101,6 +101,8 @@ UniValue importprivkey(const JSONRPCRequest& request)
             "2. \"label\"            (string, optional, default=\"\") An optional label\n"
             "3. rescan               (boolean, optional, default=true) Rescan the wallet for transactions\n"
             "\nNote: This call can take minutes to complete if rescan is true.\n"
+            "\nResult:\n"
+            "null    (json null)\n"
             "\nExamples:\n"
             "\nDump a private key\n"
             + HelpExampleCli("dumpprivkey", "\"myaddress\"") +
@@ -180,6 +182,8 @@ UniValue abortrescan(const JSONRPCRequest& request)
         throw std::runtime_error(
             "abortrescan\n"
             "\nStops current wallet rescan triggered e.g. by an importprivkey call.\n"
+            "\nResult:\n"
+            "true|false    (boolean) Whether a rescan was under way and is now asked to stop\n"
             "\nExamples:\n"
             "\nImport a private key\n"
             + HelpExampleCli("importprivkey", "\"mykey\"") +
@@ -250,6 +254,8 @@ UniValue importaddress(const JSONRPCRequest& request)
             "If you have the full public key, you should call importpubkey instead of this.\n"
             "\nNote: If you import a non-standard raw script in hex form, outputs sending to it will be treated\n"
             "as change, and not show up in many RPCs.\n"
+            "\nResult:\n"
+            "null    (json null)\n"
             "\nExamples:\n"
             "\nImport a script with rescan\n"
             + HelpExampleCli("importaddress", "\"myscript\"") +
@@ -542,6 +548,8 @@ UniValue removewatchonly(const JSONRPCRequest& request)
             "import gave the address is removed. Transactions that were found stay in the wallet.\n"
             "\nArguments:\n"
             "1. \"address\"          (string, required) The address (or hex-encoded script) to stop watching\n"
+            "\nResult:\n"
+            "null    (json null)\n"
             "\nExamples:\n"
             + HelpExampleCli("removewatchonly", "\"myaddress\"") +
             "\nAs a JSON-RPC call\n"
@@ -606,11 +614,16 @@ UniValue importprunedfunds(const JSONRPCRequest& request)
 
     if (request.fHelp || request.params.size() != 2)
         throw std::runtime_error(
-            "importprunedfunds\n"
+            "importprunedfunds \"rawtransaction\" \"txoutproof\"\n"
             "\nImports funds without rescan. Corresponding address or script must previously be included in wallet. Aimed towards pruned wallets. The end-user is responsible to import additional transactions that subsequently spend the imported outputs or rescan after the point in the blockchain the transaction is included.\n"
             "\nArguments:\n"
             "1. \"rawtransaction\" (string, required) A raw transaction in hex funding an already-existing address in wallet\n"
             "2. \"txoutproof\"     (string, required) The hex output from gettxoutproof that contains the transaction\n"
+            "\nResult:\n"
+            "null    (json null)\n"
+            "\nExamples:\n"
+            + HelpExampleCli("importprunedfunds", "\"rawtransaction\" \"txoutproof\"")
+            + HelpExampleRpc("importprunedfunds", "\"rawtransaction\", \"txoutproof\"")
         );
 
     CMutableTransaction tx;
@@ -671,6 +684,8 @@ UniValue removeprunedfunds(const JSONRPCRequest& request)
             "\nDeletes the specified transaction from the wallet. Meant for use with pruned wallets and as a companion to importprunedfunds. This will affect wallet balances.\n"
             "\nArguments:\n"
             "1. \"txid\"           (string, required) The hex-encoded id of the transaction you are deleting\n"
+            "\nResult:\n"
+            "null    (json null)\n"
             "\nExamples:\n"
             + HelpExampleCli("removeprunedfunds", "\"a8d0c0184dde994a09ec054286f1ce581bebf46446a512166eae7628734ea0a5\"") +
             "\nAs a JSON-RPC call\n"
@@ -712,6 +727,8 @@ UniValue importpubkey(const JSONRPCRequest& request)
             "2. \"label\"            (string, optional, default=\"\") An optional label\n"
             "3. rescan               (boolean, optional, default=true) Rescan the wallet for transactions\n"
             "\nNote: This call can take minutes to complete if rescan is true.\n"
+            "\nResult:\n"
+            "null    (json null)\n"
             "\nExamples:\n"
             "\nImport a public key with rescan\n"
             + HelpExampleCli("importpubkey", "\"mypubkey\"") +
@@ -769,6 +786,8 @@ UniValue importwallet(const JSONRPCRequest& request)
             "\nImports keys from a wallet dump file (see dumpwallet).\n"
             "\nArguments:\n"
             "1. \"filename\"    (string, required) The wallet file\n"
+            "\nResult:\n"
+            "null    (json null)\n"
             "\nExamples:\n"
             "\nDump the wallet\n"
             + HelpExampleCli("dumpwallet", "\"test\"") +
@@ -1564,6 +1583,16 @@ UniValue importmulti(const JSONRPCRequest& mainRequest)
             "  {\n"
             "     \"rescan\": <false>,         (boolean, optional, default: true) Stating if should rescan the blockchain after all imports\n"
             "  }\n"
+            "\nResult:\n"
+            "[                     (json array) One result per request, in the same order\n"
+            "  {\n"
+            "    \"success\": true|false,   (boolean)\n"
+            "    \"error\": {                (json object, only if success is false)\n"
+            "      \"code\": n,             (numeric) The error code\n"
+            "      \"message\": \"text\"     (string)\n"
+            "    }\n"
+            "  }, ...\n"
+            "]\n"
             "\nExamples:\n" +
             HelpExampleCli("importmulti", "'[{ \"scriptPubKey\": { \"address\": \"<my address>\" }, \"timestamp\":1455191478 }, "
                                           "{ \"scriptPubKey\": { \"address\": \"<my 2nd address>\" }, \"label\": \"example 2\", \"timestamp\": 1455191480 }]'") +

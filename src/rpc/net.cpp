@@ -230,6 +230,8 @@ UniValue addnode(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. \"node\"     (string, required) The node (see getpeerinfo for nodes)\n"
             "2. \"command\"  (string, required) 'add' to add a node to the list, 'remove' to remove a node from the list, 'onetry' to try a connection to the node once\n"
+            "\nResult:\n"
+            "null    (json null)\n"
             "\nExamples:\n"
             + HelpExampleCli("addnode", "\"192.168.0.6:8767\" \"onetry\"")
             + HelpExampleRpc("addnode", "\"192.168.0.6:8767\", \"onetry\"")
@@ -272,6 +274,8 @@ UniValue disconnectnode(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. \"address\"     (string, optional) The IP address/port of the node\n"
             "2. \"nodeid\"      (number, optional) The node ID (see getpeerinfo for node IDs)\n"
+            "\nResult:\n"
+            "null    (json null)\n"
             "\nExamples:\n"
             + HelpExampleCli("disconnectnode", "\"192.168.0.6:8767\"")
             + HelpExampleCli("disconnectnode", "\"\" 1")
@@ -528,6 +532,8 @@ UniValue setban(const JSONRPCRequest& request)
                             "2. \"command\"      (string, required) 'add' to add an IP/Subnet to the list, 'remove' to remove an IP/Subnet from the list\n"
                             "3. \"bantime\"      (numeric, optional) time in seconds how long (or until when if [absolute] is set) the IP is banned (0 or empty means using the default time of 24h which can also be overwritten by the -bantime startup argument)\n"
                             "4. \"absolute\"     (boolean, optional) If set, the bantime must be an absolute timestamp in seconds since epoch (Jan 1 1970 GMT)\n"
+                            "\nResult:\n"
+                            "null    (json null)\n"
                             "\nExamples:\n"
                             + HelpExampleCli("setban", "\"192.168.0.6\" \"add\" 86400")
                             + HelpExampleCli("setban", "\"192.168.0.0/24\" \"add\"")
@@ -583,6 +589,15 @@ UniValue listbanned(const JSONRPCRequest& request)
         throw std::runtime_error(
                             "listbanned\n"
                             "\nList all banned IPs/Subnets.\n"
+                            "\nResult:\n"
+                            "[\n"
+                            "  {\n"
+                            "    \"address\": \"ip/netmask\",  (string) The banned subnet\n"
+                            "    \"banned_until\": n,         (numeric) Unix time when the ban ends\n"
+                            "    \"ban_created\": n,          (numeric) Unix time when it was set\n"
+                            "    \"ban_reason\": \"text\"      (string) \"manually added\" or \"node misbehaving\"\n"
+                            "  }, ...\n"
+                            "]\n"
                             "\nExamples:\n"
                             + HelpExampleCli("listbanned", "")
                             + HelpExampleRpc("listbanned", "")
@@ -616,6 +631,8 @@ UniValue clearbanned(const JSONRPCRequest& request)
         throw std::runtime_error(
                             "clearbanned\n"
                             "\nClear all banned IPs.\n"
+                            "\nResult:\n"
+                            "null    (json null)\n"
                             "\nExamples:\n"
                             + HelpExampleCli("clearbanned", "")
                             + HelpExampleRpc("clearbanned", "")
@@ -636,6 +653,11 @@ UniValue setnetworkactive(const JSONRPCRequest& request)
             "\nDisable/enable all p2p network activity.\n"
             "\nArguments:\n"
             "1. \"state\"        (boolean, required) true to enable networking, false to disable\n"
+            "\nResult:\n"
+            "true|false    (boolean) Whether networking is enabled now\n"
+            "\nExamples:\n"
+            + HelpExampleCli("setnetworkactive", "false")
+            + HelpExampleRpc("setnetworkactive", "true")
         );
     }
 

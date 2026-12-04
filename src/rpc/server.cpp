@@ -278,7 +278,12 @@ UniValue stop(const JSONRPCRequest& jsonRequest)
     if (jsonRequest.fHelp || jsonRequest.params.size() > 1)
         throw std::runtime_error(
             "stop\n"
-            "\nStop Raven server.");
+            "\nStop Raven server.\n"
+            "\nResult:\n"
+            "\"Raven server stopping\"    (string)\n"
+            "\nExamples:\n"
+            + HelpExampleCli("stop", "")
+            + HelpExampleRpc("stop", ""));
     // Event loop will exit after current HTTP requests have been handled, so
     // this reply will get back to the client.
     StartShutdown();

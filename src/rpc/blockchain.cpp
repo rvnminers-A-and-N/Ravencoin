@@ -784,7 +784,41 @@ UniValue getmempoolentry(const JSONRPCRequest& request)
 UniValue getblockdeltas(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() != 1)
-        throw std::runtime_error("");
+        throw std::runtime_error(
+            "getblockdeltas \"blockhash\"\n"
+            "\nReturns a block with the address deltas of its transactions (requires -spentindex for the inputs).\n"
+            "\nArguments:\n"
+            "1. \"blockhash\"    (string, required) The block hash\n"
+            "\nResult:\n"
+            "{\n"
+            "  \"hash\": \"hash\",           (string) The block hash\n"
+            "  \"confirmations\": n,       (numeric) -1 if the block is not on the main chain\n"
+            "  \"size\": n,                (numeric) The block size\n"
+            "  \"height\": n,              (numeric) The block height\n"
+            "  \"version\": n,             (numeric) The block version\n"
+            "  \"merkleroot\": \"hash\",     (string) The merkle root\n"
+            "  \"deltas\": [               (array) One entry per transaction\n"
+            "    {\n"
+            "      \"txid\": \"hash\",       (string) The transaction id\n"
+            "      \"index\": n,           (numeric) Its position in the block\n"
+            "      \"inputs\": [ { \"address\": \"address\", \"satoshis\": n (negative), \"index\": n, \"prevtxid\": \"hash\", \"prevout\": n }, ... ],\n"
+            "      \"outputs\": [ { \"address\": \"address\", \"satoshis\": n, \"index\": n }, ... ]\n"
+            "    }, ...\n"
+            "  ],\n"
+            "  \"time\": n,                (numeric) The block time\n"
+            "  \"mediantime\": n,          (numeric) The median time of the past blocks\n"
+            "  \"nonce\": n,               (numeric) The nonce\n"
+            "  \"bits\": \"hex\",            (string) The target, compact\n"
+            "  \"difficulty\": n,          (numeric) The difficulty\n"
+            "  \"chainwork\": \"hex\",       (string) The expected number of hashes to produce the chain up to this block\n"
+            "  \"previousblockhash\": \"hash\", (string, if there is one)\n"
+            "  \"nextblockhash\": \"hash\"      (string, if there is one)\n"
+            "}\n"
+            "Only outputs to key-hash, script-hash and (from assets_v2) P2AH addresses are listed.\n"
+            "\nExamples:\n"
+            + HelpExampleCli("getblockdeltas", "\"00000000c937983704a73af28acdec37b049d214adbda81d7e2a3dd146f6ed09\"")
+            + HelpExampleRpc("getblockdeltas", "\"00000000c937983704a73af28acdec37b049d214adbda81d7e2a3dd146f6ed09\"")
+        );
 
     std::string strHash = request.params[0].get_str();
     uint256 hash(uint256S(strHash));
@@ -1898,6 +1932,8 @@ UniValue savemempool(const JSONRPCRequest& request)
         throw std::runtime_error(
             "savemempool\n"
             "\nDumps the mempool to disk.\n"
+            "\nResult:\n"
+            "null    (json null)\n"
             "\nExamples:\n"
             + HelpExampleCli("savemempool", "")
             + HelpExampleRpc("savemempool", "")
@@ -1917,6 +1953,8 @@ UniValue clearmempool(const JSONRPCRequest& request)
         throw std::runtime_error(
                 "clearmempool\n"
                 "\nRemoves all transaction from the mempool\n"
+                "\nResult:\n"
+                "\"Mempool cleared\"    (string)\n"
                 "\nExamples:\n"
                 + HelpExampleCli("clearmempool", "")
                 + HelpExampleRpc("clearmempool", "")
@@ -2193,7 +2231,7 @@ static const CRPCCommand commands[] =
     { "blockchain",         "getblockcount",          &getblockcount,          {} },
     { "blockchain",         "getblock",               &getblock,               {"blockhash","verbosity|verbose"} },
     { "blockchain",         "decodeblock",            &decodeblock,               {"blockhex"} },
-    { "blockchain",         "getblockdeltas",         &getblockdeltas,         {} },
+    { "blockchain",         "getblockdeltas",         &getblockdeltas,         {"blockhash"} },
     { "blockchain",         "getblockhashes",         &getblockhashes,         {"high","low","options"} },
     { "blockchain",         "getblockhash",           &getblockhash,           {"height"} },
     { "blockchain",         "getblockstats",          &getblockstats,          {"hash_or_height","stats"} },
