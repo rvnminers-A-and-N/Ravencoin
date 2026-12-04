@@ -92,15 +92,27 @@ public final class NodeService extends Service {
     }
 
     @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
+    public void onCreate() {
+        super.onCreate();
+        // As early as possible: Android ends the app if this takes more than a few seconds.
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW));
+        showNotification();
+    }
+
+    private void showNotification() {
         Notification notification = notification(getString(R.string.app_name));
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
             startForeground(NOTIFICATION, notification);
         }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        // Every startForegroundService() needs its own startForeground().
+        showNotification();
 
         boolean stop = intent != null && ACTION_STOP.equals(intent.getAction());
         // The system restarts the service without an intent after it had to kill the app.

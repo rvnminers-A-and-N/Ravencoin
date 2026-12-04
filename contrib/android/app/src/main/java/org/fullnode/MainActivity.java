@@ -121,7 +121,9 @@ public final class MainActivity extends Activity {
             settings.set("network", "regtest");
             settings.set("wallet", intent.getBooleanExtra("wallet", false));
             settings.set("low_battery", false);
-            NodeService.start(this);
+            // After the first frame: the service has five seconds to show its notification, and a slow
+            // device can spend those on drawing this screen.
+            getWindow().getDecorView().post(() -> NodeService.start(this));
         } else if ("stop".equals(command)) {
             NodeService.stop(this);
         }
