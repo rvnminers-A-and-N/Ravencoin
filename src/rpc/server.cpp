@@ -259,6 +259,10 @@ UniValue help(const JSONRPCRequest& jsonRequest)
             "1. \"command\"     (string, optional) The command to get help on\n"
             "\nResult:\n"
             "\"text\"     (string) The help text\n"
+            "\nExamples:\n"
+            + HelpExampleCli("help", "")
+            + HelpExampleCli("help", "\"getblockcount\"")
+            + HelpExampleRpc("help", "\"getblockcount\"")
         );
 
     std::string strCommand;
@@ -277,8 +281,10 @@ UniValue stop(const JSONRPCRequest& jsonRequest)
     // to the client (intended for testing)
     if (jsonRequest.fHelp || jsonRequest.params.size() > 1)
         throw std::runtime_error(
-            "stop\n"
+            "stop ( wait )\n"
             "\nStop Raven server.\n"
+            "\nArguments:\n"
+            "1. wait    (numeric, optional, hidden) For tests only: milliseconds to wait before the answer\n"
             "\nResult:\n"
             "\"Raven server stopping\"    (string)\n"
             "\nExamples:\n"
@@ -326,6 +332,7 @@ UniValue getrpcinfo(const JSONRPCRequest& jsonRequest)
                 "   },...\n"
                 "  ],\n"
                 "}\n"
+                "\nExamples:\n"
                 + HelpExampleCli("getrpcinfo", "")
                 + HelpExampleRpc("getrpcinfo", "")
         );

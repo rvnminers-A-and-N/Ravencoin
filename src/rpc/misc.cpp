@@ -642,16 +642,17 @@ UniValue logging(const JSONRPCRequest& request)
 {
     if (request.fHelp || request.params.size() > 2) {
         throw std::runtime_error(
-            "logging [include,...] <exclude>\n"
+            "logging ( [\"include\",...] [\"exclude\",...] )\n"
             "Gets and sets the logging configuration.\n"
             "When called without an argument, returns the list of categories that are currently being debug logged.\n"
             "When called with arguments, adds or removes categories from debug logging.\n"
             "The valid logging categories are: " + ListLogCategories() + "\n"
-            "libevent logging is configured on startup and cannot be modified by this RPC during runtime."
-            "Arguments:\n"
-            "1. \"include\" (array of strings) add debug logging for these categories.\n"
-            "2. \"exclude\" (array of strings) remove debug logging for these categories.\n"
-            "\nResult: <categories>  (string): a list of the logging categories that are active.\n"
+            "libevent logging is configured on startup and cannot be modified by this RPC during runtime.\n"
+            "\nArguments:\n"
+            "1. \"include\"    (array of strings, optional) add debug logging for these categories.\n"
+            "2. \"exclude\"    (array of strings, optional) remove debug logging for these categories.\n"
+            "\nResult:\n"
+            "{ \"category\": true|false, ... }    (json object) every logging category and whether it is active\n"
             "\nExamples:\n"
             + HelpExampleCli("logging", "\"[\\\"all\\\"]\" \"[\\\"http\\\"]\"")
             + HelpExampleRpc("logging", "[\"all\"], \"[libevent]\"")
@@ -695,8 +696,19 @@ UniValue echo(const JSONRPCRequest& request)
 {
     if (request.fHelp)
         throw std::runtime_error(
-            "echo|echojson \"message\" ...\n"
+            "echo|echojson ( arg0 arg1 ... arg9 )\n"
             "\nSimply echo back the input arguments. This command is for testing.\n"
+            "\nArguments:\n"
+            "1. arg0    (any, optional) Echoed back (converted from JSON by the cli for echojson)\n"
+            "2. arg1    (any, optional) Echoed back\n"
+            "3. arg2    (any, optional) Echoed back\n"
+            "4. arg3    (any, optional) Echoed back\n"
+            "5. arg4    (any, optional) Echoed back\n"
+            "6. arg5    (any, optional) Echoed back\n"
+            "7. arg6    (any, optional) Echoed back\n"
+            "8. arg7    (any, optional) Echoed back\n"
+            "9. arg8    (any, optional) Echoed back\n"
+            "10. arg9    (any, optional) Echoed back\n"
             "\nThe difference between echo and echojson is that echojson has argument conversion enabled in the client-side table in "
             "raven-cli and the GUI. There is no server-side difference.\n"
             "\nResult:\n"

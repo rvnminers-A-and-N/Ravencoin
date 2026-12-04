@@ -992,7 +992,12 @@ UniValue getunconfirmedbalance(const JSONRPCRequest &request)
     if (request.fHelp || request.params.size() > 0)
         throw std::runtime_error(
                 "getunconfirmedbalance\n"
-                "Returns the server's total unconfirmed balance\n");
+                "Returns the server's total unconfirmed balance\n"
+                "\nResult:\n"
+                "n    (numeric) The unconfirmed balance in " + CURRENCY_UNIT + "\n"
+                "\nExamples:\n"
+                + HelpExampleCli("getunconfirmedbalance", "")
+                + HelpExampleRpc("getunconfirmedbalance", ""));
 
     ObserveSafeMode();
     LOCK2(cs_main, pwallet->cs_wallet);
@@ -1016,7 +1021,7 @@ UniValue movecmd(const JSONRPCRequest& request)
             "1. \"fromaccount\"   (string, required) The name of the account to move funds from. May be the default account using \"\".\n"
             "2. \"toaccount\"     (string, required) The name of the account to move funds to. May be the default account using \"\".\n"
             "3. amount            (numeric) Quantity of " + CURRENCY_UNIT + " to move between accounts.\n"
-            "4. (dummy)           (numeric, optional) Ignored. Remains for backward compatibility.\n"
+            "4. minconf           (numeric, optional) Ignored. Remains for backward compatibility.\n"
             "5. \"comment\"       (string, optional) An optional comment, stored in the wallet only.\n"
             "\nResult:\n"
             "true|false           (boolean) true if successful.\n"
@@ -1398,7 +1403,9 @@ UniValue addwitnessaddress(const JSONRPCRequest& request)
 
             "\nResult:\n"
             "\"witnessaddress\",  (string) The value of the new address (P2SH of witness script).\n"
-            "}\n"
+            "\nExamples:\n"
+            + HelpExampleCli("addwitnessaddress", "\"myaddress\"")
+            + HelpExampleRpc("addwitnessaddress", "\"myaddress\"")
         ;
         throw std::runtime_error(msg);
     }
@@ -2906,7 +2913,11 @@ UniValue resendwallettransactions(const JSONRPCRequest& request)
             "Intended only for testing; the wallet code periodically re-broadcasts\n"
             "automatically.\n"
             "Returns an RPC error if -walletbroadcast is set to false.\n"
-            "Returns array of transaction ids that were re-broadcast.\n"
+            "\nResult:\n"
+            "[\"txid\", ...]    (json array) The transaction ids that were re-broadcast\n"
+            "\nExamples:\n"
+            + HelpExampleCli("resendwallettransactions", "")
+            + HelpExampleRpc("resendwallettransactions", "")
             );
 
     if (!g_connman)

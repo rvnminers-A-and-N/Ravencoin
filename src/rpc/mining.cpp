@@ -823,7 +823,7 @@ static UniValue getkawpowhash(const JSONRPCRequest& request) {
                 "\nGet the kawpow hash for a block given its block data\n"
 
                 "\nArguments\n"
-                "1. \"header_hash\"        (string, required) the prow_pow header hash that was given to the gpu miner from this rpc client\n"
+                "1. \"header_hash\"        (string, required) the progpow header hash that was given to the gpu miner from this rpc client\n"
                 "2. \"mix_hash\"           (string, required) the mix hash that was mined by the gpu miner via rpc\n"
                 "3. \"nonce\"              (string, required) the hex nonce of the block that hashed the valid block\n"
                 "4. \"height\"             (number, required) the height of the block data that is being hashed\n"
@@ -908,10 +908,12 @@ static UniValue pprpcsb(const JSONRPCRequest& request) {
                 "\nAttempts to submit new block to network mined by kawpow gpu miner via rpc.\n"
 
                 "\nArguments\n"
-                "1. \"header_hash\"        (string, required) the prow_pow header hash that was given to the gpu miner from this rpc client\n"
+                "1. \"header_hash\"        (string, required) the progpow header hash that was given to the gpu miner from this rpc client\n"
                 "2. \"mix_hash\"           (string, required) the mix hash that was mined by the gpu miner via rpc\n"
                 "3. \"nonce\"              (string, required) the nonce of the block that hashed the valid block\n"
                 "\nResult:\n"
+                "true                  (boolean) the block was accepted\n"
+                "or \"text\"             (string) as submitblock: duplicate, duplicate-invalid, inconclusive or the reason it was refused\n"
                 "\nExamples:\n"
                 + HelpExampleCli("pprpcsb", "\"header_hash\" \"mix_hash\" 100000")
                 + HelpExampleRpc("pprpcsb", "\"header_hash\" \"mix_hash\" 100000")
