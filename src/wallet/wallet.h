@@ -1024,6 +1024,16 @@ public:
      */
     void GetTransactionTolls(const CTransaction& tx, std::vector<CTollLine>& vLines, std::map<std::string, CAmount>& mapPaid) const;
 
+    /**
+     * Tolls (G3), for every builder of a transaction that moves assets by hand (P2AH spends, PSBT funding, offers, HTLCs,
+     * sweeps): adds one coin output per toll holder for what mtx owes and doesn't pay yet, by the terms of the tip, if
+     * tolls are active; nAdded: the coin added, which the caller must fund. vPrevouts: the coin of each input; without it
+     * the inputs are looked up in the wallet, the mempool and the UTXO set (one not found: false). pRedeemScripts: see
+     * AddTollOutputs (HTLC claims and refunds before signing). Takes cs_main.
+     */
+    bool AddTolls(CMutableTransaction& mtx, CAmount& nAdded, std::string& strError, const std::vector<CTxOut>* pPrevouts = nullptr,
+                  const std::vector<CScript>* pRedeemScripts = nullptr, std::vector<CTollLine>* pLines = nullptr) const;
+
     bool CreateTransactionWithAssets(const std::vector<CRecipient>& vecSend, CWalletTx& wtxNew, CReserveKey& reservekey, CAmount& nFeeRet, int& nChangePosInOut,
                                    std::string& strFailReason, const CCoinControl& coin_control, const std::vector<CNewAsset> assets, const CTxDestination destination, const AssetType& assetType, bool sign = true);
 

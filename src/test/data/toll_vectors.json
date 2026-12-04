@@ -1,7 +1,7 @@
 {
  "spec": "assets-v2-spec.md appendix A (tolls)",
- "layout": 1,
- "note": "Written by gen_toll_vectors.py from the appendix with Python integers. Holders and scripts are hex. In the tx group 'burn' stands for the chain's global burn address script; 'coins' are the coin outputs (script, value); outputs are the transfer outputs (name, amount, base script) in output order.",
+ "layout": 2,
+ "note": "Written by gen_toll_vectors.py from the appendix with Python integers. Holders and scripts are hex. In the tx group 'burn' and 'burn_mint' stand for the scripts of the chain's global burn and burn-mint addresses; 'coins' are the coin outputs (script, value); outputs are the transfer outputs (name, amount, base script) in output order; an input with a fourth element true is spent out of a known HTLC template (credit for any script).",
  "constants": {
   "COIN": 100000000,
   "MAX_MONEY": 2100000000000000000,
@@ -1134,6 +1134,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100000000
    },
@@ -1181,6 +1182,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100000000
    },
@@ -1233,6 +1235,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 30000000
    },
@@ -1285,6 +1288,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100000000
    },
@@ -1342,6 +1346,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 50000000
    },
@@ -1394,6 +1399,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100000000
    },
@@ -1441,6 +1447,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {},
    "reject": ""
   },
@@ -1491,6 +1498,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 40000000
    },
@@ -1533,6 +1541,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {},
    "reject": ""
   },
@@ -1588,6 +1597,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 15000
    },
@@ -1645,6 +1655,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 15000
    },
@@ -1696,6 +1707,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100000000
    },
@@ -1743,6 +1755,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100000000
    },
@@ -1800,6 +1813,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100005000
    },
@@ -1857,6 +1871,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100005000
    },
@@ -1904,6 +1919,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "a914333333333333333333333333333333333333333387": 500000000
    },
@@ -1946,6 +1962,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {},
    "reject": ""
   },
@@ -1990,6 +2007,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {},
    "reject": ""
   },
@@ -2030,6 +2048,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {},
    "reject": ""
   },
@@ -2070,6 +2089,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {},
    "reject": ""
   },
@@ -2125,6 +2145,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100000000
    },
@@ -2160,6 +2181,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 100000000000000000
    },
@@ -2300,11 +2322,472 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {},
    "reject": "bad-txns-toll-out-of-range"
   },
   {
    "id": "TX-024",
+   "comment": "to the burn-mint address: free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-025",
+   "comment": "burn-mint and a sale in one",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     400000000,
+     "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac"
+    ],
+    [
+     "TOLLED",
+     600000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     60000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 60000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-026",
+   "comment": "locking into an HTLC pays",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     100000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 100000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-027",
+   "comment": "claim out of an HTLC: free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-028",
+   "comment": "refund out of an HTLC, split: free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     400000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "TOLLED",
+     600000000,
+     "a914333333333333333333333333333333333333333387"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-029",
+   "comment": "out of an HTLC: no more than it held is free",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ],
+    [
+     "TOLLED",
+     500000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1200000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED",
+     300000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     20000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 20000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-030",
+   "comment": "out of an HTLC, one short",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ],
+    [
+     "TOLLED",
+     500000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1200000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED",
+     300000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "coins": [
+    [
+     "76a914444444444444444444444444444444444444444488ac",
+     19999999
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 20000000
+   },
+   "reject": "bad-txns-toll-insufficient"
+  },
+  {
+   "id": "TX-031",
+   "comment": "out of an HTLC: own script first, then the HTLC credit",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ],
+    [
+     "TOLLED",
+     500000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     500000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ],
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {},
+   "reject": ""
+  },
+  {
+   "id": "TX-032",
+   "comment": "an HTLC's credit is for its own asset only",
+   "inputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "a914555555555555555555555555555555555555555587",
+     true
+    ],
+    [
+     "TOLLED#ART",
+     100000000,
+     "76a914111111111111111111111111111111111111111188ac"
+    ]
+   ],
+   "outputs": [
+    [
+     "TOLLED",
+     1000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ],
+    [
+     "TOLLED#ART",
+     100000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins": [
+    [
+     "a914333333333333333333333333333333333333333387",
+     500000000
+    ]
+   ],
+   "terms": {
+    "TOLLED": {
+     "amount": 10000000,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "TOLLED#ART": {
+     "amount": 500000000,
+     "holder": "a914333333333333333333333333333333333333333387"
+    },
+    "$TOLLED": {
+     "amount": 1,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    },
+    "FREE": {
+     "amount": 0,
+     "holder": "76a914444444444444444444444444444444444444444488ac"
+    }
+   },
+   "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
+   "required": {
+    "a914333333333333333333333333333333333333333387": 500000000
+   },
+   "reject": ""
+  },
+  {
+   "id": "TX-033",
    "comment": "sum of tolls at MAX_MONEY",
    "inputs": [
     [
@@ -2433,6 +2916,7 @@
     }
    },
    "burn": "76a914abababababababababababababababababababab88ac",
+   "burn_mint": "76a914cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd88ac",
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 2100000000000000000
    },
