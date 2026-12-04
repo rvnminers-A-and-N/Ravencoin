@@ -695,9 +695,9 @@ static const std::string strPSBTInputsHelp =
 
 static UniValue createpsbt(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
-            "createpsbt [{\"txid\":\"id\",\"vout\":n},...] [{\"address\":(amount or object)},{\"data\":\"hex\"},...] ( locktime )\n"
+            "createpsbt [{\"txid\":\"id\",\"vout\":n},...] [{\"address\":(amount or object)},{\"data\":\"hex\"},...] ( locktime replaceable )\n"
             "\nCreates a transaction in the Partially Signed Transaction format (BIP174).\n"
             "Implements the Creator role.\n"
             "\nArguments:\n"
@@ -705,6 +705,8 @@ static UniValue createpsbt(const JSONRPCRequest& request)
             "2. \"outputs\"                 (array or object, required) The outputs, as in createrawtransaction. In an array of such\n"
             "                               objects the order is kept, and an address may be there more than once.\n"
             "3. locktime                  (numeric, optional, default=0) Raw locktime. Non-0 value also locktime-activates inputs\n"
+            "4. replaceable               (boolean, optional, default=false) Marks this transaction as BIP 125 replaceable.\n"
+            "                              If provided, it is an error if explicit sequence numbers are incompatible.\n"
             "\nResult:\n"
             "\"psbt\"        (string)  The resulting raw transaction (base64-encoded string)\n"
             "\nExamples:\n"
@@ -717,8 +719,10 @@ static UniValue createpsbt(const JSONRPCRequest& request)
         RPCTypeCheckArgument(request.params[2], UniValue::VNUM);
     if (!request.params[1].isArray() && !request.params[1].isObject())
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, outputs must be an array or an object");
+    if (!request.params[3].isNull())
+        RPCTypeCheckArgument(request.params[3], UniValue::VBOOL);
 
-    PartiallySignedTransaction psbt = CreatePSBT(ConstructTransaction(request.params[0].get_array(), request.params[1], request.params[2]));
+    PartiallySignedTransaction psbt = CreatePSBT(ConstructTransaction(request.params[0].get_array(), request.params[1], request.params[2], request.params[3]));
     SetPSBTSighashTypes(psbt, request.params[0]);
     return EncodeBase64PSBT(psbt);
 }
@@ -1534,7 +1538,7 @@ static UniValue joinpsbts(const JSONRPCRequest& request)
 static const CRPCCommand commands[] =
 { //  category              name                      actor (function)         argNames
   //  --------------------- ------------------------  -----------------------  ----------
-    { "rawtransactions",    "createpsbt",             &createpsbt,             {"inputs","outputs","locktime"} },
+    { "rawtransactions",    "createpsbt",             &createpsbt,             {"inputs","outputs","locktime","replaceable"} },
     { "rawtransactions",    "converttopsbt",          &converttopsbt,          {"hexstring","permitsigdata"} },
     { "rawtransactions",    "decodepsbt",             &decodepsbt,             {"psbt"} },
     { "rawtransactions",    "combinepsbt",            &combinepsbt,            {"txs"} },
