@@ -429,6 +429,12 @@ UniValue VaultToJSON(const CVaultState& state, int nTipHeight, const CVaultRegis
 UniValue VaultPayloadToJSON(const CVaultPayload& payload);
 //! The state settled to nHeight (VI-1)
 CVaultState VaultSettledAt(const CVaultState& state, int nHeight);
+/**
+ * What melting nAmount units of a vault would pay in block nHeight (settled to it, face value rounded down), as offers
+ * and HTLCs show it. pFaceOne: one whole unit; pVoteEnd: the end height of an open proposal, else -1. False if strName
+ * is not a vault. The caller holds cs_main.
+ */
+bool VaultMeltValue(const std::string& strName, CAmount nAmount, int nHeight, CAmount& nValue, CAmount* pFaceOne = nullptr, int* pVoteEnd = nullptr);
 //! Eligible supply and the C snapshot of the vault's proposal (VV-6)
 CAmount VaultEligibleSupply(const CVaultState& state, const CVaultRegistry& registry);
 

@@ -4,6 +4,7 @@
 
 #include "rpc/rawoffers.h"
 
+#include "assets/vault.h"
 #include "base58.h"
 #include "chainparams.h"
 #include "coins.h"
@@ -50,6 +51,14 @@ UniValue TradeLegToUniv(const TradeLeg& leg)
         o.pushKV("asset", leg.asset);
         o.pushKV("kind", OfferAssetKind(leg.asset));
         o.pushKV("quantity", ValueFromAmount(leg.amount));
+        if (IsVaultName(leg.asset)) {
+            LOCK(cs_main);
+            CAmount nValue = 0, nFace = 0;
+            if (VaultMeltValue(leg.asset, leg.amount, chainActive.Height() + 1, nValue, &nFace)) {
+                o.pushKV("face_value", ValueFromAmount(nFace));
+                o.pushKV("melt_value", ValueFromAmount(nValue));
+            }
+        }
         if (leg.coins)
             o.pushKV("coins", ValueFromAmount(leg.coins));
     } else {
@@ -233,6 +242,8 @@ static UniValue decodeoffer(const JSONRPCRequest& request)
             "  \"legacy\" : true|false,       (boolean) A signed partial without envelope: no expiry, no chain field\n"
             "  \"outpoint\" : \"txid:n\",       (string) The maker's input\n"
             "  \"give\" : {...},              (object) What the maker gives: {\"asset\",\"kind\",\"quantity\"} or {\"coins\"}\n"
+            "                                 a vault asset adds face_value (one unit) and melt_value (what melting the\n"
+            "                                 quantity pays at the next block)\n"
             "  \"want\" : {...},              (object) What the maker asks for\n"
             "  \"taker_gives\" : {...},       (object) = want\n"
             "  \"taker_receives\" : {...},    (object) = give\n"
@@ -283,7 +294,8 @@ static UniValue decodehtlc(const JSONRPCRequest& request)
             "  \"locktime\" : n, \"locktime_type\" : \"height\"|\"time\",\n"
             "  \"refund_opens_in\" : n,       (numeric) Blocks (or seconds) until a refund can be sent; 0 when it can\n"
             "  \"mine\" : {\"recipient\":bool,\"refund\":bool},\n"
-            "  \"outputs\" : [ {\"txid\",\"vout\",\"coins\",\"asset\",\"quantity\",\"confirmations\"} ],\n"
+            "  \"outputs\" : [ {\"txid\",\"vout\",\"coins\",\"asset\",\"quantity\",\"melt_value\",\"confirmations\"} ],\n"
+            "                               (melt_value only for vault units: what melting them pays at the next block)\n"
             "  \"secret\" : \"hex\",            (string) If this wallet has it or a known claim revealed it\n"
             "  \"claim_txid\" : \"..\",\n"
             "  \"state\" : \"funded\"           (string) unfunded, funded, claimed, spent\n"
@@ -345,6 +357,10 @@ static UniValue decodehtlc(const JSONRPCRequest& request)
             if (leg.fAsset) {
                 e.pushKV("asset", leg.asset);
                 e.pushKV("quantity", ValueFromAmount(leg.amount));
+                CAmount nValue = 0;
+                LOCK(cs_main);
+                if (VaultMeltValue(leg.asset, leg.amount, chainActive.Height() + 1, nValue))
+                    e.pushKV("melt_value", ValueFromAmount(nValue)); // vault units: what melting them pays
             }
             e.pushKV("confirmations", h.nDepth);
             outs.push_back(e);
