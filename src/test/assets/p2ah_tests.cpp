@@ -77,7 +77,7 @@ struct Spend {
         coins.AddCoin(out, Coin(CTxOut(nValue, script), nHeight, false), true);
         mtx.vin.emplace_back(CTxIn(out, scriptSig));
     }
-    void Vault(const CAssetAuthPreimage& preimage, const std::string& held = "", int nHeight = 10)
+    void Tca(const CAssetAuthPreimage& preimage, const std::string& held = "", int nHeight = 10)
     {
         const CScript script = BaseOf(preimage);
         In(held.empty() ? script : WithAsset(script, held), CScript() << Serialize(preimage), held.empty() ? COIN : 0, nHeight);
@@ -191,7 +191,7 @@ BOOST_AUTO_TEST_CASE(vectors_authority)
                 std::vector<std::string> names;
                 for (unsigned int k = 0; k < inputs[j]["p2ah"][1].size(); k++)
                     names.push_back(inputs[j]["p2ah"][1][k].get_str());
-                spend.Vault(CAssetAuthPreimage(inputs[j]["p2ah"][0].get_int(), names), held);
+                spend.Tca(CAssetAuthPreimage(inputs[j]["p2ah"][0].get_int(), names), held);
             }
         }
         std::vector<CAssetAuthInputInfo> vInfo;
@@ -334,7 +334,7 @@ BOOST_AUTO_TEST_CASE(only_coins_created_with_the_rule_active)
 
     for (const int nHeight : {99, 100}) {
         Spend spend;
-        spend.Vault(preimage, "", nHeight);
+        spend.Tca(preimage, "", nHeight);
         BOOST_CHECK_EQUAL(spend.Check(-1), "");
         BOOST_CHECK_EQUAL(spend.Check(100), nHeight < 100 ? "" : "bad-txns-assetauth-insufficient-owner-movement");
         BOOST_CHECK_EQUAL(SpendsAssetAuth(CTransaction(spend.mtx), spend.coins, 100), nHeight >= 100);
@@ -349,7 +349,7 @@ BOOST_AUTO_TEST_CASE(only_coins_created_with_the_rule_active)
     UpdateAssetAuthEarlyCoins(true);
     {
         Spend early;
-        early.Vault(preimage, "", 99);
+        early.Tca(preimage, "", 99);
         BOOST_CHECK_EQUAL(early.Check(-1), "");
         BOOST_CHECK_EQUAL(early.Check(100), "bad-txns-assetauth-insufficient-owner-movement");
         BOOST_CHECK(!IsAssetsV2Coin(99, 100));
@@ -364,8 +364,8 @@ BOOST_AUTO_TEST_CASE(only_coins_created_with_the_rule_active)
 
     // A token in an old hash lock is a root like any other: its script protects it
     Spend spend;
-    spend.Vault(preimage, "BETA!", 99);
-    spend.Vault(CAssetAuthPreimage(1, {"BETA!"}), "", 100);
+    spend.Tca(preimage, "BETA!", 99);
+    spend.Tca(CAssetAuthPreimage(1, {"BETA!"}), "", 100);
     BOOST_CHECK_EQUAL(spend.Check(100), "");
     BOOST_CHECK_EQUAL(spend.Check(99), "bad-txns-assetauth-insufficient-owner-movement");
 }
@@ -382,7 +382,7 @@ BOOST_AUTO_TEST_CASE(keys)
     // The root sits in P2SH
     Spend spend;
     spend.In(WithAsset(GetScriptForDestination(CScriptID(uint160(std::vector<unsigned char>(20, 7)))), "ACME#CFO"));
-    spend.Vault(CAssetAuthPreimage(1, {"ACME#CFO"}));
+    spend.Tca(CAssetAuthPreimage(1, {"ACME#CFO"}));
     BOOST_CHECK_EQUAL(spend.Check(), "");
 
     // Only the amount of exactly one counts
@@ -390,14 +390,14 @@ BOOST_AUTO_TEST_CASE(keys)
     for (const CAmount nAmount : {CAmount(1), OWNER_ASSET_AMOUNT - 1, 2 * OWNER_ASSET_AMOUNT}) {
         Spend wrong;
         wrong.In(WithAsset(KeyScript(), "ACME#CFO", nAmount));
-        wrong.Vault(CAssetAuthPreimage(1, {"ACME#CFO"}));
+        wrong.Tca(CAssetAuthPreimage(1, {"ACME#CFO"}));
         BOOST_CHECK_EQUAL(wrong.Check(), "bad-txns-assetauth-insufficient-owner-movement");
     }
 
     // Assets created in the transaction don't count
     Spend created;
     created.In(KeyScript());
-    created.Vault(CAssetAuthPreimage(1, {"ACME!"}));
+    created.Tca(CAssetAuthPreimage(1, {"ACME!"}));
     CScript ownerScript = KeyScript();
     CNewAsset("ACME", COIN).ConstructOwnerTransaction(ownerScript);
     created.mtx.vout.emplace_back(CTxOut(0, ownerScript));
@@ -406,7 +406,7 @@ BOOST_AUTO_TEST_CASE(keys)
     // A witness is refused
     Spend witness;
     witness.In(WithAsset(KeyScript(), "ACME!"));
-    witness.Vault(CAssetAuthPreimage(1, {"ACME!"}));
+    witness.Tca(CAssetAuthPreimage(1, {"ACME!"}));
     BOOST_CHECK_EQUAL(witness.Check(), "");
     witness.mtx.vin[1].scriptWitness.stack.push_back({1});
     BOOST_CHECK_EQUAL(witness.Check(), "bad-txns-assetauth-witness");
@@ -447,7 +447,7 @@ BOOST_AUTO_TEST_CASE(largest_preimage)
     Spend spend;
     for (const std::string& name : names)
         spend.In(WithAsset(KeyScript(), name));
-    spend.Vault(preimage);
+    spend.Tca(preimage);
     BOOST_CHECK_EQUAL(spend.Check(), "");
     spend.mtx.vin.erase(spend.mtx.vin.begin());
     BOOST_CHECK_EQUAL(spend.Check(), "bad-txns-assetauth-insufficient-owner-movement");

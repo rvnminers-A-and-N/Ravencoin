@@ -21,6 +21,7 @@ static const char MEMPOOL_REISSUED_TX = 'Z';
 static const char BLOCK_RECORD_UNDO = 'W';
 static const char FLUSH_MARKER = 'F';
 static const char ASSETS_V2_START = 'S';
+static const char ASSETS_V2_BEST = 's';
 
 static size_t MAX_DATABASE_RESULTS = 50000;
 
@@ -147,6 +148,16 @@ bool CAssetsDB::WriteAssetsV2Start(const uint256& blockhash)
 bool CAssetsDB::ReadAssetsV2Start(uint256& blockhash)
 {
     return Read(ASSETS_V2_START, blockhash);
+}
+
+bool CAssetsDB::WriteAssetsV2Best(const uint256& blockhash)
+{
+    return Write(ASSETS_V2_BEST, blockhash);
+}
+
+bool CAssetsDB::ReadAssetsV2Best(uint256& blockhash)
+{
+    return Read(ASSETS_V2_BEST, blockhash);
 }
 
 bool CAssetsDB::ReadFlushMarker(uint256& blockhash)

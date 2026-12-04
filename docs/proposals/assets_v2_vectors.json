@@ -5520,7 +5520,7 @@
      "status": {
       "rvn": "44e50f787"
      },
-     "comment": "one token, many vaults",
+     "comment": "one token, many token-controlled addresses",
      "chain": "both",
      "state": "active",
      "input": {
@@ -5660,7 +5660,7 @@
      "status": {
       "rvn": "44e50f787"
      },
-     "comment": "one vault of two unauthorised",
+     "comment": "one token-controlled address of two unauthorised",
      "chain": "both",
      "state": "active",
      "input": {
