@@ -128,7 +128,7 @@ class VaultAssetsInteropTest(RavenTestFramework):
         assert any("are voting until height %d" % p["end_height"] in w for w in d["warnings"]), d["warnings"]
         n0.takeoffer(made["offer"])
         self.mine()
-        assert_equal(self.units(n1), held)
+        assert_equal(self.units(n1), held + 20)  # 10 from each offer
 
     def test_htlcs(self):
         n0, n1, n2 = self.nodes
