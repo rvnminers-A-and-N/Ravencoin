@@ -8,6 +8,8 @@ The owner token of a token-controlled (P2AH) address is held by a P2SH-wrapped P
 - the wallet spends the P2AH address with it (spendassetauth), signing ALL: accepted
 - the same transaction with the PQ input signed SINGLE|ANYONECANPAY (0x83): refused by the mempool and in a block
 - the same 0x83 signature where the rule doesn't apply (no P2AH input): accepted
+Restricted assets on a wrapped PQ holder (G16): a tagged holder receives one and spends it to a tagged address, an
+untagged holder can't receive it.
 """
 
 from decimal import Decimal
@@ -116,6 +118,32 @@ class PQSighashAllTest(RavenTestFramework):
         txid = n0.sendrawtransaction(full.serialize().hex())
         n0.generate(1)
         assert_equal(n0.getrawtransaction(txid, 1)["confirmations"], 1)
+
+        self.log.info("A restricted asset on a tagged wrapped PQ holder")
+        n0.issuequalifierasset("#PQKYC", 10)
+        n0.issue("PQR", 100)
+        n0.generate(1)
+        kyc = n0.getnewaddress()
+        n0.addtagtoaddress("#PQKYC", kyc)
+        n0.generate(1)
+        n0.issuerestrictedasset("$PQR", 1000, "#PQKYC", kyc)
+        n0.generate(1)
+        tagged, untagged = n0.getnewaddress("", "pq-p2sh"), n0.getnewaddress("", "pq-p2sh")
+        n0.addtagtoaddress("#PQKYC", tagged)
+        n0.generate(1)
+        assert_equal(n0.checkaddresstag(tagged, "#PQKYC"), True)
+        assert_raises_rpc_error(-8, None, n0.transfer, "$PQR", 5, untagged)
+        n0.transfer("$PQR", 50, tagged)
+        n0.generate(1)
+        assert_equal(n0.listassetbalancesbyaddress(tagged)["$PQR"], 50)
+        # the holder spends it to another tagged address (the wallet signs the PQ input)
+        dest = n0.getnewaddress()
+        n0.addtagtoaddress("#PQKYC", dest)
+        n0.generate(1)
+        n0.transferfromaddress("$PQR", tagged, 20, dest)
+        n0.generate(1)
+        assert_equal(n0.listassetbalancesbyaddress(tagged)["$PQR"], 30)
+        assert_equal(n0.listassetbalancesbyaddress(dest)["$PQR"], 20)
 
 
 if __name__ == '__main__':
