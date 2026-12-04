@@ -413,6 +413,43 @@ bool CWallet::AddAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage
     return CWalletDB(*dbw).WriteAssetAuthPreimage(Hash160(vchPreimage), vchPreimage);
 }
 
+/** RVN START - asset offers and HTLCs */
+bool CWallet::SetOfferRecord(const COutPoint& outpoint, const std::string& record)
+{
+    AssertLockHeld(cs_wallet);
+    mapOfferRecords[outpoint] = record;
+    return CWalletDB(*dbw).WriteOfferRecord(outpoint, record);
+}
+
+bool CWallet::EraseOfferRecord(const COutPoint& outpoint)
+{
+    AssertLockHeld(cs_wallet);
+    mapOfferRecords.erase(outpoint);
+    return CWalletDB(*dbw).EraseOfferRecord(outpoint);
+}
+
+void CWallet::LoadOfferRecord(const COutPoint& outpoint, const std::string& record)
+{
+    AssertLockHeld(cs_wallet);
+    mapOfferRecords[outpoint] = record;
+    // An offered output is locked, so that an ordinary send doesn't cancel the offer by accident
+    setLockedCoins.insert(outpoint);
+}
+
+bool CWallet::SetHTLCRecord(const uint160& id, const std::string& record)
+{
+    AssertLockHeld(cs_wallet);
+    mapHTLCRecords[id] = record;
+    return CWalletDB(*dbw).WriteHTLCRecord(id, record);
+}
+
+void CWallet::LoadHTLCRecord(const uint160& id, const std::string& record)
+{
+    AssertLockHeld(cs_wallet);
+    mapHTLCRecords[id] = record;
+}
+/** RVN END */
+
 bool CWallet::LoadAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage)
 {
     if (vchPreimage.size() > MAX_SCRIPT_ELEMENT_SIZE)
@@ -457,7 +494,7 @@ bool CWallet::WatchAssetAuth(const CAssetAuthPreimage& preimage, int64_t nCreate
 }
 
 /** Watch the 1-of-1 P2AH address of every owner and unique token this wallet receives, so that a restored wallet
- *  finds those vaults again. Other preimages can't be derived and need a backup. */
+ *  finds those token-controlled addresses again. Other preimages can't be derived and need a backup. */
 void CWallet::WatchAssetAuthOfTokens(const CTransaction& tx, int64_t nTime)
 {
     AssertLockHeld(cs_wallet);
@@ -494,9 +531,9 @@ void CWallet::WatchAssetAuthOfHeldTokens()
 
 /**
  * May this output be created? Refuses P2AH outputs that the sender would regret: before activation (an open hash
- * lock), to a vault that names an asset nobody has issued (whoever issues it would own the deposit), and deposits of
- * a token into a vault that then can't be opened any more as far as this wallet knows (A! into P2AH(A!), or a ring
- * of vaults). Only vaults whose preimage this wallet knows can be judged.
+ * lock), to a token-controlled address that names an asset nobody has issued (whoever issues it would own the deposit), and deposits of
+ * a token into a token-controlled address that then can't be opened any more as far as this wallet knows (A! into P2AH(A!), or a ring
+ * of token-controlled addresses). Only token-controlled addresses whose preimage this wallet knows can be judged.
  */
 bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& strError, bool fAllowUnissued, bool fAllowSelfLock) const
 {
@@ -515,7 +552,7 @@ bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& st
     std::string strDecode;
     if (!AssetAuthHashFromScript(scriptPubKey, hash) || !GetAssetAuthPreimage(hash, vchPreimage) ||
         !AssetAuthPreimageStrictFromRaw(vchPreimage, preimage, strDecode))
-        return true; // nothing known about this vault
+        return true; // nothing known about this token-controlled address
 
     if (!fAllowUnissued) {
         CAssetsCache* cache = GetCurrentAssetCache();
@@ -533,7 +570,7 @@ bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& st
     if (fAllowSelfLock || !scriptPubKey.IsAnyAssetScript() || !GetAssetInfoFromScript(scriptPubKey, strToken, nAmount) || !IsAssetAuthName(strToken))
         return true;
 
-    // Where the tokens are, after this deposit, as far as this wallet knows: token -> vault
+    // Where the tokens are, after this deposit, as far as this wallet knows: token -> token-controlled address
     std::map<std::string, uint160> mapTokenVault;
     for (const auto& entry : mapWallet) {
         for (unsigned int i = 0; i < entry.second.tx->vout.size(); i++) {
@@ -547,7 +584,7 @@ bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& st
     }
     mapTokenVault[strToken] = hash;
 
-    // Which vaults can be opened? Tokens that are not in a vault we know count as free.
+    // Which token-controlled addresses can be opened? Tokens that are not in a token-controlled address we know count as free.
     const AssetAuthPreimageMap mapPreimages = GetAssetAuthPreimages();
     std::set<uint160> setOpen;
     for (bool fProgress = true; fProgress;) {
