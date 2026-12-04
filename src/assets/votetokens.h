@@ -2,7 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
-// Vote tokens BASE^PART (whitepaper section 9, RIP-6), deployment vote_tokens (bit 15), on top of assets_v2.
+// Vote tokens BASE^PART (whitepaper section 9, RIP-6), deployment vote_tokens (bit 17), on top of assets_v2.
 // See doc/vote-tokens.md. Not scheduled on main net or testnet.
 //
 // The holder of BASE! registers a vote on a source asset with a snapshot height S and an end height E. Every coin of
@@ -216,7 +216,14 @@ public:
         Coin coin;
         ADD_SERIALIZE_METHODS;
         template <typename Stream, typename Operation>
-        inline void SerializationOp(Stream& s, Operation ser_action) { READWRITE(strName); READWRITE(outpoint); READWRITE(fExisted); READWRITE(coin); }
+        inline void SerializationOp(Stream& s, Operation ser_action)
+        {
+            READWRITE(strName);
+            READWRITE(outpoint);
+            READWRITE(fExisted);
+            if (fExisted)
+                READWRITE(coin); // a Coin that isn't there can't be written
+        }
     };
     struct PrunedCoin {
         COutPoint outpoint;

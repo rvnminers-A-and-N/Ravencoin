@@ -40,7 +40,7 @@ token-based (this document); wallets and Qt offer both and say which is which (s
 
 | Parameter | Ravencoin main | Evrmore main | Testnets | Regtest |
 |---|---|---|---|---|
-| name, bit | `vote_tokens`, **15** | same | same | same |
+| name, bit | `vote_tokens`, **17** | same | same | same |
 | window, threshold | 2016, 1815 | same | 2016, 1815 | 144, 108 |
 | start | not scheduled (2100-01-01) | same | not scheduled | 0 |
 | `locked_in_periods` (A-2 of assets_v2) | 22 | same | 22 | 1 |
@@ -50,8 +50,9 @@ token-based (this document); wallets and Qt offer both and say which is which (s
 - **VA-2** Before that, a block is valid if and only if it is valid without this document: a registration payload is an `OP_RETURN`
   without meaning, and every transfer of a `^` name fails as it fails today (no such asset). A coin from before activation never
   becomes a vote token or a claim right of a vote registered later only because of its form; rights come from section 6 only.
-- **VA-3** The deployment is independent of assets_v2: it may lock in earlier, but its rules start only with both (VA-1). Bit 15 is free
-  on both chains (Ravencoin 6-11 spent, 12-13 claimed by open proposals, 14 assets_v2; Evrmore 6 spent).
+- **VA-3** The deployment is independent of assets_v2: it may lock in earlier, but its rules start only with both (VA-1). Bit 17 is free
+  on both chains (Ravencoin 6-11 spent, 12-13 claimed by open proposals, 14 assets_v2; Evrmore 6 spent); 15 (pq_v2), 16 (tolls) and 18
+  (vault assets) are proposed by the other drafts.
 - **VA-4** No P2P version gate of its own (open decision D-10). A node without the deployment stops at the first block with a claim
   (it sees outputs of an asset that doesn't exist), not at the registration (plain data for it).
 
@@ -301,14 +302,14 @@ against the state before the block). All failures are `REJECT_INVALID`, DoS 100.
 
 | Call | Arguments | Result |
 |---|---|---|
-| `issuevotetoken` | source part options ( snapshot_height=0 end_height document_hash ratio units quorum threshold proposal_txid change_address ) | txid |
-| `votetokenregistrationscript` | the same as issuevotetoken without change_address | payload, script, burn address, cost, authority, tally addresses |
+| `issuevotetoken` | source part options ( end_height settings{snapshot_height=0, document_hash, ratio="1:1", units=source's, quorum=1000, threshold=5000, proposal_txid, change_address, broadcast=true} ) | `txid name tally_addresses` (the form of phase 1's createvoteproposal) |
+| `votetokenregistrationscript` | the same as issuevotetoken | `name payload script burn_address cost authority tally_addresses registration` |
 | `getvotetoken` | vote_name | the record: source, heights, window state, ratio, units, options with tally addresses, minted, credited, claimed, coins, pruned, link |
 | `listvotetokens` | ( source include_expired=true ) | array of the same |
 | `getvotetokentally` | vote_name ( with_snapshot=false ) | per option: address, amount, share; minted, cast, not_cast; final (tip >= E + 60); with_snapshot: eligible from the phase-1 snapshot code, quorum met, passed; winner; tally text and `tally_hash` |
 | `getvotetokenrights` | vote_name address | credited, claimed, available now; `unspent_snapshot` (the address's coins created at or before S, from the chain state) and `claimable` |
-| `claimvotetokens` | vote_name ( to_address amount addresses ) | txid: spends the wallet's snapshot coins (sending them back to the same holder), mints all available rights (or `amount`), to `to_address` or a new wallet address |
-| `castvotetoken` | vote_name option ( amount claim=true ) | txid: sends held vote tokens (and, with claim, newly claimed ones in the same transaction) to tally(V, option) |
+| `claimvotetokens` | vote_name ( to_address amount addresses ) | `txid minted`: spends the wallet's snapshot coins (sending them back to the same holder), mints all available rights (or `amount`), to `to_address` or a new wallet address |
+| `castvotetoken` | vote_name option ( amount claim=true ) | `txid minted tally_address`: sends held vote tokens (and, with claim, newly claimed ones in the same transaction) to tally(V, option) |
 | `listvotetokenbalances` | ( vote_name ) | the wallet's vote tokens per vote with rights and window state |
 
 Delegation is the existing `transfer`/`transferfromaddress`. Errors: -8 parameter, -5 unknown vote/address, -6 funds, -4 wallet,
@@ -413,3 +414,11 @@ casting; partial votes; tally against a recount from blocks; expiry; pruning ove
 pruning blocks, compared by state digest with a node that never reorganised; restart; `-reindex`; `-reindex-chainstate`;
 `-checklevel=4`; a crash between writes; a real v4.8.0 / v1.1.0 node that follows until the first claim. Qt: offscreen tests of the
 kind choice and the token page; real-window screenshots under screenshots/vote-tokens/.
+
+## 20. Known limits of the implementation
+
+- The address index (`-addressindex`) isn't told about pruned vote token coins: `getaddressutxos` may still list them after E + 61
+  until a reindex. Balances shown by the wallet mark them expired; `listmyassets` leaves them out.
+- The wallet's `claimvotetokens` signs with every holder it controls; a holder that only has credited rights (its snapshot coin
+  spent, no coin left) first gets 0.01 coin from the wallet, in a separate transaction, so it has an input to sign with.
+- The Qt page shows the activation box (BIP9 state of vote_tokens, plus assets_v2) instead of the votes until both are active.

@@ -180,7 +180,7 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
         // vote_tokens (consensus vote tokens BASE^PART, doc/vote-tokens.md): its rules apply only with assets_v2 active too
-        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].bit = 17;
         consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nStartTime = 4102444800LL; // Jan 1 2100: never
         consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nTimeout = 4133980800LL;
         consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nOverrideRuleChangeActivationThreshold = 1815;
@@ -377,7 +377,7 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
         // vote_tokens (consensus vote tokens BASE^PART, doc/vote-tokens.md): its rules apply only with assets_v2 active too
-        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].bit = 17;
         consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nStartTime = 4102444800LL; // Jan 1 2100: never
         consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nTimeout = 4133980800LL;
         consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nOverrideRuleChangeActivationThreshold = 1815;
@@ -625,7 +625,7 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 144;
-        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].bit = 15;
+        consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].bit = 17;
         consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nStartTime = 0;
         consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS].nOverrideRuleChangeActivationThreshold = 108;

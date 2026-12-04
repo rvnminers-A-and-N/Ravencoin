@@ -39,6 +39,8 @@
 static const int VOTE_TOKEN_DEFAULT_WINDOW = 43200;
 static const int VOTE_TOKEN_DEFAULT_QUORUM = 1000;
 static const int VOTE_TOKEN_DEFAULT_THRESHOLD = 5000;
+//! What a holder that only has credited rights is paid so that it can sign a claim
+static const CAmount VOTE_TOKEN_SIGNING_COIN = COIN / 100;
 
 static void EnsureVoteTokensActive()
 {
@@ -472,6 +474,38 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
             continue;
         if (::IsMine(*pwallet, holder) & ISMINE_SPENDABLE)
             holders[holder];
+    }
+
+    // Holders with credited rights but no coin to sign with get one first, in a transaction of their own (as phase 1 does
+    // for ballots); the claim then spends that unconfirmed coin
+    {
+        std::vector<CRecipient> vFund;
+        for (const auto& item : holders) {
+            const CVoteRight right = voteRegistry.GetRight(strVote, item.first);
+            if (!item.second.snapshot.empty() || VoteTokenRightsValue(right.nCredited, r.reg.nRatioNum, r.reg.nRatioDen, r.reg.nUnits) - right.nClaimed <= 0)
+                continue;
+            bool fCoin = false;
+            for (const COutput& out : vCoins)
+                fCoin = fCoin || out.tx->tx->vout[out.i].scriptPubKey == item.first;
+            if (!fCoin)
+                vFund.push_back({item.first, VOTE_TOKEN_SIGNING_COIN, false});
+        }
+        if (!vFund.empty()) {
+            CWalletTx wtxFund;
+            CReserveKey keyFund(pwallet);
+            CAmount nFeeFund = 0;
+            int nChangePos = -1;
+            std::string strFail;
+            CCoinControl controlFund;
+            if (!pwallet->CreateTransaction(vFund, wtxFund, keyFund, nFeeFund, nChangePos, strFail, controlFund))
+                throw JSONRPCError(RPC_WALLET_ERROR, "Couldn't pay a coin to the holders that sign the claim: " + strFail);
+            CValidationState stateFund;
+            if (!pwallet->CommitTransaction(wtxFund, keyFund, g_connman.get(), stateFund))
+                throw JSONRPCError(RPC_WALLET_ERROR, strprintf("The payment to the signing holders was rejected: %s", stateFund.GetRejectReason()));
+            vCoins.clear();
+            std::map<std::string, std::vector<COutput>> mapUnused;
+            pwallet->AvailableCoinsAll(vCoins, mapUnused, true, false, true);
+        }
     }
 
     CMutableTransaction mtx;
