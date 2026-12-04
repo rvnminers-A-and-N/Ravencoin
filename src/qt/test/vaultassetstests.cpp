@@ -132,7 +132,12 @@ struct TestPage : public Widgets {
         alone.required = 1;
         alone.names << "KEYA!";
         alone.held << "KEYA!";
-        backend.sourceList << council << alone;
+        alone.units["^PLAIN"] = 3 * UNIT;
+        VaultAssetSource empty; // a token's own address with nothing at it: not offered
+        empty.address = "rEmpty";
+        empty.required = 1;
+        empty.names << "ACME!";
+        backend.sourceList << council << alone << empty;
         page.setConfirmDelay(0);
         page.setAutoConfirm(QMessageBox::Yes);
         page.setBackend(&backend);
@@ -316,6 +321,7 @@ void VaultAssetsTests::fromAddressTest()
     TestPage test;
     QVERIFY(test.select("vaultAssetView", "^ACME"));
     QCOMPARE(test.combo("vaultAssetFrom")->count(), 3);
+    QVERIFY(!test.choose("vaultAssetFrom", "rEmpty"));
     QVERIFY(!test.line("vaultAssetRoots")->isEnabled());
     // A 2-of-2 address of which this wallet holds one token: the other one's place is needed
     QVERIFY(test.choose("vaultAssetFrom", "rCouncil"));

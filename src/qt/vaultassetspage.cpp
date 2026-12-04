@@ -99,9 +99,18 @@ QWidget* VaultAssetsPage::createVaults()
     QFormLayout* form = new QFormLayout();
     addRow(form, tr("&Amount:"), actionAmount);
     addRow(form, tr("Recipie&nt address:"), actionAddress);
-    addRow(form, tr("Pa&y from:"), actionFrom);
-    addRow(form, tr("Other holders' tokens (p&laces):"), actionRoots);
-    form->addRow(actionFromNote);
+    // One row for where it comes from, so that the group keeps its height
+    QWidget* fromRow = new QWidget(group);
+    QHBoxLayout* fromLayout = new QHBoxLayout(fromRow);
+    fromLayout->setContentsMargins(0, 0, 0, 0);
+    QLabel* rootsLabel = new QLabel(tr("Other holders' tokens (p&laces):"), fromRow);
+    rootsLabel->setBuddy(actionRoots);
+    fromLayout->addWidget(actionFrom, 1);
+    fromLayout->addWidget(rootsLabel);
+    fromLayout->addWidget(actionRoots, 1);
+    fromRow->setFocusProxy(actionFrom);
+    addRow(form, tr("Pa&y from:"), fromRow);
+    actionFrom->setAccessibleName(tr("Pay from"));
     QHBoxLayout* anyone = new QHBoxLayout();
     anyone->addWidget(buttonMelt);
     anyone->addWidget(buttonTopUp);
@@ -118,6 +127,7 @@ QWidget* VaultAssetsPage::createVaults()
     groupLayout->addWidget(vaultWarning);
     groupLayout->addWidget(scheduleView);
     groupLayout->addLayout(form);
+    groupLayout->addWidget(actionFromNote);
     groupLayout->addLayout(anyone);
     groupLayout->addLayout(owner);
     groupLayout->addWidget(actionResult);
@@ -865,10 +875,12 @@ void VaultAssetsPage::fillSources(QComboBox* box)
 {
     QList<QPair<QString, QString> > items;
     items << qMakePair(tr("This wallet's addresses"), QString());
+    // Only those with something to act with: a wallet also watches an address for each token it issued
     for (const VaultAssetSource& s : sources)
-        items << qMakePair(tr("Token-controlled address %1 (%2 of %3)").arg(s.address).arg(s.required).arg(s.names.size()), s.address);
+        if (s.coins > 0 || !s.units.isEmpty())
+            items << qMakePair(tr("Token-controlled address %1 (%2 of %3)").arg(s.address).arg(s.required).arg(s.names.size()), s.address);
     setItems(box, items);
-    box->setEnabled(sources.size() > 0);
+    box->setEnabled(items.size() > 1);
 }
 
 const VaultAssetSource* VaultAssetsPage::source(QComboBox* box) const
@@ -927,7 +939,7 @@ void VaultAssetsPage::updateFrom(QComboBox* box, QLineEdit* roots, QLabel* note)
 void VaultAssetsPage::signaturesNeeded(const VaultAssetRequest& request, const QString& psbt, const QStringList& tokens, const QString& detail)
 {
     strLastPsbt = psbt;
-    const QString text = tr("%1 from %2 is signed for this wallet's tokens%3. The other holders sign it in turn (tokens: %4): give them this PSBT. They open it in Token-controlled addresses > Co-sign, check it, sign and send it.")
+    const QString text = tr("%1 from %2 is signed for this wallet's tokens%3. The holders of the other tokens it needs (of %4) sign it in turn: give them this PSBT. They open it in Token-controlled addresses > Co-sign, check it, sign and send it.")
                              .arg(request.name, request.from, detail.isEmpty() ? QString() : " (" + detail + ")", tokens.join(", "));
     actionResult->setText(tr("%1: waiting for the other holders' signatures (tokens %2).").arg(request.name, tokens.join(", ")));
     if (nAutoConfirm < 0) {
