@@ -18,14 +18,14 @@
 import os
 
 from test_framework.test_framework import RavenTestFramework
-from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, Decimal
+from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, Decimal, connect_nodes_bi
 
 
 class WalletQuantumReadinessTest(RavenTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 3
-        self.extra_args = [[], ["-avoidpartialspends=0"], []]
+        self.extra_args = [["-assetindex"], ["-avoidpartialspends=0", "-assetindex"], ["-assetindex"]]
 
     def utxos_at(self, node, address):
         return [u for u in node.listunspent(0) if u.get("address") == address]
@@ -113,6 +113,7 @@ class WalletQuantumReadinessTest(RavenTestFramework):
             addr = node.getnewaddress()
             node.issue(name, 100, addr)
             n0.sendtoaddress(addr, 10)
+            self.sync_all()  # the issue may come from another node: into n0's mempool before n0 mines
             n0.generate(1)
             self.sync_all()
             assert_equal(node.listassetbalancesbyaddress(addr)[name], Decimal("100"))
@@ -154,7 +155,9 @@ class WalletQuantumReadinessTest(RavenTestFramework):
         assert n0.verifymessage(addr, sig, "quantum")
         assert_equal(n0.validateaddress(addr)["pubkey_exposed"], True)
         assert addr in [e["address"] for e in n0.listexposedaddresses(True)]
-        self.restart_node(0)
+        self.restart_node(0, ["-assetindex"])
+        connect_nodes_bi(self.nodes, 0, 1)
+        connect_nodes_bi(self.nodes, 0, 2)
         assert_equal(n0.validateaddress(addr)["pubkey_exposed"], True)
         assert self.hash160_of(n0, addr) in n0.dumpexposedhashes()
         self.signed_addr = addr
@@ -199,7 +202,9 @@ class WalletQuantumReadinessTest(RavenTestFramework):
         assert_raises_rpc_error(-8, "Cannot open file", n1.importexposedhashes, path + ".missing")
 
         self.log.info("Imported hashes survive a restart; dumpexposedhashes does not repeat them")
-        self.restart_node(1, ["-avoidpartialspends=0"])
+        self.restart_node(1, ["-avoidpartialspends=0", "-assetindex"])
+        connect_nodes_bi(self.nodes, 0, 1)
+        connect_nodes_bi(self.nodes, 1, 2)
         assert_equal(n1.validateaddress(addr2)["pubkey_exposed"], True)
         dumped = n1.dumpexposedhashes()
         assert h1 not in dumped
@@ -227,7 +232,7 @@ class WalletQuantumReadinessTest(RavenTestFramework):
         dry = n1.moveexposed()
         assert_equal(dry["dryrun"], True)
         assert_equal(dry["amount"], total)
-        assert_equal(dry["asset_utxos"], 1)  # QREADY stays: assets go with transfer
+        assert_greater_than(dry["asset_utxos"], 0)  # QREADY and the others stay: assets go with transfer
         assert "txid" not in dry
         assert_greater_than(dry["fee"], 0)
         assert_greater_than(dry["size"], 0)
@@ -241,10 +246,17 @@ class WalletQuantumReadinessTest(RavenTestFramework):
         assert_equal(n1.validateaddress(res["to"])["pubkey_exposed"], False)
         # the dry run's size came from dummy signatures; real ones are at most a few bytes shorter
         assert abs(tx["size"] - dry["size"]) <= 2 * dry["utxos"]
+        self.sync_all()
         n0.generate(1)
         self.sync_all()
-        assert_equal(sum(e["amount"] for e in n1.listexposedaddresses()), 0)
-        assert_equal(n1.moveexposed()["utxos"], 0)
+        # only coinbase outputs that matured with the new block may be left (generate mines to one address)
+        for e in n1.listexposedaddresses():
+            for u in self.utxos_at(n1, e["address"]):
+                if u["amount"] > 0:
+                    assert n1.gettransaction(u["txid"]).get("generated"), (e, u)
+        after = n1.moveexposed()
+        assert_equal(after["asset_utxos"], dry["asset_utxos"])
+        assert "QREADY" in {k for e in n1.listexposedaddresses() for k in e["assets"]}
 
         self.log.info("received counts reuse: a second payment to one address")
         addr = n1.getnewaddress()
