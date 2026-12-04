@@ -4,6 +4,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <assets/assets.h>
+#include <assets/mineable.h>
+#include <assets/assetsv2.h>
 #include <script/standard.h>
 #include <util.h>
 #include <validation.h>
@@ -14,6 +16,7 @@
 #include "primitives/transaction.h"
 #include "script/interpreter.h"
 #include "validation.h"
+#include "txmempool.h"
 #include <cmath>
 #include <wallet/wallet.h>
 #include <base58.h>
@@ -128,7 +131,7 @@ unsigned int GetLegacySigOpCount(const CTransaction& tx)
     return nSigOps;
 }
 
-unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& inputs)
+unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& inputs, int nAssetsV2Height)
 {
     if (tx.IsCoinBase())
         return 0;
@@ -139,13 +142,16 @@ unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& in
         const Coin& coin = inputs.AccessCoin(tx.vin[i].prevout);
         assert(!coin.IsSpent());
         const CTxOut &prevout = coin.out;
-        if (prevout.scriptPubKey.IsPayToScriptHash())
+        // Asset outputs on P2SH run their redeem script too, so its sigops count the same way (X-2). Coins of that form
+        // from before assets_v2 are the hash locks they were.
+        if (prevout.scriptPubKey.IsPayToScriptHash() ||
+            (IsAssetsV2Coin(coin.nHeight, nAssetsV2Height) && prevout.scriptPubKey.IsP2SHAssetScript()))
             nSigOps += prevout.scriptPubKey.GetSigOpCount(tx.vin[i].scriptSig);
     }
     return nSigOps;
 }
 
-int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags)
+int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags, int nAssetsV2Height)
 {
     int64_t nSigOps = GetLegacySigOpCount(tx) * WITNESS_SCALE_FACTOR;
 
@@ -153,7 +159,7 @@ int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& i
         return nSigOps;
 
     if (flags & SCRIPT_VERIFY_P2SH) {
-        nSigOps += GetP2SHSigOpCount(tx, inputs) * WITNESS_SCALE_FACTOR;
+        nSigOps += GetP2SHSigOpCount(tx, inputs, nAssetsV2Height) * WITNESS_SCALE_FACTOR;
     }
 
     for (unsigned int i = 0; i < tx.vin.size(); i++)
@@ -161,13 +167,21 @@ int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& i
         const Coin& coin = inputs.AccessCoin(tx.vin[i].prevout);
         assert(!coin.IsSpent());
         const CTxOut &prevout = coin.out;
-        nSigOps += CountWitnessSigOps(tx.vin[i].scriptSig, prevout.scriptPubKey, &tx.vin[i].scriptWitness, flags);
+        const bool fOldCoin = !IsAssetsV2Coin(coin.nHeight, nAssetsV2Height);
+        nSigOps += CountWitnessSigOps(tx.vin[i].scriptSig, prevout.scriptPubKey, &tx.vin[i].scriptWitness, fOldCoin ? flags | SCRIPT_ASSET_P2SH_OLD_COIN : flags);
     }
     return nSigOps;
 }
 
-bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fCheckDuplicateInputs, bool fMempoolCheck, bool fBlockCheck)
+//! How CheckTransactionImpl reads the forms that assets_v2 gives a meaning (CScript::HasAssetV2Form)
+enum class AssetForm { UNKNOWN, LEGACY, V2 };
+
+static bool CheckTransactionImpl(const CTransaction& tx, CValidationState &state, bool fCheckDuplicateInputs, bool fMempoolCheck, bool fBlockCheck, AssetForm form)
 {
+    const bool fAssetsV2 = form == AssetForm::V2;
+    // Without context such a transaction is only checked for what is no question of context
+    const bool fCheckAssets = form != AssetForm::UNKNOWN || !tx.HasAssetV2Form();
+
     // Basic checks that don't depend on any context
     if (tx.vin.empty())
         return state.DoS(10, false, REJECT_INVALID, "bad-txns-vin-empty");
@@ -197,6 +211,9 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-txouttotal-toolarge");
 
         /** RVN START */
+        if (!fCheckAssets)
+            continue;
+
         // Find and handle all new OP_RVN_ASSET null data transactions
         if (txout.scriptPubKey.IsNullAsset()) {
             CNullAssetTxData data;
@@ -242,7 +259,7 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
 
             } else if (txout.scriptPubKey.IsNullAssetVerifierTxDataScript()) {
 
-                if (!CheckVerifierAssetTxOut(txout, strError))
+                if (!CheckVerifierAssetTxOut(txout, strError, fAssetsV2))
                     return state.DoS(100, false, REJECT_INVALID, strError);
 
                 if (fContainsNullAssetVerifierTx)
@@ -257,7 +274,8 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
         bool isAsset = false;
         int nType;
         bool fIsOwner;
-        if (txout.scriptPubKey.IsAssetScript(nType, fIsOwner))
+        int nStart;
+        if (txout.scriptPubKey.IsAssetScript(nType, fIsOwner, nStart, fAssetsV2))
             isAsset = true;
         
         // Check for transfers that don't meet the assets units only if the assetCache is not null
@@ -266,7 +284,7 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
             if (nType == TX_TRANSFER_ASSET) {
                 CAssetTransfer transfer;
                 std::string address;
-                if (!TransferAssetFromScript(txout.scriptPubKey, transfer, address))
+                if (!TransferAssetFromScript(txout.scriptPubKey, transfer, address, fAssetsV2))
                     return state.DoS(100, false, REJECT_INVALID, "bad-txns-transfer-asset-bad-deserialize");
 
                 // insert into set, so that later on we can check asset null data transactions
@@ -379,9 +397,16 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
         if (tx.vin[0].scriptSig.size() < 2 || tx.vin[0].scriptSig.size() > 100)
             return state.DoS(100, false, REJECT_INVALID, "bad-cb-length");
 
-        if (AreCoinbaseCheckAssetsDeployed()) {
+        if (fCheckAssets && AreCoinbaseCheckAssetsDeployed()) {
             for (auto vout : tx.vout) {
-                if (vout.scriptPubKey.IsAssetScript() || vout.scriptPubKey.IsNullAsset()) {
+                // Transfers of mineable ("&") assets are left to ConnectBlock, which knows the block's
+                // assets_v2 state: it refuses them before activation and checks them against the
+                // registered schedules after (CheckCoinbaseMineableOutputs). No tip state here.
+                if (IsMineableTransferScript(vout.scriptPubKey, fAssetsV2))
+                    continue;
+                int nType, nStart;
+                bool fIsOwner;
+                if (vout.scriptPubKey.IsAssetScript(nType, fIsOwner, nStart, fAssetsV2) || vout.scriptPubKey.IsNullAsset()) {
                     return state.DoS(0, error("%s: coinbase contains asset transaction", __func__),
                                      REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
                 }
@@ -396,37 +421,41 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
     }
 
     /** RVN START */
-    if (tx.IsNewAsset()) {
+    if (!fCheckAssets)
+        return true;
+
+    if (tx.IsNewAsset(fAssetsV2)) {
         /** Verify the reissue assets data */
         std::string strError = "";
-        if(!tx.VerifyNewAsset(strError))
+        if(!tx.VerifyNewAsset(strError, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, strError);
 
         CNewAsset asset;
         std::string strAddress;
-        if (!AssetFromTransaction(tx, asset, strAddress))
+        if (!AssetFromTransaction(tx, asset, strAddress, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-asset-from-transaction");
 
         // Validate the new assets information
-        if (!IsNewOwnerTxValid(tx, asset.strName, strAddress, strError))
+        if (!IsNewOwnerTxValid(tx, asset.strName, strAddress, strError, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, strError);
 
         if(!CheckNewAsset(asset, strError))
             return state.DoS(100, false, REJECT_INVALID, strError);
 
-    } else if (tx.IsReissueAsset()) {
+    } else if (tx.IsReissueAsset(fAssetsV2)) {
 
         /** Verify the reissue assets data */
         std::string strError;
-        if (!tx.VerifyReissueAsset(strError))
+        if (!tx.VerifyReissueAsset(strError, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, strError);
 
         CReissueAsset reissue;
         std::string strAddress;
-        if (!ReissueAssetFromTransaction(tx, reissue, strAddress))
+        if (!ReissueAssetFromTransaction(tx, reissue, strAddress, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-reissue-asset");
 
-        if (!CheckReissueAsset(reissue, strError))
+        // The data of a version 2 update was checked with its output
+        if (reissue.nVersion == 1 && !CheckReissueAsset(reissue, strError))
             return state.DoS(100, false, REJECT_INVALID, strError);
 
         // Get the assetType
@@ -439,7 +468,7 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
             bool fNotFound = false;
 
             // Try and get the verifier string if it was changed
-            if (!tx.GetVerifierStringFromTx(new_verifier, strError, fNotFound)) {
+            if (!tx.GetVerifierStringFromTx(new_verifier, strError, fNotFound, fAssetsV2)) {
                 // If it return false for any other reason besides not being found, fail the transaction check
                 if (!fNotFound) {
                     return state.DoS(100, false, REJECT_INVALID,
@@ -450,66 +479,66 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
             fContainsRestrictedAssetReissue = true;
         }
 
-    } else if (tx.IsNewUniqueAsset()) {
+    } else if (tx.IsNewUniqueAsset(fAssetsV2)) {
 
         /** Verify the unique assets data */
         std::string strError = "";
-        if (!tx.VerifyNewUniqueAsset(strError)) {
+        if (!tx.VerifyNewUniqueAsset(strError, fAssetsV2)) {
             return state.DoS(100, false, REJECT_INVALID, strError);
         }
 
 
         for (auto out : tx.vout)
         {
-            if (IsScriptNewUniqueAsset(out.scriptPubKey))
+            if (IsScriptNewUniqueAsset(out.scriptPubKey, fAssetsV2))
             {
                 CNewAsset asset;
                 std::string strAddress;
-                if (!AssetFromScript(out.scriptPubKey, asset, strAddress))
+                if (!AssetFromScript(out.scriptPubKey, asset, strAddress, fAssetsV2))
                     return state.DoS(100, false, REJECT_INVALID, "bad-txns-check-transaction-issue-unique-asset-serialization");
 
                 if (!CheckNewAsset(asset, strError))
                     return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-unique" + strError);
             }
         }
-    } else if (tx.IsNewMsgChannelAsset()) {
+    } else if (tx.IsNewMsgChannelAsset(fAssetsV2)) {
         /** Verify the msg channel assets data */
         std::string strError = "";
-        if(!tx.VerifyNewMsgChannelAsset(strError))
+        if(!tx.VerifyNewMsgChannelAsset(strError, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, strError);
 
         CNewAsset asset;
         std::string strAddress;
-        if (!MsgChannelAssetFromTransaction(tx, asset, strAddress))
+        if (!MsgChannelAssetFromTransaction(tx, asset, strAddress, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-msgchannel-from-transaction");
 
         if (!CheckNewAsset(asset, strError))
             return state.DoS(100, error("%s: %s", __func__, strError), REJECT_INVALID, "bad-txns-issue-msgchannel" + strError);
 
-    } else if (tx.IsNewQualifierAsset()) {
+    } else if (tx.IsNewQualifierAsset(fAssetsV2)) {
         /** Verify the qualifier channel assets data */
         std::string strError = "";
-        if(!tx.VerifyNewQualfierAsset(strError))
+        if(!tx.VerifyNewQualfierAsset(strError, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, strError);
 
         CNewAsset asset;
         std::string strAddress;
-        if (!QualifierAssetFromTransaction(tx, asset, strAddress))
+        if (!QualifierAssetFromTransaction(tx, asset, strAddress, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-qualifier-from-transaction");
 
         if (!CheckNewAsset(asset, strError))
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-qualfier" + strError);
 
-    } else if (tx.IsNewRestrictedAsset()) {
+    } else if (tx.IsNewRestrictedAsset(fAssetsV2)) {
         /** Verify the restricted assets data. */
         std::string strError = "";
-        if(!tx.VerifyNewRestrictedAsset(strError))
+        if(!tx.VerifyNewRestrictedAsset(strError, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, strError);
 
         // Get asset data
         CNewAsset asset;
         std::string strAddress;
-        if (!RestrictedAssetFromTransaction(tx, asset, strAddress))
+        if (!RestrictedAssetFromTransaction(tx, asset, strAddress, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-restricted-from-transaction");
 
         if (!CheckNewAsset(asset, strError))
@@ -517,7 +546,7 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
 
         // Get verifier string
         CNullAssetTxVerifierString verifier;
-        if (!tx.GetVerifierStringFromTx(verifier, strError))
+        if (!tx.GetVerifierStringFromTx(verifier, strError, fAssetsV2))
             return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-restricted-verifier-search-" + strError);
 
         // Mark that this transaction has a restricted asset issuance, for checks later with the verifier string tx
@@ -529,7 +558,8 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
         for (auto out : tx.vout) {
             int nType;
             bool _isOwner;
-            if (out.scriptPubKey.IsAssetScript(nType, _isOwner)) {
+            int nStart;
+            if (out.scriptPubKey.IsAssetScript(nType, _isOwner, nStart, fAssetsV2)) {
                 if (nType != TX_TRANSFER_ASSET) {
                     return state.DoS(100, false, REJECT_INVALID, "bad-txns-bad-asset-transaction");
                 }
@@ -557,6 +587,29 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
     /** RVN END */
 
     return true;
+}
+
+bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fCheckDuplicateInputs, bool fMempoolCheck, bool fBlockCheck)
+{
+    return CheckTransactionImpl(tx, state, fCheckDuplicateInputs, fMempoolCheck, fBlockCheck, AssetForm::UNKNOWN);
+}
+
+bool ContextualCheckAssetForm(const CTransaction& tx, CValidationState& state, bool fAssetsV2, bool fMempoolCheck, bool fBlockCheck)
+{
+    if (fAssetsV2) {
+        for (const CTxOut& out : tx.vout) {
+            std::string strReject;
+            if (!CheckAssetV2Output(out, strReject))
+                return state.DoS(100, false, REJECT_INVALID, strReject);
+            // N-5 and C-12: in a coinbase only claims, which ConnectBlock checks against the schedules
+            if (tx.IsCoinBase() && (out.scriptPubKey.IsTypedNullAssetForm() ||
+                                    (out.scriptPubKey.IsAnyAssetScript() && !IsMineableTransferScript(out.scriptPubKey, true))))
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-coinbase-contains-asset-txes");
+        }
+    }
+    if (!tx.HasAssetV2Form())
+        return true;
+    return CheckTransactionImpl(tx, state, false, fMempoolCheck, fBlockCheck, fAssetsV2 ? AssetForm::V2 : AssetForm::LEGACY);
 }
 
 bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, int nSpendHeight, CAmount& txfee)
@@ -604,8 +657,10 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, CValidationState& state, c
 }
 
 //! Check to make sure that the inputs and outputs CAmount match exactly.
-bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData)
+bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, const CCoinsViewCache& inputs, CAssetsCache* assetCache, bool fCheckMempool, std::vector<std::pair<std::string, uint256> >& vPairReissueAssets, const int nAssetsV2Height, const bool fRunningUnitTests, std::set<CMessage>* setMessages, int64_t nBlocktime,   std::vector<std::pair<std::string, CNullAssetTxData>>* myNullAssetData)
 {
+    const bool fAssetsV2 = nAssetsV2Height >= 0;
+
     // are the actual inputs available?
     if (!inputs.HaveInputs(tx)) {
         return state.DoS(100, false, REJECT_INVALID, "bad-txns-inputs-missing-or-spent", false,
@@ -622,9 +677,16 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         const Coin& coin = inputs.AccessCoin(prevout);
         assert(!coin.IsSpent());
 
-        if (coin.IsAsset()) {
+        // What a coin is depends on the block that created it
+        const bool fCoinAssetsV2 = IsAssetsV2Coin(coin.nHeight, nAssetsV2Height);
+
+        // Never a coin in a block (F-6). The mempool's view knows every output of its transactions
+        if (fCoinAssetsV2 && IsUnspendableAssetV2(coin.out.scriptPubKey))
+            return state.DoS(100, false, REJECT_INVALID, "bad-txns-inputs-missing-or-spent", false, "", tx.GetHash());
+
+        if (coin.IsAsset(fCoinAssetsV2)) {
             CAssetOutputEntry data;
-            if (!GetAssetData(coin.out.scriptPubKey, data))
+            if (!GetAssetData(coin.out.scriptPubKey, data, fCoinAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-failed-to-get-asset-from-script", false, "", tx.GetHash());
 
             if (IsTransferOverflowCheckDeployed()) {
@@ -665,23 +727,53 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         }
     }
 
+    /** RVN START - Pay-to-asset-hash (P2AH) input authorization */
+    // Only coins created with assets_v2 active are P2AH; an older coin of the same bytes is the hash lock it
+    // always was. So nothing changes before activation, for blocks or for coins.
+    if (fAssetsV2) {
+        std::string strAssetAuthError;
+        if (!CheckTxAssetAuthInputs(tx, inputs, nAssetsV2Height, strAssetAuthError))
+            return state.DoS(100, false, REJECT_INVALID, strAssetAuthError, false, "", tx.GetHash());
+    } else if (fCheckMempool && GetParams().GetConsensus().fAssetAuthEarlyCoins) {
+        // Where the rules will cover coins from before activation, a spend that doesn't follow them would be invalid
+        // in the first block with the rules: keep such spends out of the mempool (L-1). Blocks are not affected.
+        for (const CTxIn& txin : tx.vin) {
+            if (inputs.AccessCoin(txin.prevout).out.scriptPubKey.IsAssetAuthScript())
+                return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active", false, "", tx.GetHash());
+        }
+    }
+    /** RVN END */
+
     // Create map that stores the amount of an asset transaction output. Used to verify no assets are burned
     std::map<std::string, CAmount> totalOutputs;
     int index = 0;
     int64_t currentTime = GetTime();
     std::string strError = "";
     int i = 0;
+    std::set<std::pair<std::string, std::string> > setTypedNullData; // (asset name, address)
+    int nCountTypedAddTagOuts = 0;
     for (const auto& txout : tx.vout) {
         i++;
         bool fIsAsset = false;
         int nType = 0;
+        int nScriptType = 0;
         bool fIsOwner = false;
-        if (txout.scriptPubKey.IsAssetScript(nType, fIsOwner))
+        int nStart = 0;
+        if (txout.scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner, nStart, fAssetsV2))
             fIsAsset = true;
+
+        // The one encoding on P2SH and P2AH, and what else the block's transactions were checked for (ContextualCheckAssetForm)
+        if (fAssetsV2 && !CheckAssetV2Output(txout, strError))
+            return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
 
         if (assetCache) {
             if (fIsAsset && !AreAssetsDeployed())
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-is-asset-and-asset-not-active");
+
+            // Keep outputs that need assets_v2 out of the mempool before activation (L-1): they would be open hash locks,
+            // or data without effect. Blocks that contain them stay valid, as they always were.
+            if (fCheckMempool && !fAssetsV2 && OutputNeedsAssetsV2(txout))
+                return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active", false, "", tx.GetHash());
 
             if (txout.scriptPubKey.IsNullAsset()) {
                 if (!AreRestrictedAssetsDeployed())
@@ -695,7 +787,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                     if (!ContextualCheckGlobalAssetTxOut(txout, assetCache, strError))
                         return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
                 } else if (txout.scriptPubKey.IsNullAssetVerifierTxDataScript()) {
-                    if (!ContextualCheckVerifierAssetTxOut(txout, assetCache, strError))
+                    if (!ContextualCheckVerifierAssetTxOut(txout, assetCache, strError, fAssetsV2))
                         return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
                 } else {
                     return state.DoS(100, false, REJECT_INVALID, "bad-tx-null-asset-data-unknown-type", false, "", tx.GetHash());
@@ -703,10 +795,31 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             }
         }
 
+        // Typed null asset data (tags and freezes of P2SH and P2AH holders). CheckTransaction has no context and
+        // must not read it, so the checks it makes on untyped data are made here.
+        if (fAssetsV2 && txout.scriptPubKey.IsTypedNullAssetForm()) {
+            if (!AreRestrictedAssetsDeployed())
+                return state.DoS(100, false, REJECT_INVALID, "bad-tx-null-asset-data-before-restricted-assets-activated", false, "", tx.GetHash());
+
+            CNullAssetTxData data;
+            std::string address;
+            if (!AssetTypedNullDataFromScript(txout.scriptPubKey, data, address))
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-data-typed", false, "", tx.GetHash());
+
+            if (!setTypedNullData.insert(std::make_pair(data.asset_name, address)).second)
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-data-only-one-change-per-asset-address", false, "", tx.GetHash());
+
+            if (IsAssetNameAQualifier(data.asset_name) && data.flag == (int)QualifierType::ADD_QUALIFIER)
+                nCountTypedAddTagOuts++;
+
+            if (assetCache && !ContextualCheckNullAssetTxOut(txout, assetCache, strError, myNullAssetData))
+                return state.DoS(100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
+        }
+
         if (nType == TX_TRANSFER_ASSET) {
             CAssetTransfer transfer;
             std::string address = "";
-            if (!TransferAssetFromScript(txout.scriptPubKey, transfer, address))
+            if (!TransferAssetFromScript(txout.scriptPubKey, transfer, address, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-tx-asset-transfer-bad-deserialize", false, "", tx.GetHash());
 
             if (!ContextualCheckTransferAsset(assetCache, transfer, address, strError))
@@ -778,10 +891,23 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         } else if (nType == TX_REISSUE_ASSET) {
             CReissueAsset reissue;
             std::string address;
-            if (!ReissueAssetFromScript(txout.scriptPubKey, reissue, address))
+            if (!ReissueAssetFromScript(txout.scriptPubKey, reissue, address, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-tx-asset-reissue-bad-deserialize", false, "", tx.GetHash());
 
-            if (mapReissuedAssets.count(reissue.strName)) {
+            // One unconfirmed update per asset, whatever its form. That is a rule of the mempool only: a block may hold
+            // several version 2 updates of an asset, and nothing the mempool holds may decide about a block
+            if (fCheckMempool && fAssetsV2) {
+                LOCK(mempool.cs);
+                const auto itUpdate = mempool.mapAssetToUpdate.find(reissue.strName);
+                if (itUpdate != mempool.mapAssetToUpdate.end() && itUpdate->second != tx.GetHash())
+                    return state.DoS(0, false, REJECT_DUPLICATE, "asset-update-already-in-mempool", false, "", tx.GetHash());
+                if (reissue.nVersion == 2 && mapReissuedAssets.count(reissue.strName))
+                    return state.DoS(0, false, REJECT_DUPLICATE, "asset-update-already-in-mempool", false, "", tx.GetHash());
+            }
+
+            if (reissue.nVersion == 2) {
+                // nothing else here, see ContextualCheckAssetUpdate below
+            } else if (mapReissuedAssets.count(reissue.strName)) {
                 if (mapReissuedAssets.at(reissue.strName) != tx.GetHash())
                     return state.DoS(100, false, REJECT_INVALID, "bad-tx-reissue-chaining-not-allowed", false, "", tx.GetHash());
             } else {
@@ -792,11 +918,11 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
     }
 
     if (assetCache) {
-        if (tx.IsNewAsset()) {
+        if (tx.IsNewAsset(fAssetsV2)) {
             // Get the asset type
             CNewAsset asset;
             std::string address;
-            if (!AssetFromScript(tx.vout[tx.vout.size() - 1].scriptPubKey, asset, address)) {
+            if (!AssetFromScript(tx.vout[tx.vout.size() - 1].scriptPubKey, asset, address, fAssetsV2)) {
                 error("%s : Failed to get new asset from transaction: %s", __func__, tx.GetHash().GetHex());
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-serialzation-failed", false, "", tx.GetHash());
             }
@@ -807,50 +933,65 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             if (!ContextualCheckNewAsset(assetCache, asset, strError, fCheckMempool))
                 return state.DoS(100, false, REJECT_INVALID, strError);
 
-        } else if (tx.IsReissueAsset()) {
+            // CheckTransaction compares the owner token's address with the asset's as they were read before
+            // assets_v2, where a P2AH base and a P2PKH script of the same 20 bytes are one address
+            if (fAssetsV2) {
+                std::string strOwnerName, strOwnerAddress, strAssetAddress;
+                if (!AssetFromTransaction(tx, asset, strAssetAddress, fAssetsV2) ||
+                    !OwnerFromTransaction(tx, strOwnerName, strOwnerAddress, fAssetsV2) || strOwnerAddress != strAssetAddress)
+                    return state.DoS(100, false, REJECT_INVALID, "bad-txns-owner-address-mismatch", false, "", tx.GetHash());
+            }
+
+        } else if (tx.IsReissueAsset(fAssetsV2)) {
             CReissueAsset reissue_asset;
             std::string address;
-            if (!ReissueAssetFromScript(tx.vout[tx.vout.size() - 1].scriptPubKey, reissue_asset, address)) {
+            if (!ReissueAssetFromScript(tx.vout[tx.vout.size() - 1].scriptPubKey, reissue_asset, address, fAssetsV2)) {
                 error("%s : Failed to get new asset from transaction: %s", __func__, tx.GetHash().GetHex());
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-reissue-serialzation-failed", false, "", tx.GetHash());
             }
-            if (!ContextualCheckReissueAsset(assetCache, reissue_asset, strError, tx))
+            if (reissue_asset.nVersion == 2) {
+                if (!ContextualCheckAssetUpdate(assetCache, reissue_asset, tx, strError))
+                    return state.DoS(fCheckMempool ? 0 : 100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
+            } else if (!ContextualCheckReissueAsset(assetCache, reissue_asset, strError, tx, fAssetsV2)) {
+                if (strError == "bad-reissue-v1-on-v2-asset")
+                    return state.DoS(fCheckMempool ? 0 : 100, false, REJECT_INVALID, strError, false, "", tx.GetHash());
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-reissue-contextual-" + strError, false, "", tx.GetHash());
-        } else if (tx.IsNewUniqueAsset()) {
-            if (!ContextualCheckUniqueAssetTx(assetCache, strError, tx))
+            }
+        } else if (tx.IsNewUniqueAsset(fAssetsV2)) {
+            if (!ContextualCheckUniqueAssetTx(assetCache, strError, tx, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-unique-contextual-" + strError, false, "", tx.GetHash());
-        } else if (tx.IsNewMsgChannelAsset()) {
+        } else if (tx.IsNewMsgChannelAsset(fAssetsV2)) {
             if (!AreMessagesDeployed())
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-msgchannel-before-messaging-is-active", false, "", tx.GetHash());
 
             CNewAsset asset;
             std::string strAddress;
-            if (!MsgChannelAssetFromTransaction(tx, asset, strAddress))
+            if (!MsgChannelAssetFromTransaction(tx, asset, strAddress, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-msgchannel-serialzation-failed", false, "", tx.GetHash());
 
             if (!ContextualCheckNewAsset(assetCache, asset, strError, fCheckMempool))
                 return state.DoS(100, error("%s: %s", __func__, strError), REJECT_INVALID,
                                  "bad-txns-issue-msgchannel-contextual-" + strError);
-        } else if (tx.IsNewQualifierAsset()) {
+        } else if (tx.IsNewQualifierAsset(fAssetsV2)) {
             if (!AreRestrictedAssetsDeployed())
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-qualifier-before-it-is-active", false, "", tx.GetHash());
 
             CNewAsset asset;
             std::string strAddress;
-            if (!QualifierAssetFromTransaction(tx, asset, strAddress))
+            if (!QualifierAssetFromTransaction(tx, asset, strAddress, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-qualifier-serialzation-failed", false, "", tx.GetHash());
 
             if (!ContextualCheckNewAsset(assetCache, asset, strError, fCheckMempool))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-qualfier-contextual" + strError, false, "", tx.GetHash());
 
-        } else if (tx.IsNewRestrictedAsset()) {
+        } else if (tx.IsNewRestrictedAsset(fAssetsV2)) {
             if (!AreRestrictedAssetsDeployed())
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-restricted-before-it-is-active", false, "", tx.GetHash());
 
             // Get asset data
             CNewAsset asset;
             std::string strAddress;
-            if (!RestrictedAssetFromTransaction(tx, asset, strAddress))
+            if (!RestrictedAssetFromTransaction(tx, asset, strAddress, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-restricted-serialzation-failed", false, "", tx.GetHash());
 
             if (!ContextualCheckNewAsset(assetCache, asset, strError, fCheckMempool))
@@ -858,7 +999,7 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
 
             // Get verifier string
             CNullAssetTxVerifierString verifier;
-            if (!tx.GetVerifierStringFromTx(verifier, strError))
+            if (!tx.GetVerifierStringFromTx(verifier, strError, fAssetsV2))
                 return state.DoS(100, false, REJECT_INVALID, "bad-txns-issue-restricted-verifier-search-" + strError, false, "", tx.GetHash());
 
             // Check the verifier string against the destination address
@@ -868,8 +1009,10 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
         } else {
             for (auto out : tx.vout) {
                 int nType;
+                int nScriptType;
                 bool _isOwner;
-                if (out.scriptPubKey.IsAssetScript(nType, _isOwner)) {
+                int nStart;
+                if (out.scriptPubKey.IsAssetScript(nType, nScriptType, _isOwner, nStart, fAssetsV2)) {
                     if (nType != TX_TRANSFER_ASSET) {
                         return state.DoS(100, false, REJECT_INVALID, "bad-txns-bad-asset-transaction", false, "", tx.GetHash());
                     }
@@ -887,6 +1030,29 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
                 }
             }
         }
+    }
+
+    // Typed null asset data: the authority must move, and tags cost what they cost for untyped data
+    for (const auto& item : setTypedNullData) {
+        if (item.first.front() == RESTRICTED_CHAR) {
+            if (!totalOutputs.count(item.first.substr(1) + OWNER_TAG))
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-tx-contains-restricted-asset-null-tx-without-asset-transfer", false, "", tx.GetHash());
+        } else if (!totalOutputs.count(item.first)) {
+            return state.DoS(100, false, REJECT_INVALID, "bad-txns-tx-contains-qualifier-asset-null-tx-without-asset-transfer", false, "", tx.GetHash());
+        }
+    }
+    if (nCountTypedAddTagOuts) {
+        // The burn is one output of exactly the fee times the number of tags, and CheckTransaction counts untyped
+        // tags only: so a transaction adds tags in one form or the other
+        for (const auto& txout : tx.vout) {
+            CNullAssetTxData data;
+            std::string address;
+            if (txout.scriptPubKey.IsNullAssetTxDataScript() && AssetNullDataFromScript(txout.scriptPubKey, data, address) &&
+                IsAssetNameAQualifier(data.asset_name) && data.flag == (int)QualifierType::ADD_QUALIFIER)
+                return state.DoS(100, false, REJECT_INVALID, "bad-txns-null-asset-data-typed-and-untyped-tags", false, "", tx.GetHash());
+        }
+        if (!tx.CheckAddingTagBurnFee(nCountTypedAddTagOuts))
+            return state.DoS(100, false, REJECT_INVALID, "bad-txns-tx-doesn't-contain-required-burn-fee-for-adding-tags", false, "", tx.GetHash());
     }
 
     for (const auto& outValue : totalOutputs) {

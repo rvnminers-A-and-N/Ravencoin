@@ -71,10 +71,10 @@ std::vector<AssetCoin> GetCoins(CWallet* wallet, const std::string& name)
             continue;
         for (unsigned int i = 0; i < wtx.tx->vout.size(); i++) {
             const CTxOut& out = wtx.tx->vout[i];
-            if (!out.scriptPubKey.IsAssetScript() || wallet->IsSpent(item.first, i) || !(wallet->IsMine(out) & ISMINE_SPENDABLE))
+            if (!out.scriptPubKey.IsAnyAssetScript() || wallet->IsSpent(item.first, i) || !(wallet->IsMine(out) & ISMINE_SPENDABLE))
                 continue;
             CAssetOutputEntry data;
-            if (!GetAssetData(out.scriptPubKey, data) || data.assetName != name)
+            if (!GetAssetData(out.scriptPubKey, data, true) || data.assetName != name)
                 continue;
             AssetCoin coin;
             coin.txid = QString::fromStdString(item.first.GetHex());

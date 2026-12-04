@@ -456,9 +456,9 @@ void TransactionDesc::CreateDebugString(QString& strHTML, CWallet *wallet, CWall
 
     for (const CTxOut& txout : wtx.tx->vout)
         if (wallet->IsMine(txout)) {
-            if (txout.scriptPubKey.IsAssetScript()) {
+            if (txout.scriptPubKey.IsAnyAssetScript()) {
                 CAssetOutputEntry assetData;
-                GetAssetData(txout.scriptPubKey, assetData);
+                GetAssetData(txout.scriptPubKey, assetData, true);
                 strHTML += "<b>" + tr("Credit") + ":</b> " +
                            RavenUnits::formatWithCustomName(QString::fromStdString(assetData.assetName), assetData.nAmount) + "<br>";
             } else

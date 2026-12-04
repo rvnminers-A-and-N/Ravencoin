@@ -1,0 +1,7958 @@
+{
+ "spec": "assets_v2",
+ "spec_file": "assets-v2-spec.md",
+ "layout": 1,
+ "checked_by_node": false,
+ "status": "311 of 443 run by the unit tests of feat/assets-v2 (rvn); 132 are for Evrmore only",
+ "note": "Derived by gen_assets_v2_vectors.py from the specification text. No node has run any of these.",
+ "groups": [
+  {
+   "group": "NAME",
+   "title": "Name grammar, per chain",
+   "rules": [
+    "G-1",
+    "G-2",
+    "G-3",
+    "G-4",
+    "G-5",
+    "G-6",
+    "G-7"
+   ],
+   "vectors": [
+    {
+     "id": "NAME-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC"
+     },
+     "expect": {
+      "type": "ROOT"
+     }
+    },
+    {
+     "id": "NAME-002",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC"
+     },
+     "expect": {
+      "type": "ROOT"
+     }
+    },
+    {
+     "id": "NAME-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "AB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-004",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "AB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "A.B"
+     },
+     "expect": {
+      "type": "ROOT"
+     }
+    },
+    {
+     "id": "NAME-006",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "A.B"
+     },
+     "expect": {
+      "type": "ROOT"
+     }
+    },
+    {
+     "id": "NAME-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "A..B"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-008",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "A..B"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": ".ABC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-010",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": ".ABC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-011",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC_"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-012",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC_"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-013",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "abc"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-014",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "abc"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-015",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "type": "ROOT"
+     }
+    },
+    {
+     "id": "NAME-016",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "type": "ROOT"
+     }
+    },
+    {
+     "id": "NAME-017",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-018",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-019",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC/D"
+     },
+     "expect": {
+      "type": "SUB"
+     }
+    },
+    {
+     "id": "NAME-020",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC/D"
+     },
+     "expect": {
+      "type": "SUB"
+     }
+    },
+    {
+     "id": "NAME-021",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC/D/E"
+     },
+     "expect": {
+      "type": "SUB"
+     }
+    },
+    {
+     "id": "NAME-022",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC/D/E"
+     },
+     "expect": {
+      "type": "SUB"
+     }
+    },
+    {
+     "id": "NAME-023",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC/"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-024",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC/"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-025",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC/.D"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-026",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC/.D"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-027",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "A/B"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-028",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "A/B"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-029",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC!"
+     },
+     "expect": {
+      "type": "OWNER"
+     }
+    },
+    {
+     "id": "NAME-030",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC!"
+     },
+     "expect": {
+      "type": "OWNER"
+     }
+    },
+    {
+     "id": "NAME-031",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC/D!"
+     },
+     "expect": {
+      "type": "OWNER"
+     }
+    },
+    {
+     "id": "NAME-032",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC/D!"
+     },
+     "expect": {
+      "type": "OWNER"
+     }
+    },
+    {
+     "id": "NAME-033",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!"
+     },
+     "expect": {
+      "type": "OWNER"
+     }
+    },
+    {
+     "id": "NAME-034",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!"
+     },
+     "expect": {
+      "type": "OWNER"
+     }
+    },
+    {
+     "id": "NAME-035",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-036",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-037",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "AB!"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-038",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "AB!"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-039",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC#t"
+     },
+     "expect": {
+      "type": "UNIQUE"
+     }
+    },
+    {
+     "id": "NAME-040",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC#t"
+     },
+     "expect": {
+      "type": "UNIQUE"
+     }
+    },
+    {
+     "id": "NAME-041",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC/D#Tag-1"
+     },
+     "expect": {
+      "type": "UNIQUE"
+     }
+    },
+    {
+     "id": "NAME-042",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC/D#Tag-1"
+     },
+     "expect": {
+      "type": "UNIQUE"
+     }
+    },
+    {
+     "id": "NAME-043",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC#a/b"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-044",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC#a/b"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-045",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC##x"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-046",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC##x"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-047",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC#ttttttttttttttttttttttttttt"
+     },
+     "expect": {
+      "type": "UNIQUE"
+     }
+    },
+    {
+     "id": "NAME-048",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC#ttttttttttttttttttttttttttt"
+     },
+     "expect": {
+      "type": "UNIQUE"
+     }
+    },
+    {
+     "id": "NAME-049",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC#tttttttttttttttttttttttttttt"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-050",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC#tttttttttttttttttttttttttttt"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-051",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC#"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-052",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC#"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-053",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC#&$%"
+     },
+     "expect": {
+      "type": "UNIQUE"
+     }
+    },
+    {
+     "id": "NAME-054",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC#&$%"
+     },
+     "expect": {
+      "type": "UNIQUE"
+     }
+    },
+    {
+     "id": "NAME-055",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC~news"
+     },
+     "expect": {
+      "type": "MSGCHANNEL"
+     }
+    },
+    {
+     "id": "NAME-056",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC~news"
+     },
+     "expect": {
+      "type": "MSGCHANNEL"
+     }
+    },
+    {
+     "id": "NAME-057",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC~nnnnnnnnnnnn"
+     },
+     "expect": {
+      "type": "MSGCHANNEL"
+     }
+    },
+    {
+     "id": "NAME-058",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC~nnnnnnnnnnnn"
+     },
+     "expect": {
+      "type": "MSGCHANNEL"
+     }
+    },
+    {
+     "id": "NAME-059",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC~nnnnnnnnnnnnn"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-060",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC~nnnnnnnnnnnnn"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-061",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC~_n"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-062",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC~_n"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-063",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "#KYC"
+     },
+     "expect": {
+      "type": "QUALIFIER"
+     }
+    },
+    {
+     "id": "NAME-064",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "#KYC"
+     },
+     "expect": {
+      "type": "QUALIFIER"
+     }
+    },
+    {
+     "id": "NAME-065",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "#KY"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-066",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "#KY"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-067",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "#.KYC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-068",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "#.KYC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-069",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "#KYC/#SUB"
+     },
+     "expect": {
+      "type": "SUB_QUALIFIER"
+     }
+    },
+    {
+     "id": "NAME-070",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "#KYC/#SUB"
+     },
+     "expect": {
+      "type": "SUB_QUALIFIER"
+     }
+    },
+    {
+     "id": "NAME-071",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "#KYC/SUB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-072",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "#KYC/SUB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-073",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "#KYC/#A/#B"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-074",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "#KYC/#A/#B"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-075",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "#KYC/#.A"
+     },
+     "expect": {
+      "type": "SUB_QUALIFIER"
+     }
+    },
+    {
+     "id": "NAME-076",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "#KYC/#.A"
+     },
+     "expect": {
+      "type": "SUB_QUALIFIER"
+     }
+    },
+    {
+     "id": "NAME-077",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "$ABC"
+     },
+     "expect": {
+      "type": "RESTRICTED"
+     }
+    },
+    {
+     "id": "NAME-078",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "$ABC"
+     },
+     "expect": {
+      "type": "RESTRICTED"
+     }
+    },
+    {
+     "id": "NAME-079",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "$AB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-080",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "$AB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-081",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "$ABC/D"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-082",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "$ABC/D"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-083",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "$_ABC"
+     },
+     "expect": {
+      "type": "RESTRICTED"
+     }
+    },
+    {
+     "id": "NAME-084",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "$_ABC"
+     },
+     "expect": {
+      "type": "RESTRICTED"
+     }
+    },
+    {
+     "id": "NAME-085",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&ABC"
+     },
+     "expect": {
+      "type": "MINEABLE"
+     }
+    },
+    {
+     "id": "NAME-086",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&ABC"
+     },
+     "expect": {
+      "type": "MINEABLE"
+     }
+    },
+    {
+     "id": "NAME-087",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&ABC/D"
+     },
+     "expect": {
+      "type": "MINEABLE"
+     }
+    },
+    {
+     "id": "NAME-088",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&ABC/D"
+     },
+     "expect": {
+      "type": "MINEABLE"
+     }
+    },
+    {
+     "id": "NAME-089",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&AB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-090",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&AB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-091",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&ABC!"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-092",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&ABC!"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-093",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&ABC#t"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-094",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&ABC#t"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-095",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&$ABC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-096",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&$ABC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-097",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&#KYC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-098",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&#KYC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-099",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&&ABC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-100",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&&ABC"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-101",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-102",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-103",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "type": "MINEABLE"
+     }
+    },
+    {
+     "id": "NAME-104",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "type": "MINEABLE"
+     }
+    },
+    {
+     "id": "NAME-105",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-106",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-107",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC^V"
+     },
+     "expect": {
+      "type": "VOTE"
+     }
+    },
+    {
+     "id": "NAME-108",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC^V"
+     },
+     "expect": {
+      "type": "VOTE"
+     }
+    },
+    {
+     "id": "NAME-109",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": ""
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-110",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": ""
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-111",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "RVN"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-112",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "RVN"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-113",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "RVNS"
+     },
+     "expect": {
+      "type": "ROOT"
+     }
+    },
+    {
+     "id": "NAME-114",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "RVNS"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-115",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "RAVENCOIN"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-116",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "RAVENCOIN"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-117",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "EVR"
+     },
+     "expect": {
+      "type": "ROOT"
+     }
+    },
+    {
+     "id": "NAME-118",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "EVR"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-119",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "EVRMORES"
+     },
+     "expect": {
+      "type": "ROOT"
+     }
+    },
+    {
+     "id": "NAME-120",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "EVRMORES"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-121",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "#RVN"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-122",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "#RVN"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-123",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "#EVR"
+     },
+     "expect": {
+      "type": "QUALIFIER"
+     }
+    },
+    {
+     "id": "NAME-124",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "#EVR"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-125",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&RVN"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-126",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&RVN"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-127",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "&EVR"
+     },
+     "expect": {
+      "type": "MINEABLE"
+     }
+    },
+    {
+     "id": "NAME-128",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "&EVR"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-129",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "EVR!"
+     },
+     "expect": {
+      "type": "OWNER"
+     }
+    },
+    {
+     "id": "NAME-130",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "EVR!"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-131",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "EVR#x"
+     },
+     "expect": {
+      "type": "UNIQUE"
+     }
+    },
+    {
+     "id": "NAME-132",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "EVR#x"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-133",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "$RVN"
+     },
+     "expect": {
+      "type": "RESTRICTED"
+     }
+    },
+    {
+     "id": "NAME-134",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "$RVN"
+     },
+     "expect": {
+      "type": "RESTRICTED"
+     }
+    },
+    {
+     "id": "NAME-135",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "RVN/SUB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-136",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "RVN/SUB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-137",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "EVR/SUB"
+     },
+     "expect": {
+      "type": "SUB"
+     }
+    },
+    {
+     "id": "NAME-138",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "EVR/SUB"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-139",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC D"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-140",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC D"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-141",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "name": "ABC\u00e9"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    },
+    {
+     "id": "NAME-142",
+     "status": "not checked by a node",
+     "comment": "",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "name": "ABC\u00e9"
+     },
+     "expect": {
+      "type": "INVALID"
+     }
+    }
+   ]
+  },
+  {
+   "group": "ADDR",
+   "title": "Addresses of the three 20-byte holder kinds",
+   "rules": [
+    "AD-1",
+    "AD-2",
+    "AD-3"
+   ],
+   "vectors": [
+    {
+     "id": "ADDR-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2pkh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-main",
+      "kind": "p2pkh",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "R9HC5WtHbpoa51NCUAz86XLCmGTbkf45NT",
+      "script": "76a914000000000000000000000000000000000000000088ac"
+     }
+    },
+    {
+     "id": "ADDR-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2pkh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-main",
+      "kind": "p2pkh",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "RAqS1bAuWqW2f6ufsU5H4XpKfy5Pqj2oHz",
+      "script": "76a914111111111111111111111111111111111111111188ac"
+     }
+    },
+    {
+     "id": "ADDR-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2pkh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-main",
+      "kind": "p2pkh",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "RYco4dBaK1GStSWHVbKSaebzPmiYMPMxmT",
+      "script": "76a914ffffffffffffffffffffffffffffffffffffffff88ac"
+     }
+    },
+    {
+     "id": "ADDR-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2sh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-main",
+      "kind": "p2sh",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "r6Eb8FN9d1Xtmt1ZzBdtAJCynYS5jpWCRq",
+      "script": "a914000000000000000000000000000000000000000087"
+     }
+    },
+    {
+     "id": "ADDR-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2sh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-main",
+      "kind": "p2sh",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "r7nq4KemY2EMMyZ3PUj38Jh6hF3swuA21m",
+      "script": "a914111111111111111111111111111111111111111187"
+     }
+    },
+    {
+     "id": "ADDR-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2sh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-main",
+      "kind": "p2sh",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "rVaC7MfSLBzmbK9f1byCeRUmR3h2QE2s82",
+      "script": "a914ffffffffffffffffffffffffffffffffffffffff87"
+     }
+    },
+    {
+     "id": "ADDR-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2ah",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-main",
+      "kind": "p2ah",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "H6X8PLvXQDY3iLaTynKkQ1tUBBJjSZSf23",
+      "script": "76a91400000000000000000000000000000000000000008777"
+     }
+    },
+    {
+     "id": "ADDR-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2ah",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-main",
+      "kind": "p2ah",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "H85NKRD9KEEWJS7wP5QuN2Nb5svXfnKwGK",
+      "script": "76a91411111111111111111111111111111111111111118777"
+     }
+    },
+    {
+     "id": "ADDR-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2ah",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-main",
+      "kind": "p2ah",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "HVrjNTDp7PzvXmiZ1Cf4t9AFogZg5BbcAE",
+      "script": "76a914ffffffffffffffffffffffffffffffffffffffff8777"
+     }
+    },
+    {
+     "id": "ADDR-010",
+     "status": "not checked by a node",
+     "comment": "evr-main p2pkh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-main",
+      "kind": "p2pkh",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "EH9uVaqWRxHuzJbroqzX18yxmeW8XVJyV9",
+      "script": "76a914000000000000000000000000000000000000000088ac"
+     }
+    },
+    {
+     "id": "ADDR-011",
+     "status": "not checked by a node",
+     "comment": "evr-main p2pkh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-main",
+      "kind": "p2pkh",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "EJi9Rf88LxzNaQ9LD95fy9U5gM7ve2r8Er",
+      "script": "76a914111111111111111111111111111111111111111188ac"
+     }
+    },
+    {
+     "id": "ADDR-012",
+     "status": "not checked by a node",
+     "comment": "evr-main p2pkh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-main",
+      "kind": "p2pkh",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "EgVWUh8o98knojjwqGKqVGFkQ9m55ikaHX",
+      "script": "76a914ffffffffffffffffffffffffffffffffffffffff88ac"
+     }
+    },
+    {
+     "id": "ADDR-013",
+     "status": "not checked by a node",
+     "comment": "evr-main p2sh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-main",
+      "kind": "p2sh",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "e26VazRWKbdcEspyFbeKcY3NuQhnUNMBCG",
+      "script": "a914000000000000000000000000000000000000000087"
+     }
+    },
+    {
+     "id": "ADDR-014",
+     "status": "not checked by a node",
+     "comment": "evr-main p2sh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-main",
+      "kind": "p2sh",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "e3ejX4i8EcL4pyNSetjUaYXVp7KagBrRv5",
+      "script": "a914111111111111111111111111111111111111111187"
+     }
+    },
+    {
+     "id": "ADDR-015",
+     "status": "not checked by a node",
+     "comment": "evr-main p2sh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-main",
+      "kind": "p2sh",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "eRS6a6io2n6V4Jy4H1ye6fKAXuxj4G4Ba2",
+      "script": "a914ffffffffffffffffffffffffffffffffffffffff87"
+     }
+    },
+    {
+     "id": "ADDR-016",
+     "status": "not checked by a node",
+     "comment": "evr-main p2ah",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-main",
+      "kind": "p2ah",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "AFmseVrdL9f9oyCzZefL9tG6UbvhPbdYzM",
+      "script": "76a91400000000000000000000000000000000000000008777"
+     }
+    },
+    {
+     "id": "ADDR-017",
+     "status": "not checked by a node",
+     "comment": "evr-main p2ah",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-main",
+      "kind": "p2ah",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "AHL7aa9FFAMcQ4kTxwkV7tkDPJYVcMHj68",
+      "script": "76a91411111111111111111111111111111111111111118777"
+     }
+    },
+    {
+     "id": "ADDR-018",
+     "status": "not checked by a node",
+     "comment": "evr-main p2ah",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-main",
+      "kind": "p2ah",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "Af7Udc9v3L82dQM5b4zee1Xt77Be1DFb61",
+      "script": "76a914ffffffffffffffffffffffffffffffffffffffff8777"
+     }
+    },
+    {
+     "id": "ADDR-019",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2pkh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-test",
+      "kind": "p2pkh",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "mfWxJ45yp2SFn7UciZyNpvDKrzbhyfKrY8",
+      "script": "76a914000000000000000000000000000000000000000088ac"
+     }
+    },
+    {
+     "id": "ADDR-020",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2pkh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-test",
+      "kind": "p2pkh",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "mh5CE8Nbj38iND267s4XnvhSmhDW7yWc6Q",
+      "script": "76a914111111111111111111111111111111111111111188ac"
+     }
+    },
+    {
+     "id": "ADDR-021",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2pkh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-test",
+      "kind": "p2pkh",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "n4rZHAPGXCu8bYchjzJhK3V7VVreascJxe",
+      "script": "76a914ffffffffffffffffffffffffffffffffffffffff88ac"
+     }
+    },
+    {
+     "id": "ADDR-022",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2sh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-test",
+      "kind": "p2sh",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "2MsFDzHRUAMpjHxKyoEHU3aMCMsVtMqs1PV",
+      "script": "a914000000000000000000000000000000000000000087"
+     }
+    },
+    {
+     "id": "ADDR-023",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2sh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-test",
+      "kind": "p2sh",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "2MtoTvMi65NXBt3sTCXNd1aqKGa7gXsX8CC",
+      "script": "a914111111111111111111111111111111111111111187"
+     }
+    },
+    {
+     "id": "ADDR-024",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2sh",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-test",
+      "kind": "p2sh",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "2NGapyPiksYHc7PU4pecnXhcyzNkq1wvz5p",
+      "script": "a914ffffffffffffffffffffffffffffffffffffffff87"
+     }
+    },
+    {
+     "id": "ADDR-025",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2ah",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-test",
+      "kind": "p2ah",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "JJXwLfpPXkvgAdzj43KhrPhq4h5ZgWCZWe",
+      "script": "76a91400000000000000000000000000000000000000008777"
+     }
+    },
+    {
+     "id": "ADDR-026",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2ah",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-test",
+      "kind": "p2ah",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "JL6BGk71Smd8kjYCTLQrpQBwyPhMkhjnFg",
+      "script": "76a91411111111111111111111111111111111111111118777"
+     }
+    },
+    {
+     "id": "ADDR-027",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2ah",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "network": "rvn-test",
+      "kind": "p2ah",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "JhsYKn7gEwPYz58p5Tf2LWychCLWGeMpYu",
+      "script": "76a914ffffffffffffffffffffffffffffffffffffffff8777"
+     }
+    },
+    {
+     "id": "ADDR-028",
+     "status": "not checked by a node",
+     "comment": "evr-test p2pkh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-test",
+      "kind": "p2pkh",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "mfWxJ45yp2SFn7UciZyNpvDKrzbhyfKrY8",
+      "script": "76a914000000000000000000000000000000000000000088ac"
+     }
+    },
+    {
+     "id": "ADDR-029",
+     "status": "not checked by a node",
+     "comment": "evr-test p2pkh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-test",
+      "kind": "p2pkh",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "mh5CE8Nbj38iND267s4XnvhSmhDW7yWc6Q",
+      "script": "76a914111111111111111111111111111111111111111188ac"
+     }
+    },
+    {
+     "id": "ADDR-030",
+     "status": "not checked by a node",
+     "comment": "evr-test p2pkh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-test",
+      "kind": "p2pkh",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "n4rZHAPGXCu8bYchjzJhK3V7VVreascJxe",
+      "script": "76a914ffffffffffffffffffffffffffffffffffffffff88ac"
+     }
+    },
+    {
+     "id": "ADDR-031",
+     "status": "not checked by a node",
+     "comment": "evr-test p2sh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-test",
+      "kind": "p2sh",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "2MsFDzHRUAMpjHxKyoEHU3aMCMsVtMqs1PV",
+      "script": "a914000000000000000000000000000000000000000087"
+     }
+    },
+    {
+     "id": "ADDR-032",
+     "status": "not checked by a node",
+     "comment": "evr-test p2sh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-test",
+      "kind": "p2sh",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "2MtoTvMi65NXBt3sTCXNd1aqKGa7gXsX8CC",
+      "script": "a914111111111111111111111111111111111111111187"
+     }
+    },
+    {
+     "id": "ADDR-033",
+     "status": "not checked by a node",
+     "comment": "evr-test p2sh",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-test",
+      "kind": "p2sh",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "2NGapyPiksYHc7PU4pecnXhcyzNkq1wvz5p",
+      "script": "a914ffffffffffffffffffffffffffffffffffffffff87"
+     }
+    },
+    {
+     "id": "ADDR-034",
+     "status": "not checked by a node",
+     "comment": "evr-test p2ah",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-test",
+      "kind": "p2ah",
+      "hash": "0000000000000000000000000000000000000000"
+     },
+     "expect": {
+      "address": "JJXwLfpPXkvgAdzj43KhrPhq4h5ZgWCZWe",
+      "script": "76a91400000000000000000000000000000000000000008777"
+     }
+    },
+    {
+     "id": "ADDR-035",
+     "status": "not checked by a node",
+     "comment": "evr-test p2ah",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-test",
+      "kind": "p2ah",
+      "hash": "1111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "address": "JL6BGk71Smd8kjYCTLQrpQBwyPhMkhjnFg",
+      "script": "76a91411111111111111111111111111111111111111118777"
+     }
+    },
+    {
+     "id": "ADDR-036",
+     "status": "not checked by a node",
+     "comment": "evr-test p2ah",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "network": "evr-test",
+      "kind": "p2ah",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+     },
+     "expect": {
+      "address": "JhsYKn7gEwPYz58p5Tf2LWychCLWGeMpYu",
+      "script": "76a914ffffffffffffffffffffffffffffffffffffffff8777"
+     }
+    }
+   ]
+  },
+  {
+   "group": "PREFIX",
+   "title": "Version bytes and the first character of a 25-byte base58check string",
+   "rules": [
+    "AD-2"
+   ],
+   "vectors": [
+    {
+     "id": "PREFIX-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "evr-main p2ah",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "version": 23
+     },
+     "expect": {
+      "first_char_lowest_hash": "A",
+      "first_char_highest_hash": "A"
+     }
+    },
+    {
+     "id": "PREFIX-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "evr-main p2pkh",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "version": 33
+     },
+     "expect": {
+      "first_char_lowest_hash": "E",
+      "first_char_highest_hash": "E"
+     }
+    },
+    {
+     "id": "PREFIX-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2ah",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "version": 40
+     },
+     "expect": {
+      "first_char_lowest_hash": "H",
+      "first_char_highest_hash": "H"
+     }
+    },
+    {
+     "id": "PREFIX-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2ah, evr-test p2ah",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "version": 43
+     },
+     "expect": {
+      "first_char_lowest_hash": "J",
+      "first_char_highest_hash": "J"
+     }
+    },
+    {
+     "id": "PREFIX-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2pkh",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "version": 60
+     },
+     "expect": {
+      "first_char_lowest_hash": "R",
+      "first_char_highest_hash": "R"
+     }
+    },
+    {
+     "id": "PREFIX-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "evr-main p2sh",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "version": 92
+     },
+     "expect": {
+      "first_char_lowest_hash": "e",
+      "first_char_highest_hash": "e"
+     }
+    },
+    {
+     "id": "PREFIX-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2pkh, evr-test p2pkh",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "version": 111
+     },
+     "expect": {
+      "first_char_lowest_hash": "m",
+      "first_char_highest_hash": "n"
+     }
+    },
+    {
+     "id": "PREFIX-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-main p2sh",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "version": 122
+     },
+     "expect": {
+      "first_char_lowest_hash": "r",
+      "first_char_highest_hash": "r"
+     }
+    },
+    {
+     "id": "PREFIX-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "rvn-test p2sh, evr-test p2sh",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "version": 196
+     },
+     "expect": {
+      "first_char_lowest_hash": "2",
+      "first_char_highest_hash": "2"
+     }
+    }
+   ]
+  },
+  {
+   "group": "BURN",
+   "title": "Burn address construction",
+   "rules": [
+    "B-1",
+    "AD-4"
+   ],
+   "vectors": [
+    {
+     "id": "BURN-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueAssetXXXXXXXXXXXXXXXXXhhZGt"
+     }
+    },
+    {
+     "id": "BURN-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXReissueAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXReissueAssetXXXXXXXXXXXXXXVEFAWu"
+     }
+    },
+    {
+     "id": "BURN-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueSubAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueSubAssetXXXXXXXXXXXXXWcwhwL"
+     }
+    },
+    {
+     "id": "BURN-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueUniqueAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueUniqueAssetXXXXXXXXXXWEAe58"
+     }
+    },
+    {
+     "id": "BURN-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueMsgChanneLAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueMsgChanneLAssetXXXXXXSjHvAY"
+     }
+    },
+    {
+     "id": "BURN-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueQuaLifier",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueQuaLifierXXXXXXXXXXXXUgEDbC"
+     }
+    },
+    {
+     "id": "BURN-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueSubQuaLifier",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueSubQuaLifierXXXXXXXXXVTzvv5"
+     }
+    },
+    {
+     "id": "BURN-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueRestricted",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueRestrictedXXXXXXXXXXXXzJZ1q"
+     }
+    },
+    {
+     "id": "BURN-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXaddTagBurn",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXaddTagBurnXXXXXXXXXXXXXXXXZQm5ya"
+     }
+    },
+    {
+     "id": "BURN-010",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXBurn",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXBurnXXXXXXXXXXXXXXXXXXXXXXWUo9FV"
+     }
+    },
+    {
+     "id": "BURN-011",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXissueAsset",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXissueAssetXXXXXXXXXXXXXXXXYiYRBD"
+     }
+    },
+    {
+     "id": "BURN-012",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXReissueAsset",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXReissueAssetXXXXXXXXXXXXXXY1ANQH"
+     }
+    },
+    {
+     "id": "BURN-013",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXissueSubAsset",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXissueSubAssetXXXXXXXXXXXXXWW1ASo"
+     }
+    },
+    {
+     "id": "BURN-014",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXissueUniqueAsset",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXissueUniqueAssetXXXXXXXXXXTZjZJ5"
+     }
+    },
+    {
+     "id": "BURN-015",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXissueMsgChanneLAsset",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXissueMsgChanneLAssetXXXXXXXD3mRa"
+     }
+    },
+    {
+     "id": "BURN-016",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXissueQuaLifier",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXissueQuaLifierXXXXXXXXXXXXW5Zxyf"
+     }
+    },
+    {
+     "id": "BURN-017",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXissueSubQuaLifier",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXissueSubQuaLifierXXXXXXXXXUgTjtu"
+     }
+    },
+    {
+     "id": "BURN-018",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXissueRestricted",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXissueRestrictedXXXXXXXXXXXZZMynb"
+     }
+    },
+    {
+     "id": "BURN-019",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXaddTagBurn",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXaddTagBurnXXXXXXXXXXXXXXXXb5HLXh"
+     }
+    },
+    {
+     "id": "BURN-020",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXBurn",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXBurnXXXXXXXXXXXXXXXXXXXXXXZ8ZjfN"
+     }
+    },
+    {
+     "id": "BURN-021",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueAssetXXXXXXXXXXXXXXXXWdnemQ"
+     }
+    },
+    {
+     "id": "BURN-022",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1ReissueAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1ReissueAssetXXXXXXXXXXXXXXWG9NLd"
+     }
+    },
+    {
+     "id": "BURN-023",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueSubAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueSubAssetXXXXXXXXXXXXXbNiH6v"
+     }
+    },
+    {
+     "id": "BURN-024",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueUniqueAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueUniqueAssetXXXXXXXXXXS4695i"
+     }
+    },
+    {
+     "id": "BURN-025",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueMsgChanneLAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueMsgChanneLAssetXXXXXXT2PBdD"
+     }
+    },
+    {
+     "id": "BURN-026",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueQuaLifier",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueQuaLifierXXXXXXXXXXXXUysLTj"
+     }
+    },
+    {
+     "id": "BURN-027",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueSubQuaLifier",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueSubQuaLifierXXXXXXXXXYffPLh"
+     }
+    },
+    {
+     "id": "BURN-028",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueRestricted",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueRestrictedXXXXXXXXXXXXZVT9V"
+     }
+    },
+    {
+     "id": "BURN-029",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1addTagBurn",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1addTagBurnXXXXXXXXXXXXXXXXX5oLMH"
+     }
+    },
+    {
+     "id": "BURN-030",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "existing burn address reproduced",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1Burn",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1BurnXXXXXXXXXXXXXXXXXXXXXXU1qejP"
+     }
+    },
+    {
+     "id": "BURN-031",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "new: mineable registration",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXissueMineabLeAsset",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXissueMineabLeAssetXXXXXXXXaxx3ut",
+      "version": 60,
+      "hash": "f62e63b941009514004afae377f6c16511702344",
+      "script": "76a914f62e63b941009514004afae377f6c1651170234488ac"
+     }
+    },
+    {
+     "id": "BURN-032",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "new: burn-mint",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "RXBurnMint",
+      "network": "rvn"
+     },
+     "expect": {
+      "address": "RXBurnMintXXXXXXXXXXXXXXXXXXYqLr8T",
+      "version": 60,
+      "hash": "f05325e64d791e4dfc8e3296f26e8bebb79e2ea8",
+      "script": "76a914f05325e64d791e4dfc8e3296f26e8bebb79e2ea888ac"
+     }
+    },
+    {
+     "id": "BURN-033",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "new: mineable registration",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXissueMineabLeAsset",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXissueMineabLeAssetXXXXXXXXYFtQxy",
+      "version": 33,
+      "hash": "9fce23b5f81d07e80e77534cfda542604a2085c6",
+      "script": "76a9149fce23b5f81d07e80e77534cfda542604a2085c688ac"
+     }
+    },
+    {
+     "id": "BURN-034",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "new: burn-mint",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "EXBurnMint",
+      "network": "evr"
+     },
+     "expect": {
+      "address": "EXBurnMintXXXXXXXXXXXXXXXXXXXbdK5E",
+      "version": 33,
+      "hash": "99f2e5e3049591220aba8b00781d0ce6f04e912a",
+      "script": "76a91499f2e5e3049591220aba8b00781d0ce6f04e912a88ac"
+     }
+    },
+    {
+     "id": "BURN-035",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "new: mineable registration",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1issueMineabLeAsset",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1issueMineabLeAssetXXXXXXXXYecPzM",
+      "version": 111,
+      "hash": "dda3d217a56a81777bf867ea037406302c4b01e8",
+      "script": "76a914dda3d217a56a81777bf867ea037406302c4b01e888ac"
+     }
+    },
+    {
+     "id": "BURN-036",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "new: burn-mint",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "text": "n1BurnMint",
+      "network": "test"
+     },
+     "expect": {
+      "address": "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY",
+      "version": 111,
+      "hash": "d7c89444b1e30ab1783b9f9d7debd0b6d2790d4c",
+      "script": "76a914d7c89444b1e30ab1783b9f9d7debd0b6d2790d4c88ac"
+     }
+    }
+   ]
+  },
+  {
+   "group": "ENV",
+   "title": "Output classes and the strict envelope",
+   "rules": [
+    "S-1",
+    "S-2",
+    "S-3",
+    "S-4",
+    "S-5",
+    "S-6"
+   ],
+   "vectors": [
+    {
+     "id": "ENV-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "transfer on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc01172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "transfer with IPFS message on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc03372766e740441434d4500e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "transfer with message and expiry on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc03c72766e740541434d452100e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31100b33f710000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "owner on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc00a72766e6f0541434d452175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "o",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "issue v1 on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc01472766e710441434d4500e876481700000000010075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "q",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reissue v1 on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc01372766e720441434d4500e1f50500000000ff0175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "r",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "issue v2 on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc04c5872766e51021f0441434d4500e876481700000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f75"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "Q",
+      "data_offset": 32
+     }
+    },
+    {
+     "id": "ENV-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "update v2, metadata on P2PKH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc03b72766e5202020f0441434d450000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "R",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "transfer on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "t",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-010",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "transfer with IPFS message on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c03372766e740441434d4500e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "t",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-011",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "transfer with message and expiry on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c03c72766e740541434d452100e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31100b33f710000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "t",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-012",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "owner on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c00a72766e6f0541434d452175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "o",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-013",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "issue v1 on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01472766e710441434d4500e876481700000000010075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "q",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-014",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reissue v1 on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01372766e720441434d4500e1f50500000000ff0175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "r",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-015",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "issue v2 on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c04c5872766e51021f0441434d4500e876481700000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f75"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "Q",
+      "data_offset": 30
+     }
+    },
+    {
+     "id": "ENV-016",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "update v2, metadata on P2SH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c03b72766e5202020f0441434d450000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "R",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-017",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "transfer on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c01172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-018",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "transfer with IPFS message on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c03372766e740441434d4500e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-019",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "transfer with message and expiry on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c03c72766e740541434d452100e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31100b33f710000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-020",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "owner on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c00a72766e6f0541434d452175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "o",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-021",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "issue v1 on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c01472766e710441434d4500e876481700000000010075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "q",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-022",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reissue v1 on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c01372766e720441434d4500e1f50500000000ff0175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "r",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-023",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "issue v2 on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c04c5872766e51021f0441434d4500e876481700000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f75"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "Q",
+      "data_offset": 32
+     }
+    },
+    {
+     "id": "ENV-024",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "update v2, metadata on P2AH",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c03b72766e5202020f0441434d450000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "R",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-025",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "no OP_DROP",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01172766e740441434d450065cd1d00000000"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-026",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "byte after OP_DROP",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01172766e740441434d450065cd1d000000007575"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-027",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "PUSHDATA1 for a short push",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c04c1172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-028",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "other chain's marker",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c011657672740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-029",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unknown letter",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01172766e7a0441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-030",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "trailing byte in a transfer",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01272766e740441434d450065cd1d000000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-031",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "P2AH base, trailing opcode, no asset",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "76a9141111111111111111111111111111111111111111877761"
+     },
+     "expect": {
+      "class": "other"
+     }
+    },
+    {
+     "id": "ENV-032",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "P2SH-like base with two NOPs, asset at byte 25",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "script": "a9141111111111111111111111111111111111111111876161c01172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-txns-asset-base"
+     }
+    },
+    {
+     "id": "ENV-033",
+     "status": "not checked by a node",
+     "comment": "transfer on P2PKH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc011657672740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-034",
+     "status": "not checked by a node",
+     "comment": "transfer with IPFS message on P2PKH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc033657672740441434d4500e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-035",
+     "status": "not checked by a node",
+     "comment": "transfer with message and expiry on P2PKH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc03c657672740541434d452100e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31100b33f710000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-036",
+     "status": "not checked by a node",
+     "comment": "owner on P2PKH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc00a6576726f0541434d452175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "o",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-037",
+     "status": "not checked by a node",
+     "comment": "issue v1 on P2PKH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc014657672710441434d4500e876481700000000010075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "q",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-038",
+     "status": "not checked by a node",
+     "comment": "reissue v1 on P2PKH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc013657672720441434d4500e1f50500000000ff0175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "r",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-039",
+     "status": "not checked by a node",
+     "comment": "issue v2 on P2PKH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc04c5865767251021f0441434d4500e876481700000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f75"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "Q",
+      "data_offset": 32
+     }
+    },
+    {
+     "id": "ENV-040",
+     "status": "not checked by a node",
+     "comment": "update v2, metadata on P2PKH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a914111111111111111111111111111111111111111188acc03b6576725202020f0441434d450000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "K",
+      "letter": "R",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-041",
+     "status": "not checked by a node",
+     "comment": "transfer on P2SH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c011657672740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "t",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-042",
+     "status": "not checked by a node",
+     "comment": "transfer with IPFS message on P2SH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c033657672740441434d4500e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "t",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-043",
+     "status": "not checked by a node",
+     "comment": "transfer with message and expiry on P2SH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c03c657672740541434d452100e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31100b33f710000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "t",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-044",
+     "status": "not checked by a node",
+     "comment": "owner on P2SH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c00a6576726f0541434d452175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "o",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-045",
+     "status": "not checked by a node",
+     "comment": "issue v1 on P2SH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c014657672710441434d4500e876481700000000010075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "q",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-046",
+     "status": "not checked by a node",
+     "comment": "reissue v1 on P2SH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c013657672720441434d4500e1f50500000000ff0175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "r",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-047",
+     "status": "not checked by a node",
+     "comment": "issue v2 on P2SH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c04c5865767251021f0441434d4500e876481700000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f75"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "Q",
+      "data_offset": 30
+     }
+    },
+    {
+     "id": "ENV-048",
+     "status": "not checked by a node",
+     "comment": "update v2, metadata on P2SH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c03b6576725202020f0441434d450000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "S",
+      "letter": "R",
+      "data_offset": 29
+     }
+    },
+    {
+     "id": "ENV-049",
+     "status": "not checked by a node",
+     "comment": "transfer on P2AH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c011657672740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-050",
+     "status": "not checked by a node",
+     "comment": "transfer with IPFS message on P2AH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c033657672740441434d4500e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-051",
+     "status": "not checked by a node",
+     "comment": "transfer with message and expiry on P2AH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c03c657672740541434d452100e1f50500000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31100b33f710000000075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "t",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-052",
+     "status": "not checked by a node",
+     "comment": "owner on P2AH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c00a6576726f0541434d452175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "o",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-053",
+     "status": "not checked by a node",
+     "comment": "issue v1 on P2AH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c014657672710441434d4500e876481700000000010075"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "q",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-054",
+     "status": "not checked by a node",
+     "comment": "reissue v1 on P2AH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c013657672720441434d4500e1f50500000000ff0175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "r",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-055",
+     "status": "not checked by a node",
+     "comment": "issue v2 on P2AH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c04c5865767251021f0441434d4500e876481700000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f75"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "Q",
+      "data_offset": 32
+     }
+    },
+    {
+     "id": "ENV-056",
+     "status": "not checked by a node",
+     "comment": "update v2, metadata on P2AH",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a91411111111111111111111111111111111111111118777c03b6576725202020f0441434d450000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f31175"
+     },
+     "expect": {
+      "class": "asset",
+      "base": "A",
+      "letter": "R",
+      "data_offset": 31
+     }
+    },
+    {
+     "id": "ENV-057",
+     "status": "not checked by a node",
+     "comment": "no OP_DROP",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c011657672740441434d450065cd1d00000000"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-058",
+     "status": "not checked by a node",
+     "comment": "byte after OP_DROP",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c011657672740441434d450065cd1d000000007575"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-059",
+     "status": "not checked by a node",
+     "comment": "PUSHDATA1 for a short push",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c04c11657672740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-060",
+     "status": "not checked by a node",
+     "comment": "other chain's marker",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c01172766e740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-061",
+     "status": "not checked by a node",
+     "comment": "unknown letter",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c0116576727a0441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-062",
+     "status": "not checked by a node",
+     "comment": "trailing byte in a transfer",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a914111111111111111111111111111111111111111187c012657672740441434d450065cd1d000000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-asset-v2-envelope"
+     }
+    },
+    {
+     "id": "ENV-063",
+     "status": "not checked by a node",
+     "comment": "P2AH base, trailing opcode, no asset",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "76a9141111111111111111111111111111111111111111877761"
+     },
+     "expect": {
+      "class": "other"
+     }
+    },
+    {
+     "id": "ENV-064",
+     "status": "not checked by a node",
+     "comment": "P2SH-like base with two NOPs, asset at byte 25",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "script": "a9141111111111111111111111111111111111111111876161c011657672740441434d450065cd1d0000000075"
+     },
+     "expect": {
+      "class": "invalid",
+      "reject": "bad-txns-asset-base"
+     }
+    }
+   ]
+  },
+  {
+   "group": "AUTHPRE",
+   "title": "P2AH preimages",
+   "rules": [
+    "P-2",
+    "P-3"
+   ],
+   "vectors": [
+    {
+     "id": "AUTHPRE-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "1-of-1 owner",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "01010541434d4521",
+      "m": 1,
+      "names": [
+       "ACME!"
+      ]
+     },
+     "expect": {
+      "valid": true,
+      "hash160": "7330f8b5ef077d8a3b16c0c62f5b531c5c9bab56",
+      "script": "76a9147330f8b5ef077d8a3b16c0c62f5b531c5c9bab568777",
+      "scriptSig": "0801010541434d4521",
+      "addresses": {
+       "rvn-main": "HH2Cm1Jm6qRLRm6KAG8R6KuaetVeGfGTzu",
+       "evr-main": "ASGx2AEs2mYSXPiqk8TzrCHCxK7cBcQ5pp",
+       "rvn-test": "JV31iLCdENoxt4WaEX8NYhiwYQGUSmsDE9",
+       "evr-test": "JV31iLCdENoxt4WaEX8NYhiwYQGUSmsDE9"
+      }
+     }
+    },
+    {
+     "id": "AUTHPRE-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "2-of-3 owners",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "020306414c504841210542455441210647414d4d4121",
+      "m": 2,
+      "names": [
+       "ALPHA!",
+       "BETA!",
+       "GAMMA!"
+      ]
+     },
+     "expect": {
+      "valid": true,
+      "hash160": "a9d32ea003ca0651ecef94530a1a7bc6a1801d8e",
+      "script": "76a914a9d32ea003ca0651ecef94530a1a7bc6a1801d8e8777",
+      "scriptSig": "16020306414c504841210542455441210647414d4d4121",
+      "addresses": {
+       "rvn-main": "HN15ZxMdY1KXEfDk7Y5YGg2nVjrbk7vWjo",
+       "evr-main": "AXFpq7HjTwSdLHrGhQR82YQQoAUZencXcW",
+       "rvn-test": "Ja1tXHFVfYi9gxe1Bo5Vj3r9PFdRuVwQiZ",
+       "evr-test": "Ja1tXHFVfYi9gxe1Bo5Vj3r9PFdRuVwQiZ"
+      }
+     }
+    },
+    {
+     "id": "AUTHPRE-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "1-of-1 unique",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "01010841434d452343464f",
+      "m": 1,
+      "names": [
+       "ACME#CFO"
+      ]
+     },
+     "expect": {
+      "valid": true,
+      "hash160": "eafbd108c5e30b3aec169194786ccdc4ca2f4717",
+      "script": "76a914eafbd108c5e30b3aec169194786ccdc4ca2f47178777",
+      "scriptSig": "0b01010841434d452343464f",
+      "addresses": {
+       "rvn-main": "HTwcAkbupvRsSKuGhkzvYhgVevb4Y5Wdrw",
+       "evr-main": "AdCMRuY1krYyXxXoHdLWJa47xMD2QyMpPa",
+       "rvn-test": "JfxR85VmxTpVtdKXn1zt15VrYSMtgVctEh",
+       "evr-test": "JfxR85VmxTpVtdKXn1zt15VrYSMtgVctEh"
+      }
+     }
+    },
+    {
+     "id": "AUTHPRE-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "mixed 2-of-3",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "02030541434d45210841434d452343464f0841434d452343544f",
+      "m": 2,
+      "names": [
+       "ACME!",
+       "ACME#CFO",
+       "ACME#CTO"
+      ]
+     },
+     "expect": {
+      "valid": true,
+      "hash160": "4cbaea8424acf82f2e47066753e3da8b11d85520",
+      "script": "76a9144cbaea8424acf82f2e47066753e3da8b11d855208777",
+      "scriptSig": "1a02030541434d45210841434d452343464f0841434d452343544f",
+      "addresses": {
+       "rvn-main": "HDWqf5cG8cRieAb7fkVvKUECKdRy2iUa2j",
+       "evr-main": "ANmavEYN4YYpjoDeFcqW5Lbpd43vzqdWee",
+       "rvn-test": "JRXecQW8G9pM6U1Nk1Vsmr3ZD9CoDVkQdA",
+       "evr-test": "JRXecQW8G9pM6U1Nk1Vsmr3ZD9CoDVkQdA"
+      }
+     }
+    },
+    {
+     "id": "AUTHPRE-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "sub-asset owner",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "01010941434d452f4f505321",
+      "m": 1,
+      "names": [
+       "ACME/OPS!"
+      ]
+     },
+     "expect": {
+      "valid": true,
+      "hash160": "21423a64962943299d3afe33551eab7ba9f4cafd",
+      "script": "76a91421423a64962943299d3afe33551eab7ba9f4cafd8777",
+      "scriptSig": "0c01010941434d452f4f505321",
+      "addresses": {
+       "rvn-main": "H9Yz2HQFnruvsMuMBs97AJLJrRxHv8hgqz",
+       "evr-main": "AJojHSLMio32xzXsmjUgvAhw9raFp5K7HZ",
+       "rvn-test": "JMZnycJ7vQJZKfKcG894cg9fjwj84kLcos",
+       "evr-test": "JMZnycJ7vQJZKfKcG894cg9fjwj84kLcos"
+      }
+     }
+    },
+    {
+     "id": "AUTHPRE-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unique under a sub-asset",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "01010a41434d452f4f50532331",
+      "m": 1,
+      "names": [
+       "ACME/OPS#1"
+      ]
+     },
+     "expect": {
+      "valid": true,
+      "hash160": "4adf734ea5bff8f5eab1b3dd3e41344395df1da3",
+      "script": "76a9144adf734ea5bff8f5eab1b3dd3e41344395df1da38777",
+      "scriptSig": "0d01010a41434d452f4f50532331",
+      "addresses": {
+       "rvn-main": "HDM259Uv9LEUytjadf23Hi9x18Y1L5YSXY",
+       "evr-main": "ANbmLJR25GMb5XN7DXMd3aXaJZ9y9vTdMD",
+       "rvn-test": "JRMq2UNnGsd7SC9qhv1zk5yJteJqRB49JT",
+       "evr-test": "JRMq2UNnGsd7SC9qhv1zk5yJteJqRB49JT"
+      }
+     }
+    },
+    {
+     "id": "AUTHPRE-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "sort: '!' before '#' before '/'",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "01030541434d45210641434d4523580741434d452f5821",
+      "m": 1,
+      "names": [
+       "ACME!",
+       "ACME#X",
+       "ACME/X!"
+      ]
+     },
+     "expect": {
+      "valid": true,
+      "hash160": "36e92ad53c38f7095ff6cf92fdd2510351f86b1e",
+      "script": "76a91436e92ad53c38f7095ff6cf92fdd2510351f86b1e8777",
+      "scriptSig": "1701030541434d45210641434d4523580741434d452f5821",
+      "addresses": {
+       "rvn-main": "HBXUCTBonpBz3E7KPiQ42LLN1Aq6h4D4Ai",
+       "evr-main": "ALnDTc7uikK68rjqyajdnChzJbT4c3tDhm",
+       "rvn-test": "JPYH9n5fvMacVXXaTyQ1Ui9itgbvpNxXxW",
+       "evr-test": "JPYH9n5fvMacVXXaTyQ1Ui9itgbvpNxXxW"
+      }
+     }
+    },
+    {
+     "id": "AUTHPRE-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "15 of 15, 31-byte names",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "0f0f1f4142434445464748494a4b4c4d4e4f505152535455565758595a30313030211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313031211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313032211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313033211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313034211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313035211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313036211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313037211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313038211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313039211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313130211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313131211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313132211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313133211f4142434445464748494a4b4c4d4e4f505152535455565758595a3031313421",
+      "m": 15,
+      "names": [
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0100!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0101!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0102!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0103!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0104!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0105!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0106!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0107!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0108!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0109!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0110!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0111!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0112!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0113!",
+       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0114!"
+      ]
+     },
+     "expect": {
+      "valid": true,
+      "hash160": "ca10ba1dc48c361959e0cac93022a8f8588b4d2c",
+      "script": "76a914ca10ba1dc48c361959e0cac93022a8f8588b4d2c8777",
+      "scriptSig": "4de2010f0f1f4142434445464748494a4b4c4d4e4f505152535455565758595a30313030211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313031211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313032211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313033211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313034211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313035211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313036211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313037211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313038211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313039211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313130211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313131211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313132211f4142434445464748494a4b4c4d4e4f505152535455565758595a30313133211f4142434445464748494a4b4c4d4e4f505152535455565758595a3031313421",
+      "addresses": {
+       "rvn-main": "HQwYvJnsNBp8RAFiRfNaHnENVHfYNkweTv",
+       "evr-main": "AaCJBTiyJ7wEWntF1XiA3ebzniHWJcehDv",
+       "rvn-test": "JcxMsdgjVjCksTfyVvNXkA3jNoSNX55kB5",
+       "evr-test": "JcxMsdgjVjCksTfyVvNXkA3jNoSNX55kB5"
+      }
+     }
+    },
+    {
+     "id": "AUTHPRE-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "m = 0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "000106414c50484121"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-010",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "m > n",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "020106414c50484121"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-011",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "n = 0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "0100"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-012",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "n = 16",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "011006414141303021064141413031210641414130322106414141303321064141413034210641414130352106414141303621064141413037210641414130382106414141303921064141413130210641414131312106414141313221064141413133210641414131342106414141313521"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-013",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unsorted",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "010205424554412106414c50484121"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-014",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "duplicate",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "010206414c5048412106414c50484121"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-015",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "root name",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "01010441434d45"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-016",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "qualifier",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "010104234b5943"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-017",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "restricted",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "0101052441434d45"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-018",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "channel",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "01010641434d457e4e"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-019",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "mineable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "0101052641434d45"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-020",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "trailing byte",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "010106414c5048412100"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-021",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "truncated",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "010106414c504841"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-022",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "count as fd0100",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "01fd010006414c50484121"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-023",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reserved first byte 0x10",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "100106414c50484121"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-024",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reserved first byte 0xff",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "ff0106414c50484121"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-025",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "32-byte name",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": "0101204141414141414141414141414141414141414141414141414141414141414121"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-026",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "empty",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "preimage": ""
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-027",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reserved name differs by chain: EVR!",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "preimage": "01010445565221"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "AUTHPRE-028",
+     "status": "not checked by a node",
+     "comment": "reserved name differs by chain: EVR!",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "preimage": "01010445565221"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-029",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reserved name differs by chain: EVRMORES#X",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "preimage": "01010a4556524d4f5245532358"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "AUTHPRE-030",
+     "status": "not checked by a node",
+     "comment": "reserved name differs by chain: EVRMORES#X",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "preimage": "01010a4556524d4f5245532358"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-031",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reserved name differs by chain: RVN!",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "preimage": "01010452564e21"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    },
+    {
+     "id": "AUTHPRE-032",
+     "status": "not checked by a node",
+     "comment": "reserved name differs by chain: RVN!",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "preimage": "01010452564e21"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-preimage"
+     }
+    }
+   ]
+  },
+  {
+   "group": "AUTHSIG",
+   "title": "P2AH scriptSig",
+   "rules": [
+    "P-1",
+    "P-2",
+    "P-3"
+   ],
+   "vectors": [
+    {
+     "id": "AUTHSIG-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "minimal push",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "scriptSig": "0801010541434d4521",
+      "hash160": "7330f8b5ef077d8a3b16c0c62f5b531c5c9bab56"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "AUTHSIG-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "PUSHDATA1, 4d when above 255",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "scriptSig": "4d2401010a1c41434d452f41414141414141414141414141414141414141412330301c41434d452f41414141414141414141414141414141414141412330311c41434d452f41414141414141414141414141414141414141412330321c41434d452f41414141414141414141414141414141414141412330331c41434d452f41414141414141414141414141414141414141412330341c41434d452f41414141414141414141414141414141414141412330351c41434d452f41414141414141414141414141414141414141412330361c41434d452f41414141414141414141414141414141414141412330371c41434d452f41414141414141414141414141414141414141412330381c41434d452f4141414141414141414141414141414141414141233039",
+      "hash160": "4f023d85b604481636a99b01c167544b962633b0"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "AUTHSIG-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "PUSHDATA1 for 8 bytes",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "scriptSig": "4c0801010541434d4521",
+      "hash160": "7330f8b5ef077d8a3b16c0c62f5b531c5c9bab56"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-scriptsig"
+     }
+    },
+    {
+     "id": "AUTHSIG-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "PUSHDATA2 for 8 bytes",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "scriptSig": "4d080001010541434d4521",
+      "hash160": "7330f8b5ef077d8a3b16c0c62f5b531c5c9bab56"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-scriptsig"
+     }
+    },
+    {
+     "id": "AUTHSIG-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "PUSHDATA4",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "scriptSig": "4e0800000001010541434d4521",
+      "hash160": "7330f8b5ef077d8a3b16c0c62f5b531c5c9bab56"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-scriptsig"
+     }
+    },
+    {
+     "id": "AUTHSIG-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "two pushes",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "scriptSig": "510801010541434d4521",
+      "hash160": "7330f8b5ef077d8a3b16c0c62f5b531c5c9bab56"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-scriptsig"
+     }
+    },
+    {
+     "id": "AUTHSIG-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "empty",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "scriptSig": "",
+      "hash160": "7330f8b5ef077d8a3b16c0c62f5b531c5c9bab56"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-scriptsig"
+     }
+    },
+    {
+     "id": "AUTHSIG-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "trailing opcode",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "scriptSig": "0801010541434d452161",
+      "hash160": "7330f8b5ef077d8a3b16c0c62f5b531c5c9bab56"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-bad-scriptsig"
+     }
+    },
+    {
+     "id": "AUTHSIG-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "other preimage",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "scriptSig": "080101054245544121",
+      "hash160": "7330f8b5ef077d8a3b16c0c62f5b531c5c9bab56"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-assetauth-hash-mismatch"
+     }
+    }
+   ]
+  },
+  {
+   "group": "AUTHGRAPH",
+   "title": "P2AH authority: which inputs are authorised",
+   "rules": [
+    "P-4"
+   ],
+   "vectors": [
+    {
+     "id": "AUTHGRAPH-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "key-held root",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": "ACME!",
+        "p2ah": null
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "ACME!"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       true,
+       true
+      ],
+      "valid": true
+     }
+    },
+    {
+     "id": "AUTHGRAPH-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "no root",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "ACME!"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       false
+      ],
+      "valid": false,
+      "reject": "bad-txns-assetauth-insufficient-owner-movement"
+     }
+    },
+    {
+     "id": "AUTHGRAPH-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "2-of-3, two roots",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": "ALPHA!",
+        "p2ah": null
+       },
+       {
+        "held": "GAMMA!",
+        "p2ah": null
+       },
+       {
+        "held": null,
+        "p2ah": [
+         2,
+         [
+          "ALPHA!",
+          "BETA!",
+          "GAMMA!"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       true,
+       true,
+       true
+      ],
+      "valid": true
+     }
+    },
+    {
+     "id": "AUTHGRAPH-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "2-of-3, one root",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": "ALPHA!",
+        "p2ah": null
+       },
+       {
+        "held": null,
+        "p2ah": [
+         2,
+         [
+          "ALPHA!",
+          "BETA!",
+          "GAMMA!"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       true,
+       false
+      ],
+      "valid": false,
+      "reject": "bad-txns-assetauth-insufficient-owner-movement"
+     }
+    },
+    {
+     "id": "AUTHGRAPH-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "chain of three",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "CCC!"
+         ]
+        ]
+       },
+       {
+        "held": "CCC!",
+        "p2ah": [
+         1,
+         [
+          "BBB!"
+         ]
+        ]
+       },
+       {
+        "held": "BBB!",
+        "p2ah": [
+         1,
+         [
+          "AAA!"
+         ]
+        ]
+       },
+       {
+        "held": "AAA!",
+        "p2ah": null
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       true,
+       true,
+       true,
+       true
+      ],
+      "valid": true
+     }
+    },
+    {
+     "id": "AUTHGRAPH-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "ring",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": "AAA!",
+        "p2ah": [
+         1,
+         [
+          "BBB!"
+         ]
+        ]
+       },
+       {
+        "held": "BBB!",
+        "p2ah": [
+         1,
+         [
+          "AAA!"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       false,
+       false
+      ],
+      "valid": false,
+      "reject": "bad-txns-assetauth-insufficient-owner-movement"
+     }
+    },
+    {
+     "id": "AUTHGRAPH-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "self-lock",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": "AAA!",
+        "p2ah": [
+         1,
+         [
+          "AAA!"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       false
+      ],
+      "valid": false,
+      "reject": "bad-txns-assetauth-insufficient-owner-movement"
+     }
+    },
+    {
+     "id": "AUTHGRAPH-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "one token, many vaults",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": "ACME!",
+        "p2ah": null
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "ACME!"
+         ]
+        ]
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "ACME!"
+         ]
+        ]
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "ACME!"
+         ]
+        ]
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "ACME!"
+         ]
+        ]
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "ACME!"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "valid": true
+     }
+    },
+    {
+     "id": "AUTHGRAPH-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unique as key",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": "ACME#CFO",
+        "p2ah": null
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "ACME#CFO"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       true,
+       true
+      ],
+      "valid": true
+     }
+    },
+    {
+     "id": "AUTHGRAPH-010",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "fungible held asset is not authority",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": "ACME",
+        "p2ah": null
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "ACME!"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       true,
+       false
+      ],
+      "valid": false,
+      "reject": "bad-txns-assetauth-insufficient-owner-movement"
+     }
+    },
+    {
+     "id": "AUTHGRAPH-011",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "one vault of two unauthorised",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "inputs": [
+       {
+        "held": "AAA!",
+        "p2ah": null
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "AAA!"
+         ]
+        ]
+       },
+       {
+        "held": null,
+        "p2ah": [
+         1,
+         [
+          "BBB!"
+         ]
+        ]
+       }
+      ]
+     },
+     "expect": {
+      "authorised": [
+       true,
+       true,
+       false
+      ],
+      "valid": false,
+      "reject": "bad-txns-assetauth-insufficient-owner-movement"
+     }
+    }
+   ]
+  },
+  {
+   "group": "TYPED",
+   "title": "Tag and freeze outputs",
+   "rules": [
+    "N-1",
+    "N-2",
+    "N-3",
+    "N-4"
+   ],
+   "vectors": [
+    {
+     "id": "TYPED-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "P2SH, add #KYC",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0150211111111111111111111111111111111111111110604234b594301"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "TYPED-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "P2SH, remove #KYC",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0150211111111111111111111111111111111111111110604234b594300"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "TYPED-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "P2AH, freeze $ACME",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c01503111111111111111111111111111111111111111107052441434d4501"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "TYPED-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "P2AH, sub-qualifier",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0150311111111111111111111111111111111111111110907234b59432f234101"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "TYPED-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "type 1 refused",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0150111111111111111111111111111111111111111110604234b594301"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-null-data-typed"
+     }
+    },
+    {
+     "id": "TYPED-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "type 0 refused",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0150011111111111111111111111111111111111111110604234b594301"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-null-data-typed"
+     }
+    },
+    {
+     "id": "TYPED-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "type 4 reserved, refused",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0210411111111111111111111111111111111111111111111111111111111111111110604234b594301"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-null-data-typed"
+     }
+    },
+    {
+     "id": "TYPED-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "type 3 with 32 bytes",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0210311111111111111111111111111111111111111111111111111111111111111110604234b594301"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-null-data-typed"
+     }
+    },
+    {
+     "id": "TYPED-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "flag 2",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0150211111111111111111111111111111111111111110604234b594302"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-null-data-typed"
+     }
+    },
+    {
+     "id": "TYPED-010",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "root name",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c015021111111111111111111111111111111111111111060441434d4501"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-null-data-typed"
+     }
+    },
+    {
+     "id": "TYPED-011",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "no data",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c015021111111111111111111111111111111111111111"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-null-data-typed"
+     }
+    },
+    {
+     "id": "TYPED-012",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "trailing byte",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0150211111111111111111111111111111111111111110604234b59430100"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-null-data-typed"
+     }
+    },
+    {
+     "id": "TYPED-013",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "data push not minimal",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c0150211111111111111111111111111111111111111114c0604234b594301"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-txns-null-data-typed"
+     }
+    },
+    {
+     "id": "TYPED-014",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "legacy key-hash form, unchanged",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c01411111111111111111111111111111111111111110604234b594301"
+     },
+     "expect": {
+      "valid": true,
+      "holder": "76a914111111111111111111111111111111111111111188ac"
+     }
+    },
+    {
+     "id": "TYPED-015",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "OP_1NEGATE form of Evrmore v2.0.0test: carries no tag",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "script": "c04f1411111111111111111111111111111111111111110604234b594301"
+     },
+     "expect": {
+      "valid": true,
+      "tag_recorded": false
+     }
+    },
+    {
+     "id": "TYPED-016",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "typed form before activation: carries no tag, not relayed",
+     "chain": "both",
+     "state": "before",
+     "input": {
+      "script": "c0150211111111111111111111111111111111111111110604234b594301"
+     },
+     "expect": {
+      "valid": true,
+      "tag_recorded": false,
+      "mempool": "assets-v2-not-active"
+     }
+    }
+   ]
+  },
+  {
+   "group": "ISSUE",
+   "title": "Issue v2 payload (letter Q)",
+   "rules": [
+    "F-1",
+    "F-2",
+    "F-3"
+   ],
+   "vectors": [
+    {
+     "id": "ISSUE-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "root, all flags, both hashes",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "021f0441434d4500e876481700000002122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "root, no flags",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d45010000000000000008"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "sub, CIDv1 raw",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "020a0641434d452f5300e1f505000000000001240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "restricted, permanent only",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0211052441434d4500e1f5050000000000012401701e2051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unique, mutable metadata",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "020a0641434d45233100e1f5050000000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "ISSUE-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unique, reissuable flag",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02010641434d45233100e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-unique"
+     }
+    },
+    {
+     "id": "ISSUE-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unique, amount 2",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000641434d45233100c2eb0b0000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-unique"
+     }
+    },
+    {
+     "id": "ISSUE-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "qualifier",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "020004234b594300e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-name"
+     }
+    },
+    {
+     "id": "ISSUE-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "channel",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000641434d457e4e00e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-name"
+     }
+    },
+    {
+     "id": "ISSUE-010",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "mineable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0200052641434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-name"
+     }
+    },
+    {
+     "id": "ISSUE-011",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "version 1",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "01000441434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-012",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "version 3 (tolls, reserved)",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "03000441434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-013",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reserved flag bit 5",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02200441434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-014",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "units 9",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d4500e1f5050000000009"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-015",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "amount 0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d45000000000000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-amount"
+     }
+    },
+    {
+     "id": "ISSUE-016",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "amount negative",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d45ffffffffffffffff08"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-amount"
+     }
+    },
+    {
+     "id": "ISSUE-017",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "amount above 21 billion",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d45010052acdfb2241d08"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-amount"
+     }
+    },
+    {
+     "id": "ISSUE-018",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "amount not a multiple of units",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d4501e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-amount"
+     }
+    },
+    {
+     "id": "ISSUE-019",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "flag without hash",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02080441434d4500e1f5050000000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-020",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "hash without flag",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d4500e1f5050000000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-021",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "hash type 0x13",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02080441434d4500e1f5050000000000132051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-022",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "CIDv1 codec 0x71",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02080441434d4500e1f505000000000001240171122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-023",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "hash length 31",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02080441434d4500e1f5050000000000121f51c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f3"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "ISSUE-024",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "truncated",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02000441434d4500e1f50500000000"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    }
+   ]
+  },
+  {
+   "group": "UPDATE",
+   "title": "Update v2 payload (letter R)",
+   "rules": [
+    "F-4",
+    "F-5",
+    "F-6"
+   ],
+   "vectors": [
+    {
+     "id": "UPDATE-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reissue 10, units to 4",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201070441434d4500ca9a3b0000000004"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "reissue 0, units unchanged",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201000441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "metadata",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02020a0441434d450000000000000000ff122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "metadata, permanent",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0202120441434d450000000000000000ff542000112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "metadata with an amount",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02020a0441434d450100000000000000ff122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-operation"
+     }
+    },
+    {
+     "id": "UPDATE-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "metadata with units",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02020a0441434d45000000000000000000122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-operation"
+     }
+    },
+    {
+     "id": "UPDATE-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "remint 5",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0203050441434d450065cd1d00000000ff"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "remint 0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0203050441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-operation"
+     }
+    },
+    {
+     "id": "UPDATE-009",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "remint with a hash",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02030d0441434d4500e1f50500000000ff122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-operation"
+     }
+    },
+    {
+     "id": "UPDATE-010",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unique, metadata",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "02020a0641434d4523310000000000000000ff01240155122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311"
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "UPDATE-011",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unique, reissue",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201020641434d4523310000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-unique"
+     }
+    },
+    {
+     "id": "UPDATE-012",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "unique, remint",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0203020641434d45233100e1f50500000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-unique"
+     }
+    },
+    {
+     "id": "UPDATE-013",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "operation 0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0200000441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "UPDATE-014",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "operation 4",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0204000441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "UPDATE-015",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "units 9",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201000441434d45000000000000000009"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "UPDATE-016",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "version 3",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0302000441434d450000000000000000ff"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    },
+    {
+     "id": "UPDATE-017",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "trailing byte",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "payload": "0201000441434d450000000000000000ff00"
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-payload"
+     }
+    }
+   ]
+  },
+  {
+   "group": "FLAGS",
+   "title": "One-way flags",
+   "rules": [
+    "M-1",
+    "M-2",
+    "M-3"
+   ],
+   "vectors": [
+    {
+     "id": "FLAGS-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "v2: clear all",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 2,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 0,
+       "metadata_mutable": 0,
+       "remintable": 0
+      }
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "FLAGS-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "v2: set metadata_mutable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 2,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 0,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    },
+    {
+     "id": "FLAGS-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "v2: set reissuable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 2,
+      "before": {
+       "reissuable": 0,
+       "metadata_mutable": 1,
+       "remintable": 0
+      },
+      "update_flags": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 0
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    },
+    {
+     "id": "FLAGS-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "v2: set remintable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 2,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 0
+      },
+      "update_flags": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    },
+    {
+     "id": "FLAGS-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "v1 asset, reissuable: effective 1,1,1",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 1,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "FLAGS-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "v1 asset: lock supply, keep metadata_mutable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 1,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 0,
+       "metadata_mutable": 1,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    },
+    {
+     "id": "FLAGS-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "v1 asset: lock supply and metadata, keep remintable",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 1,
+      "before": {
+       "reissuable": 1,
+       "metadata_mutable": 1,
+       "remintable": 1
+      },
+      "update_flags": {
+       "reissuable": 0,
+       "metadata_mutable": 0,
+       "remintable": 1
+      }
+     },
+     "expect": {
+      "valid": true
+     }
+    },
+    {
+     "id": "FLAGS-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "v1 asset, not reissuable: effective 0,0,0",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "issue_version": 1,
+      "before": {
+       "reissuable": 0,
+       "metadata_mutable": 0,
+       "remintable": 0
+      },
+      "update_flags": {
+       "reissuable": 0,
+       "metadata_mutable": 1,
+       "remintable": 0
+      }
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-flag"
+     }
+    }
+   ]
+  },
+  {
+   "group": "REMINT",
+   "title": "Burn and remint counters, one asset, applied in order",
+   "rules": [
+    "R-1",
+    "R-2",
+    "R-3",
+    "R-4"
+   ],
+   "vectors": [
+    {
+     "id": "REMINT-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "issue 100",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "issue",
+      "amount": 10000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 0,
+      "currently_burned": 0,
+      "reminted_total": 0,
+      "circulating": 10000000000
+     }
+    },
+    {
+     "id": "REMINT-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "burn 30",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "burn",
+      "amount": 3000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 3000000000,
+      "currently_burned": 3000000000,
+      "reminted_total": 0,
+      "circulating": 7000000000
+     }
+    },
+    {
+     "id": "REMINT-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "burn 20",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "burn",
+      "amount": 2000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 5000000000,
+      "currently_burned": 5000000000,
+      "reminted_total": 0,
+      "circulating": 5000000000
+     }
+    },
+    {
+     "id": "REMINT-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "remint 40",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "remint",
+      "amount": 4000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 5000000000,
+      "currently_burned": 1000000000,
+      "reminted_total": 4000000000,
+      "circulating": 9000000000
+     }
+    },
+    {
+     "id": "REMINT-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "remint 11",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "remint",
+      "amount": 1100000000
+     },
+     "expect": {
+      "valid": false,
+      "reject": "bad-asset-v2-remint-amount",
+      "total": 10000000000,
+      "burned_total": 5000000000,
+      "currently_burned": 1000000000,
+      "reminted_total": 4000000000,
+      "circulating": 9000000000
+     }
+    },
+    {
+     "id": "REMINT-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "remint 10",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "remint",
+      "amount": 1000000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 5000000000,
+      "currently_burned": 0,
+      "reminted_total": 5000000000,
+      "circulating": 10000000000
+     }
+    },
+    {
+     "id": "REMINT-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "burn 5",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "operation": "burn",
+      "amount": 500000000
+     },
+     "expect": {
+      "valid": true,
+      "total": 10000000000,
+      "burned_total": 5500000000,
+      "currently_burned": 500000000,
+      "reminted_total": 5000000000,
+      "circulating": 9500000000
+     }
+    }
+   ]
+  },
+  {
+   "group": "VERIFIER",
+   "title": "Verifier string outputs: where the push opcode changes (grammar of the string is not tested here)",
+   "rules": [
+    "V-1"
+   ],
+   "vectors": [
+    {
+     "id": "VERIFIER-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "verifier of 1 characters",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "verifier": "A"
+     },
+     "expect": {
+      "script": "c050020141",
+      "script_size": 5,
+      "push": "direct"
+     }
+    },
+    {
+     "id": "VERIFIER-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "verifier of 74 characters",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "verifier": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "script": "c0504b4a4141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141",
+      "script_size": 78,
+      "push": "direct"
+     }
+    },
+    {
+     "id": "VERIFIER-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "verifier of 75 characters",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "verifier": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "script": "c0504c4c4b414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141",
+      "script_size": 80,
+      "push": "PUSHDATA1"
+     }
+    },
+    {
+     "id": "VERIFIER-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "verifier of 76 characters",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "verifier": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "script": "c0504c4d4c41414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141",
+      "script_size": 81,
+      "push": "PUSHDATA1"
+     }
+    },
+    {
+     "id": "VERIFIER-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "verifier of 79 characters",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "verifier": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "script": "c0504c504f41414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141",
+      "script_size": 84,
+      "push": "PUSHDATA1"
+     }
+    },
+    {
+     "id": "VERIFIER-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "verifier of 80 characters",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "verifier": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "expect": {
+      "script": "c0504c51504141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141",
+      "script_size": 85,
+      "push": "PUSHDATA1"
+     }
+    }
+   ]
+  },
+  {
+   "group": "CLAIM",
+   "title": "Mineable claims: amounts and outputs",
+   "rules": [
+    "C-1",
+    "C-2",
+    "C-3",
+    "C-4"
+   ],
+   "vectors": [
+    {
+     "id": "CLAIM-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "one payout",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 4999940,
+       "total": 2100000000000000,
+       "per_block": 100000000000,
+       "nth_block": 60,
+       "fund": 5000000000,
+       "payouts_claimed": 0
+      },
+      "height": 5000000,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 1,
+      "backlog": 1,
+      "payouts": 1,
+      "miner_amount": 95000000000,
+      "fund_amount": 5000000000,
+      "miner_script_suffix": "c01872766e740b264d59434f5250434f494e00f6701e1600000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc01872766e740b264d59434f5250434f494e00f6701e1600000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c01872766e740b264d59434f5250434f494e00f6701e1600000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c01872766e740b264d59434f5250434f494e00f6701e1600000075"
+      },
+      "fund_outputs": {
+       "p2pkh": "76a914222222222222222222222222222222222222222288acc01872766e740b264d59434f5250434f494e00f2052a0100000075",
+       "p2sh": "a914222222222222222222222222222222222222222287c01872766e740b264d59434f5250434f494e00f2052a0100000075",
+       "p2ah": "76a91422222222222222222222222222222222222222228777c01872766e740b264d59434f5250434f494e00f2052a0100000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "22 behind",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 4998500,
+       "total": 2100000000000000,
+       "per_block": 100000000000,
+       "nth_block": 60,
+       "fund": 5000000000,
+       "payouts_claimed": 3
+      },
+      "height": 5000000,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 25,
+      "backlog": 22,
+      "payouts": 10,
+      "miner_amount": 950000000000,
+      "fund_amount": 50000000000,
+      "miner_script_suffix": "c01872766e740b264d59434f5250434f494e009c6930dd00000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc01872766e740b264d59434f5250434f494e009c6930dd00000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c01872766e740b264d59434f5250434f494e009c6930dd00000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c01872766e740b264d59434f5250434f494e009c6930dd00000075"
+      },
+      "fund_outputs": {
+       "p2pkh": "76a914222222222222222222222222222222222222222288acc01872766e740b264d59434f5250434f494e00743ba40b00000075",
+       "p2sh": "a914222222222222222222222222222222222222222287c01872766e740b264d59434f5250434f494e00743ba40b00000075",
+       "p2ah": "76a91422222222222222222222222222222222222222228777c01872766e740b264d59434f5250434f494e00743ba40b00000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "registration block",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 1000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 0
+      },
+      "height": 100,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 0,
+      "backlog": 0,
+      "payouts": 0,
+      "miner_amount": 0,
+      "fund_amount": 0
+     }
+    },
+    {
+     "id": "CLAIM-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "9 behind",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 0
+      },
+      "height": 109,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 9,
+      "backlog": 9,
+      "payouts": 9,
+      "miner_amount": 900000000,
+      "fund_amount": 0,
+      "miner_script_suffix": "c01872766e740b264d59434f5250434f494e00e9a4350000000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc01872766e740b264d59434f5250434f494e00e9a4350000000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c01872766e740b264d59434f5250434f494e00e9a4350000000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c01872766e740b264d59434f5250434f494e00e9a4350000000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "10 behind",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 0
+      },
+      "height": 110,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 10,
+      "backlog": 10,
+      "payouts": 10,
+      "miner_amount": 1000000000,
+      "fund_amount": 0,
+      "miner_script_suffix": "c01872766e740b264d59434f5250434f494e00ca9a3b0000000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc01872766e740b264d59434f5250434f494e00ca9a3b0000000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c01872766e740b264d59434f5250434f494e00ca9a3b0000000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c01872766e740b264d59434f5250434f494e00ca9a3b0000000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-006",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "11 behind",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 0
+      },
+      "height": 111,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 11,
+      "backlog": 11,
+      "payouts": 10,
+      "miner_amount": 1000000000,
+      "fund_amount": 0,
+      "miner_script_suffix": "c01872766e740b264d59434f5250434f494e00ca9a3b0000000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc01872766e740b264d59434f5250434f494e00ca9a3b0000000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c01872766e740b264d59434f5250434f494e00ca9a3b0000000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c01872766e740b264d59434f5250434f494e00ca9a3b0000000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-007",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "end of the schedule",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 97
+      },
+      "height": 9999,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 100,
+      "backlog": 3,
+      "payouts": 3,
+      "miner_amount": 300000000,
+      "fund_amount": 0,
+      "miner_script_suffix": "c01872766e740b264d59434f5250434f494e00a3e1110000000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc01872766e740b264d59434f5250434f494e00a3e1110000000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c01872766e740b264d59434f5250434f494e00a3e1110000000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c01872766e740b264d59434f5250434f494e00a3e1110000000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-008",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "complete",
+     "chain": "rvn",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 100
+      },
+      "height": 9999,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 100,
+      "backlog": 0,
+      "payouts": 0,
+      "miner_amount": 0,
+      "fund_amount": 0
+     }
+    },
+    {
+     "id": "CLAIM-009",
+     "status": "not checked by a node",
+     "comment": "one payout",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 4999940,
+       "total": 2100000000000000,
+       "per_block": 100000000000,
+       "nth_block": 60,
+       "fund": 5000000000,
+       "payouts_claimed": 0
+      },
+      "height": 5000000,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 1,
+      "backlog": 1,
+      "payouts": 1,
+      "miner_amount": 95000000000,
+      "fund_amount": 5000000000,
+      "miner_script_suffix": "c018657672740b264d59434f5250434f494e00f6701e1600000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc018657672740b264d59434f5250434f494e00f6701e1600000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c018657672740b264d59434f5250434f494e00f6701e1600000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c018657672740b264d59434f5250434f494e00f6701e1600000075"
+      },
+      "fund_outputs": {
+       "p2pkh": "76a914222222222222222222222222222222222222222288acc018657672740b264d59434f5250434f494e00f2052a0100000075",
+       "p2sh": "a914222222222222222222222222222222222222222287c018657672740b264d59434f5250434f494e00f2052a0100000075",
+       "p2ah": "76a91422222222222222222222222222222222222222228777c018657672740b264d59434f5250434f494e00f2052a0100000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-010",
+     "status": "not checked by a node",
+     "comment": "22 behind",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 4998500,
+       "total": 2100000000000000,
+       "per_block": 100000000000,
+       "nth_block": 60,
+       "fund": 5000000000,
+       "payouts_claimed": 3
+      },
+      "height": 5000000,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 25,
+      "backlog": 22,
+      "payouts": 10,
+      "miner_amount": 950000000000,
+      "fund_amount": 50000000000,
+      "miner_script_suffix": "c018657672740b264d59434f5250434f494e009c6930dd00000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc018657672740b264d59434f5250434f494e009c6930dd00000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c018657672740b264d59434f5250434f494e009c6930dd00000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c018657672740b264d59434f5250434f494e009c6930dd00000075"
+      },
+      "fund_outputs": {
+       "p2pkh": "76a914222222222222222222222222222222222222222288acc018657672740b264d59434f5250434f494e00743ba40b00000075",
+       "p2sh": "a914222222222222222222222222222222222222222287c018657672740b264d59434f5250434f494e00743ba40b00000075",
+       "p2ah": "76a91422222222222222222222222222222222222222228777c018657672740b264d59434f5250434f494e00743ba40b00000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-011",
+     "status": "not checked by a node",
+     "comment": "registration block",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 1000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 0
+      },
+      "height": 100,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 0,
+      "backlog": 0,
+      "payouts": 0,
+      "miner_amount": 0,
+      "fund_amount": 0
+     }
+    },
+    {
+     "id": "CLAIM-012",
+     "status": "not checked by a node",
+     "comment": "9 behind",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 0
+      },
+      "height": 109,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 9,
+      "backlog": 9,
+      "payouts": 9,
+      "miner_amount": 900000000,
+      "fund_amount": 0,
+      "miner_script_suffix": "c018657672740b264d59434f5250434f494e00e9a4350000000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc018657672740b264d59434f5250434f494e00e9a4350000000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c018657672740b264d59434f5250434f494e00e9a4350000000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c018657672740b264d59434f5250434f494e00e9a4350000000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-013",
+     "status": "not checked by a node",
+     "comment": "10 behind",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 0
+      },
+      "height": 110,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 10,
+      "backlog": 10,
+      "payouts": 10,
+      "miner_amount": 1000000000,
+      "fund_amount": 0,
+      "miner_script_suffix": "c018657672740b264d59434f5250434f494e00ca9a3b0000000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc018657672740b264d59434f5250434f494e00ca9a3b0000000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c018657672740b264d59434f5250434f494e00ca9a3b0000000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c018657672740b264d59434f5250434f494e00ca9a3b0000000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-014",
+     "status": "not checked by a node",
+     "comment": "11 behind",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 0
+      },
+      "height": 111,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 11,
+      "backlog": 11,
+      "payouts": 10,
+      "miner_amount": 1000000000,
+      "fund_amount": 0,
+      "miner_script_suffix": "c018657672740b264d59434f5250434f494e00ca9a3b0000000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc018657672740b264d59434f5250434f494e00ca9a3b0000000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c018657672740b264d59434f5250434f494e00ca9a3b0000000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c018657672740b264d59434f5250434f494e00ca9a3b0000000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-015",
+     "status": "not checked by a node",
+     "comment": "end of the schedule",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 97
+      },
+      "height": 9999,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 100,
+      "backlog": 3,
+      "payouts": 3,
+      "miner_amount": 300000000,
+      "fund_amount": 0,
+      "miner_script_suffix": "c018657672740b264d59434f5250434f494e00a3e1110000000075",
+      "miner_outputs": {
+       "p2pkh": "76a914111111111111111111111111111111111111111188acc018657672740b264d59434f5250434f494e00a3e1110000000075",
+       "p2sh": "a914111111111111111111111111111111111111111187c018657672740b264d59434f5250434f494e00a3e1110000000075",
+       "p2ah": "76a91411111111111111111111111111111111111111118777c018657672740b264d59434f5250434f494e00a3e1110000000075"
+      }
+     }
+    },
+    {
+     "id": "CLAIM-016",
+     "status": "not checked by a node",
+     "comment": "complete",
+     "chain": "evr",
+     "state": "active",
+     "input": {
+      "schedule": {
+       "start_height": 100,
+       "total": 10000000000,
+       "per_block": 100000000,
+       "nth_block": 1,
+       "fund": 0,
+       "payouts_claimed": 100
+      },
+      "height": 9999,
+      "asset": "&MYCORPCOIN"
+     },
+     "expect": {
+      "matured": 100,
+      "backlog": 0,
+      "payouts": 0,
+      "miner_amount": 0,
+      "fund_amount": 0
+     }
+    }
+   ]
+  },
+  {
+   "group": "COST",
+   "title": "Mineable registration cost",
+   "rules": [
+    "C-8"
+   ],
+   "vectors": [
+    {
+     "id": "COST-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "#1120: every block",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "total": 2100000000000000,
+      "per_block": 10000000000
+     },
+     "expect": {
+      "cost": 21000000000000
+     }
+    },
+    {
+     "id": "COST-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "#1120: hourly",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "total": 2100000000000000,
+      "per_block": 600000000000
+     },
+     "expect": {
+      "cost": 350000000000
+     }
+    },
+    {
+     "id": "COST-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "minimum",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "total": 10000000000,
+      "per_block": 10000000000
+     },
+     "expect": {
+      "cost": 50000000000
+     }
+    },
+    {
+     "id": "COST-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "499 payouts",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "total": 49900000000,
+      "per_block": 100000000
+     },
+     "expect": {
+      "cost": 50000000000
+     }
+    },
+    {
+     "id": "COST-005",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "501 payouts",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "total": 50100000000,
+      "per_block": 100000000
+     },
+     "expect": {
+      "cost": 50100000000
+     }
+    }
+   ]
+  },
+  {
+   "group": "ACT",
+   "title": "Deployment states by height (the state applies to blocks from first_height on)",
+   "rules": [
+    "A-1",
+    "A-2",
+    "A-3",
+    "A-4"
+   ],
+   "vectors": [
+    {
+     "id": "ACT-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "lock-in at 1815, 22-period delay",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "window": 2016,
+      "threshold": 1815,
+      "locked_in_periods": 22,
+      "start_at_period": 9,
+      "timeout_at_period": 400,
+      "signalling_per_period": {
+       "9": 1500,
+       "10": 1814,
+       "11": 1815
+      }
+     },
+     "expect": {
+      "state_changes": [
+       {
+        "first_height": 0,
+        "state": "defined"
+       },
+       {
+        "first_height": 18144,
+        "state": "started"
+       },
+       {
+        "first_height": 24192,
+        "state": "locked_in"
+       },
+       {
+        "first_height": 68544,
+        "state": "active"
+       }
+      ]
+     }
+    },
+    {
+     "id": "ACT-002",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "timeout reached at the boundary that also met the threshold: failed",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "window": 2016,
+      "threshold": 1815,
+      "locked_in_periods": 22,
+      "start_at_period": 9,
+      "timeout_at_period": 10,
+      "signalling_per_period": {
+       "9": 2016
+      }
+     },
+     "expect": {
+      "state_changes": [
+       {
+        "first_height": 0,
+        "state": "defined"
+       },
+       {
+        "first_height": 18144,
+        "state": "started"
+       },
+       {
+        "first_height": 20160,
+        "state": "failed"
+       }
+      ]
+     }
+    },
+    {
+     "id": "ACT-003",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "timeout after lock-in has no effect",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "window": 2016,
+      "threshold": 1815,
+      "locked_in_periods": 22,
+      "start_at_period": 9,
+      "timeout_at_period": 15,
+      "signalling_per_period": {
+       "9": 2016
+      }
+     },
+     "expect": {
+      "state_changes": [
+       {
+        "first_height": 0,
+        "state": "defined"
+       },
+       {
+        "first_height": 18144,
+        "state": "started"
+       },
+       {
+        "first_height": 20160,
+        "state": "locked_in"
+       },
+       {
+        "first_height": 64512,
+        "state": "active"
+       }
+      ]
+     }
+    },
+    {
+     "id": "ACT-004",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "regtest: 144, 108, no extra delay",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "window": 144,
+      "threshold": 108,
+      "locked_in_periods": 1,
+      "start_at_period": 1,
+      "signalling_per_period": {
+       "1": 108
+      }
+     },
+     "expect": {
+      "state_changes": [
+       {
+        "first_height": 0,
+        "state": "defined"
+       },
+       {
+        "first_height": 144,
+        "state": "started"
+       },
+       {
+        "first_height": 288,
+        "state": "locked_in"
+       },
+       {
+        "first_height": 432,
+        "state": "active"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "group": "DIGEST",
+   "title": "Asset state digest for tests",
+   "rules": [
+    "U-6"
+   ],
+   "vectors": [
+    {
+     "id": "DIGEST-001",
+     "status": {
+      "rvn": "c2e7fc423"
+     },
+     "comment": "five records",
+     "chain": "both",
+     "state": "active",
+     "input": {
+      "lines": [
+       "A|ACME|100000000000|0|1|2|2|1|1|122051c87ba0b5f1bc07f19513007f22f4a9dd9211560d416094cd15de1e5080f311||5000000000|1000000000",
+       "T|#KYC|a914111111111111111111111111111111111111111187",
+       "F|$ACME|76a91422222222222222222222222222222222222222228777",
+       "V|$ACME|KYC&!AML",
+       "O|ACME!|76a91433333333333333333333333333333333333333338777"
+      ]
+     },
+     "expect": {
+      "sha256": "2ea23b0f8c61041604535e6f6a466b36e180f54f33787a7400188b0b984410af"
+     }
+    }
+   ]
+  }
+ ],
+ "external": [
+  {
+   "file": "mineable_valid.json",
+   "sha256": "4a16c603c47e3287a0a494197971a6dabf53fae6d420f57c6cfa800bc673d5a9"
+  },
+  {
+   "file": "mineable_invalid.json",
+   "sha256": "724ee4886b9a421fd99e700df72537d4f4ed24a0f4cda622c82ae17b9715660f"
+  },
+  {
+   "file": "mineable_coinbase.json",
+   "sha256": "df73151f720c7b39a0053aaf2f9128ffb8acba947723f1ea8f758366679ce7df"
+  }
+ ]
+}

@@ -54,6 +54,7 @@ public:
         SECRET_KEY,
         EXT_PUBLIC_KEY,
         EXT_SECRET_KEY,
+        ASSET_AUTH_ADDRESS, // Pay-to-asset-hash (P2AH) addresses
 
         MAX_BASE58_TYPES
     };
@@ -79,7 +80,8 @@ public:
     const std::vector<SeedSpec6>& FixedSeeds() const { return vFixedSeeds; }
     const CCheckpointData& Checkpoints() const { return checkpointData; }
     const ChainTxData& TxData() const { return chainTxData; }
-    void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout);
+    void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods = 1);
+    void UpdateAssetAuthEarlyCoins(bool fEarlyCoins) { consensus.fAssetAuthEarlyCoins = fEarlyCoins; }
     void TurnOffSegwit();
     void TurnOffCSV();
     void TurnOffBIP34();
@@ -100,6 +102,9 @@ public:
     const CAmount& IssueSubQualifierAssetBurnAmount() const { return nIssueSubQualifierAssetBurnAmount; }
     const CAmount& IssueRestrictedAssetBurnAmount() const { return nIssueRestrictedAssetBurnAmount; }
     const CAmount& AddNullQualifierTagBurnAmount() const { return nAddNullQualifierTagBurnAmount; }
+    // assets_v2: burned to the reissue burn address
+    const CAmount& UpdateMetadataBurnAmount() const { return nUpdateMetadataBurnAmount; }
+    const CAmount& RemintAssetBurnAmount() const { return nRemintAssetBurnAmount; }
 
     const std::string& IssueAssetBurnAddress() const { return strIssueAssetBurnAddress; }
     const std::string& ReissueAssetBurnAddress() const { return strReissueAssetBurnAddress; }
@@ -110,7 +115,9 @@ public:
     const std::string& IssueSubQualifierAssetBurnAddress() const { return strIssueSubQualifierAssetBurnAddress; }
     const std::string& IssueRestrictedAssetBurnAddress() const { return strIssueRestrictedAssetBurnAddress; }
     const std::string& AddNullQualifierTagBurnAddress() const { return strAddNullQualifierTagBurnAddress; }
+    const std::string& IssueMineableAssetBurnAddress() const { return strIssueMineableAssetBurnAddress; }
     const std::string& GlobalBurnAddress() const { return strGlobalBurnAddress; }
+    const std::string& BurnMintAddress() const { return strBurnMintAddress; }
 
     //  Indicates whether or not the provided address is a burn address
     bool IsBurnAddress(const std::string & p_address) const
@@ -125,7 +132,9 @@ public:
             || p_address == strIssueSubQualifierAssetBurnAddress
             || p_address == strIssueRestrictedAssetBurnAddress
             || p_address == strAddNullQualifierTagBurnAddress
+            || p_address == strIssueMineableAssetBurnAddress
             || p_address == strGlobalBurnAddress
+            || p_address == strBurnMintAddress
         ) {
             return true;
         }
@@ -175,6 +184,8 @@ protected:
     CAmount nIssueSubQualifierAssetBurnAmount;
     CAmount nIssueRestrictedAssetBurnAmount;
     CAmount nAddNullQualifierTagBurnAmount;
+    CAmount nUpdateMetadataBurnAmount = 1 * COIN;
+    CAmount nRemintAssetBurnAmount = COIN / 10;
 
     // Burn Addresses
     std::string strIssueAssetBurnAddress;
@@ -186,9 +197,13 @@ protected:
     std::string strIssueSubQualifierAssetBurnAddress;
     std::string strIssueRestrictedAssetBurnAddress;
     std::string strAddNullQualifierTagBurnAddress;
+    std::string strIssueMineableAssetBurnAddress;
 
     // Global Burn Address
     std::string strGlobalBurnAddress;
+
+    // Burn-mint address (assets_v2): assets sent here can be minted again by the holder of the owner token
+    std::string strBurnMintAddress;
 
     unsigned int nDGWActivationBlock;
     unsigned int nMessagingActivationBlock;
@@ -226,7 +241,10 @@ void SelectParams(const std::string& chain, bool fForceBlockNetwork = false);
 /**
  * Allows modifying the Version Bits regtest parameters.
  */
-void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout);
+void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods = 1);
+
+/** For tests on regtest: Consensus::Params::fAssetAuthEarlyCoins */
+void UpdateAssetAuthEarlyCoins(bool fEarlyCoins);
 
 void TurnOffSegwit();
 

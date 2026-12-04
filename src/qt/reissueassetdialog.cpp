@@ -971,7 +971,7 @@ void ReissueAssetDialog::onReissueAssetClicked()
     }
 
     std::string strError = "";
-    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *tx.tx.get())) {
+    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *tx.tx.get(), AreAssetsV2Deployed())) {
         showMessage("Invalid: " + QString::fromStdString(strError));
         return;
     }

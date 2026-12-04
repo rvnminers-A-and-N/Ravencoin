@@ -34,6 +34,13 @@ static const int MAX_PUBKEYS_PER_MULTISIG = 20;
 // Maximum script length in bytes
 static const int MAX_SCRIPT_SIZE = 10000;
 
+/** RVN START */
+// assets_v2: the marker of this chain, and the letters of the version 2 issue and update data
+static const unsigned char RVN_ASSET_MARKER[3] = {0x72, 0x76, 0x6e}; // "rvn"
+static const unsigned char RVN_ISSUE_V2 = 0x51;  // "Q"
+static const unsigned char RVN_UPDATE_V2 = 0x52; // "R"
+/** RVN END */
+
 // Maximum number of values on script interpreter stack
 static const int MAX_STACK_SIZE = 1000;
 
@@ -664,9 +671,44 @@ public:
 
     /** RVN START */
     enum class txnouttype;
-    bool IsAssetScript(int& nType, bool& fIsOwner, int& nStartingIndex) const;
-    bool IsAssetScript(int& nType, bool& fIsOwner) const;
+    /**
+     * Asset scripts. A script is read in one of two ways, and validation code always says which:
+     * fAssetsV2 false: as before assets_v2. The asset opcode at byte 25, after any 25 bytes. nScriptType is
+     * TX_PUBKEYHASH, TX_ASSET_AUTH (the bytes of a P2AH base; the address is decided elsewhere) or TX_NONSTANDARD.
+     * fAssetsV2 true: the output belongs to a block (or the coin was created in a block) in which assets_v2 is
+     * active. Then also IsAssetV2Script(): the P2SH base, and the letters Q and R behind every base.
+     * nStartingIndex is where the data after the letter begins.
+     */
+    bool IsAssetScript(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const;
+    bool IsAssetScript(int& nType, bool& fIsOwner, int& nStartingIndex, bool fAssetsV2) const;
+    //! As before assets_v2
     bool IsAssetScript() const;
+    bool IsAssetScript(int& nType, bool& fIsOwner) const;
+    //! Any asset script, whatever the chain state. For wallet and display code, not for validation
+    bool IsAnyAssetScript(int& nType, int& nScriptType, bool& fIsOwner) const;
+    bool IsAnyAssetScript(int& nType, bool& fIsOwner) const;
+    bool IsAnyAssetScript() const;
+    /**
+     * The scripts that are assets only with assets_v2, in their one valid envelope: the base (P2SH with any letter,
+     * P2PKH or P2AH with Q or R), OP_RVN_ASSET, one minimal push of "rvn" + letter + data, OP_DROP, nothing else.
+     * Looks at the envelope, not at the data.
+     */
+    bool IsAssetV2Script(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex) const;
+    bool IsAssetV2Script() const;
+    /**
+     * The base (P2PKH, P2SH or P2AH) that the asset opcode follows directly; what comes after the opcode doesn't matter.
+     * False if there is none. nBaseType is TX_PUBKEYHASH, TX_SCRIPTHASH or TX_ASSET_AUTH.
+     */
+    bool GetAssetBase(int& nBaseType, size_t& nBaseSize) const;
+    //! Is the script base, OP_RVN_ASSET, minimal push of "rvn" + letter + data, OP_DROP? nLetter is where the letter is
+    bool IsStrictAssetEnvelope(int& nBaseType, int& nLetter) const;
+    //! Does the output carry letter Q or R right after a P2PKH, P2SH or P2AH base, well formed or not?
+    bool HasAssetV2Letter() const;
+    //! Is the output one that is read differently with assets_v2 than before: letter Q or R, the asset opcode after a
+    //! P2SH base, or after a P2AH base and no asset of before, or a verifier that isn't a direct push? Well formed or not.
+    bool HasAssetV2Form() const;
+    //! An asset script on a P2SH base (by its form; only coins created with assets_v2 are spent as P2SH)
+    bool IsP2SHAssetScript() const;
     bool IsNewAsset() const;
     bool IsOwnerAsset() const;
     bool IsReissueAsset() const;
@@ -674,8 +716,18 @@ public:
     bool IsAsset() const;
     bool IsNullAsset() const; // Checks all three of the NULL Asset Tx types
     bool IsNullAssetTxDataScript() const;
+    /**
+     * Has the form of typed null asset data (OP_RVN_ASSET <0x15|0x21> <type> <program> ...). Not one of the
+     * IsNullAsset() types: before assets_v2 these bytes mean nothing. Code that accepts it decides from the
+     * block's parent, see AssetTypedNullDataFromScript().
+     */
+    bool IsTypedNullAssetForm() const;
     bool IsNullAssetVerifierTxDataScript() const;
     bool IsNullGlobalRestrictionAssetTxDataScript() const;
+    /** Pay-to-asset-hash (P2AH): the exact 25 byte base script, which commits to a set of asset names */
+    bool IsPayToAssetAuthHash() const;
+    /** The P2AH base script alone, or followed by a valid asset script (and nothing else) */
+    bool IsAssetAuthScript() const;
     /** RVN END */
 
     /** Used for obsolete pay-to-pubkey addresses indexing. */
@@ -738,5 +790,7 @@ bool AmountFromReissueScript(const CScript& scriptPubKey, CAmount& nAmount);
 bool ScriptNewAsset(const CScript& scriptPubKey, int& nStartingIndex);
 bool ScriptTransferAsset(const CScript& scriptPubKey, int& nStartingIndex);
 bool ScriptReissueAsset(const CScript& scriptPubKey, int& nStartingIndex);
+
+int SearchForRVN(const CScript& script, const int startingValue);
 
 #endif // RAVEN_SCRIPT_SCRIPT_H

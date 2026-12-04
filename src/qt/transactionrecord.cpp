@@ -58,7 +58,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
             isminetype mine = wallet->IsMine(txout);
 
             /** RVN START */
-            if (txout.scriptPubKey.IsAssetScript() || txout.scriptPubKey.IsNullAssetTxDataScript() || txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript())
+            if (txout.scriptPubKey.IsAnyAssetScript() || txout.scriptPubKey.IsNullAssetTxDataScript() || txout.scriptPubKey.IsTypedNullAssetForm() || txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript())
                 continue;
             /** RVN END */
 
@@ -106,7 +106,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
         for (const CTxOut& txout : wtx.tx->vout)
         {
             /** RVN START */
-            if (txout.scriptPubKey.IsAssetScript() || txout.scriptPubKey.IsNullAssetTxDataScript() || txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript())
+            if (txout.scriptPubKey.IsAnyAssetScript() || txout.scriptPubKey.IsNullAssetTxDataScript() || txout.scriptPubKey.IsTypedNullAssetForm() || txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript())
                 continue;
             /** RVN END */
 
@@ -123,7 +123,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
             // Where assets moved, this is what it cost; the assets have their own records
             bool fAssets = false;
             for (const CTxOut& txout : wtx.tx->vout)
-                fAssets |= txout.scriptPubKey.IsAssetScript() || txout.scriptPubKey.IsNullAssetTxDataScript() || txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript();
+                fAssets |= txout.scriptPubKey.IsAnyAssetScript() || txout.scriptPubKey.IsNullAssetTxDataScript() || txout.scriptPubKey.IsTypedNullAssetForm() || txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript();
 
             parts.append(TransactionRecord(hash, nTime, fAssets ? TransactionRecord::AssetFee : TransactionRecord::SendToSelf, "",
                             -(nDebit - nChange), nCredit - nChange));
@@ -141,7 +141,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
                 const CTxOut& txout = wtx.tx->vout[nOut];
 
                 /** RVN START */
-                if (txout.scriptPubKey.IsAssetScript())
+                if (txout.scriptPubKey.IsAnyAssetScript())
                     continue;
                 /** RVN END */
 
@@ -198,7 +198,7 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
                 for (unsigned int nOut = 0; nOut < wtx.tx->vout.size(); nOut++) {
                     const CTxOut &txout = wtx.tx->vout[nOut];
 
-                    if (txout.scriptPubKey.IsAssetScript() || txout.scriptPubKey.IsNullAssetTxDataScript() || txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript()) {
+                    if (txout.scriptPubKey.IsAnyAssetScript() || txout.scriptPubKey.IsNullAssetTxDataScript() || txout.scriptPubKey.IsTypedNullAssetForm() || txout.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript()) {
                         fIsMixedDebit = false;
                         break;
                     }
@@ -428,11 +428,11 @@ bool TransactionRecord::isSwapTransaction(const CWallet *wallet, const CWalletTx
                 }
 
                 //We were sent assets in the output
-                if(swap_vout.scriptPubKey.IsAssetScript())
+                if(swap_vout.scriptPubKey.IsAnyAssetScript())
                     fRecvAssets = true;
 
                 //The vout we provided was for assets
-                if(!missing && my_input_vout.scriptPubKey.IsAssetScript())
+                if(!missing && my_input_vout.scriptPubKey.IsAnyAssetScript())
                     fSentAssets = true;
 
                 myReceievedOutput = swap_vout;
@@ -442,7 +442,7 @@ bool TransactionRecord::isSwapTransaction(const CWallet *wallet, const CWalletTx
             else //We were the ones executing the transaction
             {
                 //In this case, the counterparty received assets, so we sent them.
-                if(swap_vout.scriptPubKey.IsAssetScript())
+                if(swap_vout.scriptPubKey.IsAnyAssetScript())
                     fSentAssets = true;
 
                 //We can't directly check the counterparties vin here, so we have to look at the vouts to determine if we were sent assets or not
@@ -451,7 +451,7 @@ bool TransactionRecord::isSwapTransaction(const CWallet *wallet, const CWalletTx
                     if(wallet->IsMine(txout))
                     {
                         //If we sent assets, we need to see if we were sent assets or RVN in return
-                        if(txout.scriptPubKey.IsAssetScript())
+                        if(txout.scriptPubKey.IsAnyAssetScript())
                         {
                             if(fSentAssets) { //Check to skip asset change by name
                                 std::string sentType;CAmount sentAmount;

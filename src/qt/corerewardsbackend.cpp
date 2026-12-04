@@ -207,7 +207,7 @@ QList<RewardSource> CoreRewardsBackend::rewardSources() const
             if (coins != mapAssetCoins.end()) {
                 for (const COutput& out : coins->second) {
                     CAssetOutputEntry data;
-                    if (GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data))
+                    if (GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data, true))
                         source.available += data.nAmount;
                 }
             }

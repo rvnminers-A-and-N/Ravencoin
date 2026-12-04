@@ -460,6 +460,9 @@ bool ScanForMessages(const std::set<std::string>& setChannels, int nStartHeight,
         [&setChannels, &nFound](const CBlockIndex* pindex, const CBlock& block, const CBlockUndo& undo) {
             std::vector<CMessage> vMessages;
             const int64_t nNow = GetTime();
+            // What is an asset output depends on the parent of the block, and on the height of the coin
+            const int nAssetsV2Height = GetAssetsV2Height(pindex->pprev);
+            const bool fAssetsV2 = nAssetsV2Height >= 0;
 
             // The first transaction is the coinbase, it has no undo data
             for (size_t i = 1; i < block.vtx.size(); i++) {
@@ -470,12 +473,13 @@ bool ScanForMessages(const std::set<std::string>& setChannels, int nStartHeight,
                 for (size_t n = 0; n < tx.vout.size(); n++) {
                     int nType = 0;
                     bool fOwner = false;
-                    if (!tx.vout[n].scriptPubKey.IsAssetScript(nType, fOwner) || nType != TX_TRANSFER_ASSET)
+                    const CScript& script = tx.vout[n].scriptPubKey;
+                    if (!(fAssetsV2 ? script.IsAnyAssetScript(nType, fOwner) : script.IsAssetScript(nType, fOwner)) || nType != TX_TRANSFER_ASSET)
                         continue;
 
                     CAssetTransfer transfer;
                     std::string address;
-                    if (!TransferAssetFromScript(tx.vout[n].scriptPubKey, transfer, address))
+                    if (!TransferAssetFromScript(script, transfer, address, fAssetsV2))
                         return false;
 
                     if (transfer.message.empty() || !setChannels.count(transfer.strName))
@@ -489,7 +493,8 @@ bool ScanForMessages(const std::set<std::string>& setChannels, int nStartHeight,
                         fInputsRead = true;
                         for (const Coin& coin : undo.vtxundo[i - 1].vprevout) {
                             CAssetOutputEntry data;
-                            if (coin.IsAsset() && GetAssetData(coin.out.scriptPubKey, data))
+                            const bool fCoinAssetsV2 = IsAssetsV2Coin(coin.nHeight, nAssetsV2Height);
+                            if (coin.IsAsset(fCoinAssetsV2) && GetAssetData(coin.out.scriptPubKey, data, fCoinAssetsV2))
                                 mapAddresses.insert(std::make_pair(data.assetName, EncodeDestination(data.destination)));
                         }
                     }
@@ -614,12 +619,12 @@ bool ScanForMessageChannels(CWallet* pwallet, std::string& strError, const Messa
                 for (const auto& out : tx->vout) {
                     int nType = -1;
                     bool fOwner = false;
-                    if (!out.scriptPubKey.IsAssetScript(nType, fOwner) || pwallet->IsMine(out) != ISMINE_SPENDABLE)
+                    if (!out.scriptPubKey.IsAnyAssetScript(nType, fOwner) || pwallet->IsMine(out) != ISMINE_SPENDABLE)
                         continue;
 
                     CAssetOutputEntry assetData;
                     // Get the asset data from the script
-                    if (!GetAssetData(out.scriptPubKey, assetData)) {
+                    if (!GetAssetData(out.scriptPubKey, assetData, true)) {
                         LogPrintf("%s : Failed to get GetAssetData call\n", __func__);
                         continue;
                     }

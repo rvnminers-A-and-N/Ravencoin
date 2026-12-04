@@ -42,6 +42,7 @@
 #include <tinyformat.h>
 
 #include "assets/assets.h"
+#include "assets/assetsv2.h"
 
 std::vector<CWalletRef> vpwallets;
 /** Transaction fee set by the user */
@@ -110,9 +111,10 @@ public:
 
     void Process(const CScript &script) {
         txnouttype type;
+        txnouttype scriptType;
         std::vector<CTxDestination> vDest;
         int nRequired;
-        if (ExtractDestinations(script, type, vDest, nRequired)) {
+        if (ExtractDestinations(script, type, scriptType, vDest, nRequired)) {
             for (const CTxDestination &dest : vDest)
                 boost::apply_visitor(*this, dest);
         }
@@ -127,6 +129,10 @@ public:
         CScript script;
         if (keystore.GetCScript(scriptId, script))
             Process(script);
+    }
+
+    void operator()(const CAssetAuthID &assetAuthId) {
+        // P2AH destinations are not backed by keys
     }
 
     void operator()(const CNoDestination &none) {}
@@ -397,6 +403,175 @@ bool CWallet::LoadCScript(const CScript& redeemScript)
     }
 
     return CCryptoKeyStore::AddCScript(redeemScript);
+}
+
+bool CWallet::AddAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage)
+{
+    if (!CCryptoKeyStore::AddAssetAuthPreimage(vchPreimage))
+        return false;
+    return CWalletDB(*dbw).WriteAssetAuthPreimage(Hash160(vchPreimage), vchPreimage);
+}
+
+bool CWallet::LoadAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage)
+{
+    if (vchPreimage.size() > MAX_SCRIPT_ELEMENT_SIZE)
+    {
+        LogPrintf("%s: Warning: This wallet contains a P2AH preimage of size %i which exceeds maximum size %i and can never be used.\n",
+            __func__, vchPreimage.size(), MAX_SCRIPT_ELEMENT_SIZE);
+        return true;
+    }
+
+    return CCryptoKeyStore::AddAssetAuthPreimage(vchPreimage);
+}
+
+/**
+ * Is output n of this wallet transaction a P2AH output, by its form and by the height it was mined at (or will be
+ * mined at, for the mempool)?
+ */
+bool CWallet::IsAssetAuthOutput(const CWalletTx& wtx, unsigned int n) const
+{
+    if (n >= wtx.tx->vout.size() || !wtx.tx->vout[n].scriptPubKey.IsAssetAuthScript())
+        return false;
+    const CBlockIndex* pindex = nullptr;
+    const int nDepth = wtx.GetDepthInMainChain(pindex);
+    if (nDepth < 0 || (nDepth == 0 && !wtx.InMempool()))
+        return false;
+    const Coin coin(wtx.tx->vout[n], nDepth > 0 && pindex ? pindex->nHeight : MEMPOOL_HEIGHT, wtx.IsCoinBase());
+    return IsAssetAuthInput(coin, GetAssetsV2Height(chainActive.Tip()));
+}
+
+/** Watch a P2AH address and remember its preimage. */
+bool CWallet::WatchAssetAuth(const CAssetAuthPreimage& preimage, int64_t nCreateTime)
+{
+    AssertLockHeld(cs_wallet);
+    CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
+    ss << preimage;
+    const std::vector<unsigned char> vchPreimage(ss.begin(), ss.end());
+    const CAssetAuthID id(preimage.GetHash());
+    // The record may exist: walletdb does not overwrite
+    if (!HaveAssetAuthPreimage(id) && !AddAssetAuthPreimage(vchPreimage))
+        return false;
+    const CScript script = GetScriptForDestination(id);
+    return HaveWatchOnly(script) || AddWatchOnly(script, nCreateTime);
+}
+
+/** Watch the 1-of-1 P2AH address of every owner and unique token this wallet receives, so that a restored wallet
+ *  finds those vaults again. Other preimages can't be derived and need a backup. */
+void CWallet::WatchAssetAuthOfTokens(const CTransaction& tx, int64_t nTime)
+{
+    AssertLockHeld(cs_wallet);
+    for (const CTxOut& out : tx.vout) {
+        std::string strName;
+        CAmount nAmount;
+        if (!out.scriptPubKey.IsAnyAssetScript() || out.scriptPubKey.IsAssetAuthScript() || !(IsMine(out) & ISMINE_SPENDABLE))
+            continue;
+        if (!GetAssetInfoFromScript(out.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
+            continue;
+        if (!WatchAssetAuth(CAssetAuthPreimage(1, {strName}), nTime))
+            LogPrintf("%s: failed to watch the P2AH address of %s\n", __func__, strName);
+    }
+}
+
+/** The same for the tokens it held when P2AH became active (and when the wallet is loaded). */
+void CWallet::WatchAssetAuthOfHeldTokens()
+{
+    LOCK2(cs_main, cs_wallet);
+    if (!AreAssetsV2Deployed())
+        return;
+    std::vector<std::pair<CTransactionRef, int64_t> > vTx; // watching adds to the wallet, so collect first
+    for (const auto& entry : mapWallet) {
+        bool fUnspentToken = false;
+        for (unsigned int i = 0; i < entry.second.tx->vout.size() && !fUnspentToken; i++)
+            fUnspentToken = entry.second.tx->vout[i].scriptPubKey.IsAnyAssetScript() && !IsSpent(entry.first, i);
+        if (fUnspentToken && entry.second.GetDepthInMainChain() >= 0)
+            vTx.emplace_back(entry.second.tx, entry.second.GetTxTime());
+    }
+    for (const auto& item : vTx)
+        WatchAssetAuthOfTokens(*item.first, item.second);
+    fAssetAuthWatched = true;
+}
+
+/**
+ * May this output be created? Refuses P2AH outputs that the sender would regret: before activation (an open hash
+ * lock), to a vault that names an asset nobody has issued (whoever issues it would own the deposit), and deposits of
+ * a token into a vault that then can't be opened any more as far as this wallet knows (A! into P2AH(A!), or a ring
+ * of vaults). Only vaults whose preimage this wallet knows can be judged.
+ */
+bool CWallet::CheckAssetAuthDeposit(const CScript& scriptPubKey, std::string& strError, bool fAllowUnissued, bool fAllowSelfLock) const
+{
+    AssertLockHeld(cs_main);
+    AssertLockHeld(cs_wallet);
+    if (!scriptPubKey.IsAssetAuthScript())
+        return true;
+    if (!AreAssetsV2Deployed()) {
+        strError = _("P2AH (pay-to-asset-hash) is not active yet, so anyone could spend an output sent to a P2AH address now");
+        return false;
+    }
+
+    uint160 hash;
+    std::vector<unsigned char> vchPreimage;
+    CAssetAuthPreimage preimage;
+    std::string strDecode;
+    if (!AssetAuthHashFromScript(scriptPubKey, hash) || !GetAssetAuthPreimage(hash, vchPreimage) ||
+        !AssetAuthPreimageStrictFromRaw(vchPreimage, preimage, strDecode))
+        return true; // nothing known about this vault
+
+    if (!fAllowUnissued) {
+        CAssetsCache* cache = GetCurrentAssetCache();
+        for (const std::string& name : preimage.vOwnerAssetNames) {
+            const std::string strIssued = IsAssetNameAnOwner(name) ? name.substr(0, name.size() - 1) : name;
+            if (cache && !cache->CheckIfAssetExists(strIssued)) {
+                strError = strprintf(_("The P2AH address names %s, which has not been issued: whoever issues it would control the address"), name);
+                return false;
+            }
+        }
+    }
+
+    std::string strToken;
+    CAmount nAmount;
+    if (fAllowSelfLock || !scriptPubKey.IsAnyAssetScript() || !GetAssetInfoFromScript(scriptPubKey, strToken, nAmount) || !IsAssetAuthName(strToken))
+        return true;
+
+    // Where the tokens are, after this deposit, as far as this wallet knows: token -> vault
+    std::map<std::string, uint160> mapTokenVault;
+    for (const auto& entry : mapWallet) {
+        for (unsigned int i = 0; i < entry.second.tx->vout.size(); i++) {
+            const CScript& script = entry.second.tx->vout[i].scriptPubKey;
+            std::string strName;
+            uint160 vault;
+            if (script.IsAnyAssetScript() && IsAssetAuthOutput(entry.second, i) && !IsSpent(entry.first, i) &&
+                GetAssetInfoFromScript(script, strName, nAmount) && IsAssetAuthName(strName) && AssetAuthHashFromScript(script, vault))
+                mapTokenVault[strName] = vault;
+        }
+    }
+    mapTokenVault[strToken] = hash;
+
+    // Which vaults can be opened? Tokens that are not in a vault we know count as free.
+    const AssetAuthPreimageMap mapPreimages = GetAssetAuthPreimages();
+    std::set<uint160> setOpen;
+    for (bool fProgress = true; fProgress;) {
+        fProgress = false;
+        for (const auto& item : mapPreimages) {
+            CAssetAuthPreimage vault;
+            if (setOpen.count(item.first) || !AssetAuthPreimageStrictFromRaw(item.second, vault, strDecode))
+                continue;
+            unsigned int nFree = 0;
+            for (const std::string& name : vault.vOwnerAssetNames) {
+                auto it = mapTokenVault.find(name);
+                if (it == mapTokenVault.end() || setOpen.count(it->second))
+                    nFree++;
+            }
+            if (nFree >= vault.nRequired) {
+                setOpen.insert(item.first);
+                fProgress = true;
+            }
+        }
+    }
+    if (!setOpen.count(hash)) {
+        strError = strprintf(_("Sending %s to this P2AH address would lock it for ever: opening the address needs the token itself"), strToken);
+        return false;
+    }
+    return true;
 }
 
 bool CWallet::AddWatchOnly(const CScript& dest)
@@ -1170,7 +1345,10 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const CBlockI
             if (pIndex != nullptr)
                 wtx.SetMerkleBranch(pIndex, posInBlock);
 
-            return AddToWallet(wtx, false);
+            const bool fAdded = AddToWallet(wtx, false);
+            if (AreAssetsV2Deployed())
+                WatchAssetAuthOfTokens(tx, pIndex != nullptr ? pIndex->GetBlockTime() : GetTime()); /** RVN START */ /* P2AH */ /** RVN END */
+            return fAdded;
         }
     }
     return false;
@@ -1343,6 +1521,8 @@ void CWallet::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const 
     for (size_t i = 0; i < pblock->vtx.size(); i++) {
         SyncTransaction(pblock->vtx[i], pindex, i);
     }
+    if (!fAssetAuthWatched)
+        WatchAssetAuthOfHeldTokens(); /** RVN START */ /* P2AH, once active */ /** RVN END */
 }
 
 void CWallet::BlockDisconnected(const std::shared_ptr<const CBlock>& pblock) {
@@ -1388,8 +1568,8 @@ CAmount CWallet::GetDebit(const CTxIn &txin, const isminefilter& filter, CAssetO
             if (txin.prevout.n < prev.tx->vout.size())
                 if (IsMine(prev.tx->vout[txin.prevout.n]) & filter) {
                     // if asset get that assets data from the scriptPubKey
-                    if (prev.tx->vout[txin.prevout.n].scriptPubKey.IsAssetScript())
-                        GetAssetData(prev.tx->vout[txin.prevout.n].scriptPubKey, assetData);
+                    if (prev.tx->vout[txin.prevout.n].scriptPubKey.IsAnyAssetScript())
+                        GetAssetData(prev.tx->vout[txin.prevout.n].scriptPubKey, assetData, true);
 
                     return prev.tx->vout[txin.prevout.n].nValue;
                 }
@@ -1688,7 +1868,7 @@ void CWalletTx::GetAmounts(std::list<COutputEntry>& listReceived,
             address = CNoDestination();
         }
 
-        if (!txout.scriptPubKey.IsAssetScript()) {
+        if (!txout.scriptPubKey.IsAnyAssetScript()) {
             COutputEntry output = {address, txout.nValue, (int) i};
 
             // If we are debited by the transaction, add the output as a "sent" entry
@@ -1702,10 +1882,10 @@ void CWalletTx::GetAmounts(std::list<COutputEntry>& listReceived,
 
         /** RVN START */
         if (AreAssetsDeployed()) {
-            if (txout.scriptPubKey.IsAssetScript()) {
+            if (txout.scriptPubKey.IsAnyAssetScript()) {
                 CAssetOutputEntry assetoutput;
                 assetoutput.vout = i;
-                GetAssetData(txout.scriptPubKey, assetoutput);
+                GetAssetData(txout.scriptPubKey, assetoutput, true);
 
                 // The only asset type we send is transfer_asset. We need to skip all other types for the sent category
                 if (nDebit > 0 && assetoutput.type == TX_TRANSFER_ASSET)
@@ -2319,6 +2499,15 @@ void CWallet::AvailableCoinsWithAssets(std::vector<COutput> &vCoins, std::map<st
     AvailableCoinsAll(vCoins, mapAssetCoins, true, AreAssetsDeployed(), fOnlySafe, coinControl, nMinimumAmount, nMaximumAmount, nMinimumSumAmount, nMaximumCount, nMinDepth, nMaxDepth);
 }
 
+//! Is the transaction in a block with assets_v2, or in none (then the mempool saw to it)?
+static bool IsAssetsV2Output(const CWalletTx& wtx)
+{
+    if (wtx.hashUnset())
+        return true;
+    const auto it = mapBlockIndex.find(wtx.hashBlock);
+    return it == mapBlockIndex.end() || IsAssetsV2Coin(it->second->nHeight, GetAssetsV2Height(chainActive.Tip()));
+}
+
 void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::string, std::vector<COutput> >& mapAssetCoins, bool fGetRVN, bool fGetAssets, bool fOnlySafe, const CCoinControl *coinControl, const CAmount& nMinimumAmount, const CAmount& nMaximumAmount, const CAmount& nMinimumSumAmount, const uint64_t& nMaximumCount, const int& nMinDepth, const int& nMaxDepth) const {
     vCoins.clear();
 
@@ -2397,9 +2586,14 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
 
             for (unsigned int i = 0; i < pcoin->tx->vout.size(); i++) {
 
+                // Letters Q and R in a block before assets_v2: no asset, and no script this wallet spends
+                if (pcoin->tx->vout[i].scriptPubKey.HasAssetV2Form() && !IsAssetsV2Output(*pcoin))
+                    continue;
+
                 int nType;
+                int nScriptType;
                 bool fIsOwner;
-                bool isAssetScript = pcoin->tx->vout[i].scriptPubKey.IsAssetScript(nType, fIsOwner);
+                bool isAssetScript = pcoin->tx->vout[i].scriptPubKey.IsAnyAssetScript(nType, nScriptType, fIsOwner);
                 if (coinControl && !isAssetScript && coinControl->HasSelected() && !coinControl->fAllowOtherInputs && !coinControl->IsSelected(COutPoint((*it).first, i)))
                     continue;
 
@@ -2429,7 +2623,11 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
                 if (fGetAssets && AreAssetsDeployed() && isAssetScript) {
 
                     CAssetOutputEntry output_data;
-                    if (!GetAssetData(pcoin->tx->vout[i].scriptPubKey, output_data))
+                    if (!GetAssetData(pcoin->tx->vout[i].scriptPubKey, output_data, true))
+                        continue;
+
+                    // An update with amount 0 (assets_v2) is not a coin
+                    if (IsUnspendableAssetV2(pcoin->tx->vout[i].scriptPubKey))
                         continue;
 
                     address = EncodeDestination(output_data.destination);
@@ -2539,7 +2737,7 @@ std::map<CTxDestination, std::vector<COutput>> CWallet::ListAssets() const
     for (const auto& output : lockedCoins) {
         auto it = mapWallet.find(output.hash);
         if (it != mapWallet.end()) {
-            if (!it->second.tx->vout[output.n].scriptPubKey.IsAssetScript()) // If not an asset script skip it
+            if (!it->second.tx->vout[output.n].scriptPubKey.IsAnyAssetScript()) // If not an asset script skip it
                 continue;
             int depth = it->second.GetDepthInMainChain();
             if (depth >= 0 && output.n < it->second.tx->vout.size() &&
@@ -2948,9 +3146,10 @@ bool CWallet::SelectAssetsMinConf(const CAmount& nTargetValue, const int nConfMi
 
         //-------------------------------
 
-        int nType = -1;
+        int nType = 0;
+        int nScriptType = 0;
         bool fIsOwner = false;
-        if (!coin.txout.scriptPubKey.IsAssetScript(nType, fIsOwner)) {
+        if (!coin.txout.scriptPubKey.IsAnyAssetScript(nType, nScriptType, fIsOwner)) {
             continue;
         }
 
@@ -2958,25 +3157,25 @@ bool CWallet::SelectAssetsMinConf(const CAmount& nTargetValue, const int nConfMi
         if (nType == TX_NEW_ASSET && !fIsOwner) { // Root/Sub Asset
             CNewAsset assetTemp;
             std::string address;
-            if (!AssetFromScript(coin.txout.scriptPubKey, assetTemp, address))
+            if (!AssetFromScript(coin.txout.scriptPubKey, assetTemp, address, true))
                 continue;
             nTempAmount = assetTemp.nAmount;
         } else if (nType == TX_TRANSFER_ASSET) { // Transfer Asset
             CAssetTransfer transferTemp;
             std::string address;
-            if (!TransferAssetFromScript(coin.txout.scriptPubKey, transferTemp, address))
+            if (!TransferAssetFromScript(coin.txout.scriptPubKey, transferTemp, address, true))
                 continue;
             nTempAmount = transferTemp.nAmount;
         } else if (nType == TX_NEW_ASSET && fIsOwner) { // Owner Asset
             std::string ownerName;
             std::string address;
-            if (!OwnerAssetFromScript(coin.txout.scriptPubKey, ownerName, address))
+            if (!OwnerAssetFromScript(coin.txout.scriptPubKey, ownerName, address, true))
                 continue;
             nTempAmount = OWNER_ASSET_AMOUNT;
         } else if (nType == TX_REISSUE_ASSET) { // Reissue Asset
             CReissueAsset reissueTemp;
             std::string address;
-            if (!ReissueAssetFromScript(coin.txout.scriptPubKey, reissueTemp, address))
+            if (!ReissueAssetFromScript(coin.txout.scriptPubKey, reissueTemp, address, true))
                 continue;
             nTempAmount = reissueTemp.nAmount;
         } else {
@@ -3268,6 +3467,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
         return error("%s : Tried reissuing an asset and the reissue data was null or the destination was invalid", __func__);
     /** RVN END */
 
+    nFeeRet = 0; // callers look at it when this fails
     CAmount nValue = 0;
     std::map<std::string, CAmount> mapAssetValue;
     int nChangePosRequest = nChangePosInOut;
@@ -3278,7 +3478,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
         if (fTransferAsset || fReissueAsset || assetType == AssetType::SUB || assetType == AssetType::UNIQUE || assetType == AssetType::MSGCHANNEL || assetType == AssetType::SUB_QUALIFIER || assetType == AssetType::RESTRICTED) {
             CAssetTransfer assetTransfer;
             std::string address;
-            if (TransferAssetFromScript(recipient.scriptPubKey, assetTransfer, address)) {
+            if (TransferAssetFromScript(recipient.scriptPubKey, assetTransfer, address, true)) {
                 if (!mapAssetValue.count(assetTransfer.strName))
                     mapAssetValue[assetTransfer.strName] = 0;
 
@@ -3291,6 +3491,12 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
             }
         }
         /** RVN END */
+
+        if (recipient.scriptPubKey.IsAssetAuthScript()) {
+            LOCK2(cs_main, cs_wallet);
+            if (!CheckAssetAuthDeposit(recipient.scriptPubKey, strFailReason))
+                return false;
+        }
 
         if (nValue < 0 || recipient.nAmount < 0)
         {
@@ -3306,6 +3512,26 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
     {
         strFailReason = _("Transaction must have at least one recipient");
         return false;
+    }
+
+    // P2AH: destinations that aren't recipients. New owner tokens go where the new asset goes.
+    {
+        LOCK2(cs_main, cs_wallet);
+        for (const CTxDestination& dest : {coin_control.destChange, coin_control.assetDestChange})
+            if (IsValidDestination(dest) && !CheckAssetAuthDeposit(GetScriptForDestination(dest), strFailReason))
+                return false;
+        if ((fNewAsset || fReissueAsset) && IsValidDestination(destination)) {
+            if (!CheckAssetAuthDeposit(GetScriptForDestination(destination), strFailReason, fNewAsset))
+                return false;
+            if (fNewAsset) {
+                for (const CNewAsset& newAsset : assets) {
+                    CScript script = GetScriptForDestination(destination);
+                    CAssetTransfer(IsAssetAuthName(newAsset.strName) ? newAsset.strName : newAsset.strName + OWNER_TAG, OWNER_ASSET_AMOUNT).ConstructTransaction(script);
+                    if (!CheckAssetAuthDeposit(script, strFailReason, true))
+                        return false;
+                }
+            }
+        }
     }
 
     wtxNew.fTimeReceivedIsTxTime = true;
@@ -3417,7 +3643,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
 
                     /** RVN START */
                     // Check to see if you need to make an asset data outpoint OP_RVN_ASSET data
-                    if (recipient.scriptPubKey.IsNullAssetTxDataScript()) {
+                    if (recipient.scriptPubKey.IsNullAssetTxDataScript() || recipient.scriptPubKey.IsTypedNullAssetForm()) {
                         assert(txout.nValue == 0);
                         txNew.vout.push_back(txout);
                         continue;
@@ -3436,7 +3662,7 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                         }
                     }
 
-                    if (IsDust(txout, ::dustRelayFee) && !IsScriptTransferAsset(recipient.scriptPubKey)) /** RVN START */ /** RVN END */
+                    if (IsDust(txout, ::dustRelayFee) && !IsScriptTransferAsset(recipient.scriptPubKey, true)) /** RVN START */ /** RVN END */
                     {
                         if (recipient.fSubtractFeeFromAmount && nFeeRet > 0)
                         {
@@ -3512,9 +3738,9 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                                 if (!ContextualCheckVerifierString(passets, verifier.verifier_string, change_address, strFailReason)) {
                                     // Loop through all assets that are inputs into the transaction
                                     for (auto asset: setAssets) {
-                                        if (asset.txout.scriptPubKey.IsAssetScript()) {
+                                        if (asset.txout.scriptPubKey.IsAnyAssetScript()) {
                                             CAssetOutputEntry outputData;
-                                            if (!GetAssetData(asset.txout.scriptPubKey, outputData)) {
+                                            if (!GetAssetData(asset.txout.scriptPubKey, outputData, true)) {
                                                 strFailReason = _("Failed to get asset data from script");
                                                 return false;
                                             }

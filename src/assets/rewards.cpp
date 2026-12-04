@@ -528,7 +528,7 @@ static CAmount GetWalletAssetBalance(CWallet* pwallet, const std::string& name)
     CAmount nBalance = 0;
     for (const COutput& out : mapOutputs[name]) {
         CAssetOutputEntry data;
-        if (GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data))
+        if (GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data, true))
             nBalance += data.nAmount;
     }
     return nBalance;
