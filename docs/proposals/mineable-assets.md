@@ -373,7 +373,8 @@ Checked with real 4.8.0 nodes (test/functional/feature_mineable_upgrade.py):
   claim as invalid. Use `-reindex`, or `-reindex-chainstate` and then
   `reconsiderblock`.
 - A registration that 4.8.0 disconnected leaves a record of the asset behind,
-  which the new version erases at its start.
+  which the new version erases at its start, with its balance entries in the
+  asset index (`-assetindex`).
 
 ### Mining
 
@@ -466,7 +467,14 @@ Out of scope here. It would need:
   a pool's coinbase through `submitblock`; the pool guide's two example
   coinbases as blocks; wrong mix hash, declared height, nonce and claims.
 - test/functional/feature_mineable_upgrade.py: data directories between a
-  real 4.8.0 node (`RAVEND_BASE`, else skipped) and this version, see above.
+  real 4.8.0 node (`RAVEND_BASE`, else skipped) and this version, see above;
+  also that a registration 4.8.0 disconnected leaves no balance in the asset
+  index.
+- test/functional/feature_assets_v2_before.py (extended; `RAVEND_BASE`): before
+  activation every new form (asset on P2SH, P2AH, Q and R, typed null asset
+  data, a registration) in a coinbase, a transfer and as an extra output of
+  an issue transaction gets the same verdict as from a real 4.8.0 node, and the
+  coins both take are spent alike before and after activation.
 
 ## The claim rule
 
@@ -626,9 +634,11 @@ The owner approved the joint specification's defaults on 2026-11-30:
    separate change.
 5. **Restricted assets on P2SH** stay refused here; the joint specification
    allows them with typed tags and freezes, another change.
-6. **An issue transaction with an output shaped like an asset on P2SH**,
-   before activation: valid for 4.8.0 (the location rule leaves out issuances),
-   refused here (`assets-v2-not-active`). Against A-6 of the joint
-   specification, so this branch must not be released alone. The combined
-   branch (feat/assets-v2) reads outputs by the state of the block's parent
-   and agrees with 4.8.0; both were tried next to a real 4.8.0 node.
+6. *(Resolved.)* **An issue transaction with an output shaped like an asset on
+   P2SH**, before activation, is valid for 4.8.0 (the location rule leaves out
+   issuances) and was refused here. Now an output on P2SH is read as in the
+   block it is in and a coin as in the block that created it, as on the
+   combined branch (A-6): before `assets_v2` the form is a plain script, and
+   such a coin stays one after activation (no asset, no P2SH evaluation, no
+   P2SH sigops). test/functional/feature_assets_v2_before.py checks every new
+   form against a real 4.8.0 node.

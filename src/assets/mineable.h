@@ -272,7 +272,7 @@ bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev);
  */
 bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& inputs, const CMineableRegistry& registry,
                                const std::set<std::string>* setRegisteredInBlock, CMineableSchedule& schedule,
-                               std::string& strError);
+                               std::string& strError, int nAssetsV2Height = 0);
 
 /**
  * Consensus checks for asset outputs in a coinbase at nHeight, against registry (the state before the

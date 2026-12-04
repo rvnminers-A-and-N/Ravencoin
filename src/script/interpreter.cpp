@@ -1602,7 +1602,7 @@ bool VerifyScript(const CScript &scriptSig, const CScript &scriptPubKey, const C
     }
 
     // Additional validation for spend-to-script-hash transactions:
-    if ((flags & SCRIPT_VERIFY_P2SH) && (scriptPubKey.IsPayToScriptHash() || scriptPubKey.IsP2SHAssetScript()))
+    if ((flags & SCRIPT_VERIFY_P2SH) && (scriptPubKey.IsPayToScriptHash() || (!(flags & SCRIPT_ASSET_P2SH_OLD_COIN) && scriptPubKey.IsP2SHAssetScript())))
     {
         // scriptSig must be literals-only or validation fails
         if (!scriptSig.IsPushOnly())
@@ -1716,7 +1716,7 @@ size_t CountWitnessSigOps(const CScript &scriptSig, const CScript &scriptPubKey,
         return WitnessSigOps(witnessversion, witnessprogram, witness ? *witness : witnessEmpty, flags);
     }
 
-    if ((scriptPubKey.IsPayToScriptHash() || scriptPubKey.IsP2SHAssetScript()) && scriptSig.IsPushOnly())
+    if ((scriptPubKey.IsPayToScriptHash() || (!(flags & SCRIPT_ASSET_P2SH_OLD_COIN) && scriptPubKey.IsP2SHAssetScript())) && scriptSig.IsPushOnly())
     {
         CScript::const_iterator pc = scriptSig.begin();
         std::vector<unsigned char> data;

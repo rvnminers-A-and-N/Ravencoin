@@ -110,6 +110,10 @@ enum
     // Public keys in segregated witness scripts must be compressed
     //
             SCRIPT_VERIFY_WITNESS_PUBKEYTYPE = (1U << 15),
+
+    // The coin was created before assets_v2. An asset script on a P2SH base is spent as P2SH, but such a coin isn't an
+    // asset and stays the hash lock it was (as for v4.8.0). Set per input by the code that knows the coin's height.
+            SCRIPT_ASSET_P2SH_OLD_COIN = (1U << 17),
 };
 
 bool CheckSignatureEncoding(const std::vector<unsigned char> &vchSig, unsigned int flags, ScriptError *serror);

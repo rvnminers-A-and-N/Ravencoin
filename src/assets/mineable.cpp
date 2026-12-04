@@ -264,6 +264,15 @@ bool IsAssetsV2ActiveAfter(const CBlockIndex* pindexPrev)
     return VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache) == THRESHOLD_ACTIVE;
 }
 
+int GetAssetsV2Height(const CBlockIndex* pindexPrev)
+{
+    LOCK(cs_main);
+    const Consensus::Params& params = GetParams().GetConsensus();
+    if (VersionBitsState(pindexPrev, params, Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache) != THRESHOLD_ACTIVE)
+        return -1;
+    return VersionBitsStateSinceHeight(pindexPrev, params, Consensus::DEPLOYMENT_ASSETS_V2, versionbitscache);
+}
+
 bool IsMineableTransferScript(const CScript& script)
 {
     if (!script.IsTransferAsset())
@@ -306,7 +315,7 @@ std::vector<std::string> MineableRequiredTokens(const std::string& strName)
 
 bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& inputs, const CMineableRegistry& registry,
                                const std::set<std::string>* setRegisteredInBlock, CMineableSchedule& schedule,
-                               std::string& strError)
+                               std::string& strError, int nAssetsV2Height)
 {
     CMineableAsset asset;
     if (!MineableRegistrationFromTx(tx, asset)) {
@@ -351,6 +360,7 @@ bool CheckMineableRegistration(const CTransaction& tx, const CCoinsViewCache& in
         const Coin& coin = inputs.AccessCoin(in.prevout);
         std::string strName;
         CAmount nAmount;
+        AssetP2SHReading reading(IsAssetsV2Coin(coin.nHeight, nAssetsV2Height));
         if (!coin.IsSpent() && GetAssetInfoFromScript(coin.out.scriptPubKey, strName, nAmount))
             setSpent.insert(strName);
     }
@@ -1016,7 +1026,7 @@ bool CreateMineableTransaction(CWallet* pwallet, const CCoinControl& coinControl
             view.AccessCoin(in.prevout);
         view.SetBackend(viewDummy);
     }
-    if (!CheckMineableRegistration(*wtxNew.tx, view, mineableRegistry, nullptr, schedule, strError)) {
+    if (!CheckMineableRegistration(*wtxNew.tx, view, mineableRegistry, nullptr, schedule, strError, GetAssetsV2Height(chainActive.Tip()))) {
         error = std::make_pair(RPC_TRANSACTION_ERROR, strError);
         return false;
     }

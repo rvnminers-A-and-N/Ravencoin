@@ -23,6 +23,16 @@
 #include <assets/assetdb.h>
 
 /**
+ * Is a coin of height nCoinHeight one of assets_v2 (an asset on P2SH means something only then)? nAssetsV2Height is the
+ * height from which assets_v2 is active on the chain the coin is spent in (GetAssetsV2Height), -1 if it isn't active
+ * there. Coins of the mempool have a height above every block.
+ */
+inline bool IsAssetsV2Coin(int64_t nCoinHeight, int nAssetsV2Height)
+{
+    return nAssetsV2Height >= 0 && nCoinHeight >= nAssetsV2Height;
+}
+
+/**
  * A UTXO entry.
  *
  * Serialized format:
@@ -266,7 +276,8 @@ public:
      * If no unspent output exists for the passed outpoint, this call
      * has no effect.
      */
-    bool SpendCoin(const COutPoint &outpoint, Coin* moveto = nullptr, CAssetsCache* assetsCache = nullptr);
+    //! nAssetsV2Height: see IsAssetsV2Coin; it says what the coin is for the asset cache
+    bool SpendCoin(const COutPoint &outpoint, Coin* moveto = nullptr, CAssetsCache* assetsCache = nullptr, int nAssetsV2Height = 0);
 
     /**
      * Push the modifications applied to this cache to its base.
@@ -310,7 +321,8 @@ private:
 // an overwrite.
 // TODO: pass in a boolean to limit these possible overwrites to known
 // (pre-BIP34) cases.
-void AddCoins(CCoinsViewCache& cache, const CTransaction& tx, int nHeight, uint256 blockHash, bool check = false, CAssetsCache* assetsCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr);
+//! nAssetsV2Height: see IsAssetsV2Coin; it says how the outputs are read for the asset cache
+void AddCoins(CCoinsViewCache& cache, const CTransaction& tx, int nHeight, uint256 blockHash, bool check = false, CAssetsCache* assetsCache = nullptr, std::pair<std::string, CBlockAssetUndo>* undoAssetData = nullptr, int nAssetsV2Height = 0);
 
 //! Utility function to find any unspent output with a given txid.
 // This function can be quite expensive because in the event of a transaction
