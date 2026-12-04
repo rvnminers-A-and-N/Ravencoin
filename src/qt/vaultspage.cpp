@@ -389,7 +389,6 @@ QWidget* VaultsPage::createSpendTab()
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->addWidget(buttonReviewSpend);
     buttons->addWidget(buttonProposal);
-    buttons->addWidget(spendPsbt);
     buttons->addStretch(1);
     buttons->addWidget(buttonSendSpend);
     spendText = text("spendText", page);
@@ -404,6 +403,7 @@ QWidget* VaultsPage::createSpendTab()
     form->addRow(QString(), spendAvailable);
     addRow(form, tr("&To:"), spendTo);
     form->addRow(QString(), spendFeeFromWallet);
+    form->addRow(QString(), spendPsbt); // on its own line: with large fonts the buttons fill the width
 
     QVBoxLayout* layout = new QVBoxLayout(page);
     layout->addLayout(form);
@@ -432,6 +432,9 @@ QWidget* VaultsPage::createCosignTab()
 {
     QWidget* page = new QWidget(this);
     cosignKeys = text("cosignKeys", page);
+    // long outpoints don't make the page wider than the window: they are cut, Copy my token places has them whole
+    cosignKeys->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    cosignKeys->setMinimumWidth(100);
     buttonCopyKeys = button("buttonCopyKeys", tr("Copy m&y token places"), tr("Copy where the tokens of this wallet are, for a holder who prepares a transaction"), page);
     QHBoxLayout* keysLayout = new QHBoxLayout();
     keysLayout->addWidget(cosignKeys, 1);
@@ -441,6 +444,7 @@ QWidget* VaultsPage::createCosignTab()
     cosignInput->setObjectName("cosignInput");
     cosignInput->setFont(GUIUtil::fixedPitchFont());
     cosignInput->setTabChangesFocus(true);
+    cosignInput->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere); // a PSBT has no spaces
     cosignInput->setPlaceholderText(tr("Paste the text that another holder sent you"));
     cosignInput->setAccessibleName(tr("Transaction of another holder"));
     cosignInput->setFixedHeight(cosignInput->fontMetrics().lineSpacing() * 4 + 12);
