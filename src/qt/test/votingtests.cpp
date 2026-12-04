@@ -1142,11 +1142,11 @@ void VotingTests::formTest()
     // Version 2 only where it can count
     QCheckBox* controlled = Find<QCheckBox>(test.page, "formTokenControlled");
     QVERIFY(!controlled->isEnabled());
-    QVERIFY(!controlled->isChecked());
     test.backend.fVersion2 = true;
     asset->setEditText("ALPHA");
+    // Version 2 is the default
     QVERIFY(controlled->isEnabled());
-    QVERIFY(!controlled->isChecked());
+    QVERIFY(controlled->isChecked());
     test.backend.fVersion2 = false;
     asset->setEditText("OTHER");
 
@@ -1241,8 +1241,23 @@ void VotingTests::createTest()
     QCOMPARE(draft.documentHash, DocumentHash());
     QCOMPARE(draft.options, 4);
     QVERIFY(draft.fApproval && draft.fOfficial && !draft.fSigned);
+    // Without assets_v2 it is version 1
     QVERIFY(!draft.fTokenControlled);
     QVERIFY(text.contains("version 1"));
+    // With it version 2, unless the box is unticked
+    test.backend.fVersion2 = true;
+    Find<QComboBox>(test.page, "formAsset")->setEditText("ALPHA");
+    Find<QLineEdit>(test.page, "formDocument")->setText(DocumentHash());
+    AnswerBox(QMessageBox::Yes, &text);
+    create->click();
+    QVERIFY(text.contains("version 2"));
+    QVERIFY(test.backend.lastDraft.fTokenControlled);
+    Find<QCheckBox>(test.page, "formTokenControlled")->setChecked(false);
+    Find<QLineEdit>(test.page, "formDocument")->setText(DocumentHash());
+    AnswerBox(QMessageBox::Yes, &text);
+    create->click();
+    QVERIFY(text.contains("version 1"));
+    QVERIFY(!test.backend.lastDraft.fTokenControlled);
     QCOMPARE(draft.quorum, 1250);
     QCOMPARE(draft.threshold, 6667);
     QCOMPARE(draft.length, 43200);

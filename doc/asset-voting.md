@@ -325,9 +325,15 @@ these differences:
 The freeze forms of section 3.1 apply to both versions. In version 1 a frozen
 token-controlled address changes nothing, as it has no holder.
 
-RPC: `createvoteproposal` has the setting `"version": 2` (refused before
-`assets_v2`; the default stays 1 while other software reads only version 1);
-`getvotesnapshot` takes the version as its fourth argument; proposals,
+New proposals are version 2 once `assets_v2` is active for the next block, in
+RPC and in the wallet window; before that they are version 1, and version 2 is
+refused. Version 1 stays available: the setting `"version": 1` of
+`createvoteproposal`, or the unticked box in the form, for software that does
+not know version 2.
+
+RPC: `createvoteproposal` has the setting `"version"`;
+`getvotesnapshot` takes the version as its fourth argument (default as for new
+proposals); proposals,
 snapshots and decoded data show `version`, holders show `type`. `castvote`
 votes for a token-controlled address when the wallet can move enough of its
 tokens: one transaction per address, built like `spendassetauth`, that spends

@@ -252,6 +252,8 @@ struct ProposalRecord
     bool IsInWindow(std::string& strError) const;
 };
 
+/** The payload version that a new proposal gets: 2 once assets_v2 is active for the next block, else 1 */
+unsigned char GetDefaultVersion();
 /** Whether a proposal of this version counts in a block. pindexPrev is the block's parent. */
 bool IsVersionActive(unsigned char nVersion, const CBlockIndex* pindexPrev);
 

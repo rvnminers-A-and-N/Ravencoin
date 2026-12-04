@@ -697,7 +697,8 @@ QWidget* VotingPage::createForm()
     AddRow(form, nullptr, formOfficial);
     formTokenControlled = new QCheckBox(tr("Token-controlled addresses vote too (version &2)"), page);
     formTokenControlled->setObjectName("formTokenControlled");
-    formTokenControlled->setToolTip(tr("What a token-controlled address holds counts, and the holders of its tokens vote for it. Wallets and tools that only know version 1 can't show or count such a proposal."));
+    formTokenControlled->setChecked(true); // the default of new proposals, where it can count
+    formTokenControlled->setToolTip(tr("What a token-controlled address holds counts, and the holders of its tokens vote for it. Untick it for wallets and tools that only know version 1: they can't show or count a proposal of version 2."));
     AddRow(form, nullptr, formTokenControlled);
 
     formDocument = new QLineEdit(page);

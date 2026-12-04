@@ -76,6 +76,7 @@ class AssetVotingV2Test(AssetVotingTest):
             assert_raises_rpc_error(None, None, n0.transfer, "VOTECO", 111, self.ms, "", 0, "", self.a0)
         assert_raises_rpc_error(None, None, n0.issue, "VTWO", 500, self.a1, "", 0, True, False, "", "", {"version": 2})
         assert_raises_rpc_error(-8, "needs assets_v2", n0.createvoteproposal, "VOTECO", DOC, 2, None, {"version": 2})
+        assert_equal(n0.getvotesnapshot("VOTECO", n0.getblockcount())["version"], 1)  # the default before assets_v2
         self.mine()
         before = n0.getblockcount()
         held, shot_before = self.holders("VOTECO", before)
@@ -91,7 +92,10 @@ class AssetVotingV2Test(AssetVotingTest):
 
         self.log.info("Activation")
         self.activate()
-        assert_equal(self.holders("VOTECO", before)[1], shot_before)
+        # The same snapshot; only the default version it is asked for with is 2 now
+        again = self.holders("VOTECO", before)[1]
+        assert_equal((shot_before["version"], again["version"]), (1, 2))
+        assert_equal({k: v for k, v in again.items() if k != "version"}, {k: v for k, v in shot_before.items() if k != "version"})
 
         self.log.info("With assets_v2: a script hash holds the asset on both chains")
         n0.transfer("VOTECO", 50, self.ms, "", 0, "", self.a0)
@@ -108,7 +112,10 @@ class AssetVotingV2Test(AssetVotingTest):
         assert_equal(cast["weight"], 350 + before_amount)
 
         self.log.info("A snapshot from before the activation, counted after it")
-        assert_equal(self.holders("VOTECO", before)[1], shot_before)
+        # The same snapshot; only the default version it is asked for with is 2 now
+        again = self.holders("VOTECO", before)[1]
+        assert_equal((shot_before["version"], again["version"]), (1, 2))
+        assert_equal({k: v for k, v in again.items() if k != "version"}, {k: v for k, v in shot_before.items() if k != "version"})
         audit, cast = self.vote("VOTECO", snapshot_height=before)
         votes = {v["address"]: (v["status"], v["weight"]) for v in audit["votes"]}
         assert_equal(votes[self.a1], ("counted", 300))
@@ -154,7 +161,8 @@ class AssetVotingV2Test(AssetVotingTest):
         self.mine()
         height = n0.getblockcount()
         for node in range(3):
-            one = self.nodes[node].getvotesnapshot("VOTECO", height, True)
+            one = self.nodes[node].getvotesnapshot("VOTECO", height, True, 1)
+            assert_equal(self.nodes[node].getvotesnapshot("VOTECO", height)["version"], 2)  # the default now
             two = self.nodes[node].getvotesnapshot("VOTECO", height, True, 2)
             assert_equal((one["version"], two["version"]), (1, 2))
             assert controlled not in [h["address"] for h in one["holders"]]
@@ -163,7 +171,7 @@ class AssetVotingV2Test(AssetVotingTest):
             assert_equal(one["total_supply"], two["total_supply"])
             assert_equal(two["eligible_supply"] - one["eligible_supply"], 40)
             assert one["snapshot_hash"] != two["snapshot_hash"]
-        audit, cast = self.vote("VOTECO", version=2)
+        audit, cast = self.vote("VOTECO")  # version 2 is the default with assets_v2
         assert_equal(audit["proposal"]["version"], 2)
         assert audit["text"].startswith("assetvote-tally 2\n")
         votes = {v["address"]: (v["status"], v["weight"]) for v in audit["votes"]}
@@ -176,11 +184,11 @@ class AssetVotingV2Test(AssetVotingTest):
                                             if o["scriptPubKey"]["type"] == "nulldata"))["version"], 2)
         # The token and what the address holds are where they were
         assert_equal(n1.getassetauthaddress("TOK")["address"], controlled)
-        assert_equal(self.holders("VOTECO", n0.getblockcount())[0].get(controlled), None)  # version 1: no holder
+        assert controlled not in [h["address"] for h in n0.getvotesnapshot("VOTECO", n0.getblockcount(), True, 1)["holders"]]  # version 1: no holder
         assert_equal(next(h["amount"] for h in n0.getvotesnapshot("VOTECO", n0.getblockcount(), True, 2)["holders"] if h["address"] == controlled), 40)
 
         self.log.info("The same holders in a proposal of version 1: the address has no vote")
-        audit, cast = self.vote("VOTECO")
+        audit, cast = self.vote("VOTECO", version=1)
         assert_equal(audit["proposal"]["version"], 1)
         assert audit["text"].startswith("assetvote-tally 1\n")
         assert controlled not in [v["address"] for v in audit["votes"]]

@@ -31,11 +31,11 @@ using namespace voting;
 
 namespace {
 
-/** The payload version in an argument: 1 if it is left out */
+/** The payload version in an argument. Left out: the one that new proposals get */
 unsigned char GetVersion(const UniValue& value)
 {
     if (value.isNull())
-        return PAYLOAD_VERSION;
+        return GetDefaultVersion();
     const int nVersion = value.get_int();
     if (nVersion < PAYLOAD_VERSION || nVersion > MAX_PAYLOAD_VERSION)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "version must be 1 or 2");
@@ -301,8 +301,8 @@ UniValue getvotesnapshot(const JSONRPCRequest& request)
             "1. \"asset_name\"   (string, required) The asset, or ROOT# for all unique assets of ROOT\n"
             "2. block_height   (numeric, required) The height of the snapshot block\n"
             "3. verbose        (boolean, optional, default=false) List all holders\n"
-            "4. version        (numeric, optional, default=1) The version of the proposal it is for. 2: token-controlled addresses\n"
-            "                  are holders, which needs assets_v2\n"
+            "4. version        (numeric, optional) The version of the proposal it is for. 2: token-controlled addresses are\n"
+            "                  holders. Default: 2 once assets_v2 is active, as for new proposals; before that 1\n"
             "\nResult:\n"
             "{\n"
             "  \"asset_name\": \"name\",\n"
@@ -720,8 +720,9 @@ UniValue createvoteproposal(const JSONRPCRequest& request)
             "     \"method\": \"single\",           (string) \"single\" or \"approval\"\n"
             "     \"ballots\": \"chain\",           (string) \"chain\" or \"signed\"\n"
             "     \"official\": false,            (boolean) Move the owner token of the asset in the same transaction\n"
-            "     \"version\": 1,                 (numeric) 2: token-controlled addresses that hold the asset vote too. Needs\n"
-            "                                    assets_v2, and software that knows version 2 to count it\n"
+            "     \"version\": 2,                 (numeric) 2: token-controlled addresses that hold the asset vote too; the\n"
+            "                                    default once assets_v2 is active, and refused before. 1: only addresses\n"
+            "                                    with keys or scripts, for software that does not know version 2\n"
             "     \"broadcast\": true             (boolean) false: only return the data\n"
             "   }\n"
             "\nResult:\n"
@@ -733,6 +734,7 @@ UniValue createvoteproposal(const JSONRPCRequest& request)
     LOCK2(cs_main, pwallet->cs_wallet);
 
     Proposal proposal;
+    proposal.nVersion = GetDefaultVersion();
     proposal.strAsset = request.params[0].get_str();
     proposal.vchDocHash = ParseHexV(request.params[1], "document_hash");
     int nOptions = request.params[2].get_int();

@@ -734,6 +734,12 @@ void FindProposalsInBlock(const CBlockIndex* pindex, const CBlock& block, const 
 
 } // namespace
 
+unsigned char GetDefaultVersion()
+{
+    LOCK(cs_main);
+    return IsVersionActive(PAYLOAD_VERSION_TOKEN_CONTROLLED, chainActive.Tip()) ? PAYLOAD_VERSION_TOKEN_CONTROLLED : PAYLOAD_VERSION;
+}
+
 bool IsVersionActive(unsigned char nVersion, const CBlockIndex* pindexPrev)
 {
     if (nVersion < PAYLOAD_VERSION || nVersion > MAX_PAYLOAD_VERSION)

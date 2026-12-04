@@ -276,10 +276,11 @@ class AssetVotingTest(RavenTestFramework):
         self.mine()
         acp = n0.sendrawtransaction(self.raw_ballot(n1, self.a1, data, "ALL|ANYONECANPAY"))
         self.mine()
-        wrong = assetvote.encode_ballot(txid, n0.getblockhash(shot - 1), 2).hex()
+        version = n0.getvoteproposal(txid)["version"]  # 2 with assets_v2; a ballot counts only with the proposal's version
+        wrong = assetvote.encode_ballot(txid, n0.getblockhash(shot - 1), 2, version).hex()
         wrong = n0.sendrawtransaction(self.raw_ballot(n2, self.a2, wrong))
         self.mine()
-        choice = assetvote.encode_ballot(txid, n0.getblockhash(shot), 3).hex()
+        choice = assetvote.encode_ballot(txid, n0.getblockhash(shot), 3, version).hex()
         choice = n0.sendrawtransaction(self.raw_ballot(n2, self.a2, choice))
         stranger = n0.sendrawtransaction(self.raw_ballot(n1, buyer, data))
         self.mine()
