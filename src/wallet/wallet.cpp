@@ -32,6 +32,7 @@
 #include "ui_interface.h"
 #include "utilmoneystr.h"
 #include "wallet/fees.h"
+#include "wallet/offerwallet.h"
 #include "wallet/bip39.h"
 
 #include <assert.h>
@@ -1560,6 +1561,11 @@ void CWallet::BlockConnected(const std::shared_ptr<const CBlock>& pblock, const 
     }
     if (!fAssetAuthWatched)
         WatchAssetAuthOfHeldTokens(); /** RVN START */ /* P2AH, once active */ /** RVN END */
+}
+
+void CWallet::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload) {
+    if (!fInitialDownload)
+        FinalizeHTLCClaims(this);
 }
 
 void CWallet::BlockDisconnected(const std::shared_ptr<const CBlock>& pblock) {

@@ -18,6 +18,20 @@ class CRPCTable;
 class CWallet;
 
 /**
+ * Fee bumping (BIP 125) for takes, HTLC claims and refunds: decision O-1 (docs/proposals/rbf.md). Kept in one place so it
+ * is easy to change:
+ * - a take never signals unless the taker asks (the maker could otherwise replace it by spending the offered coin with a
+ *   higher fee); a stuck take is sped up with CPFP on the taker's change;
+ * - an HTLC claim signals while more than -htlcclaimmargin blocks are left before the refund opens (until then only the
+ *   claimer can spend the contract); inside the margin it doesn't, and the wallet replaces a pending signalling claim with
+ *   a final one when the margin starts, so that a refund can't evict it;
+ * - a refund signals.
+ */
+static const bool DEFAULT_TAKE_REPLACEABLE = false;
+static const bool DEFAULT_REFUND_REPLACEABLE = true;
+static const int DEFAULT_HTLC_CLAIM_MARGIN = 12;
+
+/**
  * Wallet side of asset offers and HTLCs (docs/proposals/asset-offers.md). Functions without RPC types, so that the RPCs and
  * the Qt Trade page do the same thing. Each returns false with a sentence in strError when it refuses.
  */
@@ -102,6 +116,7 @@ struct TakeOfferRequest
     bool fAllowOwnerToken = false;
     bool fDryRun = false;
     CCoinControl coinControl;
+    boost::optional<bool> replaceable; //!< none: DEFAULT_TAKE_REPLACEABLE (-walletrbf doesn't apply)
 };
 
 struct TakeOfferResult
@@ -167,7 +182,7 @@ struct HTLCOutput
 };
 
 //! Unspent outputs to the contract: the given ones, else those of the given transaction, else of the stored funding transaction
-bool FindHTLCOutputs(CWallet* pwallet, const HTLCContract& c, const std::vector<COutPoint>& vGiven, const uint256& txid, std::vector<HTLCOutput>& outputs, std::string& strError);
+bool FindHTLCOutputs(CWallet* pwallet, const HTLCContract& c, const std::vector<COutPoint>& vGiven, const uint256& txid, std::vector<HTLCOutput>& outputs, std::string& strError, const uint256& allowSpender = uint256());
 
 struct SpendHTLCRequest
 {
@@ -179,6 +194,8 @@ struct SpendHTLCRequest
     CTxDestination dest; //!< none: a new address
     CCoinControl coinControl;
     bool fDryRun = false;
+    boost::optional<bool> replaceable; //!< none: refunds signal, claims signal outside the margin (O-1)
+    uint256 replaceTxid;               //!< a pending claim of the wallet that this one replaces (its outputs count as unspent)
 };
 
 struct SpendHTLCResult
@@ -187,7 +204,15 @@ struct SpendHTLCResult
     std::string strHex;
     CAmount nFee = 0;
     std::vector<TradeLeg> received;
+    bool fReplaceable = false;
 };
+
+//! -htlcclaimmargin: blocks before the refund opens in which a claim no longer signals
+int HTLCClaimMargin();
+//! Whether a claim of the contract made now signals by default: more than the margin is left before the refund opens
+bool HTLCClaimSignals(const HTLCContract& c, int nMargin);
+//! Replaces each pending signalling claim of the wallet whose contract entered the margin with a final one (each new tip)
+void FinalizeHTLCClaims(CWallet* pwallet);
 
 bool SpendHTLC(CWallet* pwallet, const SpendHTLCRequest& req, SpendHTLCResult& result, std::string& strError);
 

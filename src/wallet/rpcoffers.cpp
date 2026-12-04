@@ -203,6 +203,9 @@ static UniValue takeoffer(const JSONRPCRequest& request)
             "     \"minconf\" : n,                (numeric, optional, default=1) Confirmations the maker's input needs\n"
             "     \"allow_owner_token\" : bool,   (boolean, optional, default=false) Allow giving away an owner token\n"
             "     \"dry_run\" : bool,             (boolean, optional, default=false) Build, don't sign or send; shows the fee\n"
+            "     \"replaceable\" : bool,         (boolean, optional, default=false) Signal BIP 125 replaceability. Off by default (not\n"
+            "                                    -walletrbf): a take that signals can be replaced by the maker spending the offered\n"
+            "                                    input with a higher fee. Speed up a stuck take with CPFP on your change instead\n"
             + strFeeOptionsHelp +
             "   }\n"
             "\nResult:\n"
@@ -226,9 +229,12 @@ static UniValue takeoffer(const JSONRPCRequest& request)
         const UniValue& o = request.params[1];
         RPCTypeCheckObj(o, {{"address", UniValueType(UniValue::VSTR)}, {"minconf", UniValueType(UniValue::VNUM)},
                             {"allow_owner_token", UniValueType(UniValue::VBOOL)}, {"dry_run", UniValueType(UniValue::VBOOL)},
+                            {"replaceable", UniValueType(UniValue::VBOOL)},
                             {"conf_target", UniValueType(UniValue::VNUM)}, {"estimate_mode", UniValueType(UniValue::VSTR)},
                             {"feeRate", UniValueType()}},
                         true, true);
+        if (o.exists("replaceable"))
+            req.replaceable = o["replaceable"].get_bool();
         if (o.exists("address"))
             req.receive = AddressFromUniv(o["address"], "address");
         if (o.exists("minconf")) {
@@ -562,9 +568,12 @@ static UniValue SpendHTLCRPC(const JSONRPCRequest& request, bool fRefund)
     const UniValue& o = request.params[n + 1];
     if (!o.isNull()) {
         RPCTypeCheckObj(o, {{"address", UniValueType(UniValue::VSTR)}, {"dry_run", UniValueType(UniValue::VBOOL)},
+                            {"replaceable", UniValueType(UniValue::VBOOL)},
                             {"conf_target", UniValueType(UniValue::VNUM)}, {"estimate_mode", UniValueType(UniValue::VSTR)},
                             {"feeRate", UniValueType()}},
                         true, true);
+        if (o.exists("replaceable"))
+            req.replaceable = o["replaceable"].get_bool();
         if (o.exists("address"))
             req.dest = AddressFromUniv(o["address"], "address");
         if (o.exists("dry_run"))
@@ -581,6 +590,7 @@ static UniValue SpendHTLCRPC(const JSONRPCRequest& request, bool fRefund)
         result.pushKV("txid", res.txid.GetHex());
     result.pushKV("hex", res.strHex);
     result.pushKV("fee", ValueFromAmount(res.nFee));
+    result.pushKV("replaceable", res.fReplaceable);
     UniValue received(UniValue::VARR);
     for (const TradeLeg& leg : res.received)
         received.push_back(TradeLegToUniv(leg));
@@ -594,12 +604,17 @@ static const std::string strSpendHTLCResult =
     "  \"txid\" : \"txid\",\n"
     "  \"hex\" : \"hex\",\n"
     "  \"fee\" : x,                   (numeric) Taken from the contract's coins when there are enough, else paid by the wallet\n"
+    "  \"replaceable\" : bool,         (boolean) Whether it signals BIP 125 replaceability\n"
     "  \"received\" : [ {...} ]\n"
     "}\n";
 
 static const std::string strSpendHTLCOptions =
     "     \"address\" : \"address\",        (string, optional) Where it goes; default a new address\n"
-    "     \"dry_run\" : bool,             (boolean, optional, default=false)\n";
+    "     \"dry_run\" : bool,             (boolean, optional, default=false)\n"
+    "     \"replaceable\" : bool,         (boolean, optional) Signal BIP 125 replaceability. Default: a refund signals; a claim\n"
+    "                                    signals while more than -htlcclaimmargin blocks are left before the refund opens (then\n"
+    "                                    only the claimer can spend), and the wallet replaces a pending claim with a final one\n"
+    "                                    when the margin starts. A claim inside the margin can't signal\n";
 
 static UniValue claimhtlc(const JSONRPCRequest& request)
 {

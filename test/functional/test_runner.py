@@ -127,6 +127,7 @@ BASE_SCRIPTS= [
     'rpc_psbt.py',
     'rpc_psbt_p2ah.py',
     'wallet_offers.py',
+    'wallet_offers_rbf.py',
     'rpc_psbt_rbf.py',
     'rpc_rawtransaction.py',
     'rpc_addressindex.py',

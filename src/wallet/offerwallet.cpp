@@ -12,6 +12,7 @@
 #include "core_io.h"
 #include "net.h"
 #include "policy/policy.h"
+#include "policy/rbf.h"
 #include "random.h"
 #include "script/interpreter.h"
 #include "script/sign.h"
@@ -547,6 +548,12 @@ bool TakeOffer(CWallet* pwallet, const TakeOfferRequest& req, TakeOfferResult& r
     result.receive = receive;
 
     const CMutableTransaction& offerTx = *info.psbt.tx;
+    const bool fReplaceable = req.replaceable.value_or(DEFAULT_TAKE_REPLACEABLE);
+    if (!fReplaceable && offerTx.vin[0].nSequence <= MAX_BIP125_RBF_SEQUENCE) {
+        // the maker signed a sequence that signals: the take would signal too, and the maker could replace it by fee
+        strError = "The offer's input signals replaceability (BIP 125): the maker could replace your take with a higher fee. Set replaceable to take it anyway";
+        return false;
+    }
     CMutableTransaction tx;
     tx.nVersion = offerTx.nVersion;
     tx.nLockTime = offerTx.nLockTime;
@@ -561,6 +568,7 @@ bool TakeOffer(CWallet* pwallet, const TakeOfferRequest& req, TakeOfferResult& r
     prevouts[info.outpoint] = info.prevout;
     PSBTFundOptions fund;
     fund.coinControl = req.coinControl;
+    fund.coinControl.signalRbf = fReplaceable;
     if (info.want.fAsset && IsAssetNameAnRestricted(info.want.asset) && !IsValidDestination(fund.coinControl.assetDestChange)) {
         // the change of what the taker gives has to stay at an address that passes the verifier
         CTxDestination qualified;
@@ -876,7 +884,7 @@ static bool PaysContract(const CScript& script, const uint160& id)
     return IsScriptHashBase(script) && std::equal(script.begin() + 2, script.begin() + 22, id.begin());
 }
 
-bool FindHTLCOutputs(CWallet* pwallet, const HTLCContract& c, const std::vector<COutPoint>& vGiven, const uint256& txidIn, std::vector<HTLCOutput>& outputs, std::string& strError)
+bool FindHTLCOutputs(CWallet* pwallet, const HTLCContract& c, const std::vector<COutPoint>& vGiven, const uint256& txidIn, std::vector<HTLCOutput>& outputs, std::string& strError, const uint256& allowSpender)
 {
     outputs.clear();
     const uint160 id = CScriptID(c.Script());
@@ -884,8 +892,13 @@ bool FindHTLCOutputs(CWallet* pwallet, const HTLCContract& c, const std::vector<
     CCoinsViewMemPool view(pcoinsTip, mempool);
     const auto add = [&](const COutPoint& outpoint) {
         Coin coin;
-        if (!view.GetCoin(outpoint, coin) || coin.IsSpent() || mempool.isSpent(outpoint) || !PaysContract(coin.out.scriptPubKey, id))
+        if (!view.GetCoin(outpoint, coin) || coin.IsSpent() || !PaysContract(coin.out.scriptPubKey, id))
             return false;
+        if (mempool.isSpent(outpoint)) {
+            auto it = mempool.mapNextTx.find(outpoint);
+            if (allowSpender.IsNull() || it == mempool.mapNextTx.end() || it->second->GetHash() != allowSpender)
+                return false;
+        }
         HTLCOutput o;
         o.outpoint = outpoint;
         o.out = coin.out;
@@ -949,10 +962,24 @@ bool SpendHTLC(CWallet* pwallet, const SpendHTLCRequest& req, SpendHTLCResult& r
     result = SpendHTLCResult();
     const HTLCContract& c = req.contract;
     std::vector<HTLCOutput> outputs;
-    if (!FindHTLCOutputs(pwallet, c, req.outpoints, req.fundingTxid, outputs, strError))
+    if (!FindHTLCOutputs(pwallet, c, req.outpoints, req.fundingTxid, outputs, strError, req.replaceTxid))
         return false;
 
     LOCK2(cs_main, pwallet->cs_wallet);
+    bool fSignal;
+    if (req.fRefund) {
+        fSignal = req.replaceable.value_or(DEFAULT_REFUND_REPLACEABLE);
+    } else {
+        const int nMargin = HTLCClaimMargin();
+        const bool fOutside = HTLCClaimSignals(c, nMargin);
+        if (req.replaceable && *req.replaceable && !fOutside) {
+            strError = strprintf("Less than %d blocks are left before the refund opens: a claim that signals replaceability could be evicted by the refund (-htlcclaimmargin)", nMargin);
+            return false;
+        }
+        fSignal = req.replaceable.value_or(fOutside);
+    }
+    result.fReplaceable = fSignal;
+    const uint32_t nSequence = fSignal ? MAX_BIP125_RBF_SEQUENCE : CTxIn::SEQUENCE_FINAL - 1;
     if (!req.fDryRun && pwallet->IsLocked()) {
         strError = "Please enter the wallet passphrase with walletpassphrase first";
         return false;
@@ -1017,7 +1044,7 @@ bool SpendHTLC(CWallet* pwallet, const SpendHTLCRequest& req, SpendHTLCResult& r
     CAmount nCoins = 0;
     std::vector<TradeLeg> assets;
     for (const HTLCOutput& o : outputs) {
-        tx.vin.push_back(CTxIn(o.outpoint, CScript(), CTxIn::SEQUENCE_FINAL - 1));
+        tx.vin.push_back(CTxIn(o.outpoint, CScript(), nSequence));
         prevouts[o.outpoint] = o.out;
         TradeLeg leg;
         if (!TradeLegFromTxOut(o.out, leg)) {
@@ -1039,6 +1066,7 @@ bool SpendHTLC(CWallet* pwallet, const SpendHTLCRequest& req, SpendHTLCResult& r
     CMutableTransaction base(tx);
     PSBTFundOptions fund;
     fund.coinControl = req.coinControl;
+    fund.coinControl.signalRbf = fSignal;
     fund.nChangePosition = tx.vout.size();
     if (nCoins > 0)
         fund.setSubtractFeeFromOutputs.insert(nCoinOut);
@@ -1099,6 +1127,96 @@ static bool SecretInTx(const HTLCContract& c, const CTransaction& tx, std::vecto
             return true;
     }
     return false;
+}
+
+int HTLCClaimMargin()
+{
+    return std::max(0, (int)gArgs.GetArg("-htlcclaimmargin", DEFAULT_HTLC_CLAIM_MARGIN));
+}
+
+bool HTLCClaimSignals(const HTLCContract& c, int nMargin)
+{
+    AssertLockHeld(cs_main);
+    if (c.IsTimeLock()) {
+        // a time lock opens when the median time passes it; a block is GetPowTargetSpacing seconds
+        const int64_t nMTP = chainActive.Tip()->GetMedianTimePast();
+        return c.locktime - nMTP >= (int64_t)nMargin * GetParams().GetConsensus().nPowTargetSpacing;
+    }
+    const int nNext = chainActive.Height() + 1;
+    return c.locktime - nNext >= nMargin;
+}
+
+void FinalizeHTLCClaims(CWallet* pwallet)
+{
+    struct Pending {
+        HTLCContract contract;
+        uint256 txid;
+        std::vector<unsigned char> secret;
+        std::vector<COutPoint> outpoints;
+        CTxDestination dest;
+        CFeeRate feerate;
+    };
+    std::vector<Pending> todo;
+    const int nMargin = HTLCClaimMargin();
+    {
+        LOCK2(cs_main, pwallet->cs_wallet);
+        std::vector<std::pair<HTLCContract, CWalletHTLC>> contracts;
+        for (const auto& entry : ListWalletHTLCs(pwallet)) {
+            if (!entry.second.vchSecret.empty() && pwallet->HaveKey(entry.first.recipient.GetID()) && !HTLCClaimSignals(entry.first, nMargin))
+                contracts.push_back(entry);
+        }
+        if (contracts.empty())
+            return;
+        LOCK(mempool.cs);
+        for (const auto& w : pwallet->mapWallet) {
+            const CTransaction& tx = *w.second.tx;
+            if (!SignalsOptInRBF(tx))
+                continue;
+            auto it = mempool.mapTx.find(tx.GetHash());
+            if (it == mempool.mapTx.end())
+                continue;
+            for (const auto& entry : contracts) {
+                Pending p;
+                p.contract = entry.first;
+                for (const CTxIn& txin : tx.vin) {
+                    if (ExtractHTLCSecret(p.contract, txin.scriptSig, p.secret))
+                        p.outpoints.push_back(txin.prevout);
+                }
+                if (p.outpoints.empty())
+                    continue;
+                p.txid = tx.GetHash();
+                // the claim pays the contract's assets, then its coins, to one address; change comes last
+                if (tx.vout.empty() || !ExtractDestination(tx.vout[0].scriptPubKey, p.dest))
+                    p.dest = CNoDestination();
+                // BIP 125: the replacement pays more in total and at least the incremental relay fee for its own size
+                const CFeeRate old(it->GetFee(), it->GetTxSize());
+                p.feerate = CFeeRate(old.GetFeePerK() + 2 * incrementalRelayFee.GetFeePerK());
+                todo.push_back(p);
+                break;
+            }
+        }
+        if (!todo.empty() && pwallet->IsLocked()) {
+            LogPrintf("HTLC: %u pending claim(s) entered the last %d blocks before the refund but the wallet is locked: they still signal replaceability\n", todo.size(), nMargin);
+            return;
+        }
+    }
+    for (const Pending& p : todo) {
+        SpendHTLCRequest req;
+        req.contract = p.contract;
+        req.secret = p.secret;
+        req.outpoints = p.outpoints;
+        req.dest = p.dest;
+        req.replaceable = false;
+        req.replaceTxid = p.txid;
+        req.coinControl.m_feerate = p.feerate;
+        req.coinControl.fOverrideFeeRate = true;
+        SpendHTLCResult res;
+        std::string strError;
+        if (SpendHTLC(pwallet, req, res, strError))
+            LogPrintf("HTLC: claim %s entered the last %d blocks before the refund: replaced by the final claim %s\n", p.txid.GetHex(), nMargin, res.txid.GetHex());
+        else
+            LogPrintf("HTLC: claim %s entered the last %d blocks before the refund, replacing it failed: %s\n", p.txid.GetHex(), nMargin, strError);
+    }
 }
 
 bool FindRevealedSecret(CWallet* pwallet, const HTLCContract& c, const uint256& txidHint, std::vector<unsigned char>& secret, uint256& claimTxid)
