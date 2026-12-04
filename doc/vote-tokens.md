@@ -287,8 +287,14 @@ Independent. A phase-1 proposal may lead to a vote token (link field) or the oth
   `OP_RETURN` per transaction.
 - **VP-3** Not active for the next block: registrations and any `^` output are refused (`vote-tokens-not-active`, non-standard).
 - **VP-4** One unconfirmed registration per name (`vote-registration-already-in-mempool`). One unconfirmed claim per (vote, holder)
-  (`vote-claim-already-in-mempool`), so that two claims can't both be accepted against the same rights. Claims are checked against
-  the tip's state; credits from unconfirmed parents are not seen (the claim waits).
+  (`vote-claim-already-in-mempool`), so that two claims can't both be accepted against the same rights.
+- **VP-6** A claim is checked against the tip's state after its unconfirmed ancestors in the mempool, parents first, as a block
+  has to take them. A claim may therefore use a credit that an unconfirmed parent gives: for example, a claim of `ACME^A` spends the
+  snapshot coin back to the holder, and a claim of `ACME^B` spends the returned coin; both wait in one mempool and fit in one block.
+  `claimvotetokens` builds such chains itself. It sees the rights after the whole mempool. For a holder whose claim of the same vote
+  is already waiting, it says so and names that transaction ("Nothing to claim now: a claim of ... is waiting in the mempool (txid):
+  one unconfirmed claim per vote and holder"). The rest can be claimed once that claim confirms. A holder that has already claimed
+  everything (confirmed or not) gets "Nothing to claim: ... or all claimed".
 - **VP-5** A transaction that moves or mints a vote token whose E is below the next block's height is refused
   (`vote-token-expired`) and removed from the mempool when the tip passes E (also after a reorganisation).
 

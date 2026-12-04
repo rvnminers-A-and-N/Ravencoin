@@ -149,6 +149,7 @@ class VoteTokensTest(RavenTestFramework):
         self.activate()
         self.test_registration()
         self.test_claims()
+        self.test_claims_in_one_mempool()
         self.test_cast_and_delegate()
         self.test_signature_rule()
         self.check_level4(self.nodes[0].getblockcount() - self.P + 2)
@@ -320,6 +321,39 @@ class VoteTokensTest(RavenTestFramework):
         v = self.vote("ACME^BOARD")
         assert_equal((v["minted"], v["claimed"], v["credited"]), (1000, 1000, 1000))
         assert_equal(n0.getassetdata("ACME^BOARD")["amount"], 1000)
+        self.same_state()
+
+    def test_claims_in_one_mempool(self):
+        n0, n1, n2 = self.nodes
+        self.log.info("Claims of two votes on the same source in one mempool; one unconfirmed claim per vote and holder (VP-6)")
+        holder = n1.getnewaddress()
+        n0.issue("DUO", 100, self.a0)
+        self.mine()
+        n0.transfer("DUO", 40, holder, "", 0, "", self.a0)
+        self.mine()
+        for part in ("A", "B", "C"):
+            n0.issuevotetoken("DUO", part, 2)
+        self.mine()
+        # The first claim spends the snapshot coin; the second spends the coin the first sent back and draws on the
+        # credit the first gives, so a block has to take them in this order
+        first = n1.claimvotetokens("DUO^A")
+        assert_equal(first["minted"], 40)
+        second = n1.claimvotetokens("DUO^B")
+        assert_equal(second["minted"], 40)
+        assert first["txid"] in [i["txid"] for i in n1.getrawtransaction(second["txid"], True)["vin"]]
+        sync_mempools(self.nodes[:2], timeout=30)
+        assert second["txid"] in n0.getrawmempool()
+        self.mine()
+        assert_equal(n0.getrawmempool(), [])
+        assert_equal((self.vote("DUO^A")["minted"], self.vote("DUO^B")["minted"]), (40, 40))
+        assert_equal(n1.listmyassets("DUO^B")["DUO^B"], 40)
+        # Part of C, then the rest while the first part waits: refused with the reason; after the block it works
+        assert_equal(n1.claimvotetokens("DUO^C", None, 15)["minted"], 15)
+        assert_raises_rpc_error(-6, "is waiting in the mempool", n1.claimvotetokens, "DUO^C")
+        self.mine()
+        assert_equal(n1.claimvotetokens("DUO^C")["minted"], 25)
+        self.mine()
+        assert_raises_rpc_error(-6, "all claimed", n1.claimvotetokens, "DUO^C")
         self.same_state()
 
     def test_cast_and_delegate(self):
