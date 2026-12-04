@@ -4,6 +4,8 @@ The same text, format and RPCs on Ravencoin and Evrmore. No consensus change, no
 
 Based on [BIP174](https://github.com/bitcoin/bips/blob/master/bip-0174.mediawiki) version 0.
 
+Wording: a P2AH address is a *token-controlled address*. "Vault" is only used for the vault assets of Evrmore (`^NAME`).
+
 ## Credit
 
 - `src/psbt.{h,cpp}` and the BIP174 vectors are from Bitcoin Core 0.19.1 (MIT): Andrew Chow's #13557, #13723, #13932 and
@@ -125,7 +127,7 @@ Same names and arguments as Bitcoin Core where the function is the same.
   `claimed by the derivation path` (only whoever made the PSBT says so);
 - `wallet`: what this wallet gains or loses;
 - `warnings`: inputs that are spent, unknown or only claimed; another chain or none; hash types other than ALL with what they
-  leave open; assets that don't balance; owner tokens and unique assets that move to another address; a verifier that is set;
+  leave open; every owner token that a signature spends, and whether it is this wallet's; assets that don't balance; owner tokens and unique assets that move to another address; a verifier that is set;
   a freeze of everything; a fee below zero or above `-maxtxfee`.
 
 The fee and the amounts are only as good as the UTXOs: `analyzepsbt` and the warnings say when one is missing.
@@ -141,8 +143,9 @@ The fee and the amounts are only as good as the UTXOs: `analyzepsbt` and the war
 - Outputs of the caller keep their positions, except in an issue or reissue, where the last outputs have to stay last.
 - The burn is an output that the caller gives, as in `createrawtransaction`.
 - Sizes of inputs of others are estimated (108 bytes for a key hash, 300 for a script hash that isn't known).
-- Watch-only coins: `includeWatching`. Assets of watch-only addresses aren't tracked by the wallet of either chain, so those inputs
-  have to be given. `getaddressutxos` finds them if there is an address index.
+- Watch-only coins and assets: `includeWatching`. Assets at a watched address are found if the wallet can tell the size of the input
+  (`importpubkey`, or `importaddress` with the redeem script); otherwise the input has to be given. `listmyassets` shows them with
+  `include_watchonly`.
 
 ### Derivation paths
 
@@ -171,11 +174,11 @@ In any order, or at the same time and then `combinepsbt`.
 Needs assets on P2SH: in force on Evrmore, `assets_v2` on Ravencoin. Coins on P2SH work on both today.
 
 1. Every holder: `addmultisigaddress 2 '["pub1","pub2","pub3"]'`. The coordinator: `importaddress <redeem script> "" false true`.
-2. Deposit: `transfer "VAULT!" 1 <address>`.
+2. Deposit: `transfer "CUSTODY!" 1 <address>`.
 3. The coordinator or a holder builds the transaction. The custody input is given, so that nothing depends on which wallet watches:
    ```
    walletcreatefundedpsbt '[{"txid":"...","vout":2}]' \
-     '[{"n1ReissueAsset...":100},{"<dest>":{"reissue":{"asset_name":"VAULT","asset_quantity":5,"owner_change_address":"<custody>"}}}]'
+     '[{"n1ReissueAsset...":100},{"<dest>":{"reissue":{"asset_name":"CUSTODY","asset_quantity":5,"owner_change_address":"<custody>"}}}]'
    ```
    or `createpsbt` and `utxoupdatepsbt PSBT '["[f1/48'"'"'/175'"'"'/0'"'"']xpub1/0/7", ...]' '["<redeem script>"]'` without a wallet.
 4. `analyzepsbt`: are the rules met, who is next.
@@ -198,22 +201,22 @@ open until its input is spent: the maker cancels by spending it. Several offers 
 index, so the first PSBT of `joinpsbts` keeps its signatures and the others have to be made for their index.
 
 Do not offer an owner token this way without a thought for what it controls. With P2AH active the consensus rule "every signature is
-ALL" protects the vault, not the token.
+ALL" protects the token-controlled address, not the token.
 
-### P2AH vaults with several holders
+### Token-controlled addresses (P2AH) with several holders
 
 In the commit on top of feat/p2ah (branch feat/psbt-p2ah):
 
-- A vault input has no signature. Its preimage is in `PSBT_IN_HASH160`, and the wallet that knows it adds it. `finalizepsbt` turns it
+- An input from a token-controlled address has no signature. Its preimage is in `PSBT_IN_HASH160`, and the wallet that knows it adds it. `finalizepsbt` turns it
   into the scriptSig.
-- `createassetauthtx` and `walletcreatefundedpsbt` with vault inputs and the key tokens as inputs; each token holder signs the token.
-- **Consent.** Signing for a token that a vault input names is the authority to spend the vault. `walletprocesspsbt` refuses and lists
-  what would be spent, unless `allow_assetauth` is true. An input whose transaction isn't in the PSBT, or a vault without its preimage,
+- `createassetauthtx` and `walletcreatefundedpsbt` with inputs from token-controlled addresses and the key tokens as inputs; each token holder signs the token.
+- **Consent.** Signing for a token that an input from a token-controlled address names is the authority to spend that input. `walletprocesspsbt` refuses and lists
+  what would be spent, unless `allow_assetauth` is true. An input whose transaction isn't in the PSBT, or a token-controlled address without its preimage,
   counts as "may be authorised". The consent is an argument of the call. It is never in the PSBT, where somebody else could have put it.
 - Every signature in such a transaction is ALL: other types are refused.
-- `decodepsbt` → `summary.vaults`: each vault input with its names and threshold, the tokens in the transaction, and whether it is
+- `decodepsbt` → `summary.token_controlled_inputs`: each input from a token-controlled address with its names and threshold, the tokens in the transaction, and whether it is
   authorised.
-- Output subtype `00` carries the preimage of a vault that receives, so that the next holder can see which names control the change.
+- Output subtype `00` carries the preimage of a token-controlled address that receives, so that the next holder can see which names control the change.
 
 ## Tests
 
@@ -223,13 +226,31 @@ In the commit on top of feat/p2ah (branch feat/psbt-p2ah):
   tokens; restricted assets; swaps; key paths; assets on P2SH where the chain has them; replayed and altered PSBTs; 450 mutated PSBTs
   through seven RPCs; a locked wallet.
 
+## Checked with another implementation
+
+`~/notes/rvn/tools/psbt_embit_check.py` (embit 0.8.0 from PyPI, sha256 pinned) against regtest nodes of both chains:
+
+- It reads our PSBTs and writes them to the same bytes, keeps the chain field as an unknown field, reads the paths, fee, UTXOs and
+  redeem scripts. Its combine and ours give the same PSBT.
+- It signs coin inputs on a key hash and in 2-of-2 P2SH, with a key and with a seed and paths (as a hardware wallet would), and the
+  node finalizes and broadcasts.
+- **Assets on a key hash**: it sees a 45 byte script it doesn't know with value 0, can't show an address for an asset output, and
+  still signs, because its legacy hash uses the whole scriptPubKey as script code. The node accepts that signature. A signature over
+  only the first 25 bytes is refused as altered.
+- **Assets on P2SH** (Evrmore): it signs with the redeem script; accepted.
+- An offer: it does not use SINGLE|ANYONECANPAY because the PSBT asks for it, only when told; the node takes such an offer.
+
+No hardware wallet was tried.
+
 ## Not here
 
 GUI, hardware wallet drivers, output descriptors, PSBT version 2, file import and export, the offer envelope and its relay, tolls.
 
-## Open questions
+## Decided
 
-1. Is `ASSETS` the identifier both projects want? It can't change later.
-2. Should `walletprocesspsbt` refuse a PSBT without a chain field? It warns now.
-3. Should the wallet track assets of watch-only addresses? It would change balances that are shown today.
-4. Should signing for an owner token need a consent of its own, as a vault does?
+- The identifier stays `ASSETS`.
+- A PSBT without a chain field gives a warning and is not refused.
+- Signing for an owner token needs no consent of its own when no token-controlled address is spent. Each such signature is a warning line in
+  `decodepsbt` and in the result of `walletprocesspsbt`.
+- Wallets track assets of watch-only addresses. Existing results stay as they are: `listmyassets` has `include_watchonly`, funding has
+  `includeWatching`.

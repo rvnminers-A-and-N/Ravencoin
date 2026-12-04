@@ -592,7 +592,7 @@ std::string EncodeIPFS(std::string decoded);
 #ifdef ENABLE_WALLET
 
 //! The asset balances of one wallet (false without a wallet)
-bool GetAllMyAssetBalances(CWallet* pwallet, std::map<std::string, std::vector<COutput> >& outputs, std::map<std::string, CAmount>& amounts, const int confirmations = 0, const std::string& prefix = "");
+bool GetAllMyAssetBalances(CWallet* pwallet, std::map<std::string, std::vector<COutput> >& outputs, std::map<std::string, CAmount>& amounts, const int confirmations = 0, const std::string& prefix = "", bool fWatchOnly = false);
 bool GetMyAssetBalance(CWallet* pwallet, const std::string& name, CAmount& balance, const int& confirmations);
 
 //! Creates new asset issuance transaction
