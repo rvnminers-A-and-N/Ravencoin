@@ -5,6 +5,9 @@
 
 #include "walletview.h"
 
+#include "corequantumbackend.h"
+#include "quantumdialog.h"
+
 #include "addressbookpage.h"
 #include "askpassphrasedialog.h"
 #include "ravengui.h"
@@ -86,6 +89,7 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     // Clicking on a transaction on the overview pre-selects the transaction on the transaction history page
     connect(overviewPage, SIGNAL(transactionClicked(QModelIndex)), transactionView, SLOT(focusTransaction(QModelIndex)));
     connect(overviewPage, SIGNAL(outOfSyncWarningClicked()), this, SLOT(requestedSyncWarningInfo()));
+    connect(overviewPage, SIGNAL(exposedAddressesClicked()), this, SLOT(showQuantumSafety()));
 
     // Double-clicking on a transaction on the transaction history page shows details
     connect(transactionView, SIGNAL(doubleClicked(QModelIndex)), transactionView, SLOT(showDetails()));
@@ -385,6 +389,23 @@ void WalletView::usedSendingAddresses()
     usedSendingAddressesPage->show();
     usedSendingAddressesPage->raise();
     usedSendingAddressesPage->activateWindow();
+}
+
+void WalletView::showQuantumSafety()
+{
+    if (!walletModel)
+        return;
+    if (!quantumDialog) {
+        quantumBackend = new CoreQuantumBackend(walletModel);
+        quantumDialog = new QuantumDialog(quantumBackend, this);
+        quantumDialog->setDisplayUnit(walletModel->getOptionsModel()->getDisplayUnit());
+        connect(walletModel->getOptionsModel(), SIGNAL(displayUnitChanged(int)), quantumDialog, SLOT(setDisplayUnit(int)));
+    } else {
+        quantumDialog->refresh();
+    }
+    quantumDialog->show();
+    quantumDialog->raise();
+    quantumDialog->activateWindow();
 }
 
 void WalletView::usedReceivingAddresses()

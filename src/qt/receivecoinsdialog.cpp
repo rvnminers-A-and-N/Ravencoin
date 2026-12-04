@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "receivecoinsdialog.h"
+#include "corequantumbackend.h"
 #include "ui_receivecoinsdialog.h"
 
 #include "addressbookpage.h"
@@ -201,6 +202,21 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
         if(dlg.exec())
         {
             address = dlg.getReturnValue();
+            bool exposed = false;
+            CoreQuantumBackend backend(model);
+            int received = backend.addressUse(address, exposed);
+            if (received > 0 || exposed) {
+                QString text = tr("This address already received %n payment(s).", "", received > 0 ? received : 0);
+                if (exposed)
+                    text += " " + tr("Its public key is already known (it was spent from or signed a message), so anyone who can "
+                                     "derive a private key from a public key could take a new payment straight away.");
+                else
+                    text += " " + tr("Reusing it links the payments to each other, and when the address spends, the public key of all "
+                                     "of them becomes known.");
+                text += "<br><br>" + tr("A new address avoids both. Reuse this one anyway?");
+                if (QMessageBox::warning(this, tr("Reuse an address"), text, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+                    return;
+            }
             if(label.isEmpty()) /* If no label provided, use the previously used label */
             {
                 label = model->getAddressTableModel()->labelForAddress(address);
