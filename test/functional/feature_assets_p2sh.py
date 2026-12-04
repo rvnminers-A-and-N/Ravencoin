@@ -96,7 +96,7 @@ class P2SHAssetsTest(RavenTestFramework):
         dummy = ECKey()
         dummy.generate()
         dummy_addr = key_to_p2pkh(dummy.get_pubkey().get_bytes())
-        asset_utxo = [u for u in n0.listmyassets(ASSET, True)[ASSET]["outpoints"]][0]
+        asset_utxo = max(n0.listmyassets(ASSET, True)[ASSET]["outpoints"], key=lambda u: u["amount"])
         rvn = n0.listunspent()[0]
         raw = n0.createrawtransaction([{"txid": asset_utxo["txid"], "vout": asset_utxo["vout"]}, {"txid": rvn["txid"], "vout": rvn["vout"]}],
                                       {dummy_addr: {"transfer": {ASSET: 10}}, n0.getnewaddress(): rvn["amount"] - 1,
