@@ -399,6 +399,9 @@ private:
  */
 typedef prevector<28, unsigned char> CScriptBase;
 
+//! The byte that EvrLight's library puts before the marker of a transfer (IsPaddedAssetTransfer)
+static const unsigned char ASSET_TRANSFER_PAD = 0x13;
+
 /** Serialized script, used inside transaction inputs and outputs */
 class CScript : public CScriptBase
 {
@@ -702,6 +705,11 @@ public:
     bool GetAssetBase(int& nBaseType, size_t& nBaseSize) const;
     //! Is the script base, OP_RVN_ASSET, minimal push of "rvn" + letter + data, OP_DROP? nLetter is where the letter is
     bool IsStrictAssetEnvelope(int& nBaseType, int& nLetter) const;
+    /**
+     * Is it the transfer that EvrLight's library writes: on P2PKH or P2SH, the push holds ASSET_TRANSFER_PAD before "rvn" and
+     * 't'? It counts as the one encoding of that transfer, in that form only.
+     */
+    bool IsPaddedAssetTransfer() const;
     //! Does the output carry letter Q or R right after a P2PKH, P2SH or P2AH base, well formed or not?
     bool HasAssetV2Letter() const;
     //! Is the output one that is read differently with assets_v2 than before: letter Q or R, the asset opcode after a

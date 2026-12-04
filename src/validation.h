@@ -160,7 +160,7 @@ static const unsigned int DEFAULT_BANSCORE_THRESHOLD = 100;
 /** Default for -persistmempool */
 static const bool DEFAULT_PERSIST_MEMPOOL = true;
 /** Default for -mempoolreplacement */
-static const bool DEFAULT_ENABLE_REPLACEMENT = false;
+static const bool DEFAULT_ENABLE_REPLACEMENT = true;
 /** Default for using fee filter */
 static const bool DEFAULT_FEEFILTER = true;
 
@@ -338,6 +338,13 @@ void FlushStateToDisk();
 void PruneAndFlush();
 /** Prune block files up to a given height */
 void PruneBlockFilesManual(int nManualPruneHeight);
+
+/**
+ * The one-per-mempool asset operations of a transaction, slot ("name N", "asset N", "address Q A", "global N") to
+ * operation. A replacement (BIP 125) may take a slot of a transaction it evicts only with the same operation
+ * (docs/proposals/rbf.md).
+ */
+std::map<std::string, std::string> GetMempoolAssetSlots(const CTransaction& tx);
 
 /** (try to) add transaction to memory pool
  * plTxnReplaced will be appended to with all transactions replaced from mempool **/
@@ -631,6 +638,17 @@ bool AreAssetsV2Deployed();
  * and their form wasn't checked: -reindex.
  */
 bool AssetsV2BlocksConnectedWithRules();
+/**
+ * Does the block index hold a block with assets_v2 that is marked invalid? A release without the rules may have refused it;
+ * -reindex-chainstate keeps the marks, so then only -reindex brings the node to that chain.
+ */
+bool AssetsV2BlocksMarkedInvalid();
+/**
+ * While no block was connected with assets_v2, clear the invalid marks of blocks that have it, so that they are checked
+ * again: a release without the rules may have refused the first one and stopped below the activation. Logs each; returns
+ * how many.
+ */
+int ReconsiderAssetsV2BlocksMarkedInvalid();
 /**
  * Height of the first block with assets_v2 active on the chain that ends in pindexPrev, or -1 if a block on top
  * of pindexPrev would not have it active. Together with a coin's height this says whether the coin is P2AH

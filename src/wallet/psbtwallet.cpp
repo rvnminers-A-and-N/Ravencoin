@@ -270,7 +270,8 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
         vInputScripts.push_back(it->second.scriptPubKey);
     }
 
-    const uint32_t nSequence = CTxIn::SEQUENCE_FINAL - 1;
+    // the inputs the wallet adds signal BIP 125 when asked (replaceable, default -walletrbf), as CreateTransaction
+    const uint32_t nSequence = options.coinControl.signalRbf ? MAX_BIP125_RBF_SEQUENCE : CTxIn::SEQUENCE_FINAL - 1;
     std::vector<CTxIn> vAdded;
 
     // Assets from the wallet
@@ -623,6 +624,8 @@ UniValue walletcreatefundedpsbt(const JSONRPCRequest& request)
             "         \"UNSET\"\n"
             "         \"ECONOMICAL\"\n"
             "         \"CONSERVATIVE\"\n"
+            "     \"replaceable\"            (boolean, optional, default=-walletrbf) Marks the inputs given and the inputs the wallet adds\n"
+            "                              as BIP 125 replaceable (the inputs of the PSBT to start from keep their sequence numbers)\n"
             "   }\n"
             "5. bip32derivs               (boolean, optional, default=true) Include the derivation paths of public keys that we know\n"
             "\nResult:\n"
@@ -646,7 +649,13 @@ UniValue walletcreatefundedpsbt(const JSONRPCRequest& request)
     if (!request.params[4].isNull())
         RPCTypeCheckArgument(request.params[4], UniValue::VBOOL);
 
-    CMutableTransaction tx = ConstructTransaction(request.params[0].get_array(), request.params[1], request.params[2]);
+    // BIP 125: the replaceable option, else -walletrbf, for the inputs given here and the ones the wallet adds
+    bool fReplaceable = fWalletRbf;
+    if (!request.params[3].isNull() && request.params[3].get_obj().exists("replaceable")) {
+        RPCTypeCheckArgument(request.params[3]["replaceable"], UniValue::VBOOL);
+        fReplaceable = request.params[3]["replaceable"].get_bool();
+    }
+    CMutableTransaction tx = ConstructTransaction(request.params[0].get_array(), request.params[1], request.params[2], fReplaceable);
     PartiallySignedTransaction base;
     if (!request.params[3].isNull() && request.params[3].get_obj().exists("psbt")) {
         base = PSBTFromParam(request.params[3]["psbt"]);
@@ -664,6 +673,7 @@ UniValue walletcreatefundedpsbt(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "TX must have at least one output");
 
     PSBTFundOptions fund;
+    fund.coinControl.signalRbf = fReplaceable;
     if (!request.params[3].isNull()) {
         const UniValue& options = request.params[3].get_obj();
         RPCTypeCheckObj(options,
@@ -678,6 +688,7 @@ UniValue walletcreatefundedpsbt(const JSONRPCRequest& request)
                 {"subtractFeeFromOutputs", UniValueType(UniValue::VARR)},
                 {"conf_target", UniValueType(UniValue::VNUM)},
                 {"estimate_mode", UniValueType(UniValue::VSTR)},
+                {"replaceable", UniValueType(UniValue::VBOOL)},
             },
             true, true);
 

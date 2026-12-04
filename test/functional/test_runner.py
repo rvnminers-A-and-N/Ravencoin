@@ -66,6 +66,7 @@ EXTENDED_SCRIPTS = [
     'feature_mineable_upgrade.py',
     # Needs a binary of the base release too
     'feature_assets_v2_before.py',
+    'feature_assets_v2_refused.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 20m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_fee_estimation.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 5m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
@@ -73,6 +74,12 @@ EXTENDED_SCRIPTS = [
 ]
 
 BASE_SCRIPTS= [
+    # replace-by-fee (BIP 125)
+    'feature_rbf.py',
+    'feature_rbf_assets.py',
+    'feature_rbf_assets_v2.py',
+    'feature_rbf_old_peers.py',
+    'wallet_bumpfee.py',
     # Scripts that are run by the build process.
     # Longest test should go first, to favor running tests in parallel
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 2m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
@@ -120,6 +127,7 @@ BASE_SCRIPTS= [
     'rpc_psbt.py',
     'rpc_psbt_p2ah.py',
     'wallet_offers.py',
+    'rpc_psbt_rbf.py',
     'rpc_rawtransaction.py',
     'rpc_addressindex.py',
     'wallet_dump.py',
@@ -206,7 +214,6 @@ SKIPPED_TESTS = [
     'feature_dersig.py',            #TODO - fix mininode rehash methods to use X16R
     'feature_nulldummy.py',         #TODO - fix mininode rehash methods to use X16R
     'feature_pruning.py',
-    'feature_rbf.py',
     'feature_segwit.py',            #TODO - fix mininode rehash methods to use X16R
     'mempool_packages.py',
     'mining_basic.py',              #TODO - fix mininode rehash methods to use X16R
@@ -215,7 +222,6 @@ SKIPPED_TESTS = [
     'p2p_segwit.py',                #TODO - refactor to assume segwit is always active
     'p2p_sendheaders.py',           #TODO - fix mininode rehash methods to use X16R
     'p2p_unrequested_blocks.py',
-    'wallet_bumpfee.py',            #TODO - Now fails because we removed RBF
 ]
 
 # Place EXTENDED_SCRIPTS first since it has the 3 longest running tests

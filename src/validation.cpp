@@ -516,6 +516,37 @@ static bool CheckInputsFromMempoolAndCache(const CTransaction& tx, CValidationSt
     return CheckInputs(tx, state, view, true, flags, cacheSigStore, true, txdata, nullptr, GetAssetsV2Height(chainActive.Tip()));
 }
 
+std::map<std::string, std::string> GetMempoolAssetSlots(const CTransaction& tx)
+{
+    std::map<std::string, std::string> slots;
+    for (const CTxOut& out : tx.vout) {
+        const CScript& script = out.scriptPubKey;
+        CAssetOutputEntry data;
+        if (GetAssetData(script, data, true)) {
+            if (data.type == TX_NEW_ASSET && !IsAssetNameAnOwner(data.assetName)) {
+                slots["name " + data.assetName] = "issue";
+            } else if (data.type == TX_REISSUE_ASSET) {
+                CReissueAsset update;
+                std::string strReject;
+                slots["asset " + data.assetName] = UpdateV2FromScript(script, update, strReject) ? strprintf("update operation %d", update.nOperation) : "reissue";
+            }
+            continue;
+        }
+        CNullAssetTxData nullData;
+        std::string strAddress;
+        // the typed form of assets_v2 (tags and freezes of P2SH and P2AH addresses) holds the same slot
+        if ((script.IsNullAssetTxDataScript() || script.IsTypedNullAssetForm()) && AnyAssetNullDataFromScript(script, nullData, strAddress, true))
+            slots["address " + nullData.asset_name + " " + strAddress] = nullData.flag ? "add or freeze" : "remove or unfreeze";
+        else if (script.IsNullGlobalRestrictionAssetTxDataScript() && GlobalAssetNullDataFromScript(script, nullData))
+            slots["global " + nullData.asset_name] = nullData.flag ? "freeze" : "unfreeze";
+    }
+    // a mineable registration holds its name (assets_v2)
+    CMineableAsset mineableReg;
+    if (MineableRegistrationFromTx(tx, mineableReg))
+        slots["name " + mineableReg.strName] = "mineable registration";
+    return slots;
+}
+
 static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool& pool, CValidationState& state, const CTransactionRef& ptx,
                               bool* pfMissingInputs, int64_t nAcceptTime, std::list<CTransactionRef>* plTxnReplaced,
                               bool bypass_limits, const CAmount& nAbsurdFee, std::vector<COutPoint>& coins_to_uncache, bool test_accept)
@@ -569,6 +600,11 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
 
     // Check for conflicts with in-memory transactions
     std::set<uint256> setConflicts;
+    // What the transactions a replacement evicts hold in the mempool's asset maps doesn't count against it (BIP 125)
+    struct ReplacementScope {
+        CTxMemPool& pool;
+        ~ReplacementScope() { pool.setBeingReplaced.clear(); }
+    } replacementScope{pool};
     {
     LOCK(pool.cs); // protect pool.mapNextTx
     for (const CTxIn &txin : tx.vin)
@@ -587,10 +623,12 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                 // is for the sake of multi-party protocols, where we don't
                 // want a single party to be able to disable replacement.
                 //
-                // The opt-out ignores descendants as anyone relying on
-                // first-seen mempool behavior should be checking all
-                // unconfirmed ancestors anyway; doing otherwise is hopelessly
-                // insecure.
+                // BIP 125 inheritance (CVE-2021-31876): a transaction that
+                // doesn't signal itself is still replaceable when one of its
+                // unconfirmed ancestors in the mempool signals, as the BIP
+                // says and as `bip125-replaceable` already reports. Bitcoin
+                // Core checked only the transaction itself, so a child of a
+                // signalling parent could not be replaced directly.
                 bool fReplacementOptOut = true;
                 if (fEnableReplacement)
                 {
@@ -602,12 +640,70 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                             break;
                         }
                     }
+                    if (fReplacementOptOut && IsRBFOptIn(*ptxConflicting, pool) == RBF_TRANSACTIONSTATE_REPLACEABLE_BIP125)
+                        fReplacementOptOut = false;
                 }
                 if (fReplacementOptOut) {
                     return state.Invalid(false, REJECT_DUPLICATE, "txn-mempool-conflict");
                 }
 
                 setConflicts.insert(ptxConflicting->GetHash());
+            }
+        }
+    }
+    pool.setBeingReplaced.clear();
+    for (const uint256& hashConflicting : setConflicts) {
+        CTxMemPool::txiter it = pool.mapTx.find(hashConflicting);
+        if (it == pool.mapTx.end())
+            continue;
+        CTxMemPool::setEntries setEvicted;
+        pool.CalculateDescendants(it, setEvicted);
+        for (CTxMemPool::txiter itEvicted : setEvicted)
+            pool.setBeingReplaced.insert(itEvicted->GetTx().GetHash());
+    }
+    // A replacement may take the slot of a one-per-mempool asset operation of a transaction it evicts only with the
+    // same operation on the same asset, name or address (docs/proposals/rbf.md)
+    if (!pool.setBeingReplaced.empty()) {
+        std::map<std::string, std::string> mapEvictedSlots;
+        for (const uint256& hashEvicted : pool.setBeingReplaced) {
+            CTxMemPool::txiter it = pool.mapTx.find(hashEvicted);
+            if (it != pool.mapTx.end())
+                for (const auto& slot : GetMempoolAssetSlots(it->GetTx()))
+                    mapEvictedSlots.insert(slot);
+        }
+        for (const auto& slot : GetMempoolAssetSlots(tx)) {
+            auto it = mapEvictedSlots.find(slot.first);
+            if (it != mapEvictedSlots.end() && it->second != slot.second)
+                return state.DoS(0, false, REJECT_NONSTANDARD, "replacement-changes-asset-operation", false,
+                                 strprintf("%s: %s in the transaction replaced, %s in the replacement", slot.first, it->second, slot.second));
+        }
+    }
+    // One tag change per (address, qualifier) and one global freeze or unfreeze per asset in the mempool. These are
+    // checked again when the transaction is added, but by then a replacement has already evicted what it replaces:
+    // refuse here, while the transactions it would replace are still in the mempool
+    if (AreAssetsDeployed()) {
+        auto fHeldByOther = [&pool](const std::set<uint256>& setHolders) {
+            for (const uint256& hashHolder : setHolders)
+                if (!pool.IsBeingReplaced(hashHolder))
+                    return true;
+            return false;
+        };
+        for (const CTxOut& out : tx.vout) {
+            CNullAssetTxData nullData;
+            std::string strAddress;
+            if (out.scriptPubKey.IsNullGlobalRestrictionAssetTxDataScript() && GlobalAssetNullDataFromScript(out.scriptPubKey, nullData)) {
+                const auto& mapHolders = nullData.flag == 1 ? pool.mapGlobalFreezingAssetTransactions : pool.mapGlobalUnFreezingAssetTransactions;
+                const auto itHolders = mapHolders.find(nullData.asset_name);
+                if (itHolders != mapHolders.end() && fHeldByOther(itHolders->second))
+                    return state.DoS(0, false, REJECT_INVALID, nullData.flag == 1 ? "bad-txns-global-freeze-already-in-mempool" : "bad-txns-global-unfreeze-already-in-mempool");
+            } else if ((out.scriptPubKey.IsNullAssetTxDataScript() || (nAssetsV2Height >= 0 && out.scriptPubKey.IsTypedNullAssetForm())) &&
+                       AnyAssetNullDataFromScript(out.scriptPubKey, nullData, strAddress, nAssetsV2Height >= 0) &&
+                       IsAssetNameAQualifier(nullData.asset_name)) {
+                const bool fAdd = nullData.flag == (int) QualifierType::ADD_QUALIFIER;
+                const auto& mapHolders = fAdd ? pool.mapAddressAddedTag : pool.mapAddressRemoveTag;
+                const auto itHolders = mapHolders.find(std::make_pair(strAddress, nullData.asset_name));
+                if (itHolders != mapHolders.end() && fHeldByOther(itHolders->second))
+                    return state.DoS(0, false, REJECT_INVALID, fAdd ? "bad-txns-adding-tag-already-in-mempool" : "bad-txns-remove-tag-already-in-mempool");
             }
         }
     }
@@ -688,7 +784,8 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                 return state.DoS(0, false, REJECT_INVALID, strMineableError); // a peer one block behind may relay it
             // One registration per name in the mempool
             LOCK(pool.cs);
-            if (pool.mapAssetToHash.count(mineableReg.strName))
+            const auto itName = pool.mapAssetToHash.find(mineableReg.strName);
+            if (itName != pool.mapAssetToHash.end() && !pool.IsBeingReplaced(itName->second))
                 return state.DoS(0, false, REJECT_DUPLICATE, "mineable-registration-already-in-mempool");
         }
         /** RVN END */
@@ -2979,7 +3076,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         setDirtyBlockIndex.insert(pindex);
     }
 
-    if (fAssetsV2 && nAssetsV2Height == pindex->nHeight && !passetsdb->WriteAssetsV2Start(block.GetHash()))
+    // Active from the genesis block (devnet), whose transactions are not connected: the first block with the rules is the next
+    if (fAssetsV2 && std::max(nAssetsV2Height, 1) == pindex->nHeight && !passetsdb->WriteAssetsV2Start(block.GetHash()))
         return AbortNode(state, "Failed to write the start of assets_v2");
 
     // assets_v2: also when the block was connected before. -reindex-chainstate starts with empty asset databases
@@ -3985,7 +4083,8 @@ bool ResetBlockFailureFlags(CBlockIndex *pindex) {
         if (!it->second->IsValid() && it->second->GetAncestor(nHeight) == pindex) {
             it->second->nStatus &= ~BLOCK_FAILED_MASK;
             setDirtyBlockIndex.insert(it->second);
-            if (it->second->IsValid(BLOCK_VALID_TRANSACTIONS) && it->second->nChainTx && setBlockIndexCandidates.value_comp()(chainActive.Tip(), it->second)) {
+            if (it->second->IsValid(BLOCK_VALID_TRANSACTIONS) && it->second->nChainTx &&
+                (chainActive.Tip() == nullptr || setBlockIndexCandidates.value_comp()(chainActive.Tip(), it->second))) {
                 setBlockIndexCandidates.insert(it->second);
             }
             if (it->second == pindexBestInvalid) {
@@ -6190,13 +6289,50 @@ bool AssetsV2BlocksConnectedWithRules()
 {
     LOCK(cs_main);
     const CBlockIndex* ptip = chainActive.Tip();
-    const int nHeight = GetAssetsV2Height(ptip);
+    int nHeight = GetAssetsV2Height(ptip);
+    if (nHeight == 0)
+        nHeight = 1; // active from the genesis block (devnet): see ConnectBlock
     if (nHeight < 0 || ptip->nHeight < nHeight)
         return true;
     // The first block was connected with the rules, and the chain state is where a release with them left it
     uint256 hash;
     return passetsdb && passetsdb->ReadAssetsV2Start(hash) && hash == chainActive[nHeight]->GetBlockHash() &&
            passetsdb->ReadAssetsV2Best(hash) && hash == ptip->GetBlockHash();
+}
+
+bool AssetsV2BlocksMarkedInvalid()
+{
+    LOCK(cs_main);
+    for (const auto& entry : mapBlockIndex) {
+        const CBlockIndex* pindex = entry.second;
+        if ((pindex->nStatus & BLOCK_FAILED_VALID) && pindex->pprev && IsAssetsV2ActiveAfter(pindex->pprev))
+            return true;
+    }
+    return false;
+}
+
+int ReconsiderAssetsV2BlocksMarkedInvalid()
+{
+    LOCK(cs_main);
+    // Only while no block was connected with the rules: then a mark on a block with assets_v2 may be from a release without
+    // them, which refused the first such block and stopped below the activation (19b item 7)
+    uint256 hash;
+    if (!passetsdb || passetsdb->ReadAssetsV2Start(hash))
+        return 0;
+    std::vector<CBlockIndex*> vMarked;
+    for (const auto& entry : mapBlockIndex) {
+        CBlockIndex* pindex = entry.second;
+        if ((pindex->nStatus & BLOCK_FAILED_VALID) && pindex->pprev && IsAssetsV2ActiveAfter(pindex->pprev))
+            vMarked.push_back(pindex);
+    }
+    for (CBlockIndex* pindex : vMarked) {
+        LogPrintf("Block %s at height %d has assets_v2 and is marked invalid, perhaps by a version without it: checking it again\n",
+                  pindex->GetBlockHash().ToString(), pindex->nHeight);
+        ResetBlockFailureFlags(pindex);
+        if (pindexBestHeader == nullptr || pindexBestHeader->nChainWork < pindex->nChainWork)
+            pindexBestHeader = pindex;
+    }
+    return vMarked.size();
 }
 
 bool IsDGWActive(unsigned int nBlockNumber) {
