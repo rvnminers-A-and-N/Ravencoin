@@ -8,12 +8,18 @@
 
 #include <QDialog>
 
+#include <functional>
+
+class TransactionDetailBackend;
+class TransactionDetailWidget;
+
 namespace Ui {
     class TransactionDescDialog;
 }
 
 QT_BEGIN_NAMESPACE
 class QModelIndex;
+class QTabWidget;
 QT_END_NAMESPACE
 
 /** Dialog showing transaction details. */
@@ -25,8 +31,16 @@ public:
     explicit TransactionDescDialog(const QModelIndex &idx, QWidget *parent = 0);
     ~TransactionDescDialog();
 
+    /** Add the tab with every input and output, the fee, the size and the raw transaction. The backend stays with the caller. */
+    bool showInputsOutputs(TransactionDetailBackend *backend, const std::function<QString(qint64)> &formatter);
+    TransactionDetailWidget *detailWidget() const { return detail; }
+    QTabWidget *tabs() const { return tabWidget; }
+
 private:
     Ui::TransactionDescDialog *ui;
+    QString txid;
+    QTabWidget *tabWidget;
+    TransactionDetailWidget *detail;
 };
 
 #endif // RAVEN_QT_TRANSACTIONDESCDIALOG_H

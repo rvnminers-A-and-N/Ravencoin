@@ -31,6 +31,9 @@ private Q_SLOTS:
     // Wallet information
     void walletInfoTest();
     void walletInfoScreenshots();
+    // Transaction detail
+    void transactionDetailTest();
+    void transactionDetailScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

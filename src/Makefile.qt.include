@@ -186,6 +186,7 @@ QT_MOC_CPP = \
   qt/moc_corevotingbackend.cpp \
   qt/moc_voteproposalmodel.cpp \
   qt/moc_votingpage.cpp \
+  qt/moc_transactiondetail.cpp \
   qt/moc_walletinfodialog.cpp \
   qt/moc_addresslistdialog.cpp \
   qt/moc_psbtdialog.cpp \
@@ -306,6 +307,7 @@ RAVEN_QT_H = \
   qt/votingbackend.h \
   qt/corevotingbackend.h \
   qt/voteproposalmodel.h \
+  qt/transactiondetail.h \
   qt/corewalletinfo.h \
   qt/walletinfodialog.h \
   qt/addresslistbackend.h \
@@ -550,6 +552,7 @@ RAVEN_QT_WALLET_CPP = \
   qt/corevotingbackend.cpp \
   qt/voteproposalmodel.cpp \
   qt/votingpage.cpp \
+  qt/transactiondetail.cpp \
   qt/corewalletinfo.cpp \
   qt/walletinfodialog.cpp \
   qt/addresslistdialog.cpp \

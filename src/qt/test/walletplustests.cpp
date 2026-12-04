@@ -22,6 +22,7 @@
 #include "test/test_raven.h"
 #include "qt/psbtdialog.h"
 #include "qt/sendcoinsdialog.h"
+#include "qt/transactiondetail.h"
 
 #include <univalue.h>
 
@@ -311,6 +312,70 @@ public:
     }
 };
 
+class FakeTxDetail : public TransactionDetailBackend
+{
+public:
+    static TxDetail Detail()
+    {
+        TxDetail d;
+        d.txid = "77aa";
+        d.hex = "0200000001aa";
+        d.size = 410;
+        d.fee = 451000;
+        d.confirmations = 3;
+        TxDetailInput coin;
+        coin.outpoint = "11bb:0";
+        coin.address = "RmineAddress";
+        coin.amount = 50 * UNIT;
+        coin.fMine = true;
+        d.inputs << coin;
+        TxDetailInput asset;
+        asset.outpoint = "22cc:1";
+        asset.address = "RmineAddress";
+        asset.amount = 0;
+        asset.asset = "GOLD";
+        asset.assetAmount = 100 * UNIT;
+        asset.fMine = true;
+        d.inputs << asset;
+        TxDetailInput unknown;
+        unknown.outpoint = "33dd:7";
+        d.inputs << unknown;
+        TxDetailOutput pay;
+        pay.n = 0;
+        pay.address = "RtheirAddress";
+        pay.amount = 10 * UNIT;
+        pay.type = "payment";
+        d.outputs << pay;
+        TxDetailOutput gold;
+        gold.n = 1;
+        gold.address = "RtheirAddress";
+        gold.type = "transfer";
+        gold.asset = "GOLD";
+        gold.assetAmount = 40 * UNIT;
+        d.outputs << gold;
+        TxDetailOutput change;
+        change.n = 2;
+        change.address = "RchangeAddress";
+        change.amount = 3999549000LL;
+        change.type = "payment";
+        change.fMine = change.fChange = true;
+        d.outputs << change;
+        TxDetailOutput data;
+        data.n = 3;
+        data.type = "data";
+        d.outputs << data;
+        return d;
+    }
+    bool detail(const QString& txid, TxDetail& result, QString& error) override
+    {
+        if (txid != "77aa") {
+            error = "The transaction is not in this wallet";
+            return false;
+        }
+        result = Detail();
+        return true;
+    }
+};
 
 
 
@@ -902,7 +967,65 @@ void WalletPlusTests::walletInfoScreenshots()
     });
 }
 
+void WalletPlusTests::transactionDetailTest()
+{
+    FakeTxDetail backend;
+    TransactionDetailWidget widget;
+    QVERIFY(!widget.load(&backend, "99"));
+    QVERIFY(widget.findChild<QLabel*>("txError")->text().endsWith("The transaction is not in this wallet"));
+    QVERIFY(widget.load(&backend, "77aa"));
+    QVERIFY(!widget.findChild<QLabel*>("txError")->isVisibleTo(&widget));
+    const QString in = widget.tableText(true);
+    QCOMPARE(in, QString("11bb:0 | RmineAddress (this wallet) | 50 | \n22cc:1 | RmineAddress (this wallet) | 0 | 100 GOLD\n33dd:7 |  | (not known) | "));
+    const QString out = widget.tableText(false);
+    QCOMPARE(out, QString("0 | RtheirAddress | 10 |  | payment\n1 | RtheirAddress | 0 | 40 GOLD | transfer\n2 | RchangeAddress (change) | 39.99549 |  | payment\n3 |  | 0 |  | data"));
+    const QString summary = widget.findChild<QLabel*>("txSummary")->text();
+    QVERIFY2(summary.contains("Transaction ID: 77aa") && summary.contains("410 byte(s)") && summary.contains("fee 0.00451 (0.011/kB)") && summary.contains("3 confirmation(s)"), qPrintable(summary));
+    QCOMPARE(widget.findChild<QPlainTextEdit*>("txHex")->toPlainText(), QString("0200000001aa"));
+    widget.findChild<QPushButton*>("buttonCopyTxid")->click();
+    QCOMPARE(QApplication::clipboard()->text(), QString("77aa"));
+    widget.findChild<QPushButton*>("buttonCopyRaw")->click();
+    QCOMPARE(QApplication::clipboard()->text(), QString("0200000001aa"));
+    widget.findChild<QTableWidget*>("txOutputs")->selectRow(2);
+    widget.findChild<QPushButton*>("buttonCopyRow")->click();
+    QCOMPARE(QApplication::clipboard()->text(), QString("RchangeAddress"));
+    widget.findChild<QTableWidget*>("txInputs")->selectRow(0);
+    QVERIFY(widget.findChild<QTableWidget*>("txOutputs")->selectedItems().isEmpty());
+    widget.findChild<QPushButton*>("buttonCopyRow")->click();
+    QCOMPARE(QApplication::clipboard()->text(), QString("RmineAddress"));
 
+    // Without every spent output the fee isn't known; new coins of a block have none
+    TxDetail d = FakeTxDetail::Detail();
+    d.fee = -1;
+    widget.setDetail(d);
+    QVERIFY(widget.findChild<QLabel*>("txSummary")->text().contains("fee not known"));
+    d.fCoinbase = true;
+    d.inputs = {TxDetailInput()};
+    widget.setDetail(d);
+    QVERIFY(widget.findChild<QLabel*>("txSummary")->text().contains("new coins, no fee"));
+    QVERIFY(widget.tableText(true).startsWith("new coins of the block"));
+
+    widget.setDetail(FakeTxDetail::Detail());
+    checkLooks([]() {
+        TransactionDetailWidget* other = new TransactionDetailWidget();
+        other->setDetail(FakeTxDetail::Detail());
+        other->resize(900, 600);
+        return other;
+    });
+}
+
+void WalletPlusTests::transactionDetailScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("txdetail", [](const QString& prefix) {
+        TransactionDetailWidget widget;
+        widget.setDetail(FakeTxDetail::Detail());
+        widget.resize(900, 600);
+        widget.show();
+        shot(&widget, prefix + "1");
+    });
+}
 
 
 

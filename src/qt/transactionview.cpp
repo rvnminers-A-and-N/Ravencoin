@@ -14,6 +14,8 @@
 #include "platformstyle.h"
 #include "sendcoinsdialog.h"
 #include "transactiondescdialog.h"
+#include "transactiondetail.h"
+#include "corecall.h"
 #include "transactionfilterproxy.h"
 #include "transactionrecord.h"
 #include "transactiontablemodel.h"
@@ -617,6 +619,11 @@ void TransactionView::showDetails()
     {
         TransactionDescDialog *dlg = new TransactionDescDialog(selection.at(0));
         dlg->setAttribute(Qt::WA_DeleteOnClose);
+        if (model) {
+            WalletModel *walletModel = model;
+            CoreTransactionDetailBackend backend(walletModel->getWallet());
+            dlg->showInputsOutputs(&backend, [walletModel](qint64 amount) { return FormatCoins(walletModel, amount); });
+        }
         dlg->show();
     }
 }
