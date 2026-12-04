@@ -22,6 +22,8 @@ private Q_SLOTS:
     void burnTest();
     void remintTest();
     void rightsFieldsTest();
+    void tollTest();
+    void tollFieldsTest();
     void upgradeTest();
     void warningsTest();
     void managePageTest();
