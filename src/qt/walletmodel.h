@@ -336,6 +336,9 @@ Q_SIGNALS:
     void balanceChanged(const CAmount& balance, const CAmount& unconfirmedBalance, const CAmount& immatureBalance,
                         const CAmount& watchOnlyBalance, const CAmount& watchUnconfBalance, const CAmount& watchImmatureBalance);
 
+    // Transactions of the wallet, or the chain, have changed
+    void transactionsChanged();
+
     // Encryption status of wallet changed
     void encryptionStatusChanged(int status);
 

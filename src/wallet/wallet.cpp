@@ -2413,6 +2413,45 @@ CAmount CWallet::GetImmatureWatchOnlyBalance() const
     return nTotal;
 }
 
+void CWallet::GetAssetAuthBalances(CAmount& nTrusted, CAmount& nUnconfirmed, CAmount& nImmature) const
+{
+    nTrusted = nUnconfirmed = nImmature = 0;
+    LOCK2(cs_main, cs_wallet);
+    for (const auto& entry : mapWallet) {
+        const CWalletTx& wtx = entry.second;
+        CAmount nCredit = 0, nAll = 0;
+        for (unsigned int i = 0; i < wtx.tx->vout.size(); i++) {
+            const CTxOut& txout = wtx.tx->vout[i];
+            if (txout.nValue == 0 || !txout.scriptPubKey.IsAssetAuthScript())
+                continue;
+            nAll += GetCredit(txout, ISMINE_WATCH_ONLY);
+            if (!IsSpent(entry.first, i))
+                nCredit += GetCredit(txout, ISMINE_WATCH_ONLY);
+        }
+        if (nAll == 0)
+            continue;
+        // The conditions of the three balances above
+        if (wtx.IsCoinBase() && wtx.GetBlocksToMaturity() > 0) {
+            if (wtx.IsInMainChain())
+                nImmature += nAll;
+        } else if (wtx.IsTrusted()) {
+            nTrusted += nCredit;
+        } else if (wtx.GetDepthInMainChain() == 0 && wtx.InMempool()) {
+            nUnconfirmed += nCredit;
+        }
+    }
+}
+
+bool CWallet::HaveWatchOnlyBesidesAssetAuth() const
+{
+    LOCK(cs_KeyStore);
+    for (const CScript& script : setWatchOnly) {
+        if (!script.IsPayToAssetAuthHash())
+            return true;
+    }
+    return false;
+}
+
 // Calculate total balance in a different way from GetBalance. The biggest
 // difference is that GetBalance sums up all unspent TxOuts paying to the
 // wallet, while this sums up both spent and unspent TxOuts paying to the

@@ -52,7 +52,7 @@ WalletModel::WalletModel(const PlatformStyle *platformStyle, CWallet *_wallet, O
     cachedEncryptionStatus(Unencrypted),
     cachedNumBlocks(0)
 {
-    fHaveWatchOnly = wallet->HaveWatchOnly();
+    fHaveWatchOnly = wallet->HaveWatchOnlyBesidesAssetAuth();
     fForceCheckBalanceChanged = false;
 
     addressTableModel = new AddressTableModel(wallet, this);
@@ -101,17 +101,23 @@ bool WalletModel::haveWatchOnly() const
 
 CAmount WalletModel::getWatchBalance() const
 {
-    return wallet->GetWatchOnlyBalance();
+    CAmount nTrusted, nUnconfirmed, nImmature;
+    wallet->GetAssetAuthBalances(nTrusted, nUnconfirmed, nImmature);
+    return wallet->GetWatchOnlyBalance() - nTrusted;
 }
 
 CAmount WalletModel::getWatchUnconfirmedBalance() const
 {
-    return wallet->GetUnconfirmedWatchOnlyBalance();
+    CAmount nTrusted, nUnconfirmed, nImmature;
+    wallet->GetAssetAuthBalances(nTrusted, nUnconfirmed, nImmature);
+    return wallet->GetUnconfirmedWatchOnlyBalance() - nUnconfirmed;
 }
 
 CAmount WalletModel::getWatchImmatureBalance() const
 {
-    return wallet->GetImmatureWatchOnlyBalance();
+    CAmount nTrusted, nUnconfirmed, nImmature;
+    wallet->GetAssetAuthBalances(nTrusted, nUnconfirmed, nImmature);
+    return wallet->GetImmatureWatchOnlyBalance() - nImmature;
 }
 
 void WalletModel::updateStatus()
@@ -140,6 +146,7 @@ void WalletModel::pollBalanceChanged()
 
         // Balance and number of transactions might have changed
         cachedNumBlocks = chainActive.Height();
+        Q_EMIT transactionsChanged();
 
         checkBalanceChanged();
         if(transactionTableModel)
@@ -193,7 +200,11 @@ void WalletModel::updateAddressBook(const QString &address, const QString &label
 
 void WalletModel::updateWatchOnlyFlag(bool fHaveWatchonly)
 {
-    fHaveWatchOnly = fHaveWatchonly;
+    // Vaults are watched too, but have a page of their own
+    const bool fBefore = fHaveWatchOnly;
+    fHaveWatchOnly = fHaveWatchonly && wallet->HaveWatchOnlyBesidesAssetAuth();
+    if (fBefore == fHaveWatchOnly)
+        return;
     Q_EMIT notifyWatchonlyChanged(fHaveWatchonly);
 }
 
