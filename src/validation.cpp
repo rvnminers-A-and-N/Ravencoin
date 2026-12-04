@@ -2086,7 +2086,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                     error("%s : Failed to undo the asset record of vault %s", __func__, vaultPayload.strName);
                     return DISCONNECT_FAILED;
                 }
-                if (vaultPayload.nOp == VAULT_OP_MINT && !assetsCache->RemoveNewAsset(recordUndo.prior, VaultOwnerOutputAddress(tx, vaultPayload.strName))) {
+                if (vaultPayload.nOp == VAULT_OP_MINT && !assetsCache->RemoveNewAsset(recordUndo.prior, "")) {
                     error("%s : Failed to remove vault asset %s", __func__, vaultPayload.strName);
                     return DISCONNECT_FAILED;
                 }
@@ -2842,7 +2842,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     vaultView.GetVault(vaultFx.payload.strName, st);
                     CNewAsset record = VaultAssetRecord(st);
                     record.nAmount = 0; // the units arrive with the transfer outputs; the full record follows (VAULT event)
-                    if (!assetsCache->AddNewAsset(record, vaultFx.strOwnerAddress, pindex->nHeight, block.GetHash()))
+                    if (!assetsCache->AddNewAsset(record, "", pindex->nHeight, block.GetHash())) // no issue address: units are counted by their outputs
                         return state.DoS(100, error("%s: failed to add vault asset %s", __func__, record.strName), REJECT_INVALID, "bad-vault-add");
                 }
             }

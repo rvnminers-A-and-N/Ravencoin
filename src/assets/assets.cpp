@@ -2424,7 +2424,7 @@ bool CAssetsCache::RemoveNewAsset(const CNewAsset& asset, const std::string addr
     // Changes of an asset that is gone must not be found again when the name is issued again
     mapReissuedAssetData.erase(asset.strName);
 
-    if (fAssetIndex)
+    if (fAssetIndex && !address.empty())
         mapAssetsAddressAmount[std::make_pair(asset.strName, address)] = 0;
 
     return true;
@@ -2443,7 +2443,7 @@ bool CAssetsCache::AddNewAsset(const CNewAsset& asset, const std::string address
 
     setNewAssetsToAdd.insert(newAsset);
 
-    if (fAssetIndex) {
+    if (fAssetIndex && !address.empty()) {
         // Insert the asset into the assests address amount map
         mapAssetsAddressAmount[std::make_pair(asset.strName, address)] = asset.nAmount;
     }
@@ -2897,7 +2897,7 @@ bool CAssetsCache::DumpCacheToDatabase()
                 message = "_Failed Erasing verifier of new asset removal data from database";
             }
 
-            if (fAssetIndex) {
+            if (fAssetIndex && !newAsset.address.empty()) { // a vault asset has no issue address (vault_assets)
                 if (!passetsdb->EraseAssetAddressQuantity(newAsset.asset.strName, newAsset.address)) {
                     dirty = true;
                     message = "_Failed Erasing Address Balance from database";
@@ -2926,7 +2926,7 @@ bool CAssetsCache::DumpCacheToDatabase()
                 return error("%s : %s", __func__, message);
             }
 
-            if (fAssetIndex) {
+            if (fAssetIndex && !newAsset.address.empty()) { // a vault asset has no issue address (vault_assets)
                 if (!passetsdb->WriteAssetAddressQuantity(newAsset.asset.strName, newAsset.address,
                                                           newAsset.asset.nAmount)) {
                     dirty = true;

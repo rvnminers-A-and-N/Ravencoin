@@ -205,7 +205,6 @@ bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutab
         for (const CTxOut& out : mtx.vout)
             nOut += out.nValue;
         // The fee from the payout, if asked and enough is left
-        bool fFeeFromPayout = false;
         if (req.nPayoutOutput >= 0) {
             CTxOut& payout = mtx.vout[nFirstExtra + req.nPayoutOutput];
             CTxOut reduced = payout;
@@ -213,7 +212,6 @@ bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutab
             if (reduced.nValue > 0 && !IsDust(reduced, ::dustRelayFee)) {
                 payout.nValue = reduced.nValue;
                 nOut -= nFeeNeeded;
-                fFeeFromPayout = true;
             }
         }
         CAmount nIn = req.nRelease;
@@ -222,7 +220,8 @@ bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutab
             if (wtx)
                 nIn += wtx->tx->vout[in.prevout.n].nValue;
         }
-        const CAmount nNeed = nOut + (fFeeFromPayout ? 0 : nFeeNeeded);
+        // The fee is left over in any case; taken from the payout, nOut is already lower by it
+        const CAmount nNeed = nOut + nFeeNeeded;
         for (const COutput& c : vCoins) {
             if (nIn >= nNeed)
                 break;
