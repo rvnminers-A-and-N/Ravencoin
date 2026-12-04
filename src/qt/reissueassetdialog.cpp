@@ -8,6 +8,7 @@
 #include "ui_reissueassetdialog.h"
 #include "assetrightsfields.h"
 #include "assettollfields.h"
+#include "assetupdatepage.h"
 #include "assets/tolls.h"
 #include "coreassetupdatebackend.h"
 #include "platformstyle.h"
@@ -908,6 +909,10 @@ void ReissueAssetDialog::onAssetSelected(int index)
             ui->currentAssetData->append(assetdatahash);
         if (fRestrictedAssetSelected)
             ui->currentAssetData->append(verifierString);
+        if (asset->HasTollData()) {
+            const QString tollAmount = RavenUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), asset->nTollAmount);
+            ui->currentAssetData->append(formatBlack.arg(tr("Toll"), ":", AssetUpdatePage::tollText(record, tollAmount).toHtmlEscaped()));
+        }
         ui->currentAssetData->setFixedHeight(ui->currentAssetData->document()->size().height());
 
         buildUpdatedData();

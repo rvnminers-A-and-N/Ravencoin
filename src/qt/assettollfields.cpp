@@ -76,14 +76,19 @@ void AssetTollFields::setTexts()
 
 void AssetTollFields::clear()
 {
-    const bool fBlocked = blockSignals(true);
+    // Not with blocked signals: QGroupBox disables its fields through its own toggled() signal
+    const bool fWasChecked = isChecked();
+    {
+        const bool fBlocked = blockSignals(true);
+        editAmount->clear();
+        editAddress->clear();
+        boxAmount->setChecked(fChange ? fCurrentAmountMutable : true);
+        boxAddress->setChecked(fChange ? fCurrentAddressMutable : true);
+        blockSignals(fBlocked);
+    }
     setChecked(false);
-    editAmount->clear();
-    editAddress->clear();
-    boxAmount->setChecked(fChange ? fCurrentAmountMutable : true);
-    boxAddress->setChecked(fChange ? fCurrentAddressMutable : true);
-    blockSignals(fBlocked);
-    Q_EMIT changed();
+    if (!fWasChecked)
+        Q_EMIT changed();
 }
 
 void AssetTollFields::setRecord(qint64 amount, const QString& address, bool fAmountMutable, bool fAddressMutable, const QString& formatted)
@@ -99,6 +104,7 @@ void AssetTollFields::setRecord(qint64 amount, const QString& address, bool fAmo
     boxAmount->setEnabled(fAmountMutable);
     boxAddress->setEnabled(fAddressMutable);
     setTexts();
+    setChecked(true); // clear() then disables the fields, a right given up stays disabled
     clear();
 }
 
@@ -108,6 +114,7 @@ void AssetTollFields::setNew()
     for (QWidget* w : std::initializer_list<QWidget*>{editAmount, editAddress, boxAmount, boxAddress})
         w->setEnabled(true);
     setTexts();
+    setChecked(true);
     clear();
 }
 

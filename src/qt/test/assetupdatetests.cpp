@@ -162,6 +162,7 @@ struct TestPage : public Widgets
         backend.records["TOLLED"].tollAddress = "Rholder";
         backend.records["TOLLED"].fTollAmountMutable = true;
         backend.records["TOLLED"].fTollAddressMutable = true;
+        backend.records["TOLLED"].ownerToken = "TOLLED!";
         page.setBackend(&backend);
         page.show();
         page.showAsset("ALPHA");
@@ -186,7 +187,7 @@ void AssetUpdateTests::initTestCase()
 void AssetUpdateTests::statesTest()
 {
     TestPage test;
-    QCOMPARE(test.combo("updateName")->count(), 6);
+    QCOMPARE(test.combo("updateName")->count(), 7);
     QString text = test.label("recordText")->text().remove(QChar(0x2009));
     QVERIFY(text.contains("Issued: 1000.00. Burned now: 100.00. In circulation: 900.00."));
     QVERIFY(text.contains("In this wallet: 400.00"));
@@ -443,7 +444,8 @@ void AssetUpdateTests::tollTest()
 
     // Not the owner; tolls not active
     test.backend.records["TOLLED"].fOwner = false;
-    Q_EMIT test.backend.changed();
+    test.page.showAsset("ALPHA");
+    test.page.showAsset("TOLLED");
     QVERIFY(test.label("tollText")->text().contains("TOLLED!"));
     test.backend.fTolls = false;
     test.backend.records["TOLLED"].fOwner = true;
@@ -492,10 +494,12 @@ void AssetUpdateTests::tollChangeFieldsTest()
     QVERIFY(fields.title().contains("Change"));
     QVERIFY(fields.findChild<QLabel*>("tollHelp")->text().contains("0.1 RVN per unit to Rholder"));
     QVERIFY(fields.findChild<QLabel*>("tollHelp")->text().contains("address is fixed"));
-    QVERIFY(!fields.findChild<QLineEdit*>("tollAddressNew")->isEnabled());
-    QVERIFY(!fields.findChild<QCheckBox*>("tollAddressMutable")->isEnabled());
     QVERIFY(fields.isAmountMutable() && !fields.isAddressMutable());
     fields.setChecked(true);
+    // A right already given up stays disabled when the box is switched on
+    QVERIFY(fields.findChild<QLineEdit*>("tollAmountNew")->isEnabled());
+    QVERIFY(!fields.findChild<QLineEdit*>("tollAddressNew")->isEnabled());
+    QVERIFY(!fields.findChild<QCheckBox*>("tollAddressMutable")->isEnabled());
     QVERIFY(fields.problem(valid).contains("Enter a new toll"));
     QCOMPARE(fields.amount(), (qint64)-1);
     fields.findChild<QLineEdit*>("tollAmountNew")->setText("0.2");
@@ -513,7 +517,10 @@ void AssetUpdateTests::tollChangeFieldsTest()
     QVERIFY(lines.contains("stays 0.1 RVN") && lines.contains("amount becomes fixed"));
     // Back to a new asset's toll
     fields.setNew();
-    QVERIFY(!fields.isChangeMode() && fields.title() == "Transfer toll" && fields.findChild<QLineEdit*>("tollAddressNew")->isEnabled());
+    fields.setChecked(true);
+    QVERIFY(!fields.isChangeMode());
+    QCOMPARE(fields.title(), QString("Transfer toll"));
+    QVERIFY(fields.findChild<QLineEdit*>("tollAddressNew")->isEnabled());
 }
 
 void AssetUpdateTests::rightsFieldsTest()

@@ -48,7 +48,7 @@ AssetUpdatePage::AssetUpdatePage(const PlatformStyle* _platformStyle, QWidget* p
     addTab(createMetadata(), tr("Me&tadata"), true);
     addTab(createBurn(), tr("&Burn"), true);
     addTab(createRemint(), tr("Rem&int"), true);
-    addTab(createToll(), tr("T&oll"), true);
+    addTab(createToll(), tr("To&ll"), true);
     tabs()->setObjectName("updateTabs");
 
     connect(nameBox, SIGNAL(currentIndexChanged(int)), this, SLOT(reload()));
