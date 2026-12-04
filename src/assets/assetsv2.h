@@ -8,6 +8,7 @@
 #include "amount.h"
 #include "assets/assettypes.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -106,5 +107,10 @@ bool ContextualCheckAssetUpdate(CAssetsCache* assetCache, const CReissueAsset& u
 /** A line of the state digest (U-6), and the digest of lines */
 std::string AssetDigestLine(const CNewAsset& asset);
 std::string AssetStateDigest(std::vector<std::string> lines);
+
+/** A balance line of the asset set (getassetsetinfo): the units of an asset on outputs with one base (hex) */
+std::string AssetBalanceLine(const std::string& name, const std::string& baseHex, CAmount amount);
+/** How many lines there are of each kind; the kind is what stands before the first '|' */
+std::map<std::string, uint64_t> CountAssetStateLines(const std::vector<std::string>& lines);
 
 #endif // RAVENCOIN_ASSETS_V2_H

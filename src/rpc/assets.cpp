@@ -2242,6 +2242,132 @@ UniValue getassetstatedigest(const JSONRPCRequest& request)
     return result;
 }
 
+UniValue getassetsetinfo(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() > 1)
+        throw std::runtime_error(
+                "getassetsetinfo ( verbose )\n"
+                "\nReturns statistics about the asset state at the tip and one digest of all of it, as gettxoutsetinfo does for\n"
+                "the unspent outputs. Two nodes at the same block have the same digest, with or without -assetindex.\n"
+                "Note this call may take some time: it reads the whole set of unspent outputs.\n"
+
+                "\nThe digest is the SHA256 of the lines of the state, sorted as bytes, each followed by a line feed.\n"
+                "The lines, with fields separated by '|':\n"
+                "  A  an asset record: name, units issued, decimals, reissuable, issue version, record version,\n"
+                "     metadata mutable, remintable, metadata hash, permanent hash, burned in total, burned now\n"
+                "  O  an owner token: name, the base of the output that holds it (hex)\n"
+                "  B  a balance: asset name, the base of the outputs that hold it (hex), units in the smallest unit;\n"
+                "     one line for each asset and base with units, owner tokens excluded\n"
+                "  T  a tag: qualifier, holder script (hex)\n"
+                "  F  a frozen holder: restricted asset, holder script (hex)\n"
+                "  V  a verifier: restricted asset, verifier string\n"
+                "  G  a global freeze: restricted asset\n"
+                "  M  a mineable schedule\n"
+                "Lines of other kinds are records of later deployments and are counted in other_records.\n"
+
+                "\nArguments:\n"
+                "1. verbose    (boolean, optional, default=false) also return the lines\n"
+
+                "\nResult:\n"
+                "{\n"
+                "  \"height\": n,              (numeric) The height of the block the state belongs to\n"
+                "  \"bestblock\": \"hash\",      (string) The hash of that block\n"
+                "  \"version\": n,             (numeric) The version of the serialization, 1\n"
+                "  \"assets\": n,              (numeric) Asset records (A)\n"
+                "  \"owner_tokens\": n,        (numeric) Owner tokens (O)\n"
+                "  \"balances\": n,            (numeric) Balances of an asset on a base (B)\n"
+                "  \"asset_outputs\": n,       (numeric) Unspent outputs that hold an asset or an owner token\n"
+                "  \"tags\": n,                (numeric) Tags of holders (T)\n"
+                "  \"frozen_addresses\": n,    (numeric) Frozen holders (F)\n"
+                "  \"verifiers\": n,           (numeric) Verifier strings (V)\n"
+                "  \"global_freezes\": n,      (numeric) Globally frozen restricted assets (G)\n"
+                "  \"mineable_schedules\": n,  (numeric) Mineable schedules (M)\n"
+                "  \"other_records\": n,       (numeric) Lines of any other kind\n"
+                "  \"lines\": n,               (numeric) All lines; with verbose an array of the lines, sorted\n"
+                "  \"digest\": \"hash\"          (string) SHA256 of the sorted lines\n"
+                "}\n"
+
+                "\nExamples:\n"
+                + HelpExampleCli("getassetsetinfo", "")
+                + HelpExampleRpc("getassetsetinfo", "")
+        );
+
+    LOCK(cs_main);
+    FlushStateToDisk();
+
+    // The state other than balances is what getassetstatedigest reads, so that a kind of record added there is covered here
+    JSONRPCRequest stateRequest;
+    stateRequest.fHelp = false;
+    stateRequest.params = UniValue(UniValue::VARR);
+    stateRequest.params.push_back(UniValue(true));
+    const UniValue state = getassetstatedigest(stateRequest);
+    const UniValue& stateLines = find_value(state, "lines").get_array();
+    std::vector<std::string> lines;
+    for (unsigned int i = 0; i < stateLines.size(); i++)
+        lines.push_back(stateLines[i].get_str());
+
+    // Balances: the unspent outputs, each in the reading of its own height. The asset index is not asked.
+    const int nAssetsV2Height = GetAssetsV2Height(chainActive.Tip());
+    std::map<std::pair<std::string, std::string>, CAmount> mapBalances;
+    uint64_t nAssetOutputs = 0;
+    std::unique_ptr<CCoinsViewCursor> pcursor(pcoinsdbview->Cursor());
+    for (; pcursor->Valid(); pcursor->Next()) {
+        COutPoint outpoint;
+        Coin coin;
+        if (!pcursor->GetKey(outpoint) || !pcursor->GetValue(coin))
+            throw JSONRPCError(RPC_INTERNAL_ERROR, "unable to read the UTXO set");
+        std::string name;
+        CAmount nAmount;
+        const CScript& script = coin.out.scriptPubKey;
+        const bool fCoinAssetsV2 = IsAssetsV2Coin(coin.nHeight, nAssetsV2Height);
+        if (!coin.IsAsset(fCoinAssetsV2) || !GetAssetInfoFromScript(script, name, nAmount, fCoinAssetsV2))
+            continue;
+        nAssetOutputs++;
+        if (IsAssetNameAnOwner(name) || nAmount == 0)
+            continue;
+        size_t nBase = 25;
+        int nBaseType;
+        if (!script.GetAssetBase(nBaseType, nBase))
+            nBase = 25; // the reading before assets_v2 credits any 25 bytes
+        mapBalances[std::make_pair(name, HexStr(script.begin(), script.begin() + nBase))] += nAmount;
+    }
+    for (const auto& item : mapBalances)
+        lines.push_back(AssetBalanceLine(item.first.first, item.first.second, item.second));
+
+    const uint256 hashBest = pcoinsTip->GetBestBlock();
+    const BlockMap::const_iterator it = mapBlockIndex.find(hashBest);
+    std::map<std::string, uint64_t> counts = CountAssetStateLines(lines);
+    uint64_t nOther = lines.size();
+    for (const char* kind : {"A", "O", "B", "T", "F", "V", "G", "M"})
+        nOther -= counts[kind];
+
+    UniValue result(UniValue::VOBJ);
+    result.pushKV("height", it == mapBlockIndex.end() ? -1 : it->second->nHeight);
+    result.pushKV("bestblock", hashBest.GetHex());
+    result.pushKV("version", 1);
+    result.pushKV("assets", counts["A"]);
+    result.pushKV("owner_tokens", counts["O"]);
+    result.pushKV("balances", counts["B"]);
+    result.pushKV("asset_outputs", nAssetOutputs);
+    result.pushKV("tags", counts["T"]);
+    result.pushKV("frozen_addresses", counts["F"]);
+    result.pushKV("verifiers", counts["V"]);
+    result.pushKV("global_freezes", counts["G"]);
+    result.pushKV("mineable_schedules", counts["M"]);
+    result.pushKV("other_records", nOther);
+    if (request.params.size() > 0 && request.params[0].get_bool()) {
+        std::sort(lines.begin(), lines.end());
+        UniValue array(UniValue::VARR);
+        for (const std::string& line : lines)
+            array.push_back(line);
+        result.pushKV("lines", array);
+    } else {
+        result.pushKV("lines", (uint64_t)lines.size());
+    }
+    result.pushKV("digest", AssetStateDigest(lines));
+    return result;
+}
+
 UniValue listassets(const JSONRPCRequest& request)
 {
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() > 4)
@@ -3946,6 +4072,7 @@ static const CRPCCommand commands[] =
     { "assets",   "listmineableassets",         &listmineableassets,         {}},
 
     { "hidden",   "getassetstatedigest",        &getassetstatedigest,        {"verbose"}},
+    { "assets",   "getassetsetinfo",            &getassetsetinfo,            {"verbose"}},
 };
 
 void RegisterAssetRPCCommands(CRPCTable &t)

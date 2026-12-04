@@ -108,6 +108,7 @@ BASE_SCRIPTS= [
     'feature_assets_v2.py',
     'feature_assets_v2.py --crash',
     'feature_assets_v2_metadata.py',
+    'rpc_getassetsetinfo.py',
     'feature_restricted_assets.py',
     'feature_raw_restricted_assets.py',
     'wallet_bip44.py',    
