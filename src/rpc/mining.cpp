@@ -829,9 +829,16 @@ static UniValue getkawpowhash(const JSONRPCRequest& request) {
                 "4. \"height\"             (number, required) the height of the block data that is being hashed\n"
                 "5. \"target\"             (string, optional) the target of the block that is hash is trying to meet\n"
                 "\nResult:\n"
+                "{\n"
+                "  \"result\": \"true|false\",       (string) whether the mix hash is the one of the header and nonce\n"
+                "  \"digest\": \"hash\",             (string) the final hash\n"
+                "  \"mix_hash\": \"hash\",           (string) the mix hash worked out here\n"
+                "  \"info\": \"\",\n"
+                "  \"meets_target\": \"true|false\"  (string) only with target\n"
+                "}\n"
                 "\nExamples:\n"
                 + HelpExampleCli("getkawpowhash", "\"header_hash\" \"mix_hash\" \"0x100000\" 2456")
-                + HelpExampleRpc("getkawpowhash", "\"header_hash\" \"mix_hash\" \"0x100000\" 2456")
+                + HelpExampleRpc("getkawpowhash", "\"header_hash\", \"mix_hash\", \"0x100000\", 2456")
         );
     }
 
@@ -1345,7 +1352,7 @@ static const CRPCCommand commands[] =
     { "mining",             "getblocktemplate",       &getblocktemplate,       {"template_request"} },
     { "mining",             "submitblock",            &submitblock,            {"hexdata","dummy"} },
     { "mining",             "pprpcsb",                &pprpcsb,                {"header_hash","mix_hash", "nonce"} },
-    { "mining",             "getkawpowhash",          &getkawpowhash,          {"header_hash", "mix_hash", "nonce", "height"} },
+    { "mining",             "getkawpowhash",          &getkawpowhash,          {"header_hash", "mix_hash", "nonce", "height", "target"} },
 
     /* Coin generation */
     { "generating",         "getgenerate",            &getgenerate,            {}  },
