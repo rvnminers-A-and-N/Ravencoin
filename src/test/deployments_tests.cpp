@@ -28,7 +28,8 @@ struct Expected {
 
 // The fork deployments of this branch
 const std::vector<Expected> FORKS = {
-    {"assets_v2", 14, 1815}
+    {"assets_v2", 14, 1815},
+    {"fee_split", 19, 1815}
 };
 
 int Position(const std::string& name)
