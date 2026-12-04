@@ -10,6 +10,7 @@
 
 #include "consensus/validation.h"
 #include "assets/mineable.h"
+#include "assets/vault.h"
 #include "validation.h"
 #include "coins.h"
 #include "tinyformat.h"
@@ -78,8 +79,13 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, txnouttype& 
                (!fAcceptDatacarrier || scriptPubKey.size() > nMaxDatacarrierBytes)) {
         // A well-formed mineable asset registration (assets_v2, at most 102 bytes) is a protocol message, not
         // free-form data. Before activation the mempool refuses it (assets-v2-not-active).
+        // Likewise a well-formed vault payload (vault_assets, VL-1, at most 258 bytes of script); before activation
+        // the mempool refuses it (vault-assets-not-active).
         CMineableAsset asset;
-        if (!MineableRegistrationFromScript(scriptPubKey, asset))
+        CVaultPayload vault;
+        std::string strVaultReject;
+        if (!MineableRegistrationFromScript(scriptPubKey, asset) &&
+            !(scriptPubKey.size() <= 258 && VaultPayloadFromScript(scriptPubKey, vault, strVaultReject)))
             return false;
     }
     else if (whichType == TX_RESTRICTED_ASSET_DATA &&

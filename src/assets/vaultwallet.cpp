@@ -124,9 +124,8 @@ bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutab
         vFixed.emplace_back(0, TransferScript(VaultHolderOf(pTok->tx->tx->vout[pTok->i].scriptPubKey), req.strOwnerToken, OWNER_ASSET_AMOUNT));
     }
 
-    // Vault units: melted ones come from the wallet with change back to the first holder; for a ballot one coin of
-    // each holder goes back to it
-    if (req.nMelted > 0 || req.fBallot) {
+    // Vault units: melted ones come from the wallet with change back to the first holder
+    if (req.nMelted > 0) {
         auto it = mapAssetCoins.find(req.strVault);
         if (it == mapAssetCoins.end())
             return Err(nCode, strError, RPC_WALLET_INSUFFICIENT_FUNDS, "Wallet doesn't hold " + req.strVault);
@@ -134,45 +133,76 @@ bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutab
         for (const COutput& out : it->second)
             if (Signable(pwallet, out))
                 coins.push_back(out);
-        if (req.fBallot) {
-            std::set<CScript> setHolders;
-            for (const COutput& out : coins) {
-                const CScript& script = out.tx->tx->vout[out.i].scriptPubKey;
-                const CScript holder = VaultHolderOf(script);
-                if (!setHolders.insert(holder).second)
-                    continue;
-                std::string strName;
-                CAmount nAmount = 0;
-                GetAssetInfoFromScript(script, strName, nAmount, true);
-                mtx.vin.emplace_back(COutPoint(out.tx->GetHash(), out.i));
-                setUsed.insert(mtx.vin.back().prevout);
-                vFixed.emplace_back(0, TransferScript(holder, req.strVault, nAmount));
-            }
-            if (setHolders.empty())
-                return Err(nCode, strError, RPC_WALLET_INSUFFICIENT_FUNDS, "Wallet holds no units of " + req.strVault + " it can sign for");
-        } else {
-            std::sort(coins.begin(), coins.end(), [](const COutput& a, const COutput& b) { return a.nDepth > b.nDepth; });
-            CAmount nHave = 0;
-            CScript changeBase;
-            for (const COutput& out : coins) {
-                if (nHave >= req.nMelted)
-                    break;
-                const CScript& script = out.tx->tx->vout[out.i].scriptPubKey;
-                std::string strName;
-                CAmount nAmount = 0;
-                if (!GetAssetInfoFromScript(script, strName, nAmount, true) || strName != req.strVault)
-                    continue;
-                mtx.vin.emplace_back(COutPoint(out.tx->GetHash(), out.i));
-                setUsed.insert(mtx.vin.back().prevout);
-                nHave += nAmount;
-                if (changeBase.empty())
-                    changeBase = VaultHolderOf(script);
-            }
-            if (nHave < req.nMelted)
-                return Err(nCode, strError, RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("Wallet holds only %s of %s", FormatMoney(nHave), req.strVault));
-            if (nHave > req.nMelted)
-                vFixed.emplace_back(0, TransferScript(changeBase, req.strVault, nHave - req.nMelted));
+        std::sort(coins.begin(), coins.end(), [](const COutput& a, const COutput& b) { return a.nDepth > b.nDepth; });
+        CAmount nHave = 0;
+        CScript changeBase;
+        for (const COutput& out : coins) {
+            if (nHave >= req.nMelted)
+                break;
+            const CScript& script = out.tx->tx->vout[out.i].scriptPubKey;
+            std::string strName;
+            CAmount nAmount = 0;
+            if (!GetAssetInfoFromScript(script, strName, nAmount, true) || strName != req.strVault)
+                continue;
+            mtx.vin.emplace_back(COutPoint(out.tx->GetHash(), out.i));
+            setUsed.insert(mtx.vin.back().prevout);
+            nHave += nAmount;
+            if (changeBase.empty())
+                changeBase = VaultHolderOf(script);
         }
+        if (nHave < req.nMelted)
+            return Err(nCode, strError, RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("Wallet holds only %s of %s", FormatMoney(nHave), req.strVault));
+        if (nHave > req.nMelted)
+            vFixed.emplace_back(0, TransferScript(changeBase, req.strVault, nHave - req.nMelted));
+    }
+
+    // A ballot counts for the holders whose inputs it spends, with what they held after the snapshot block (VV-5).
+    // Each address of this wallet with a weight signs with one of its coins, which goes back to it (so that it can
+    // vote again). An address that held units at the snapshot but has none now still votes,
+    // if it has any coin.
+    if (req.fBallot) {
+        CVaultState st;
+        if (!GetVaultForNextBlock(req.strVault, st))
+            return Err(nCode, strError, RPC_INVALID_ADDRESS_OR_KEY, "Unknown vault: " + req.strVault);
+        std::vector<COutput> vPlain;
+        pwallet->AvailableCoins(vPlain, true);
+        auto itUnits = mapAssetCoins.find(req.strVault);
+        int nWeighted = 0;
+        for (auto it = vaultRegistry.mapHolders.lower_bound(CVaultHolderKey(req.strVault, CScript()));
+             it != vaultRegistry.mapHolders.end() && it->first.first == req.strVault; ++it) {
+            const CScript& holder = it->first.second;
+            if (it->second.Weight(st.nEpoch) <= 0 || holder.IsPayToAssetAuthHash() || pwallet->IsMine(CTxOut(0, holder)) != ISMINE_SPENDABLE)
+                continue;
+            nWeighted++;
+            bool fDone = false;
+            if (itUnits != mapAssetCoins.end()) {
+                for (const COutput& out : itUnits->second) {
+                    const CScript& script = out.tx->tx->vout[out.i].scriptPubKey;
+                    std::string strName;
+                    CAmount nAmount = 0;
+                    if (!Signable(pwallet, out) || VaultHolderOf(script) != holder || !GetAssetInfoFromScript(script, strName, nAmount, true))
+                        continue;
+                    mtx.vin.emplace_back(COutPoint(out.tx->GetHash(), out.i));
+                    setUsed.insert(mtx.vin.back().prevout);
+                    vFixed.emplace_back(0, TransferScript(holder, req.strVault, nAmount));
+                    fDone = true;
+                    break;
+                }
+            }
+            for (size_t c = 0; !fDone && c < vPlain.size(); c++) {
+                const COutput& out = vPlain[c];
+                if (!out.fSpendable || out.tx->tx->vout[out.i].scriptPubKey != holder)
+                    continue;
+                mtx.vin.emplace_back(COutPoint(out.tx->GetHash(), out.i));
+                setUsed.insert(mtx.vin.back().prevout);
+                vFixed.emplace_back(out.tx->tx->vout[out.i].nValue, holder); // back to the holder, for a later ballot
+                fDone = true;
+            }
+        }
+        if (mtx.vin.empty())
+            return Err(nCode, strError, RPC_WALLET_INSUFFICIENT_FUNDS, nWeighted ?
+                "The addresses of this wallet that held " + req.strVault + " after the snapshot have no coin to sign with; send a little coin to one of them" :
+                "No address of this wallet held " + req.strVault + " after the snapshot block");
     }
 
     if (req.nCreated > 0)
@@ -205,7 +235,6 @@ bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutab
         for (const CTxOut& out : mtx.vout)
             nOut += out.nValue;
         // The fee from the payout, if asked and enough is left
-        bool fFeeFromPayout = false;
         if (req.nPayoutOutput >= 0) {
             CTxOut& payout = mtx.vout[nFirstExtra + req.nPayoutOutput];
             CTxOut reduced = payout;
@@ -213,7 +242,6 @@ bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutab
             if (reduced.nValue > 0 && !IsDust(reduced, ::dustRelayFee)) {
                 payout.nValue = reduced.nValue;
                 nOut -= nFeeNeeded;
-                fFeeFromPayout = true;
             }
         }
         CAmount nIn = req.nRelease;
@@ -222,7 +250,8 @@ bool CreateVaultTransaction(CWallet* pwallet, const CVaultTxRequest& req, CMutab
             if (wtx)
                 nIn += wtx->tx->vout[in.prevout.n].nValue;
         }
-        const CAmount nNeed = nOut + (fFeeFromPayout ? 0 : nFeeNeeded);
+        // The fee is left over in any case; taken from the payout, nOut is already lower by it
+        const CAmount nNeed = nOut + nFeeNeeded;
         for (const COutput& c : vCoins) {
             if (nIn >= nNeed)
                 break;

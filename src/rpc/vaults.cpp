@@ -818,9 +818,10 @@ UniValue votevault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 2)
         throw std::runtime_error(
             "votevault \"proposal_txid\" \"choice\"\n"
-            "\nVotes on a vault's binding proposal with every address of this wallet that holds units of the vault: one\n"
-            "transaction that sends one coin of each back to itself with an asset voting ballot. A later ballot\n"
-            "replaces an earlier one. The weight is what each address held after the snapshot block.\n"
+            "\nVotes on a vault's binding proposal with every address of this wallet that held units of the vault after\n"
+            "the snapshot block: one transaction with an asset voting ballot that spends one coin of each such address\n"
+            "(its units of the vault go back to it). An address that has no coin left can't vote: send it a little coin\n"
+            "first. A later ballot replaces an earlier one. The weight is what each address held after the snapshot block.\n"
             "\nArguments:\n"
             "1. \"proposal_txid\"   (string, required)\n"
             "2. \"choice\"          (string, required) \"yes\", \"no\" or \"abstain\"\n"
