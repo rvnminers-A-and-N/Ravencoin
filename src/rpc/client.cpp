@@ -123,6 +123,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "listexposedaddresses", 0, "include_empty" },
     { "recoverpqkeys", 0, "count" },
     { "migrateexposed", 0, "dryrun" },
+    { "moveexposed", 0, "dryrun" },
     { "listunspent", 1, "maxconf" },
     { "listunspent", 2, "addresses" },
     { "listunspent", 3, "include_unsafe" },

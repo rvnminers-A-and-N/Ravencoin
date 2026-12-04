@@ -6,6 +6,7 @@
 
 #include "amount.h"
 #include "base58.h"
+#include "hash.h"
 #include "chain.h"
 #include "consensus/validation.h"
 #include "core_io.h"
@@ -2909,7 +2910,9 @@ UniValue listexposedaddresses(const JSONRPCRequest& request)
             "    \"utxos\" : n,               (numeric) number of unspent outputs there, RVN and assets\n"
             "    \"assets\" : {               (object) assets still held there\n"
             "      \"name\" : x.xxx\n"
-            "    }\n"
+            "    },\n"
+            "    \"exposed_by\" : [ \"on_chain\"|\"signed_message\"|\"sister_chain\", ... ],  (array) why the key counts as exposed\n"
+            "    \"received\" : n            (numeric) outputs this wallet received there; more than 1 means the address was reused\n"
             "  },...\n"
             "]\n"
             "\nExamples:\n"
@@ -2922,42 +2925,10 @@ UniValue listexposedaddresses(const JSONRPCRequest& request)
 
     bool fIncludeEmpty = !request.params[0].isNull() && request.params[0].get_bool();
 
-    struct Holdings {
-        CAmount nAmount = 0;
-        int nUtxos = 0;
-        std::map<std::string, CAmount> mapAssets;
-    };
-    std::map<CTxDestination, Holdings> mapHoldings;
-    const std::set<CTxDestination> setExposed = pwallet->GetExposedDestinations();
-    for (const CTxDestination& dest : setExposed)
-        mapHoldings[dest];
-
-    std::vector<COutput> vCoins;
-    std::map<std::string, std::vector<COutput> > mapAssetCoins;
-    pwallet->AvailableCoinsAll(vCoins, mapAssetCoins, true, true, false, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0, 9999999); // RVN and assets, unsafe included
-    for (const COutput& out : vCoins) {
-        CTxDestination dest;
-        if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest)) {
-            mapHoldings[dest].nAmount += out.tx->tx->vout[out.i].nValue;
-            mapHoldings[dest].nUtxos++;
-        }
-    }
-    for (const auto& item : mapAssetCoins) {
-        for (const COutput& out : item.second) {
-            CTxDestination dest;
-            CAssetOutputEntry data;
-            if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest) &&
-                GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data)) {
-                mapHoldings[dest].mapAssets[data.assetName] += data.nAmount;
-                mapHoldings[dest].nUtxos++;
-            }
-        }
-    }
+    const std::map<CTxDestination, CExposedHolding> mapHoldings = pwallet->GetExposedHoldings(fIncludeEmpty);
 
     UniValue result(UniValue::VARR);
     for (const auto& item : mapHoldings) {
-        if (!fIncludeEmpty && item.second.nUtxos == 0)
-            continue;
         UniValue entry(UniValue::VOBJ);
         entry.push_back(Pair("address", EncodeDestination(item.first)));
         entry.push_back(Pair("amount", ValueFromAmount(item.second.nAmount)));
@@ -2966,6 +2937,12 @@ UniValue listexposedaddresses(const JSONRPCRequest& request)
         for (const auto& asset : item.second.mapAssets)
             assets.push_back(Pair(asset.first, ValueFromAmount(asset.second)));
         entry.push_back(Pair("assets", assets));
+        UniValue reasons(UniValue::VARR);
+        if (item.second.fOnChain) reasons.push_back("on_chain");
+        if (item.second.fSignedMessage) reasons.push_back("signed_message");
+        if (item.second.fSisterChain) reasons.push_back("sister_chain");
+        entry.push_back(Pair("exposed_by", reasons));
+        entry.push_back(Pair("received", item.second.nReceived));
         result.push_back(entry);
     }
     return result;
@@ -2989,10 +2966,14 @@ static bool ParseExposedHash(const std::string& str, uint160& hashRet)
         memcpy(hashRet.begin(), v.data(), 20);
         return true;
     }
+    // DecodeBase58Check is declared inline in base58.h and cannot be called from here; check the 4-byte checksum directly
     std::vector<unsigned char> data;
-    if (DecodeBase58Check(s, data) && data.size() == 21) {
-        memcpy(hashRet.begin(), data.data() + 1, 20);
-        return true;
+    if (DecodeBase58(s, data) && data.size() == 25) {
+        uint256 check = Hash(data.begin(), data.end() - 4);
+        if (memcmp(check.begin(), data.data() + 21, 4) == 0) {
+            memcpy(hashRet.begin(), data.data() + 1, 20);
+            return true;
+        }
     }
     return false;
 }
@@ -3082,6 +3063,78 @@ UniValue importexposedhashes(const JSONRPCRequest& request)
     result.push_back(Pair("known", nKnown));
     result.push_back(Pair("matching", nMatching));
     return result;
+}
+
+UniValue moveexposed(const JSONRPCRequest& request)
+{
+    CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
+    if (!EnsureWalletIsAvailable(pwallet, request.fHelp)) {
+        return NullUniValue;
+    }
+
+    if (request.fHelp || request.params.size() > 1)
+        throw std::runtime_error(
+            "moveexposed ( dryrun )\n"
+            "\nMoves all " + CURRENCY_UNIT + " on exposed addresses (see listexposedaddresses) to one new address of this\n"
+            "wallet, in one transaction, the fee taken from the amount. Assets are not moved: send them with\n"
+            "transfer. The new address only shows a hash of its key until it is spent from.\n"
+            "\nArguments:\n"
+            "1. dryrun          (boolean, optional, default=true) only show what would move, with the exact size and fee\n"
+            "\nResult:\n"
+            "{\n"
+            "  \"dryrun\" : true|false,\n"
+            "  \"amount\" : x.xxx,       (numeric) taken from exposed addresses\n"
+            "  \"utxos\" : n,            (numeric) coin outputs spent\n"
+            "  \"asset_utxos\" : n,      (numeric) asset outputs left on exposed addresses\n"
+            "  \"fee\" : x.xxx,          (numeric) the fee, taken from the amount\n"
+            "  \"size\" : n,             (numeric) transaction size in bytes\n"
+            "  \"vsize\" : n,            (numeric) virtual size in bytes\n"
+            "  \"to\" : \"address\",     (string) the new address (not in a dry run)\n"
+            "  \"txid\" : \"hex\"        (string) the transaction (not in a dry run)\n"
+            "}\n"
+            "\nExamples:\n"
+            + HelpExampleCli("moveexposed", "")
+            + HelpExampleCli("moveexposed", "false")
+            + HelpExampleRpc("moveexposed", "false")
+        );
+
+    ObserveSafeMode();
+    LOCK2(cs_main, pwallet->cs_wallet);
+    const bool fDryRun = request.params[0].isNull() ? true : request.params[0].get_bool();
+    CScript scriptTo;
+    if (fDryRun) {
+        // The size of a pay-to-pubkey-hash output is all the dry run needs
+        scriptTo = GetScriptForDestination(CKeyID());
+    } else {
+        EnsureWalletIsUnlocked(pwallet);
+        if (pwallet->GetBroadcastTransactions() && !g_connman)
+            throw JSONRPCError(RPC_CLIENT_P2P_DISABLED, "Error: Peer-to-peer functionality missing or disabled");
+        if (!pwallet->IsLocked())
+            pwallet->TopUpKeyPool();
+        CPubKey newKey;
+        if (!pwallet->GetKeyFromPool(newKey))
+            throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, "Error: Keypool ran out, please call keypoolrefill first");
+        pwallet->SetAddressBook(newKey.GetID(), "", "receive");
+        scriptTo = GetScriptForDestination(newKey.GetID());
+    }
+    CExposedMove move;
+    bool fOk = pwallet->MoveExposedCoins(scriptTo, fDryRun, move, g_connman.get());
+    if (!fOk && move.nUtxos > 0)
+        throw JSONRPCError(RPC_WALLET_ERROR, move.strError);
+
+    UniValue ret(UniValue::VOBJ);
+    ret.push_back(Pair("dryrun", fDryRun));
+    ret.push_back(Pair("amount", ValueFromAmount(move.nAmount)));
+    ret.push_back(Pair("utxos", move.nUtxos));
+    ret.push_back(Pair("asset_utxos", move.nAssetUtxos));
+    ret.push_back(Pair("fee", ValueFromAmount(move.nFee)));
+    ret.push_back(Pair("size", (int)move.nBytes));
+    ret.push_back(Pair("vsize", (int)move.nVirtualBytes));
+    if (!fDryRun && fOk) {
+        ret.push_back(Pair("to", move.strTo));
+        ret.push_back(Pair("txid", move.txid.GetHex()));
+    }
+    return ret;
 }
 
 UniValue dumpexposedhashes(const JSONRPCRequest& request)
@@ -3861,6 +3914,7 @@ static const CRPCCommand commands[] =
     { "wallet",             "listexposedaddresses",     &listexposedaddresses,     {"include_empty"} },
     { "wallet",             "importexposedhashes",      &importexposedhashes,      {"hashes"} },
     { "wallet",             "dumpexposedhashes",        &dumpexposedhashes,        {"filename"} },
+    { "wallet",             "moveexposed",              &moveexposed,              {"dryrun"} },
     { "wallet",             "importmulti",              &importmulti,              {"requests","options"} },
     { "wallet",             "importprivkey",            &importprivkey,            {"privkey","label","rescan"} },
     { "wallet",             "importwallet",             &importwallet,             {"filename"} },

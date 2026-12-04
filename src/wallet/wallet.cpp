@@ -4453,6 +4453,143 @@ void CWallet::GetExposedSummary(CAmount& nAmount, int& nUtxos) const
         }
 }
 
+std::map<CTxDestination, CExposedHolding> CWallet::GetExposedHoldings(bool fIncludeEmpty) const
+{
+    AssertLockHeld(cs_wallet);
+    std::map<CTxDestination, CExposedHolding> mapHoldings;
+    const std::set<CTxDestination> setOnChain = GetOnChainExposedDestinations();
+    const std::set<CTxDestination> setExposed = GetExposedDestinations();
+    const std::map<CTxDestination, int> mapReceived = GetReceiveCounts();
+    for (const CTxDestination& dest : setExposed) {
+        CExposedHolding& h = mapHoldings[dest];
+        h.fOnChain = setOnChain.count(dest) > 0;
+        if (const CKeyID* keyID = boost::get<CKeyID>(&dest)) {
+            h.fSignedMessage = setSignedMessageKeys.count(*keyID) > 0;
+            h.fSisterChain = setImportedExposedHashes.count(uint160(*keyID)) > 0;
+        } else if (const CScriptID* scriptID = boost::get<CScriptID>(&dest)) {
+            h.fSisterChain = setImportedExposedHashes.count(uint160(*scriptID)) > 0;
+        }
+        auto it = mapReceived.find(dest);
+        h.nReceived = it == mapReceived.end() ? 0 : it->second;
+    }
+
+    std::vector<COutput> vCoins;
+    std::map<std::string, std::vector<COutput> > mapAssetCoins;
+    AvailableCoinsAll(vCoins, mapAssetCoins, true, true, false, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0, 9999999); // coin and assets, unsafe included
+    for (const COutput& out : vCoins) {
+        CTxDestination dest;
+        if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest)) {
+            mapHoldings[dest].nAmount += out.tx->tx->vout[out.i].nValue;
+            mapHoldings[dest].nUtxos++;
+        }
+    }
+    for (const auto& item : mapAssetCoins) {
+        for (const COutput& out : item.second) {
+            CTxDestination dest;
+            CAssetOutputEntry data;
+            if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest) &&
+                GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data)) {
+                mapHoldings[dest].mapAssets[data.assetName] += data.nAmount;
+                mapHoldings[dest].nUtxos++;
+            }
+        }
+    }
+    if (!fIncludeEmpty) {
+        for (auto it = mapHoldings.begin(); it != mapHoldings.end();) {
+            if (it->second.nUtxos == 0)
+                it = mapHoldings.erase(it);
+            else
+                ++it;
+        }
+    }
+    return mapHoldings;
+}
+
+std::map<CTxDestination, int> CWallet::GetReceiveCounts() const
+{
+    AssertLockHeld(cs_wallet);
+    std::map<CTxDestination, int> mapCounts;
+    for (const auto& item : mapWallet) {
+        for (const CTxOut& txout : item.second.tx->vout) {
+            CTxDestination dest;
+            if (IsMine(txout) != ISMINE_NO && ExtractDestination(txout.scriptPubKey, dest))
+                mapCounts[dest]++;
+        }
+    }
+    return mapCounts;
+}
+
+bool CWallet::MoveExposedCoins(const CScript& scriptTo, bool fDryRun, CExposedMove& result, CConnman* connman)
+{
+    AssertLockHeld(cs_main);
+    AssertLockHeld(cs_wallet);
+    result = CExposedMove();
+    const std::set<CTxDestination> setExposed = GetExposedDestinations();
+
+    CCoinControl ctrl;
+    ctrl.fAllowOtherInputs = false;
+    std::vector<COutput> vSelected;
+    std::vector<COutput> vCoins;
+    std::map<std::string, std::vector<COutput> > mapAssetCoins;
+    AvailableCoinsAll(vCoins, mapAssetCoins, true, true, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0, 9999999);
+    for (const COutput& out : vCoins) {
+        CTxDestination dest;
+        if (out.fSpendable && ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest)) {
+            result.nAmount += out.tx->tx->vout[out.i].nValue;
+            result.nUtxos++;
+            ctrl.Select(COutPoint(out.tx->GetHash(), out.i));
+            vSelected.push_back(out);
+        }
+    }
+    for (const auto& item : mapAssetCoins)
+        for (const COutput& out : item.second) {
+            CTxDestination dest;
+            if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest))
+                result.nAssetUtxos++;
+        }
+    if (result.nUtxos == 0) {
+        result.strError = _("No coins on exposed addresses");
+        return false;
+    }
+    if (!fDryRun && IsLocked()) {
+        result.strError = _("Unlock the wallet first");
+        return false;
+    }
+
+    CTxDestination destTo;
+    if (ExtractDestination(scriptTo, destTo))
+        result.strTo = EncodeDestination(destTo);
+    std::vector<CRecipient> vecSend = {{scriptTo, result.nAmount, true}};
+    CWalletTx wtx;
+    CReserveKey reservekey(this);
+    int nChangePos = -1;
+    if (!CreateTransaction(vecSend, wtx, reservekey, result.nFee, nChangePos, result.strError, ctrl, !fDryRun))
+        return false;
+
+    CMutableTransaction mtx(*wtx.tx);
+    if (fDryRun) {
+        // The same dummy signatures the fee was worked out with, in input order
+        std::vector<CInputCoin> vInputs;
+        for (const CTxIn& txin : mtx.vin)
+            for (const COutput& out : vSelected)
+                if (out.tx->GetHash() == txin.prevout.hash && (uint32_t)out.i == txin.prevout.n)
+                    vInputs.emplace_back(out.tx, out.i);
+        DummySignTx(mtx, vInputs);
+    }
+    result.nBytes = ::GetSerializeSize(mtx, SER_NETWORK, PROTOCOL_VERSION);
+    result.nVirtualBytes = GetVirtualTransactionSize(CTransaction(mtx));
+    if (fDryRun)
+        return true;
+
+    CValidationState state;
+    if (!CommitTransaction(wtx, reservekey, connman, state)) {
+        result.strError = state.GetRejectReason();
+        return false;
+    }
+    result.txid = wtx.GetHash();
+    return true;
+}
+
 std::set<CTxDestination> CWallet::GetOnChainExposedDestinations() const
 {
     AssertLockHeld(cs_wallet);

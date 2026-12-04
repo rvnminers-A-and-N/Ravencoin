@@ -17,6 +17,7 @@
 #ifdef ENABLE_WALLET
 #include "paymentservertests.h"
 #include "wallettests.h"
+#include "quantumtests.h"
 #endif
 
 #include <QApplication>
@@ -134,6 +135,15 @@ int main(int argc, char *argv[])
         fInvalid = true;
     }
 #ifdef ENABLE_WALLET
+    QuantumTests testQuantum;
+    if (QTest::qExec(&testQuantum) != 0) {
+        fInvalid = true;
+    }
+    // PQ_QT_ONLY=1: only the quantum-safety tests (fast offscreen runs)
+    if (!qgetenv("PQ_QT_ONLY").isEmpty()) {
+        fs::remove_all(pathTemp);
+        return fInvalid;
+    }
     WalletTests test5;
     if (QTest::qExec(&test5) != 0) {
         fInvalid = true;

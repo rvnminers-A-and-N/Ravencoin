@@ -196,6 +196,13 @@ void WalletFrame::usedSendingAddresses()
         walletView->usedSendingAddresses();
 }
 
+void WalletFrame::showQuantumSafety()
+{
+    WalletView *walletView = currentWalletView();
+    if (walletView)
+        walletView->showQuantumSafety();
+}
+
 void WalletFrame::usedReceivingAddresses()
 {
     WalletView *walletView = currentWalletView();

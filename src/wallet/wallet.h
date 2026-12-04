@@ -680,6 +680,30 @@ private:
  * A CWallet is an extension of a keystore, which also maintains a set of transactions and balances,
  * and provides the ability to create new transactions.
  */
+/** What one exposed address of the wallet still holds, and why it counts as exposed */
+struct CExposedHolding {
+    CAmount nAmount = 0;                    //!< coin still there, unconfirmed included
+    int nUtxos = 0;                         //!< unspent outputs there, coin and assets
+    std::map<std::string, CAmount> mapAssets;
+    bool fOnChain = false;                  //!< spent from, or a pay-to-pubkey output
+    bool fSignedMessage = false;            //!< its key signed a message
+    bool fSisterChain = false;              //!< its hash was imported as exposed on the sister chain
+    int nReceived = 0;                      //!< outputs this wallet ever received there (more than one: the address was reused)
+};
+
+/** Result of moving the coin on exposed addresses to one new address (CWallet::MoveExposedCoins) */
+struct CExposedMove {
+    CAmount nAmount = 0;                    //!< coin taken from exposed addresses
+    int nUtxos = 0;                         //!< coin outputs spent
+    int nAssetUtxos = 0;                    //!< asset outputs on exposed addresses, not moved by this call
+    CAmount nFee = 0;                       //!< fee, taken from the amount
+    unsigned int nBytes = 0;                //!< size of the transaction
+    unsigned int nVirtualBytes = 0;         //!< virtual size (what the fee is paid on)
+    std::string strTo;                      //!< receiving address (not chosen in a dry run)
+    uint256 txid;                           //!< null in a dry run or on failure
+    std::string strError;
+};
+
 class CWallet final : public CCryptoKeyStore, public CValidationInterface
 {
 private:
@@ -1119,6 +1143,16 @@ public:
     void MarkSignedMessageKey(const CKeyID& keyID);
     //! Coin and number of unspent outputs (coin and assets) on exposed destinations, for the GUI warning
     void GetExposedSummary(CAmount& nAmount, int& nUtxos) const;
+    //! Every exposed address with what it holds and why it is exposed (include_empty: also the empty ones)
+    std::map<CTxDestination, CExposedHolding> GetExposedHoldings(bool fIncludeEmpty) const;
+    //! Outputs this wallet received per destination, for spotting reused addresses
+    std::map<CTxDestination, int> GetReceiveCounts() const;
+    /**
+     * Move all coin on exposed addresses to scriptTo in one transaction, fee taken from the amount.
+     * fDryRun: builds the transaction with dummy signatures to give the exact size and fee, sends nothing,
+     * needs no passphrase. Returns false (with strError) when nothing could be built or sent.
+     */
+    bool MoveExposedCoins(const CScript& scriptTo, bool fDryRun, CExposedMove& result, CConnman* connman);
     //! Exposed destinations found on chain only (spends and pay-to-pubkey), for export to the sister chain
     std::set<CTxDestination> GetOnChainExposedDestinations() const;
     std::map<CTxDestination, CAmount> GetAddressBalances();

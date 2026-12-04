@@ -20,6 +20,8 @@ class SendCoinsRecipient;
 class TransactionView;
 class WalletModel;
 class AddressBookPage;
+class QuantumBackend;
+class QuantumDialog;
 class AssetsDialog;
 class CreateAssetDialog;
 class ReissueAssetDialog;
@@ -69,6 +71,8 @@ private:
     SendCoinsDialog *sendCoinsPage;
     AddressBookPage *usedSendingAddressesPage;
     AddressBookPage *usedReceivingAddressesPage;
+    QuantumDialog *quantumDialog = nullptr;
+    QuantumBackend *quantumBackend = nullptr;
 
     TransactionView *transactionView;
 
@@ -119,6 +123,8 @@ public Q_SLOTS:
     void usedSendingAddresses();
     /** Show used receiving addresses */
     void usedReceivingAddresses();
+    /** Show the quantum-safety dialog (exposed and reused addresses, move to a fresh address) */
+    void showQuantumSafety();
 
     /** Re-emit encryption status signal */
     void updateEncryptionStatus();

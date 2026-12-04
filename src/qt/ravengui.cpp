@@ -490,6 +490,8 @@ void RavenGUI::createActions()
     usedSendingAddressesAction->setStatusTip(tr("Show the list of used sending addresses and labels"));
     usedReceivingAddressesAction = new QAction(platformStyle->TextColorIcon(":/icons/address-book"), tr("&Receiving addresses..."), this);
     usedReceivingAddressesAction->setStatusTip(tr("Show the list of used receiving addresses and labels"));
+    quantumSafetyAction = new QAction(platformStyle->TextColorIcon(":/icons/address-book"), tr("&Quantum safety..."), this);
+    quantumSafetyAction->setStatusTip(tr("Addresses whose public key is already known or that were reused, and moving their coins to a fresh address"));
 
     openAction = new QAction(platformStyle->TextColorIcon(":/icons/open"), tr("Open &URI..."), this);
     openAction->setStatusTip(tr("Open a raven: URI or payment request"));
@@ -522,6 +524,7 @@ void RavenGUI::createActions()
         connect(verifyMessageAction, SIGNAL(triggered()), this, SLOT(gotoVerifyMessageTab()));
         connect(usedSendingAddressesAction, SIGNAL(triggered()), walletFrame, SLOT(usedSendingAddresses()));
         connect(usedReceivingAddressesAction, SIGNAL(triggered()), walletFrame, SLOT(usedReceivingAddresses()));
+        connect(quantumSafetyAction, SIGNAL(triggered()), walletFrame, SLOT(showQuantumSafety()));
         connect(openAction, SIGNAL(triggered()), this, SLOT(openClicked()));
     }
 #endif // ENABLE_WALLET
@@ -550,6 +553,7 @@ void RavenGUI::createMenuBar()
         file->addSeparator();
         file->addAction(usedSendingAddressesAction);
         file->addAction(usedReceivingAddressesAction);
+        file->addAction(quantumSafetyAction);
         file->addSeparator();
     }
     file->addAction(quitAction);
@@ -1039,6 +1043,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     verifyMessageAction->setEnabled(enabled);
     usedSendingAddressesAction->setEnabled(enabled);
     usedReceivingAddressesAction->setEnabled(enabled);
+    quantumSafetyAction->setEnabled(enabled);
     openAction->setEnabled(enabled);
 
     /** RVN START */
