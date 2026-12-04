@@ -1007,10 +1007,17 @@ void CVoteBlockValidator::End(CCoinsViewCache& view)
 {
     if (!fActive)
         return;
-    const size_t nBefore = undo.vPruned.size();
+    nPrunedBefore = undo.vPruned.size();
     registry->PruneAtEndOfBlock(nHeight, undo);
-    for (size_t i = nBefore; i < undo.vPruned.size(); i++)
+    for (size_t i = nPrunedBefore; i < undo.vPruned.size(); i++)
         view.SpendCoin(undo.vPruned[i].outpoint);
+}
+
+std::vector<CVoteBlockUndo::PrunedCoin> CVoteBlockValidator::PrunedThisBlock() const
+{
+    if (!fActive || nPrunedBefore > undo.vPruned.size())
+        return {};
+    return std::vector<CVoteBlockUndo::PrunedCoin>(undo.vPruned.begin() + nPrunedBefore, undo.vPruned.end());
 }
 
 CVoteBlockValidator::~CVoteBlockValidator()
@@ -1029,7 +1036,7 @@ static bool ReadVoteUndo(const uint256& hash, CVoteBlockUndo& undo)
     return passetsdb->Read(std::make_pair(VOTE_UNDO_FLAG, hash), undo);
 }
 
-bool VoteTokenRestorePrunedCoins(const CBlockIndex* pindex, CCoinsViewCache& view)
+bool VoteTokenRestorePrunedCoins(const CBlockIndex* pindex, CCoinsViewCache& view, std::vector<CVoteBlockUndo::PrunedCoin>* pRestored)
 {
     CVoteBlockUndo undo;
     if (!ReadVoteUndo(pindex->GetBlockHash(), undo))
@@ -1038,6 +1045,8 @@ bool VoteTokenRestorePrunedCoins(const CBlockIndex* pindex, CCoinsViewCache& vie
         Coin coin = pruned.coin;
         view.AddCoin(pruned.outpoint, std::move(coin), false);
     }
+    if (pRestored)
+        *pRestored = undo.vPruned;
     return true;
 }
 

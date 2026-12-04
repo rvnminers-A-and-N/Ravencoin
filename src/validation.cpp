@@ -1950,6 +1950,29 @@ int ApplyTxInUndo(Coin&& undo, CCoinsViewCache& view, const COutPoint& out, CAss
 
 /** Undo the effects of this block (with given index) on the UTXO set represented by coins.
  *  When FAILED is returned, view is left in an indeterminate state. */
+/**
+ * Vote tokens: the address index follows the pruning of expired coins (VT-7). Connecting, a pruned coin leaves the
+ * unspent index and gets a spending entry in the history, at the pruning block, with the coin's own outpoint and a
+ * transaction position after the last transaction of the block; disconnecting removes that entry and puts the coin back.
+ */
+static void IndexPrunedVoteCoins(const std::vector<CVoteBlockUndo::PrunedCoin>& vPruned, const CBlockIndex* pindex, unsigned int nTxIndex,
+                                 int nAssetsV2Height, bool fConnect, std::vector<std::pair<CAddressIndexKey, CAmount> >& addressIndex,
+                                 std::vector<std::pair<CAddressUnspentKey, CAddressUnspentValue> >& addressUnspentIndex)
+{
+    for (const auto& pruned : vPruned) {
+        uint160 hashBytes;
+        std::string assetName;
+        CAmount nAmount = 0;
+        const int nType = GetAssetAddressIndexType(pruned.coin.out, IsAssetsV2Coin(pruned.coin.nHeight, nAssetsV2Height), hashBytes, assetName, nAmount);
+        if (nType <= 0 || assetName.empty() || assetName == RVN)
+            continue;
+        const COutPoint& out = pruned.outpoint;
+        addressIndex.push_back(std::make_pair(CAddressIndexKey(nType, hashBytes, assetName, pindex->nHeight, nTxIndex, out.hash, out.n, true), -nAmount));
+        addressUnspentIndex.push_back(std::make_pair(CAddressUnspentKey(nType, hashBytes, assetName, out.hash, out.n),
+            fConnect ? CAddressUnspentValue() : CAddressUnspentValue(nAmount, pruned.coin.out.scriptPubKey, pruned.coin.nHeight)));
+    }
+}
+
 static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* pindex, CCoinsViewCache& view, CAssetsCache* assetsCache = nullptr, bool ignoreAddressIndex = false, bool databaseMessaging = true)
 {
     bool fClean = true;
@@ -1978,7 +2001,8 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
 
     // Vote tokens: the coins this block's pruning removed come back (doc/vote-tokens.md VT-7)
     const bool fVoteTokensBlock = IsVoteTokensActiveAfter(pindex->pprev);
-    if (fVoteTokensBlock && !VoteTokenRestorePrunedCoins(pindex, view)) {
+    std::vector<CVoteBlockUndo::PrunedCoin> vVotePruned;
+    if (fVoteTokensBlock && !VoteTokenRestorePrunedCoins(pindex, view, &vVotePruned)) {
         error("DisconnectBlock(): vote token undo data unreadable, restart with -reindex-chainstate");
         return DISCONNECT_FAILED;
     }
@@ -2006,6 +2030,8 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
     std::vector<std::pair<CAddressIndexKey, CAmount> > addressIndex;
     std::vector<std::pair<CAddressUnspentKey, CAddressUnspentValue> > addressUnspentIndex;
     std::vector<std::pair<CSpentIndexKey, CSpentIndexValue> > spentIndex;
+    if (fAddressIndex && !vVotePruned.empty())
+        IndexPrunedVoteCoins(vVotePruned, pindex, block.vtx.size(), nAssetsV2Height, false, addressIndex, addressUnspentIndex);
 
     // undo transactions in reverse order
     CAssetsCache tempCache(*assetsCache);
@@ -3057,6 +3083,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     }
     // Vote tokens: expired coins leave the UTXO set (VT-7); the block's vote undo keeps them
     voteValidator.End(view);
+    if (fAddressIndex && fVoteTokens)
+        IndexPrunedVoteCoins(voteValidator.PrunedThisBlock(), pindex, block.vtx.size(), nAssetsV2Height, true, addressIndex, addressUnspentIndex);
 
     int64_t nTime3 = GetTimeMicros(); nTimeConnect += nTime3 - nTime2;
     LogPrint(BCLog::BENCH, "      - Connect %u transactions: %.2fms (%.3fms/tx, %.3fms/txin) [%.2fs (%.2fms/blk)]\n", (unsigned)block.vtx.size(), MILLI * (nTime3 - nTime2), MILLI * (nTime3 - nTime2) / block.vtx.size(), nInputs <= 1 ? 0 : MILLI * (nTime3 - nTime2) / (nInputs-1), nTimeConnect * MICRO, nTimeConnect * MILLI / nBlocksTotal);

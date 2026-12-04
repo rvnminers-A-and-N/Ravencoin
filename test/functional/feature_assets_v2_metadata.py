@@ -218,7 +218,7 @@ class AssetsV2MetadataTest(RavenTestFramework):
         assert_equal(sorted(self.burn_addresses), sorted(
             "issue_asset issue_sub_asset issue_unique_asset issue_msg_channel_asset issue_qualifier_asset issue_sub_qualifier_asset "
             "issue_restricted_asset issue_mineable_asset reissue_or_remint_asset add_null_qualifier_tag global_burn_address "
-            "burn_mint_address".split()))
+            "burn_mint_address issue_vote_token".split()))
         self.burn_mint = self.burn_addresses["burn_mint_address"]
         assert_equal(self.burn_mint, "n1BurnMintXXXXXXXXXXXXXXXXXXbVTQiY")
 
