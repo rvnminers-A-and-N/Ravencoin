@@ -185,6 +185,7 @@ private:
     QLabel* spendAvailable;
     QLineEdit* spendTo;
     QCheckBox* spendFeeFromWallet;
+    QCheckBox* spendPsbt;
     QGroupBox* spendMissing;
     QPlainTextEdit* spendRoots;
     QPushButton* buttonFindTokens;
