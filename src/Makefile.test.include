@@ -19,6 +19,7 @@ JSON_TEST_FILES = \
   test/data/tx_invalid.json \
   test/data/tx_valid.json \
   test/data/sighash.json \
+  test/data/psbt_vectors.json \
   test/data/assets_v2_mineable.json \
   test/data/assets_v2_record.json \
   test/data/assets_v2_vectors.json \
@@ -84,6 +85,8 @@ RAVEN_TESTS =\
   test/policyestimator_tests.cpp \
   test/pow_tests.cpp \
   test/prevector_tests.cpp \
+  test/psbt_tests.cpp \
+  test/offers_tests.cpp \
   test/kawpow_tests.cpp \
   test/raii_event_tests.cpp \
   test/random_tests.cpp \
@@ -151,10 +154,12 @@ test_test_raven_fuzzy_LDADD = \
   $(LIBUNIVALUE) \
   $(LIBRAVEN_SERVER) \
   $(LIBRAVEN_COMMON) \
+  $(LIBRAVEN_SERVER) \
   $(LIBRAVEN_UTIL) \
   $(LIBRAVEN_CONSENSUS) \
   $(LIBRAVEN_CRYPTO) \
-  $(LIBSECP256K1)
+  $(LIBSECP256K1) \
+  $(LIBUNIVALUE)
 
 test_test_raven_fuzzy_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS)
 #
