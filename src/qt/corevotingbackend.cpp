@@ -11,6 +11,8 @@
 
 #include "assets/assets.h"
 #include "chain.h"
+#include "chainparams.h"
+#include "versionbits.h"
 #include "rpc/voting.h"
 #include "rpc/server.h"
 #include "rpc/protocol.h"
@@ -954,6 +956,29 @@ UniValue AmountValue(qint64 amount)
 bool CoreVotingBackend::tokenVotesActive() const
 {
     return AreVoteTokensDeployed();
+}
+
+TokenVoteActivation CoreVotingBackend::tokenVoteActivation() const
+{
+    static const char* const names[] = {"defined", "started", "locked_in", "active", "failed"};
+    TokenVoteActivation a;
+    const Consensus::Params& params = GetParams().GetConsensus();
+    const Consensus::BIP9Deployment& d = params.vDeployments[Consensus::DEPLOYMENT_VOTE_TOKENS];
+    LOCK(cs_main);
+    const ThresholdState state = VersionBitsTipState(params, Consensus::DEPLOYMENT_VOTE_TOKENS);
+    a.state = QString::fromLatin1(names[static_cast<int>(state)]);
+    a.bit = d.bit;
+    a.startTime = d.nStartTime;
+    a.timeout = d.nTimeout;
+    a.lockedInPeriods = std::max<int>(1, d.nLockedInPeriods);
+    a.sinceHeight = VersionBitsTipStateSinceHeight(params, Consensus::DEPLOYMENT_VOTE_TOKENS);
+    const BIP9Stats stats = VersionBitsTipStatistics(params, Consensus::DEPLOYMENT_VOTE_TOKENS);
+    a.period = stats.period;
+    a.threshold = stats.threshold;
+    a.elapsed = stats.elapsed;
+    a.count = stats.count;
+    a.fAssetsV2Active = AreAssetsV2Deployed();
+    return a;
 }
 
 QStringList CoreVotingBackend::tokenVoteSources() const

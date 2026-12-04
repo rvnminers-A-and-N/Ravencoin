@@ -124,6 +124,8 @@ private Q_SLOTS:
 
     void chooseDocument();
     void kindChanged();
+    /** The kind chooser (ballots or vote tokens) is shown only once vote tokens are active */
+    void updateKinds();
     void updateForm();
     void createClicked();
 
@@ -223,6 +225,7 @@ private:
 
     // New proposal
     QComboBox* formKind;
+    QLabel* formKindLabel;
     QLabel* formKindText;
     QStackedWidget* formStack;
     TokenVoteForm* tokenVoteForm;

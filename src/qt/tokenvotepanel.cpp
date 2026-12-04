@@ -4,6 +4,8 @@
 
 #include "tokenvotepanel.h"
 
+#include <algorithm>
+
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -14,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QRegExp>
 #include <QSpinBox>
@@ -71,10 +74,48 @@ QString TokenVotePanel::stateText(const QString& state)
     return state;
 }
 
+QString TokenVotePanel::activationText(const TokenVoteActivation& a, int tipHeight)
+{
+    QString text;
+    if (a.state.isEmpty())
+        text = tr("This node can't tell whether vote tokens are active.");
+    else if (a.state == "defined")
+        text = a.startTime >= 4000000000LL ? tr("Vote tokens (deployment vote_tokens, bit %1) aren't scheduled on this chain: no block may signal for them yet.").arg(a.bit)
+                                           : tr("Vote tokens (deployment vote_tokens, bit %1) wait for their start time; then miners signal with bit %1.").arg(a.bit);
+    else if (a.state == "started")
+        text = tr("Miners are signalling for vote tokens (bit %1): %2 of the %3 blocks so far in this window of %4; %5 are needed for the lock-in.")
+                   .arg(a.bit).arg(a.count).arg(a.elapsed).arg(a.period).arg(a.threshold);
+    else if (a.state == "locked_in")
+        text = tr("Vote tokens are locked in since block %1 and become active with block %2.").arg(a.sinceHeight).arg(a.activationHeight());
+    else if (a.state == "failed")
+        text = tr("The deployment of vote tokens timed out without being locked in.");
+    else if (a.state == "active" && !a.fAssetsV2Active)
+        text = tr("The deployment vote_tokens is active, but vote tokens also need assets_v2, which isn't active yet.");
+    else
+        return tr("Vote tokens are active since block %1.").arg(a.sinceHeight);
+    if (a.state == "locked_in" && tipHeight > 0 && a.activationHeight() > tipHeight)
+        text += " " + tr("%n block(s) to go.", "", a.activationHeight() - tipHeight);
+    return text + " " + tr("Until then the consensus votes are hidden; proposals with ballots (New proposal) work on the nodes of today.");
+}
+
 TokenVotePanel::TokenVotePanel(QWidget* parent) :
     QWidget(parent), backend(nullptr)
 {
     confirm = [this](const QString& title, const QString& text) { return AskUser(this, title, text); };
+
+    activation = new QGroupBox(tr("Activation of vote tokens"), this);
+    activation->setObjectName("tokenActivation");
+    activationLabel = Text("tokenActivationText", activation);
+    activationProgress = new QProgressBar(activation);
+    activationProgress->setObjectName("tokenActivationProgress");
+    activationProgress->setAccessibleName(tr("Signalling blocks in this window"));
+    QVBoxLayout* activationLayout = new QVBoxLayout(activation);
+    activationLayout->addWidget(activationLabel);
+    activationLayout->addWidget(activationProgress);
+    activation->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+
+    content = new QWidget(this);
+    content->setObjectName("tokenVoteContent");
 
     intro = Text("tokenIntro", this);
     intro->setText(tr("Vote tokens are counted by every node. The owner of an asset registers a vote; whoever held the asset after the snapshot "
@@ -121,12 +162,13 @@ TokenVotePanel::TokenVotePanel(QWidget* parent) :
     delegateAddress = new QLineEdit(this);
     delegateAddress->setObjectName("delegateAddress");
     delegateAddress->setPlaceholderText(tr("Address of the person who votes for you"));
+    delegateAddress->setAccessibleName(tr("Address of the delegate"));
     delegateAmount = new QDoubleSpinBox(this);
     delegateAmount->setObjectName("delegateAmount");
     delegateAmount->setDecimals(8);
     delegateAmount->setRange(0, 21e9);
     delegateAmount->setAccessibleName(tr("Votes to pass on"));
-    buttonDelegate = Button("buttonDelegateTokens", tr("&Pass on"), tr("Send tokens to someone who votes for you. They can't be called back."), this);
+    buttonDelegate = Button("buttonDelegateTokens", tr("P&ass on"), tr("Send tokens to someone who votes for you. They can't be called back."), this);
     resultText = Text("tokenResult", this);
 
     QGroupBox* actions = new QGroupBox(tr("Your votes"), this);
@@ -148,12 +190,20 @@ TokenVotePanel::TokenVotePanel(QWidget* parent) :
     form->addRow(tr("Delegate:"), delegateRow);
     form->addRow(resultText);
 
+    balanceText = Text("tokenBalance", this);
+
+    QVBoxLayout* contentLayout = new QVBoxLayout(content);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->addWidget(intro);
+    contentLayout->addWidget(balanceText);
+    contentLayout->addWidget(view, 2);
+    contentLayout->addWidget(details);
+    contentLayout->addWidget(optionView, 1);
+    contentLayout->addWidget(actions);
+
     QVBoxLayout* layout = new QVBoxLayout(this);
-    layout->addWidget(intro);
-    layout->addWidget(view, 2);
-    layout->addWidget(details);
-    layout->addWidget(optionView, 1);
-    layout->addWidget(actions);
+    layout->addWidget(activation, 0, Qt::AlignTop);
+    layout->addWidget(content, 1);
 
     connect(view->selectionModel(), SIGNAL(selectionChanged(QItemSelection,QItemSelection)), this, SLOT(selectionChanged()));
     connect(buttonClaim, SIGNAL(clicked()), this, SLOT(claimClicked()));
@@ -190,8 +240,35 @@ void TokenVotePanel::refresh()
             << new QStandardItem(amountText(v.claimable)) << new QStandardItem(amountText(v.cast()) + " / " + amountText(v.minted));
         model->appendRow(row);
     }
-    if (!fActive)
-        intro->setText(tr("Vote tokens are not active on this chain (deployment vote_tokens). Proposals with ballots work without them."));
+    // Hidden until the deployment is active: until then the box tells how far it is
+    const TokenVoteActivation a = backend ? backend->tokenVoteActivation() : TokenVoteActivation();
+    activation->setVisible(!fActive);
+    content->setVisible(fActive);
+    activationLabel->setText(activationText(a, backend ? backend->tipHeight() : 0));
+    if (a.state == "started" && a.threshold > 0) {
+        activationProgress->setRange(0, a.threshold);
+        activationProgress->setValue(std::min(a.count, a.threshold));
+        activationProgress->setFormat(tr("%1 of %2 signalling blocks").arg(a.count).arg(a.threshold));
+        activationProgress->show();
+    } else if (a.state == "locked_in" && a.period > 0) {
+        const int total = a.activationHeight() - a.sinceHeight;
+        activationProgress->setRange(0, total);
+        const int done = backend ? std::max(0, std::min(total, backend->tipHeight() + 1 - a.sinceHeight)) : 0;
+        activationProgress->setValue(done);
+        activationProgress->setFormat(tr("%1 of %2 blocks to activation").arg(done).arg(total));
+        activationProgress->show();
+    } else {
+        activationProgress->hide();
+    }
+    qint64 held = 0, claimable = 0;
+    int withTokens = 0;
+    for (const TokenVote& v : votes) {
+        held += v.held;
+        claimable += v.claimable;
+        if (v.held > 0)
+            withTokens++;
+    }
+    balanceText->setText(tr("Your vote tokens: %1 in %n vote(s), not cast; %2 to claim.", "", withTokens).arg(amountText(held), amountText(claimable)));
     view->resizeColumnsToContents();
     current.clear();
     if (!keep.isEmpty())
@@ -372,7 +449,7 @@ TokenVoteForm::TokenVoteForm(QWidget* parent) :
     threshold->setValue(50);
     threshold->setSuffix("%");
     explanation = Text("tokenExplanation", this);
-    buttonSend = Button("buttonSendTokenVote", tr("Re&gister vote..."), tr("Show the vote and its cost, and ask before anything is sent"), this);
+    buttonSend = Button("buttonSendTokenVote", tr("Regi&ster vote..."), tr("Show the vote and its cost, and ask before anything is sent"), this);
     resultText = Text("tokenFormResult", this);
 
     QFormLayout* form = new QFormLayout();

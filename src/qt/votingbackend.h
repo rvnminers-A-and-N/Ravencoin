@@ -207,6 +207,25 @@ struct TokenVote
     qint64 cast() const { qint64 n = 0; for (qint64 t : tallies) n += t; return n; }
 };
 
+/** Where the deployment vote_tokens stands (BIP9, as getblockchaininfo says it) */
+struct TokenVoteActivation
+{
+    QString state;                  //!< defined, started, locked_in, active, failed; empty if unknown
+    int bit = 17;
+    qint64 startTime = 0;           //!< median time from which blocks may signal
+    qint64 timeout = 0;
+    int period = 0;                 //!< blocks per signalling window
+    int threshold = 0;              //!< signalling blocks needed in a window
+    int elapsed = 0;                //!< blocks of the current window so far
+    int count = 0;                  //!< signalling blocks among them
+    int sinceHeight = 0;            //!< first block of the current state
+    int lockedInPeriods = 1;        //!< windows from the lock-in to the activation
+    bool fAssetsV2Active = false;   //!< vote tokens need assets_v2 as well
+
+    bool active() const { return state == "active" && fAssetsV2Active; }
+    int activationHeight() const { return sinceHeight + period * lockedInPeriods; }
+};
+
 /** What the form for a new vote token holds. */
 struct TokenVoteDraft
 {
@@ -268,6 +287,7 @@ public:
 
     /** Vote tokens (consensus votes). The defaults say "not available", so a backend may leave them out. */
     virtual bool tokenVotesActive() const { return false; }
+    virtual TokenVoteActivation tokenVoteActivation() const { return TokenVoteActivation(); }
     virtual QList<TokenVote> tokenVotes() const { return QList<TokenVote>(); }
     /** Sources whose owner token the wallet holds: it can register a vote on them */
     virtual QStringList tokenVoteSources() const { return QStringList(); }

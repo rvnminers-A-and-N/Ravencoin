@@ -323,7 +323,7 @@ VotingPage::VotingPage(const PlatformStyle* _platformStyle, QWidget* parent) :
     addTab(createForm(), tr("&New proposal"), true);
     tokenVotes = new TokenVotePanel(this);
     tokenVotes->setObjectName("tokenVotePanel");
-    addTab(tokenVotes, tr("Vote &tokens"));
+    addTab(tokenVotes, tr("Vote tokens")); // every letter has a key already
     tabs()->setObjectName("votingTabs");
     // Plain widgets get the background of the main window, which isn't the one of the page
     for (QScrollArea* area : findChildren<QScrollArea*>())
@@ -815,10 +815,10 @@ QWidget* VotingPage::createForm()
     formKind->addItem(tr("Vote tokens (consensus)"));
     formKind->setAccessibleName(tr("Kind of proposal"));
     formKindText = CreateText("formKindText", page);
-    QLabel* kindLabel = new QLabel(tr("&Kind:"), page);
-    kindLabel->setBuddy(formKind);
+    formKindLabel = new QLabel(tr("&Kind:"), page);
+    formKindLabel->setBuddy(formKind);
     QHBoxLayout* kindLayout = new QHBoxLayout();
-    kindLayout->addWidget(kindLabel);
+    kindLayout->addWidget(formKindLabel);
     kindLayout->addWidget(formKind);
     kindLayout->addStretch(1);
 
@@ -834,6 +834,9 @@ QWidget* VotingPage::createForm()
         tokenVotes->selectVote(name);
     });
     kindChanged();
+    formKind->setVisible(false);
+    formKindLabel->setVisible(false);
+    formKindText->setVisible(false);
     connect(formAsset, SIGNAL(editTextChanged(QString)), this, SLOT(updateForm()));
     connect(formOfficial, SIGNAL(toggled(bool)), this, SLOT(updateForm()));
     connect(formDocument, SIGNAL(textChanged(QString)), this, SLOT(updateForm()));
@@ -864,6 +867,16 @@ void VotingPage::kindChanged()
         tokenVoteForm->refresh();
 }
 
+void VotingPage::updateKinds()
+{
+    const bool fActive = backend && backend->tokenVotesActive();
+    if (!fActive && formKind->currentIndex() != 0)
+        formKind->setCurrentIndex(0);
+    formKind->setVisible(fActive);
+    formKindLabel->setVisible(fActive);
+    formKindText->setVisible(fActive);
+}
+
 void VotingPage::setBackend(VotingBackend* _backend)
 {
     if (backend)
@@ -871,8 +884,11 @@ void VotingPage::setBackend(VotingBackend* _backend)
     backend = _backend;
     tokenVotes->setBackend(backend);
     tokenVoteForm->setBackend(backend);
+    updateKinds();
     if (backend) {
         connect(backend, SIGNAL(statusChanged()), this, SLOT(updateStatus()));
+        connect(backend, SIGNAL(proposalsChanged()), this, SLOT(updateKinds()));
+        connect(backend, SIGNAL(statusChanged()), this, SLOT(updateKinds()));
         connect(backend, SIGNAL(proposalsChanged()), this, SLOT(reloadProposals()));
         connect(backend, SIGNAL(walletChanged()), this, SLOT(walletChanged()));
         connect(backend, SIGNAL(workProgress(int)), this, SLOT(workProgressed(int)));

@@ -16,6 +16,7 @@ class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
+class QProgressBar;
 class QPushButton;
 class QSpinBox;
 class QStandardItemModel;
@@ -43,6 +44,11 @@ public:
 
     static QString stateText(const QString& state);
     static QString amountText(qint64 amount);
+    /** One or two sentences on the deployment, for the box shown until it is active */
+    static QString activationText(const TokenVoteActivation& a, int tipHeight);
+    QWidget* activationBox() const { return activation; }
+    QWidget* voteContent() const { return content; }
+    QProgressBar* activationBar() const { return activationProgress; }
 
 public Q_SLOTS:
     void refresh();
@@ -62,7 +68,12 @@ private:
     QList<TokenVote> votes;
     QString current;
 
+    QWidget* activation;
+    QLabel* activationLabel;
+    QProgressBar* activationProgress;
+    QWidget* content;
     QLabel* intro;
+    QLabel* balanceText;
     QTableView* view;
     QStandardItemModel* model;
     QLabel* details;

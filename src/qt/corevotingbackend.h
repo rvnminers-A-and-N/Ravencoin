@@ -61,6 +61,7 @@ public:
     QString gatewayUrl() const override;
 
     bool tokenVotesActive() const override;
+    TokenVoteActivation tokenVoteActivation() const override;
     QList<TokenVote> tokenVotes() const override;
     QStringList tokenVoteSources() const override;
     bool issueTokenVote(const TokenVoteDraft& draft, QString& txid, QString& error) override;

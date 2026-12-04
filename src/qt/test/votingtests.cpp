@@ -178,6 +178,28 @@ public:
     QString tokenError;
     QStringList tokenCalls;
     bool tokenVotesActive() const override { return fTokensActive; }
+    TokenVoteActivation activation = StartedActivation();
+    static TokenVoteActivation StartedActivation()
+    {
+        TokenVoteActivation a;
+        a.state = "started";
+        a.period = 144;
+        a.threshold = 108;
+        a.elapsed = 60;
+        a.count = 40;
+        a.sinceHeight = 288;
+        a.fAssetsV2Active = true;
+        return a;
+    }
+    TokenVoteActivation tokenVoteActivation() const override
+    {
+        TokenVoteActivation a = activation;
+        if (fTokensActive) {
+            a.state = "active";
+            a.fAssetsV2Active = true;
+        }
+        return a;
+    }
     QList<TokenVote> tokenVotes() const override { return tokens; }
     QStringList tokenVoteSources() const override { return tokenSources; }
     bool issueTokenVote(const TokenVoteDraft& draft, QString& txid, QString& error) override
@@ -273,7 +295,7 @@ void FillBackend(FakeBackend& backend)
     board.threshold = 5000;
     board.minted = 70000000000;
     board.tallies = {10000000000, 40000000000, 0};
-    board.tallyAddresses = {"mTallyZero111111111111111111111111", "mTallyOne2222222222222222222222222", "mTallyTwo3333333333333333333333333"};
+    board.tallyAddresses = QStringList({"mTallyZero111111111111111111111111", "mTallyOne2222222222222222222222222", "mTallyTwo3333333333333333333333333"});
     board.held = 5000000000;
     board.claimable = 30000000000;
     board.fOwner = true;
@@ -285,7 +307,7 @@ void FillBackend(FakeBackend& backend)
     old.held = 0;
     old.claimable = 0;
     old.tallies = {300000000, 100000000};
-    old.tallyAddresses = {"mOldZero", "mOldOne"};
+    old.tallyAddresses = QStringList({"mOldZero", "mOldOne"});
     old.options = 2;
     old.minted = 500000000;
     backend.tokens = {board, old};
@@ -1569,6 +1591,7 @@ void VotingTests::tokenFormTest()
     QComboBox* kind = test.page.proposalKind();
     QCOMPARE(kind->count(), 2);
     QCOMPARE(kind->currentIndex(), 0);
+    QVERIFY(kind->isVisibleTo(&test.page));
     QVERIFY(test.text("formKindText").contains("No fork"));
     kind->setCurrentIndex(1);
     QVERIFY(test.text("formKindText").contains("consensus"));
@@ -1609,6 +1632,14 @@ void VotingTests::tokenFormTest()
     form->updateForm();
     QVERIFY(!send->isEnabled());
     QVERIFY(form->resultLabel()->text().contains("not active"));
+    // ... and the chooser is hidden, back on ballots
+    test.backend.changed();
+    QVERIFY(!kind->isVisibleTo(&test.page));
+    QVERIFY(!Find<QLabel>(test.page, "formKindText")->isVisibleTo(&test.page));
+    QCOMPARE(kind->currentIndex(), 0);
+    test.backend.fTokensActive = true;
+    test.backend.newBlock();
+    QVERIFY(kind->isVisibleTo(&test.page));
 }
 
 void VotingTests::tokenPanelTest()
@@ -1676,11 +1707,45 @@ void VotingTests::tokenPanelTest()
     QVERIFY(test.text("tokenResult").contains("bad-vote-claim-frozen"));
     test.backend.walletHasChanged();
     QCOMPARE(panel->currentName(), QString("ALPHA^BOARD"));
-    // Not active
+    // Active: the votes are shown, the box on the activation isn't
+    QVERIFY(panel->voteContent()->isVisibleTo(panel));
+    QVERIFY(!panel->activationBox()->isVisibleTo(panel));
+    QVERIFY(test.text("tokenBalance").contains("Your vote tokens: 50 in 1 vote"));
+    QVERIFY(test.text("tokenBalance").contains("300 to claim"));
+    // Not active: hidden, the progress of the deployment instead
     test.backend.fTokensActive = false;
     test.backend.changed();
     QVERIFY(!claim->isEnabled());
-    QVERIFY(test.text("tokenIntro").contains("not active"));
+    QVERIFY(!panel->voteContent()->isVisibleTo(panel));
+    QVERIFY(panel->activationBox()->isVisibleTo(panel));
+    QVERIFY(test.text("tokenActivationText").contains("40 of the 60 blocks"));
+    QVERIFY(test.text("tokenActivationText").contains("108 are needed"));
+    QVERIFY(test.text("tokenActivationText").contains("bit 17"));
+    QProgressBar* bar = panel->activationBar();
+    QVERIFY(bar->isVisibleTo(panel));
+    QCOMPARE(bar->maximum(), 108);
+    QCOMPARE(bar->value(), 40);
+    // Locked in: blocks to the activation (22 windows on main net)
+    test.backend.activation.state = "locked_in";
+    test.backend.activation.lockedInPeriods = 22;
+    test.backend.activation.sinceHeight = test.backend.tip - 99;
+    test.backend.newBlock(0);
+    QVERIFY(test.text("tokenActivationText").contains(QString("active with block %1").arg(test.backend.tip - 99 + 144 * 22)));
+    QCOMPARE(bar->maximum(), 144 * 22);
+    QCOMPARE(bar->value(), 100);
+    // Not scheduled (main net and testnet today): no bar
+    test.backend.activation.state = "defined";
+    test.backend.activation.startTime = 4102444800LL;
+    test.backend.changed();
+    QVERIFY(test.text("tokenActivationText").contains("aren't scheduled"));
+    QVERIFY(!bar->isVisibleTo(panel));
+    // The deployment is active but assets_v2 isn't
+    test.backend.activation.state = "active";
+    test.backend.activation.fAssetsV2Active = false;
+    test.backend.changed();
+    QVERIFY(test.text("tokenActivationText").contains("assets_v2"));
+    QVERIFY(!panel->voteContent()->isVisibleTo(panel));
+    test.backend.activation = FakeBackend::StartedActivation();
     // No votes
     test.backend.tokens.clear();
     test.backend.walletHasChanged();
@@ -1716,5 +1781,19 @@ void VotingTests::tokenScreenshots()
         test.page.proposalKind()->setCurrentIndex(0);
         QTest::qWait(50);
         QVERIFY(test.page.grab().save(prefix + "new-ballot-proposal.png"));
+        // Before the activation: the progress, nothing else
+        test.backend.fTokensActive = false;
+        test.backend.changed();
+        QTest::qWait(50);
+        QVERIFY(test.page.grab().save(prefix + "new-proposal-not-active.png"));
+        test.page.showTab(4);
+        QTest::qWait(50);
+        QVERIFY(test.page.grab().save(prefix + "tokens-signalling.png"));
+        test.backend.activation.state = "locked_in";
+        test.backend.activation.lockedInPeriods = 22;
+        test.backend.activation.sinceHeight = test.backend.tip - 1000;
+        test.backend.changed();
+        QTest::qWait(50);
+        QVERIFY(test.page.grab().save(prefix + "tokens-locked-in.png"));
     }
 }
