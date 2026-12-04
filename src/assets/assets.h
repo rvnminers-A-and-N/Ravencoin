@@ -411,6 +411,8 @@ void GetTxOutAssetTypes(const std::vector<CTxOut>& vout, int& issues, int& reiss
 
 //! Check is an asset name is valid, and being able to return the asset type if needed
 bool IsAssetNameValid(const std::string& name);
+//! Is the name a valid qualifier name (#NAME)? In assetnames.cpp
+bool IsQualifierNameValid(const std::string& name);
 bool IsAssetNameValid(const std::string& name, AssetType& assetType);
 bool IsAssetNameValid(const std::string& name, AssetType& assetType, std::string& error);
 
