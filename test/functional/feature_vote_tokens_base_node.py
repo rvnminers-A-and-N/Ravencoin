@@ -156,7 +156,7 @@ class VoteTokensBaseNodeTest(RavenTestFramework):
         claim = n0.generate(1)[0]
         result = n1.submitblock(n0.getblock(claim, False))
         assert result is not None, result
-        self.log.info("4.8.0 says: %s" % result)
+        self.log.info("The base node says: %s" % result)
         assert_equal(n1.getblockcount(), n0.getblockcount() - 1)
 
 
