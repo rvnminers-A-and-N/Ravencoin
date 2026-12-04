@@ -634,8 +634,9 @@ bool AreTransferScriptsSizeDeployed();
 //! Is pay-to-asset-hash (P2AH, part of assets_v2) active for the next block? For policy, wallet and RPC code.
 bool AreAssetsV2Deployed();
 /**
- * Were the blocks of the active chain that have assets_v2 connected by a release that has it? If not (the node was upgraded
- * after the activation) their asset state is missing and their form wasn't checked: -reindex.
+ * Were the blocks of the active chain that have assets_v2 all connected by a release that has it? If not (the node was
+ * upgraded after the activation, or went back to an older release for a while) their asset state or undo data is missing
+ * and their form wasn't checked: -reindex.
  */
 bool AssetsV2BlocksConnectedWithRules();
 /**
