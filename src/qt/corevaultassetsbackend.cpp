@@ -127,6 +127,8 @@ Lists ReadLists(CWallet* pwallet)
         e.metadataHash = QString::fromStdString(v["metadata_hash"].get_str());
         e.held = held.count(v["name"].get_str()) ? held[v["name"].get_str()] : 0;
         e.fOwner = held.count(v["owner_token"].get_str()) > 0;
+        if (v["pending_txid"].isStr())
+            e.pendingTxid = QString::fromStdString(v["pending_txid"].get_str());
         const UniValue& p = v["proposal"];
         e.fProposal = p.isObject();
         if (e.fProposal) {

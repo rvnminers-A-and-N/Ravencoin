@@ -70,6 +70,7 @@ struct VaultAssetEntry
     bool fOwner = false;    //!< this wallet holds the owner token
     bool fProposal = false;
     VaultAssetProposal proposal;
+    QString pendingTxid;    //!< its operation in the mempool: a vault takes one at a time
 };
 
 /** A future period of the interest schedule */

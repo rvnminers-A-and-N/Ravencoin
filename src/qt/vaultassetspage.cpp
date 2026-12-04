@@ -527,7 +527,9 @@ void VaultAssetsPage::updateDetails()
         lines << tr("This wallet holds %1, worth %2 at face value.").arg(amountText(e.held, e.units), backend->formatCoins(e.circulating > 0 ? (qint64)((__int128)e.held * e.fund / e.circulating) : 0));
     vaultDetails->setText(lines.join("\n"));
     QString warn;
-    if (e.kind == "interest" && e.reserve == 0)
+    if (!e.pendingTxid.isEmpty())
+        warn = tr("An operation of this vault is waiting to be mined (%1). A vault takes one at a time, as each is checked against its state at the next block: melt, top-up and the others are possible again once it is in a block.").arg(e.pendingTxid.left(16) + "...");
+    else if (e.kind == "interest" && e.reserve == 0)
         warn = tr("The reserve is empty: no interest is paid until it is refilled.");
     else if (e.kind == "demurrage")
         warn = tr("Holding this vault costs: its face value shrinks every period.");
@@ -548,7 +550,7 @@ void VaultAssetsPage::updateDetails()
     scheduleModel->setRows(rows);
     scheduleView->setEmptyText(e.kind == "none" ? tr("This vault pays no interest and charges no demurrage.") : error);
 
-    const bool fUsable = featureStatus().usable() && !fWorking;
+    const bool fUsable = featureStatus().usable() && !fWorking && e.pendingTxid.isEmpty();
     updateFrom(actionFrom, actionRoots, actionFromNote);
     const VaultAssetSource* from = source(actionFrom);
     buttonDetails->setEnabled(true);
@@ -647,7 +649,11 @@ void VaultAssetsPage::updateVoteForm()
         const bool fCanVote = from ? (from->units.value(e.name) > 0 || from->coins > 0) : e.held > 0;
         for (QPushButton* b : {buttonYes, buttonNo, buttonAbstain})
             b->setEnabled(fUsable && fVoting && fCanVote);
-        buttonExecute->setEnabled(fUsable && e.fOwner && p.fExecutable);
+        buttonExecute->setEnabled(fUsable && e.fOwner && p.fExecutable && e.pendingTxid.isEmpty());
+        if (e.pendingTxid.isEmpty())
+            buttonExecute->setToolTip(tr("Owner: carry out the action of the passed vote"));
+        else
+            buttonExecute->setToolTip(tr("An operation of this vault is waiting to be mined: a vault takes one at a time"));
     }
     const bool fOpen = e.fProposal && next <= e.proposal.endHeight;
     QString problem;

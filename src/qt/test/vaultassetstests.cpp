@@ -192,6 +192,15 @@ void VaultAssetsTests::detailsTest()
     test.backend.changed();
     QVERIFY(test.select("vaultAssetView", "^ACME"));
     QVERIFY(test.label("vaultAssetWarning")->text().contains("reserve is empty"));
+    // One operation at a time: while one is in the mempool the vault's operations wait, with the reason
+    test.backend.entryList[0].pendingTxid = QString(64, 'e');
+    test.backend.changed();
+    QVERIFY(test.select("vaultAssetView", "^ACME"));
+    QVERIFY(test.label("vaultAssetWarning")->text().contains("waiting to be mined"));
+    QVERIFY(test.label("vaultAssetWarning")->text().contains("one at a time"));
+    for (const char* name : {"vaultAssetMelt", "vaultAssetTopUp", "vaultAssetReserve", "vaultAssetUnmelt", "vaultAssetRemint"})
+        QVERIFY(!test.button(name)->isEnabled());
+    QVERIFY(test.button("vaultAssetDetailsButton")->isEnabled());
 }
 
 void VaultAssetsTests::actionsTest()
