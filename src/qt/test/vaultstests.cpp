@@ -6,6 +6,7 @@
 
 #include "assettesthelpers.h"
 
+#include "qt/corevaultsbackend.h"
 #include "qt/guiutil.h"
 #include "qt/vaultspage.h"
 
@@ -798,6 +799,44 @@ void VaultsTests::psbtTest()
     QVERIFY(test.button("buttonSavePsbt")->isVisible());
     QVERIFY(test.button("buttonOpenPsbt")->isVisible());
     QVERIFY(!test.button("buttonSavePsbt")->isEnabled());
+
+    test.fillSpend("Jcouncil", "", "30");
+    QVERIFY(test.find<QCheckBox>("spendPsbt")->isVisible());
+    test.find<QPlainTextEdit>("spendRoots")->setPlainText("BETA! b:1");
+    test.button("buttonProposal")->click();
+    QVERIFY(test.backend.lastSpend.fPsbt); // the default where there are PSBTs
+    VaultTransaction psbt = Transaction(false);
+    psbt.fPsbt = true;
+    psbt.text = "cHNidP8BAA==";
+    test.backend.finishProposal(psbt);
+    QVERIFY(test.button("buttonSavePsbt")->isEnabled());
+    QVERIFY(test.label("cosignViewSummary")->text().contains("PSBT"));
+    test.page.showTab(VaultsPage::TAB_SPEND);
+    test.box("spendPsbt")->setChecked(false);
+    test.button("buttonProposal")->click();
+    QVERIFY(!test.backend.lastSpend.fPsbt);
+    test.backend.finishProposal(Transaction(false));
+    QVERIFY(!test.button("buttonSavePsbt")->isEnabled()); // text can't be saved as a PSBT
+
+    // The core's conversions, which need no node
+    CoreVaultsBackend core;
+    QVERIFY(core.hasPsbt());
+    QByteArray bytes;
+    QString converted, failure;
+    const QByteArray raw = QByteArray("psbt\xff\x01\x00", 7);
+    QVERIFY(core.fromPsbt(raw, converted, failure));
+    QCOMPARE(converted, QString::fromLatin1(raw.toBase64()));
+    QVERIFY(core.fromPsbt(raw.toBase64() + "\n", converted, failure));
+    QCOMPARE(converted, QString::fromLatin1(raw.toBase64()));
+    QVERIFY(!core.fromPsbt("not a psbt", converted, failure));
+    VaultTransaction given;
+    given.fPsbt = true;
+    given.text = QString::fromLatin1(raw.toBase64());
+    QVERIFY(core.toPsbt(given, bytes, failure));
+    QCOMPARE(bytes, raw);
+    given.fPsbt = false;
+    QVERIFY(!core.toPsbt(given, bytes, failure));
+    QVERIFY(failure.contains("as text"));
 
     // What a wallet that doesn't have it answers
     QByteArray data;

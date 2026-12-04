@@ -20,6 +20,7 @@
 #include "init.h"
 #include "net.h"
 #include "policy/policy.h"
+#include "psbt.h"
 #include "rpc/server.h"
 #include "script/interpreter.h"
 #include "script/standard.h"
@@ -264,12 +265,38 @@ struct Proposal
     CMutableTransaction mtx;
     UniValue prevtxs{UniValue::VARR};
     std::map<COutPoint, std::vector<unsigned char> > mapPreimages;
+    std::string psbt;   //!< base64, if it is a partially signed transaction
 };
+
+bool IsPsbtText(const std::string& text)
+{
+    return text.compare(0, 6, "cHNidP") == 0;
+}
 
 bool ReadProposal(const QString& text, Proposal& proposal, QString& error)
 {
     std::string hex = text.trimmed().toStdString();
     UniValue value;
+    if (IsPsbtText(hex)) {
+        PartiallySignedTransaction psbt;
+        std::string strError;
+        if (!DecodeBase64PSBT(psbt, hex, strError) || !psbt.tx || psbt.tx->vin.empty()) {
+            error = QObject::tr("The partially signed transaction can't be read: %1").arg(QString::fromStdString(strError));
+            return false;
+        }
+        proposal.psbt = hex;
+        proposal.mtx = *psbt.tx;
+        // What is complete is shown complete; the rest without signatures
+        PartiallySignedTransaction final(psbt);
+        CMutableTransaction extracted;
+        if (FinalizeAndExtractPSBT(final, extracted))
+            proposal.mtx = extracted;
+        for (size_t i = 0; i < psbt.inputs.size() && i < psbt.tx->vin.size(); i++) {
+            for (const auto& preimage : psbt.inputs[i].hash160_preimages)
+                proposal.mapPreimages[psbt.tx->vin[i].prevout] = std::vector<unsigned char>(preimage.second.begin(), preimage.second.end());
+        }
+        return true;
+    }
     if (!IsHex(hex)) {
         if (!value.read(hex) || !value.isObject() || !find_value(value, "hex").isStr()) {
             error = QObject::tr("This is neither a transaction nor a proposal of a token-controlled address.");
@@ -397,6 +424,11 @@ VaultTransaction Describe(CWallet* pwallet, const Proposal& proposal)
     const CTransaction txGiven(proposal.mtx);
     result.hex = QString::fromStdString(EncodeHexTx(txGiven));
     result.txid = QString::fromStdString(txGiven.GetHash().GetHex());
+    if (!proposal.psbt.empty()) {
+        result.fPsbt = true;
+        result.text = QString::fromStdString(proposal.psbt);
+        return result;
+    }
     UniValue text(UniValue::VOBJ);
     text.push_back(Pair("type", PROPOSAL_TYPE));
     text.push_back(Pair("version", PROPOSAL_VERSION));
@@ -690,7 +722,27 @@ bool CoreVaultsBackend::startProposal(const VaultSpend& spend)
             params.push_back(SpendOutputs(spend));
             params.push_back(options);
             UniValue result;
-            if (CoreCall(pwallet, "createassetauthtx", params, result, error)) {
+            if (CoreCall(pwallet, "createassetauthtx", params, result, error) && spend.fPsbt) {
+                // The same transaction as a partially signed one, with the previous outputs and the preimages
+                UniValue convert(UniValue::VARR), update(UniValue::VARR), process(UniValue::VARR), psbt;
+                convert.push_back(find_value(result, "hex"));
+                convert.push_back(UniValue(true));
+                if (CoreCall(pwallet, "converttopsbt", convert, psbt, error)) {
+                    update.push_back(psbt);
+                    if (CoreCall(pwallet, "utxoupdatepsbt", update, psbt, error)) {
+                        process.push_back(psbt);
+                        process.push_back(UniValue(false));
+                        process.push_back("ALL");
+                        process.push_back(UniValue(true));
+                        process.push_back(UniValue(false));
+                        UniValue processed;
+                        Proposal proposal;
+                        if (CoreCall(pwallet, "walletprocesspsbt", process, processed, error) &&
+                            ReadProposal(QString::fromStdString(find_value(processed, "psbt").get_str()), proposal, error))
+                            transaction = Describe(pwallet, proposal);
+                    }
+                }
+            } else if (error.isEmpty()) {
                 UniValue text(UniValue::VOBJ);
                 text.push_back(Pair("hex", find_value(result, "hex")));
                 text.push_back(Pair("prevtxs", find_value(result, "prevtxs")));
@@ -763,7 +815,20 @@ bool CoreVaultsBackend::startSign(const VaultTransaction& given)
         Proposal proposal;
         QString error;
         VaultTransaction transaction;
-        if (ReadProposal(given.text, proposal, error)) {
+        if (ReadProposal(given.text, proposal, error) && !proposal.psbt.empty()) {
+            // The page showed what the tokens authorise, and the user agreed to it
+            UniValue params(UniValue::VARR), result;
+            params.push_back(proposal.psbt);
+            params.push_back(UniValue(true));
+            params.push_back("ALL");
+            params.push_back(UniValue(true));
+            params.push_back(UniValue(false));
+            params.push_back(UniValue(true));
+            Proposal next;
+            if (CoreCall(pwallet, "walletprocesspsbt", params, result, error) &&
+                ReadProposal(QString::fromStdString(find_value(result, "psbt").get_str()), next, error))
+                transaction = Describe(pwallet, next);
+        } else if (error.isEmpty()) {
             // The page showed what the tokens authorise, and the user agreed to it
             UniValue params(UniValue::VARR);
             params.push_back(given.hex.toStdString());
@@ -795,7 +860,17 @@ bool CoreVaultsBackend::startCombine(const VaultTransaction& given, const QStrin
         Proposal proposal, other;
         QString error;
         VaultTransaction transaction;
-        if (ReadProposal(given.text, proposal, error) && ReadProposal(text, other, error)) {
+        if (ReadProposal(given.text, proposal, error) && ReadProposal(text, other, error) && proposal.psbt.empty() != other.psbt.empty()) {
+            error = tr("One is a partially signed transaction and the other isn't. Use the same form for both.");
+        } else if (error.isEmpty() && !proposal.psbt.empty()) {
+            UniValue list(UniValue::VARR), params(UniValue::VARR), result;
+            list.push_back(proposal.psbt);
+            list.push_back(other.psbt);
+            params.push_back(list);
+            Proposal next;
+            if (CoreCall(pwallet, "combinepsbt", params, result, error) && ReadProposal(QString::fromStdString(result.get_str()), next, error))
+                transaction = Describe(pwallet, next);
+        } else if (error.isEmpty()) {
             // The same but for the signatures?
             CMutableTransaction a(proposal.mtx), b(other.mtx);
             for (CMutableTransaction* mtx : {&a, &b}) {
@@ -881,6 +956,34 @@ std::shared_ptr<void> CoreVaultsBackend::unlockWallet()
 QString CoreVaultsBackend::formatCoins(qint64 amount) const
 {
     return FormatCoins(walletModel, amount);
+}
+
+bool CoreVaultsBackend::toPsbt(const VaultTransaction& transaction, QByteArray& psbt, QString& error) const
+{
+    if (!transaction.fPsbt) {
+        error = tr("This transaction was prepared as text. To pass it on as a file, prepare it as a partially signed transaction.");
+        return false;
+    }
+    psbt = QByteArray::fromBase64(transaction.text.toLatin1());
+    if (!psbt.startsWith(QByteArray("psbt\xff", 5))) {
+        error = tr("The partially signed transaction can't be read.");
+        return false;
+    }
+    return true;
+}
+
+bool CoreVaultsBackend::fromPsbt(const QByteArray& psbt, QString& text, QString& error) const
+{
+    const QByteArray trimmed = psbt.trimmed();
+    if (psbt.startsWith(QByteArray("psbt\xff", 5)))
+        text = QString::fromLatin1(psbt.toBase64());
+    else if (trimmed.startsWith("cHNidP"))
+        text = QString::fromLatin1(trimmed);
+    else {
+        error = tr("This file is not a partially signed transaction.");
+        return false;
+    }
+    return true;
 }
 
 void CoreVaultsBackend::startReport()

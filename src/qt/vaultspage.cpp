@@ -102,7 +102,7 @@ void VaultTransactionView::setTransaction(const VaultTransaction& transaction, c
                                             : tr("Needs %1 of %2. Moved here: %3").arg(input.required).arg(input.names.join(", "), input.moved.isEmpty() ? tr("none") : input.moved.join(", "));
             } else if (input.fKey) {
                 what = input.fMine ? tr("Token of this wallet") : tr("Token of another holder");
-                why = tr("Moving it authorises the token-controlled addresss above that name it.");
+                why = tr("Moving it authorises the token-controlled addresses above that name it.");
             } else {
                 what = input.fMine ? tr("From this wallet") : tr("From somebody else");
             }
@@ -118,6 +118,8 @@ void VaultTransactionView::setTransaction(const VaultTransaction& transaction, c
     QStringList lines;
     lines << tr("Token-controlled inputs: %1. Fee: %2. %3").arg(transaction.vaultInputs().size()).arg(transaction.fee >= 0 ? backend->formatCoins(transaction.fee) : tr("not known"),
         transaction.fComplete ? tr("Completely signed.") : tr("Signatures are missing."));
+    if (transaction.fPsbt)
+        lines.first() += " " + tr("A partially signed transaction (PSBT).");
     if (!transaction.problem.isEmpty())
         lines << tr("It is not valid as it is: %1").arg(transaction.problem);
     summary->setText(lines.join("\n"));
@@ -179,7 +181,7 @@ QWidget* VaultsPage::createVaultsTab()
     buttonSpendVault = button("buttonSpendVault", tr("Spe&nd..."), tr("Fill in the form for taking something out of this token-controlled address. Nothing is sent yet."), group);
     buttonCopyAddress = button("buttonCopyAddress", tr("Copy &address"), tr("Copy the address of the token-controlled address"), group);
     buttonCopyBackup = button("buttonCopyBackup", tr("Copy &backup"), tr("Copy what is needed to find this token-controlled address again: its tokens and how many are needed"), group);
-    buttonRescan = button("buttonRescan", tr("Look for earlier deposits..."), tr("Read the blocks again for transactions of the token-controlled addresss. You are asked first."), group);
+    buttonRescan = button("buttonRescan", tr("Look for earlier deposits..."), tr("Read the blocks again for transactions of the token-controlled address. You are asked first."), group);
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->addWidget(buttonDepositVault);
     buttons->addWidget(buttonSpendVault);
@@ -378,6 +380,10 @@ QWidget* VaultsPage::createSpendTab()
     missingLayout->addLayout(missingButtons);
 
     buttonReviewSpend = button("buttonReviewSpend", tr("R&eview"), tr("Make and sign the transaction and show exactly what it does. Nothing is sent."), page);
+    spendPsbt = new QCheckBox(tr("As a partially signed transaction (PSBT) instead of te&xt"), page);
+    spendPsbt->setObjectName("spendPsbt");
+    spendPsbt->setToolTip(tr("Other wallets that read partially signed transactions can sign it too; this wallet reads both forms"));
+    spendPsbt->setChecked(true);
     buttonProposal = button("buttonProposal", tr("Prepare for c&o-signers"), tr("Make the transaction without signatures, for the other holders. Nothing is sent."), page);
     buttonSendSpend = button("buttonSendSpend", tr("Se&nd..."), tr("Ask, and send the transaction that is shown"), page);
     QHBoxLayout* buttons = new QHBoxLayout();
@@ -397,6 +403,7 @@ QWidget* VaultsPage::createSpendTab()
     form->addRow(QString(), spendAvailable);
     addRow(form, tr("&To:"), spendTo);
     form->addRow(QString(), spendFeeFromWallet);
+    form->addRow(QString(), spendPsbt); // on its own line: with large fonts the buttons fill the width
 
     QVBoxLayout* layout = new QVBoxLayout(page);
     layout->addLayout(form);
@@ -412,6 +419,7 @@ QWidget* VaultsPage::createSpendTab()
     connect(spendTo, SIGNAL(textChanged(QString)), this, SLOT(updateSpend()));
     connect(spendFeeFromWallet, SIGNAL(toggled(bool)), this, SLOT(updateSpend()));
     connect(spendRoots, SIGNAL(textChanged()), this, SLOT(updateSpend()));
+    connect(spendPsbt, SIGNAL(toggled(bool)), this, SLOT(updateSpend()));
     connect(buttonSpendAll, SIGNAL(clicked()), this, SLOT(spendAllClicked()));
     connect(buttonFindTokens, SIGNAL(clicked()), this, SLOT(findTokensClicked()));
     connect(buttonReviewSpend, SIGNAL(clicked()), this, SLOT(reviewSpendClicked()));
@@ -424,6 +432,9 @@ QWidget* VaultsPage::createCosignTab()
 {
     QWidget* page = new QWidget(this);
     cosignKeys = text("cosignKeys", page);
+    // long outpoints don't make the page wider than the window: they are cut, Copy my token places has them whole
+    cosignKeys->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    cosignKeys->setMinimumWidth(100);
     buttonCopyKeys = button("buttonCopyKeys", tr("Copy m&y token places"), tr("Copy where the tokens of this wallet are, for a holder who prepares a transaction"), page);
     QHBoxLayout* keysLayout = new QHBoxLayout();
     keysLayout->addWidget(cosignKeys, 1);
@@ -433,6 +444,7 @@ QWidget* VaultsPage::createCosignTab()
     cosignInput->setObjectName("cosignInput");
     cosignInput->setFont(GUIUtil::fixedPitchFont());
     cosignInput->setTabChangesFocus(true);
+    cosignInput->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere); // a PSBT has no spaces
     cosignInput->setPlaceholderText(tr("Paste the text that another holder sent you"));
     cosignInput->setAccessibleName(tr("Transaction of another holder"));
     cosignInput->setFixedHeight(cosignInput->fontMetrics().lineSpacing() * 4 + 12);
@@ -774,7 +786,7 @@ void VaultsPage::rescanClicked()
 {
     if (!backend || !buttonRescan->isEnabled())
         return;
-    QMessageBox box(QMessageBox::Question, tr("Look for earlier deposits?"), tr("Read all blocks again for transactions of the token-controlled addresss?"), QMessageBox::Yes | QMessageBox::No, this);
+    QMessageBox box(QMessageBox::Question, tr("Look for earlier deposits?"), tr("Read all blocks again for transactions of the token-controlled addresses?"), QMessageBox::Yes | QMessageBox::No, this);
     box.setObjectName("rescanVaults");
     box.setTextFormat(Qt::PlainText);
     box.setInformativeText(tr("This is needed when a token-controlled address was added that had been used before. It can take hours, and the wallet can't be used meanwhile."));
@@ -1130,6 +1142,7 @@ VaultSpend VaultsPage::formSpend(QString& problem, QStringList& missing) const
     }
     spend.vault = vault->address;
     spend.fFeeFromWallet = spendFeeFromWallet->isChecked();
+    spend.fPsbt = spendPsbt->isChecked() && backend->hasPsbt();
     if (!vault->fOpens) {
         for (const VaultToken& token : vault->tokens) {
             if (token.place == VaultToken::Elsewhere)
@@ -1218,6 +1231,7 @@ void VaultsPage::updateSpend()
     buttonReviewSpend->setVisible(!vault || fOpens);
     buttonProposal->setEnabled(problem.isEmpty() && !fWorking);
     buttonSendSpend->setVisible(!vault || fOpens);
+    spendPsbt->setVisible(backend && backend->hasPsbt());
     buttonSendSpend->setEnabled(!preparedTransaction.isNull() && preparedTransaction.fComplete && !fWorking);
     if (problem.isEmpty())
         spendText->setProperty("result", QVariant());
@@ -1415,7 +1429,7 @@ void VaultsPage::updateCosign()
     buttonOpenPsbt->setVisible(fPsbt);
     buttonSavePsbt->setVisible(fPsbt);
     buttonOpenPsbt->setEnabled(fUsable && !fWorking);
-    buttonSavePsbt->setEnabled(fShown);
+    buttonSavePsbt->setEnabled(fShown && cosign.fPsbt);
     buttonSign->setEnabled(fSign && !fWorking && (keys.isEmpty() || cosignConsent->isChecked()));
     buttonCopyCosign->setEnabled(fShown);
     buttonSendCosign->setEnabled(fUsable && fShown && cosign.fComplete && !fWorking);

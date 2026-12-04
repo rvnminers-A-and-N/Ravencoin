@@ -3685,10 +3685,6 @@ They are not recoverable !!</translation>
         <translation>Units</translation>
     </message>
     <message>
-        <source>Can Reisssue</source>
-        <translation>Can Reisssue</translation>
-    </message>
-    <message>
         <source>IPFS Hash</source>
         <translation>IPFS Hash</translation>
     </message>

@@ -132,6 +132,7 @@ BASE_SCRIPTS= [
     'feature_rewards_resume.py',
     'feature_rewards_preview.py',
     'feature_rewards_multiwallet.py',
+    'wallet_assets_multiwallet.py',
     'rpc_transfermany.py',
     'rpc_spentindex.py',
     'feature_rawassettransactions.py',

@@ -55,6 +55,9 @@ public:
     bool isWalletLocked() const override;
     std::shared_ptr<void> unlockWallet() override;
     QString formatCoins(qint64 amount) const override;
+    bool hasPsbt() const override { return true; }
+    bool toPsbt(const VaultTransaction& transaction, QByteArray& psbt, QString& error) const override;
+    bool fromPsbt(const QByteArray& psbt, QString& text, QString& error) const override;
 
 private Q_SLOTS:
     void blocksChanged();

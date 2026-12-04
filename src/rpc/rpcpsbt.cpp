@@ -256,7 +256,7 @@ void CheckPSBTAssetAuthConsent(const PartiallySignedTransaction& psbt, const std
         CTxOut utxo;
         std::string strName;
         CAmount nAmount = 0;
-        if (!psbt.GetInputUTXO(utxo, i) || !utxo.scriptPubKey.IsAssetScript() || !GetAssetInfoFromScript(utxo.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
+        if (!psbt.GetInputUTXO(utxo, i) || !utxo.scriptPubKey.IsAnyAssetScript() || !GetAssetInfoFromScript(utxo.scriptPubKey, strName, nAmount) || !IsAssetAuthName(strName))
             continue;
         if (setNamed.count(strName))
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf(

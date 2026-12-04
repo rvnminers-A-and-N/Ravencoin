@@ -19,13 +19,13 @@ JSON_TEST_FILES = \
   test/data/tx_invalid.json \
   test/data/tx_valid.json \
   test/data/sighash.json \
-  test/data/psbt_vectors.json \
   test/data/assets_v2_mineable.json \
   test/data/assets_v2_record.json \
   test/data/assets_v2_vectors.json \
   test/data/mineable_valid.json \
   test/data/mineable_invalid.json \
-  test/data/mineable_coinbase.json
+  test/data/mineable_coinbase.json \
+  test/data/psbt_vectors.json
 
 RAW_TEST_FILES =
 
