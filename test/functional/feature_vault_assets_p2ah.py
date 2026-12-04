@@ -159,9 +159,30 @@ class VaultAssetsP2AHTest(RavenTestFramework):
         fund = n0.getvaultinfo("^SHARE")["fund"]
         result = n0.topupvault("^SHARE", Decimal("0.5"), {"from_address": one, "broadcast": False})
         assert_equal((result["complete"], "txid" in result), (True, False))
-        n2.sendrawtransaction(n2.finalizepsbt(result["psbt"])["hex"])
+        final = n2.finalizepsbt(result["psbt"])["hex"]
+        pending = n2.sendrawtransaction(final)
+        self.sync_all()
+
+        self.log.info("One operation of a vault at a time in the mempool (VL-2), and the reason says so")
+        assert_equal(n0.getvaultinfo("^SHARE")["pending_txid"], pending)
+        assert_equal([v["pending_txid"] for v in n0.listvaults("^SHARE")], [pending])
+        assert_raises_rpc_error(-26, "vault-op-already-in-mempool: ^SHARE has an unconfirmed operation, %s. A vault takes one at a time" % pending,
+                                n0.topupvault, "^SHARE", 1)
+        assert_raises_rpc_error(-26, "vault-op-already-in-mempool: ^SHARE has an unconfirmed operation", n0.meltvault, "^SHARE", 1, "", {"from_address": one})
         self.mine()
+        assert_equal(n0.getvaultinfo("^SHARE")["pending_txid"], None)
         assert_equal(n0.getvaultinfo("^SHARE")["fund"], fund + Decimal("0.5"))
+        # Signed before another operation was sent, then sent while that one waits: the node says why
+        b = n0.topupvault("^SHARE", 2, {"from_address": two, "roots": self.root(n1, "KEYB!")})
+        second = n1.walletprocesspsbt(b["psbt"], *CONSENT)
+        n1.topupvault("^SHARE", 1)  # from node1's own coins, sent at once
+        self.sync_all()
+        assert_raises_rpc_error(-26, "a vault takes one at a time, as each is checked against its state at the next block (VL-2)",
+                                n2.sendrawtransaction, n2.finalizepsbt(second["psbt"])["hex"])
+        self.mine()
+        n2.sendrawtransaction(n2.finalizepsbt(second["psbt"])["hex"])  # fine once the first is mined
+        self.mine()
+        assert_equal(n0.getvaultinfo("^SHARE")["fund"], fund + Decimal("3.5"))
 
 
 if __name__ == '__main__':

@@ -20,6 +20,7 @@
 #include <util.h>
 #include <utilmoneystr.h>
 #include <utilstrencodings.h>
+#include <txmempool.h>
 #include <validation.h>
 #ifdef ENABLE_WALLET
 #include <assets/vaultwallet.h>
@@ -100,6 +101,16 @@ static void CheckOptionKeys(const UniValue& options, const std::vector<std::stri
             throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown option: " + k);
 }
 
+//! The vault as getvaultinfo shows it, with its operation in the mempool (one at a time, VL-2)
+static UniValue VaultInfo(const CVaultState& state)
+{
+    UniValue o = VaultToJSON(state, chainActive.Height(), vaultRegistry);
+    LOCK(mempool.cs);
+    auto it = mempool.mapVaultToHash.find(state.strName);
+    o.push_back(Pair("pending_txid", it == mempool.mapVaultToHash.end() ? NullUniValue : UniValue(it->second.GetHex())));
+    return o;
+}
+
 static CVaultAction ActionFromParam(const UniValue& v, const CVaultState* pstate)
 {
     if (!v.isObject())
@@ -160,11 +171,12 @@ UniValue getvaultinfo(const JSONRPCRequest& request)
             "1. \"name\"   (string, required) the vault, \"^NAME\" (the \"^\" may be left out)\n"
             "\nResult: an object with name, base, owner_token, flags, units, total, melted, circulating, fund, reserve,\n"
             "escrow, face_value (one unit, rounded down), face_value_exact, terms, settled_to, next_block, quorum_min,\n"
-            "threshold_min, mint_height, mint_txid, metadata_hash, proposal (or null), active\n"
+            "threshold_min, mint_height, mint_txid, metadata_hash, proposal (or null), pending_txid (the vault's operation in the\n"
+            "mempool, or null: a vault takes one at a time, as each is checked against its state at the next block), active\n"
             + HelpExampleCli("getvaultinfo", "\"^ACME\"") + HelpExampleRpc("getvaultinfo", "\"^ACME\""));
     LOCK(cs_main);
     const std::string strName = VaultNameParam(request.params[0]);
-    UniValue o = VaultToJSON(GetStoredVault(strName), chainActive.Height(), vaultRegistry);
+    UniValue o = VaultInfo(GetStoredVault(strName));
     o.push_back(Pair("active", IsVaultAssetsActiveAfter(chainActive.Tip())));
     return o;
 }
@@ -213,7 +225,7 @@ UniValue listvaults(const JSONRPCRequest& request)
             continue;
         if (fMine && !setMine.count(item.first) && !setMine.count(VaultOwnerToken(item.first)))
             continue;
-        arr.push_back(VaultToJSON(item.second, chainActive.Height(), vaultRegistry));
+        arr.push_back(VaultInfo(item.second));
     }
     return arr;
 }
@@ -417,9 +429,27 @@ static bool FromAddress(const UniValue& options)
     return options.isObject() && options.exists("from_address");
 }
 
+//! A vault takes one operation at a time (VL-2)
+static void EnsureNoPendingOperation(const std::string& strName)
+{
+    uint256 pending;
+    if (!strName.empty() && GetPendingVaultOperation(strName, pending))
+        throw JSONRPCError(RPC_VERIFY_REJECTED, strprintf("vault-op-already-in-mempool: %s has an unconfirmed operation, %s. A vault takes one at "
+            "a time, as each is checked against its state at the next block: wait until it is mined", strName, pending.GetHex()));
+}
+
 //! Builds the operation as a spend of the token-controlled address, signs what this wallet can and sends it if complete
 static UniValue SendFromAddress(CWallet* pwallet, const UniValue& options, const std::string& strFeeFrom, const AssetAuthSpendRequest& spend)
 {
+    // A vault takes one operation at a time (VL-2): say so before the inputs, which the pending one may have spent
+    std::string strName;
+    for (const CTxOut& out : spend.vOuts) {
+        CVaultPayload payload;
+        std::string strReject;
+        if (VaultPayloadFromScript(out.scriptPubKey, payload, strReject))
+            strName = payload.strName;
+    }
+    EnsureNoPendingOperation(strName);
     UniValue authOptions(UniValue::VOBJ);
     bool fBroadcast = true;
     for (const std::string& key : options.getKeys()) {
@@ -716,6 +746,7 @@ UniValue meltvault(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("payout is at most the face value %s", FormatMoney(st.FaceDown(p.nAmount))));
     if (FromAddress(options)) {
         const std::string strFeeFrom = FeeFromOption(options, {"payout", "address", "wallet"});
+        EnsureNoPendingOperation(p.strName);
         const std::string strAddress = options["from_address"].get_str();
         const UniValue& to = request.params.size() > 2 ? request.params[2] : NullUniValue;
         const CScript payTo = ScriptFromAddress(!to.isNull() && !to.get_str().empty() ? to.get_str() : strAddress);
