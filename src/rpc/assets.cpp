@@ -2349,6 +2349,10 @@ UniValue getassetstatedigest(const JSONRPCRequest& request)
                 "  \"digest\": \"hash\",\n"
                 "  \"lines\": [...]   (only with verbose)\n"
                 "}\n"
+
+                "\nExamples:\n"
+                + HelpExampleCli("getassetstatedigest", "")
+                + HelpExampleRpc("getassetstatedigest", "true")
         );
 
     LOCK(cs_main);
