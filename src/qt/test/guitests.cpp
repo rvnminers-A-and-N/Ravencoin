@@ -1076,6 +1076,7 @@ void WalletsTests::walletsTest()
         QVERIFY(selector->isHidden()); // nothing to choose with one wallet
         QVERIFY(window.addWallet(models[1].get()));
         QVERIFY(!selector->isHidden());
+        QVERIFY(!selector->parentWidget()->isHidden()); // the top bar is there also without a price
         QCOMPARE(selector->count(), 2);
         QCOMPARE(selector->itemText(1), QString("wallet_two"));
         QVERIFY(!selector->accessibleName().isEmpty());

@@ -794,6 +794,7 @@ void RavenGUI::createToolBars()
         m_wallet_selector->setFont(currentMarketFont);
         m_wallet_selector->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         priceLayout->addWidget(m_wallet_selector, 0, Qt::AlignVCenter | Qt::AlignRight);
+        priceLayout->addSpacing(15);
         m_wallet_selector->setVisible(false);
         m_wallet_selector_label->setBuddy(m_wallet_selector);
 
@@ -1039,6 +1040,7 @@ bool RavenGUI::addWallet(WalletModel *walletModel)
     if (m_wallet_selector->count() == 2) {
         m_wallet_selector_label->setVisible(true);
         m_wallet_selector->setVisible(true);
+        updateHeader();
     }
     rpcConsole->addWallet(walletModel);
     return walletFrame->addWallet(walletModel);
@@ -2006,8 +2008,12 @@ void RavenGUI::setPriceKey(const QString& key)
 
 void RavenGUI::updateHeader()
 {
-    // Without a price, its status and a new version the bar would be empty
-    headerWidget->setVisible(!prices.isEmpty() || !labelPriceStatus->isHidden() || !labelVersionUpdate->isHidden());
+    // Without a price, its status, a new version and a choice of wallets the bar would be empty
+    bool fWallets = false;
+#ifdef ENABLE_WALLET
+    fWallets = m_wallet_selector && m_wallet_selector->count() > 1;
+#endif
+    headerWidget->setVisible(!prices.isEmpty() || !labelPriceStatus->isHidden() || !labelVersionUpdate->isHidden() || fWallets);
 }
 
 void RavenGUI::setUpdatesChecked(bool fChecked)
