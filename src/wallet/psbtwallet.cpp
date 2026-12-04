@@ -557,9 +557,11 @@ UniValue walletprocesspsbt(const JSONRPCRequest& request)
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Input %u asks for a signature of type %s, which is not the one given (%s)", i, SighashToString(filled.inputs[i].sighash_type), SighashToString(nHashType)));
         if (statuses[i].bad_single)
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Input %u: SINGLE needs an output at the same index", i));
-        if (!statuses[i].signed_keys.empty())
+        if (statuses[i].pq_sighash)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Input %u is a post-quantum input, signed with ALL or SINGLE|ANYONECANPAY only (not %s)", i, SighashToString(nHashType)));
+        if (!statuses[i].signed_keys.empty() || statuses[i].signed_pq)
             signedInputs.push_back((int)i);
-        if (!statuses[i].signed_keys.empty())
+        if (!statuses[i].signed_keys.empty() || statuses[i].signed_pq)
             setSigned.insert(i);
     }
     if (request.params[5].isNull() || !request.params[5].get_bool())

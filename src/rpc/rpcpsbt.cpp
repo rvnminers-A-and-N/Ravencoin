@@ -19,6 +19,7 @@
 #include "rpc/rawtransaction.h"
 #include "rpc/safemode.h"
 #include "rpc/server.h"
+#include "script/pq.h"
 #include "script/standard.h"
 #include "txmempool.h"
 #include "utilmoneystr.h"
@@ -808,6 +809,13 @@ static UniValue decodepsbt(const JSONRPCRequest& request)
             "        ,...\n"
             "      ],\n"
             "      \"hash160_preimages\" : { \"hash\" : \"preimage\" },  (json object, optional)\n"
+            "      \"pq\" : {                       (json object, optional) The post-quantum (pq_v2) fields, also shown in unknown\n"
+            "        \"scheme\" : \"name\",           (string, optional) mldsa44 or slhdsa_sha2_128s, by the control\n"
+            "        \"pubkey\" : \"hex\",            (string, optional) Public key of the leaf that signs\n"
+            "        \"control\" : \"hex\",           (string, optional) Scheme byte and hash of the sibling leaf\n"
+            "        \"signature\" : \"hex\",         (string, optional) Signature, with the hash type byte unless it is ALL\n"
+            "        \"sighash\" : \"type\"           (string, optional) ALL or SINGLE|ANYONECANPAY, by the signature's length\n"
+            "      },\n"
             "      \"final_scriptSig\" : { ... },     (json object, optional)\n"
             "      \"final_scriptwitness\" : [ ... ], (array, optional)\n"
             "      \"unknown\" : { ... }            (json object, optional) The unknown fields of the input\n"
@@ -903,6 +911,28 @@ static UniValue decodepsbt(const JSONRPCRequest& request)
             for (const auto& preimage : input.hash160_preimages)
                 preimages.pushKV(HexStr(preimage.first), HexStr(preimage.second));
             in.pushKV("hash160_preimages", preimages);
+        }
+        if (input.HasPQField()) {
+            UniValue pqFields(UniValue::VOBJ);
+            auto control = input.unknown.find(PSBTPQKey(PSBT_PQ_IN_CONTROL));
+            auto pubkey = input.unknown.find(PSBTPQKey(PSBT_PQ_IN_LEAF_PUBKEY));
+            auto sig = input.unknown.find(PSBTPQKey(PSBT_PQ_IN_SIGNATURE));
+            size_t sizePubKey = 0, sizeSig = 0;
+            const bool fScheme = control != input.unknown.end() && !control->second.empty() && pq::SchemeSizes(control->second[0], sizePubKey, sizeSig);
+            if (fScheme)
+                pqFields.pushKV("scheme", pq::SchemeName(control->second[0]));
+            if (pubkey != input.unknown.end())
+                pqFields.pushKV("pubkey", HexStr(pubkey->second));
+            if (control != input.unknown.end())
+                pqFields.pushKV("control", HexStr(control->second));
+            if (sig != input.unknown.end()) {
+                pqFields.pushKV("signature", HexStr(sig->second));
+                if (fScheme && sig->second.size() == sizeSig)
+                    pqFields.pushKV("sighash", SighashToString(SIGHASH_ALL));
+                else if (fScheme && sig->second.size() == sizeSig + 1)
+                    pqFields.pushKV("sighash", SighashToString(sig->second.back()));
+            }
+            in.pushKV("pq", pqFields);
         }
         if (!input.final_script_sig.empty()) {
             UniValue scriptSig(UniValue::VOBJ);
@@ -1067,12 +1097,14 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
             "        \"pubkeys\" : [ \"keyid\" ],      (array, optional) Public key ID, hash160 of the public key, of a public key whose BIP 32\n"
             "                                        derivation path is missing\n"
             "        \"signatures\" : [ \"keyid\" ],   (array, optional) Public key ID of a public key whose signature is missing\n"
+            "        \"pq_signature\" : true,        (boolean, optional) The signature of a post-quantum (pq_v2) input\n"
             "        \"redeemscript\" : \"hash\",      (string, optional) Hash160 of the redeemScript that is missing\n"
             "        \"preimage\" : \"hash\",          (string, optional) Hash160 of the P2AH (pay-to-asset-hash) preimage that is missing\n"
             "        \"witnessscript\" : \"hash\",     (string, optional) Hash160 of the witnessScript that is missing\n"
             "        \"non_witness_utxo\" : true     (boolean, optional) The transaction with the output to spend\n"
             "      },\n"
             "      \"invalid_signatures\" : [ \"keyid\" ],  (array, optional) Signatures that do not fit the transaction\n"
+            "      \"invalid_pq_signature\" : true,  (boolean, optional) The post-quantum fields do not fit the transaction\n"
             "      \"next\" : \"role\"               (string, optional) Role of the next person that this input needs to go to\n"
             "    }\n"
             "    ,...\n"
@@ -1157,10 +1189,14 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
             const bool fUpdate = !status.has_utxo || !missing.empty();
             if (!status.missing_sigs.empty())
                 missing.pushKV("signatures", KeyIDsToUniv(status.missing_sigs));
+            if (status.missing_pq_sig)
+                missing.pushKV("pq_signature", UniValue(true));
             if (!missing.empty())
                 in.pushKV("missing", missing);
             if (!status.invalid_sigs.empty())
                 in.pushKV("invalid_signatures", KeyIDsToUniv(status.invalid_sigs));
+            if (status.invalid_pq_sig)
+                in.pushKV("invalid_pq_signature", UniValue(true));
             role = fUpdate ? PSBTRole::UPDATER : status.complete ? PSBTRole::FINALIZER : PSBTRole::SIGNER;
         }
         in.pushKV("next", PSBTRoleName(role));
@@ -1471,8 +1507,10 @@ void RemoveInvalidPSBTSignatures(PartiallySignedTransaction& psbt)
         }
         std::string error;
         CTxOut utxo;
-        if (!psbt.GetInputUTXO(utxo, i) || !CheckPSBTInputSignatures(psbt, i, error))
+        if (!psbt.GetInputUTXO(utxo, i) || !CheckPSBTInputSignatures(psbt, i, error)) {
             input.partial_sigs.clear();
+            input.ClearPQWitness();
+        }
     }
 }
 

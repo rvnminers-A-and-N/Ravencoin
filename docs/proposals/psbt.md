@@ -50,6 +50,23 @@ swap offer.
 
 Full key of the chain field: `fc0641535345545300`.
 
+Type `0xFC`, identifier `PQ` (2 bytes), shared by both chains, for inputs that spend a post-quantum (`pq_v2`) output, bare or
+wrapped in P2SH (docs/proposals/pq-outputs.md, section 8b):
+
+```
+key   = FC 02 50 51 <subtype: compact size>
+```
+
+| Map | Subtype | Key data | Value | Meaning |
+|---|---|---|---|---|
+| input | `00` | none | 1312 or 32 bytes | Public key of the leaf that signs (ML-DSA-44, or SLH-DSA-SHA2-128s for the backup leaf) |
+| input | `01` | none | 1 or 33 bytes | Control: scheme byte of the leaf, then the hash of the sibling leaf if there is one |
+| input | `02` | none | 2420 or 7856 bytes, one more with a hash type | Signature of that key; the hash type byte `83` follows for SINGLE\|ANYONECANPAY, none for ALL |
+
+The three are the witness of the spend, `[signature, public key, control]`. A signer writes all three; a merge takes them from
+one PSBT as a whole; the finalizer makes the witness (and the script signature with the redeem script, for a wrapped program)
+out of them and removes them.
+
 **Chain field.** The two chains have the same transaction format, the same key formats and partly the same owners. The field
 stops a wallet from working on a PSBT of the other chain, or of a test network. A wrong value is refused by every RPC except
 `decodepsbt`, which shows it. A missing field is fine (standard tools don't write it) and gives a warning.

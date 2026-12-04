@@ -247,6 +247,30 @@ fake):
 `tools/compare_rpc_pq.py` (notes repository) runs the same calls on a Ravencoin
 and an Evrmore regtest node and compares help, arguments, results and errors.
 
+## 8b. PSBT (both chains)
+
+On `feat/pq-psbt` (this branch with `feat/psbt-assets-v2`). A `pq_v2` spend has one signer and its witness is complete or
+absent, so a PSBT carries the witness in three proprietary input fields until the input is finalized. Type `0xFC`,
+identifier `PQ`, no key data:
+
+| Subtype | Value |
+|---|---|
+| `00` | public key of the leaf that signs |
+| `01` | control (scheme byte, sibling leaf hash) |
+| `02` | signature, with the hash type byte `83` behind it for SINGLE\|ANYONECANPAY |
+
+- **Updater:** the redeem script `OP_2 <root>` of a wrapped program, and the spent transaction (an asset on a wrapped
+  holder is in the spent script, which the signature commits to).
+- **Signer:** `walletprocesspsbt` writes the three fields; hash types ALL and SINGLE|ANYONECANPAY only (D-5), and ALL only
+  next to a P2AH input, as for every signature.
+- **Checks:** the fields are verified against the transaction wherever a PSBT is read (`walletprocesspsbt`, `combinepsbt`,
+  `finalizepsbt`); `decodepsbt` shows them under `pq` and `analyzepsbt` names a missing or invalid PQ signature.
+- **Combiner:** the three fields are taken from one PSBT as a whole.
+- **Finalizer:** any node, without keys: witness `[signature, public key, control]`, fields removed.
+
+Not done: `analyzepsbt` gives no size estimate while a PQ input is unsigned (it does not know which leaf will sign); no
+PQ key paths in the PSBT, so a signer finds its key by the program; offers (O-1) still take key-hash makers only.
+
 ## 9. One spec for both chains
 
 Only these differ:

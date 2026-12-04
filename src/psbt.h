@@ -60,6 +60,15 @@ static const char* const PSBT_ASSETS_IDENTIFIER = "ASSETS";
 static constexpr uint64_t PSBT_ASSETS_GLOBAL_CHAIN = 0x00;
 //! Output, no key data. Value: preimage of the P2AH (pay-to-asset-hash) output
 static constexpr uint64_t PSBT_ASSETS_OUT_P2AH_PREIMAGE = 0x00;
+//! Identifier of the post-quantum (pq_v2) fields that Ravencoin and Evrmore share. The three input fields have no key
+//! data and together are the witness of a pq_v2 spend, [signature, public key, control]; a signer writes all three.
+static const char* const PSBT_PQ_IDENTIFIER = "PQ";
+//! Input. Value: public key of the leaf that signs (ML-DSA-44, or SLH-DSA-SHA2-128s for the backup leaf)
+static constexpr uint64_t PSBT_PQ_IN_LEAF_PUBKEY = 0x00;
+//! Input. Value: control, the scheme byte of the leaf and the hash of the sibling leaf if there is one
+static constexpr uint64_t PSBT_PQ_IN_CONTROL = 0x01;
+//! Input. Value: signature of the leaf's key, with the hash type byte behind it unless the type is ALL
+static constexpr uint64_t PSBT_PQ_IN_SIGNATURE = 0x02;
 
 // The separator is 0x00. Reading this in means that the unserializer can interpret it
 // as a 0 length key which indicates that this is the separator. The separator has no value.
@@ -122,6 +131,7 @@ PSBTBytes PSBTKey(uint8_t type, const T& data)
 
 //! Key of a proprietary field with PSBT_ASSETS_IDENTIFIER
 PSBTBytes PSBTAssetsKey(uint64_t subtype);
+PSBTBytes PSBTPQKey(uint64_t subtype);
 
 PSBTBytes SerializeKeyOrigin(const KeyOriginInfo& origin);
 KeyOriginInfo DeserializeKeyOrigin(const PSBTBytes& value);
@@ -189,6 +199,12 @@ struct PSBTInput
     uint32_t sighash_type = 0; // 0: not set
 
     bool IsFinal() const { return !final_script_sig.empty() || !final_script_witness.IsNull(); }
+    //! pq_v2: whether any of the three PQ fields is there
+    bool HasPQField() const;
+    //! pq_v2: the witness [signature, public key, control] out of the PQ fields. False unless all three are there
+    bool GetPQWitness(std::vector<PSBTBytes>& stack) const;
+    void SetPQWitness(const std::vector<PSBTBytes>& stack);
+    void ClearPQWitness();
     //! Takes over what the other one has. False if the two contradict each other
     bool Merge(const PSBTInput& input, std::string& error);
 
@@ -406,6 +422,11 @@ struct PSBTInputStatus
     std::set<CKeyID> missing_sigs;
     std::set<CKeyID> invalid_sigs;     //!< partial signatures that do not fit this transaction
     std::set<CKeyID> signed_keys;      //!< signed just now
+    bool pq = false;                   //!< spends a pq_v2 program (bare, or wrapped in P2SH)
+    bool missing_pq_sig = false;       //!< the PQ fields (signature, public key, control) aren't there
+    bool invalid_pq_sig = false;       //!< the PQ fields do not fit this transaction
+    bool pq_sighash = false;           //!< a PQ key is there, but pq_v2 signs ALL or SINGLE|ANYONECANPAY only
+    bool signed_pq = false;            //!< PQ signature made just now
     uint160 missing_redeem_script;
     uint160 missing_witness_script;
     uint160 missing_preimage;          //!< of a P2AH output
@@ -441,6 +462,9 @@ public:
     bool AddAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage) override { return false; }
     bool HaveAssetAuthPreimage(const uint160& hash) const override;
     bool GetAssetAuthPreimage(const uint160& hash, std::vector<unsigned char>& vchPreimageOut) const override;
+    bool HavePQProgram(const uint256& program) const override { return base && base->HavePQProgram(program); }
+    bool SignPQ(const uint256& program, const uint256& msg, std::vector<std::vector<unsigned char> >& stackOut) const override { return base && base->SignPQ(program, msg, stackOut); }
+    bool PQSignsWithBackupLeaf() const override { return base && base->PQSignsWithBackupLeaf(); }
     bool AddWatchOnly(const CScript& dest) override { return false; }
     bool RemoveWatchOnly(const CScript& dest) override { return false; }
     bool HaveWatchOnly(const CScript& dest) const override { return false; }

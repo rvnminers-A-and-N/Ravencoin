@@ -5,6 +5,8 @@
 
 #include "psbt.h"
 
+#include "script/pq.h"
+
 #include "hash.h"
 #include "policy/policy.h"
 #include "script/standard.h"
@@ -59,6 +61,75 @@ PSBTBytes PSBTAssetsKey(uint64_t subtype)
     ss << PSBT_PROPRIETARY << std::string(PSBT_ASSETS_IDENTIFIER);
     WriteCompactSize(ss, subtype);
     return PSBTBytes(ss.begin(), ss.end());
+}
+
+PSBTBytes PSBTPQKey(uint64_t subtype)
+{
+    CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
+    ss << PSBT_PROPRIETARY << std::string(PSBT_PQ_IDENTIFIER);
+    WriteCompactSize(ss, subtype);
+    return PSBTBytes(ss.begin(), ss.end());
+}
+
+static const uint64_t PSBT_PQ_WITNESS_FIELDS[pq::WITNESS_ITEMS] = {PSBT_PQ_IN_SIGNATURE, PSBT_PQ_IN_LEAF_PUBKEY, PSBT_PQ_IN_CONTROL};
+
+bool PSBTInput::HasPQField() const
+{
+    for (uint64_t subtype : PSBT_PQ_WITNESS_FIELDS) {
+        if (unknown.count(PSBTPQKey(subtype)))
+            return true;
+    }
+    return false;
+}
+
+bool PSBTInput::GetPQWitness(std::vector<PSBTBytes>& stack) const
+{
+    stack.clear();
+    for (uint64_t subtype : PSBT_PQ_WITNESS_FIELDS) {
+        auto it = unknown.find(PSBTPQKey(subtype));
+        if (it == unknown.end())
+            return false;
+        stack.push_back(it->second);
+    }
+    return true;
+}
+
+void PSBTInput::SetPQWitness(const std::vector<PSBTBytes>& stack)
+{
+    assert(stack.size() == pq::WITNESS_ITEMS);
+    for (size_t i = 0; i < pq::WITNESS_ITEMS; ++i)
+        unknown[PSBTPQKey(PSBT_PQ_WITNESS_FIELDS[i])] = stack[i];
+}
+
+void PSBTInput::ClearPQWitness()
+{
+    for (uint64_t subtype : PSBT_PQ_WITNESS_FIELDS)
+        unknown.erase(PSBTPQKey(subtype));
+}
+
+/** pq_v2: the hash type of the signature in a PQ witness, by its length. False if the witness has no such form */
+static bool PQWitnessHashType(const std::vector<PSBTBytes>& stack, int& type)
+{
+    size_t sizePubKey, sizeSig;
+    if (stack.size() != pq::WITNESS_ITEMS || stack[2].empty() || !pq::SchemeSizes(stack[2][0], sizePubKey, sizeSig))
+        return false;
+    if (stack[0].size() == sizeSig) {
+        type = SIGHASH_ALL;
+        return true;
+    }
+    type = stack[0].empty() ? 0 : stack[0].back();
+    return stack[0].size() == sizeSig + 1 && type == pq::HASHTYPE_SINGLE_ANYONECANPAY;
+}
+
+/** pq_v2: whether the witness spends the output: bare program, or wrapped in P2SH (with asset data or without) */
+static bool VerifyPQWitness(const std::vector<PSBTBytes>& stack, const CScript& scriptPubKey, const CScript& redeem_script, const BaseSignatureChecker& checker)
+{
+    CScript scriptSig;
+    if (!redeem_script.empty())
+        scriptSig << PSBTBytes(redeem_script.begin(), redeem_script.end());
+    CScriptWitness witness;
+    witness.stack = stack;
+    return VerifyScript(scriptSig, scriptPubKey, &witness, STANDARD_SCRIPT_VERIFY_FLAGS, checker);
 }
 
 PSBTBytes SerializeKeyOrigin(const KeyOriginInfo& origin)
@@ -309,7 +380,13 @@ bool PSBTInput::Merge(const PSBTInput& input, std::string& error)
     partial_sigs.insert(input.partial_sigs.begin(), input.partial_sigs.end());
     hd_keypaths.insert(input.hd_keypaths.begin(), input.hd_keypaths.end());
     hash160_preimages.insert(input.hash160_preimages.begin(), input.hash160_preimages.end());
-    unknown.insert(input.unknown.begin(), input.unknown.end());
+    // The three PQ fields are one witness: taken as a whole from the other one, or not at all
+    PSBTUnknownMap theirs(input.unknown);
+    if (HasPQField()) {
+        for (uint64_t subtype : PSBT_PQ_WITNESS_FIELDS)
+            theirs.erase(PSBTPQKey(subtype));
+    }
+    unknown.insert(theirs.begin(), theirs.end());
     return true;
 }
 
@@ -661,6 +738,51 @@ public:
             input.sighash_type = sighash;
         return true;
     }
+
+    /** pq_v2: the witness is in the PQ fields, or the key store signs and the fields are written */
+    bool CreatePQWitness(const uint256& program, const CScript& scriptCode, std::vector<std::vector<unsigned char> >& stackOut) const override
+    {
+        status.pq = true;
+        // scriptCode is the spent script: the program itself, or P2SH (with asset data or without) around it
+        const CScript redeem_script = IsScriptHashScript(scriptCode) ? CScript() << OP_2 << ToByteVector(program) : CScript();
+        if (input.HasPQField()) {
+            std::vector<PSBTBytes> stack;
+            int type = 0;
+            if (input.GetPQWitness(stack) && PQWitnessHashType(stack, type) &&
+                (!input.sighash_type || (uint32_t)type == input.sighash_type) &&
+                ((type & 0x1f) != SIGHASH_SINGLE || nIn < txConst.vout.size()) &&
+                VerifyPQWitness(stack, scriptCode, redeem_script, checker)) {
+                stackOut = stack;
+                return true;
+            }
+            status.invalid_pq_sig = true;
+            return false;
+        }
+
+        status.missing_pq_sig = true;
+        if (!fSign || !keystore->HavePQProgram(program))
+            return false;
+        if (input.sighash_type && input.sighash_type != (uint32_t)sighash) {
+            status.sighash_mismatch = true;
+            return false;
+        }
+        if (sighash != SIGHASH_ALL && sighash != pq::HASHTYPE_SINGLE_ANYONECANPAY) {
+            status.pq_sighash = true;
+            return false;
+        }
+        if ((sighash & 0x1f) == SIGHASH_SINGLE && nIn >= txConst.vout.size()) {
+            status.bad_single = true;
+            return false;
+        }
+        if (!creator.CreatePQWitness(program, scriptCode, stackOut))
+            return false;
+        status.missing_pq_sig = false;
+        status.signed_pq = true;
+        input.SetPQWitness(stackOut);
+        if (sighash != SIGHASH_ALL)
+            input.sighash_type = sighash;
+        return true;
+    }
 };
 
 } // namespace
@@ -723,6 +845,7 @@ bool SignPSBTInput(const CKeyStore* keystore, PartiallySignedTransaction& psbt, 
         input.witness_script.clear();
         input.hd_keypaths.clear();
         input.hash160_preimages.clear();
+        input.ClearPQWitness();
     }
     return true;
 }
@@ -801,6 +924,35 @@ bool CheckPSBTInputSignatures(const PartiallySignedTransaction& psbt, unsigned i
 
     // One by one: building the whole input stops as soon as there are enough
     const PSBTSpendInfo info = GetPSBTSpendInfo(utxo.scriptPubKey, PSBTKeyStore(nullptr, input));
+    if (input.HasPQField()) {
+        // pq_v2: signature, public key and control are one witness
+        const CTransaction txPQ(*psbt.tx);
+        std::vector<PSBTBytes> stack;
+        int type = 0;
+        int version;
+        PSBTBytes program;
+        if (!input.GetPQWitness(stack) || !PQWitnessHashType(stack, type)) {
+            error = strprintf("Input %u: the post-quantum fields (signature, public key, control) are not complete or not of a known form", index);
+            return false;
+        }
+        if (psbt.SpendsAssetAuth() && type != SIGHASH_ALL) {
+            error = strprintf("Input %u: a signature is of type %s, but P2AH (pay-to-asset-hash) inputs require SIGHASH_ALL signatures", index, SighashToString(type));
+            return false;
+        }
+        if (!info.script.IsWitnessProgram(version, program) || version != pq::WITNESS_VERSION || program.size() != pq::PROGRAM_SIZE) {
+            if (info.script.empty())
+                return true; // the redeem script isn't there yet: nothing to check against
+            error = strprintf("Input %u: post-quantum fields on an output that is no post-quantum output", index);
+            return false;
+        }
+        if ((input.sighash_type && (uint32_t)type != input.sighash_type) ||
+            ((type & 0x1f) == SIGHASH_SINGLE && index >= txPQ.vout.size()) ||
+            !VerifyPQWitness(stack, utxo.scriptPubKey, info.redeem_script, TransactionSignatureChecker(&txPQ, index, utxo.nValue))) {
+            error = strprintf("Input %u: the post-quantum signature is not valid (PSBT altered after signing, or not for this transaction)", index);
+            return false;
+        }
+        return true;
+    }
     if (input.partial_sigs.empty() || info.script.empty() || info.script.Find(OP_CODESEPARATOR))
         return true;
     CScript scriptCode = info.script;

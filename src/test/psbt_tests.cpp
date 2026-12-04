@@ -617,4 +617,53 @@ BOOST_AUTO_TEST_CASE(malformed)
     }
 }
 
+// pq_v2: the three proprietary input fields are one witness
+BOOST_AUTO_TEST_CASE(psbt_pq_fields)
+{
+    BOOST_CHECK_EQUAL(HexStr(PSBTPQKey(PSBT_PQ_IN_LEAF_PUBKEY)), "fc02505100");
+    BOOST_CHECK_EQUAL(HexStr(PSBTPQKey(PSBT_PQ_IN_CONTROL)), "fc02505101");
+    BOOST_CHECK_EQUAL(HexStr(PSBTPQKey(PSBT_PQ_IN_SIGNATURE)), "fc02505102");
+
+    const std::vector<PSBTBytes> first{PSBTBytes(2420, 1), PSBTBytes(1312, 2), PSBTBytes(33, 1)};
+    const std::vector<PSBTBytes> second{PSBTBytes(7856, 3), PSBTBytes(32, 4), PSBTBytes(33, 2)};
+    std::vector<PSBTBytes> stack;
+    PSBTInput a, b;
+    BOOST_CHECK(!a.HasPQField());
+    BOOST_CHECK(!a.GetPQWitness(stack));
+    a.SetPQWitness(first);
+    b.SetPQWitness(second);
+    BOOST_CHECK(a.HasPQField());
+    BOOST_CHECK(a.GetPQWitness(stack) && stack == first);
+
+    // written and read as they are
+    CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
+    ss << a;
+    PSBTInput read;
+    ss >> read;
+    BOOST_CHECK(read.GetPQWitness(stack) && stack == first);
+    BOOST_CHECK_EQUAL(read.unknown.size(), 3U);
+
+    // a merge takes the fields of one signer, never a mix
+    std::string error;
+    PSBTInput merged(a);
+    BOOST_CHECK(merged.Merge(b, error));
+    BOOST_CHECK(merged.GetPQWitness(stack) && stack == first);
+    PSBTInput empty;
+    BOOST_CHECK(empty.Merge(b, error));
+    BOOST_CHECK(empty.GetPQWitness(stack) && stack == second);
+    PSBTInput part;
+    part.unknown[PSBTPQKey(PSBT_PQ_IN_CONTROL)] = first[2];
+    BOOST_CHECK(part.HasPQField());
+    BOOST_CHECK(!part.GetPQWitness(stack));
+    BOOST_CHECK(part.Merge(b, error));
+    BOOST_CHECK(!part.GetPQWitness(stack));
+    BOOST_CHECK_EQUAL(part.unknown.size(), 1U);
+
+    // other unknown fields stay when the PQ fields go
+    a.unknown[PSBTBytes{0xfc, 0x01, 0x58, 0x00}] = PSBTBytes{1};
+    a.ClearPQWitness();
+    BOOST_CHECK(!a.HasPQField());
+    BOOST_CHECK_EQUAL(a.unknown.size(), 1U);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
