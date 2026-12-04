@@ -835,10 +835,10 @@ struct AssetAuthOptions {
 };
 
 static const std::string strAssetAuthOptionsHelp =
-    "       \"fee_from\": \"address|wallet\" (string, default address) Where the fee comes from: the token-controlled address or\n"
-    "                                  the wallet. If the address can't pay it, the wallet does. Change always goes back to\n"
-    "                                  its source: coin of the wallet never goes to the address. \"vault\" is an old name for\n"
-    "                                  \"address\" and still accepted\n"
+    "       \"fee_from\": \"address|wallet\" (string, default address) Where the fee comes from. If the token-controlled\n"
+    "                                  address can't pay it, the wallet does. Change always goes back to its source: coin\n"
+    "                                  of the wallet never goes to the token-controlled address. (\"vault\" is a deprecated\n"
+    "                                  name for \"address\")\n"
     "       \"root_change\": \"fresh|same\" or {\"NAME!\":\"address\"}  (string or object, default fresh) Where tokens held by\n"
     "                                  keys of this wallet go: a new address, or the address they came from\n"
     "       \"token_outputs\": {\"NAME!\":\"address\"}  (object) New holders for tokens that authorize this spend\n"
@@ -862,7 +862,7 @@ static AssetAuthOptions ParseAssetAuthOptions(const UniValue& value)
     for (const std::string& key : obj.getKeys()) {
         const UniValue& v = obj[key];
         if (key == "fee_from") {
-            // "vault" is the deprecated name of "address"
+            // "vault": the name before token-controlled addresses were called so; still accepted
             if (v.get_str() != "address" && v.get_str() != "vault" && v.get_str() != "wallet")
                 throw JSONRPCError(RPC_INVALID_PARAMETER, "fee_from must be \"address\" or \"wallet\"");
             options.fFeeFromWallet = v.get_str() == "wallet";

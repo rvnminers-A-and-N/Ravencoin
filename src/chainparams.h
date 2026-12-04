@@ -80,7 +80,7 @@ public:
     const std::vector<SeedSpec6>& FixedSeeds() const { return vFixedSeeds; }
     const CCheckpointData& Checkpoints() const { return checkpointData; }
     const ChainTxData& TxData() const { return chainTxData; }
-    void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout);
+    void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods = 1);
     void UpdateAssetAuthEarlyCoins(bool fEarlyCoins) { consensus.fAssetAuthEarlyCoins = fEarlyCoins; }
     void TurnOffSegwit();
     void TurnOffCSV();
@@ -228,7 +228,7 @@ void SelectParams(const std::string& chain, bool fForceBlockNetwork = false);
 /**
  * Allows modifying the Version Bits regtest parameters.
  */
-void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout);
+void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods = 1);
 
 /** For tests on regtest: Consensus::Params::fAssetAuthEarlyCoins */
 void UpdateAssetAuthEarlyCoins(bool fEarlyCoins);

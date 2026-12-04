@@ -15,8 +15,9 @@ A P2AH output is spent by moving asset tokens, not by a signature of its
 own. Its script commits to a set of owner tokens (`NAME!`) and unique assets
 (`ROOT#TAG`) and a threshold m of n. A transaction that spends it must have
 m of those tokens among its inputs. Whoever holds the tokens controls the
-output. Selling the token sells what is in the vault, replacing an officer is
-a token transfer, and the address stays the same.
+output: it is a **token-controlled address**. Selling the token sells what is
+at the address, replacing an officer is a token transfer, and the address stays
+the same.
 
 ## Credit
 
@@ -123,7 +124,7 @@ Before activation the bytes mean nothing, and an old output does not become a
 tag later. Restricted assets may be held by P2AH and P2SH holders, and
 verifiers see them by their own address.
 
-A tag or freeze names the **vault**, not the people who hold its tokens.
+A tag or freeze names the **token-controlled address**, not the people who hold its tokens.
 
 ### Addresses
 
@@ -147,7 +148,7 @@ they are dropped. Transactions that spend old hash locks are treated as today.
 | any push opcode | shortest push, empty witness | txid malleability |
 | typed data parsed always, types 1 to 3 | after activation, types 2 and 3 | history; one encoding per holder |
 | tip state in places | the block's parent everywhere | |
-| wallet's own fee change goes to the vault | change goes back to its source | |
+| wallet's own fee change goes to the token-controlled address | change goes back to its source | |
 | `hash` printed reversed | script byte order | |
 | deposits not checked | self-lock, rings and unissued names refused | nobody could undo them |
 | one wallet holds all tokens | `createassetauthtx`, consent in `signrawtransaction` | several holders |
@@ -162,15 +163,15 @@ temporary key.
 ## User guide
 
 ```
-$ raven-cli getassetauthaddress ACME              # the vault of whoever holds ACME!
+$ raven-cli getassetauthaddress ACME              # the address of whoever holds ACME!
 $ raven-cli addassetauthaddress 2 '["ACME#CEO","ACME#CFO","ACME#CTO"]'
 ```
 
-**Keep the preimage** of a vault with more than one name. It is not in the
+**Keep the preimage** of a token-controlled address with more than one name. It is not in the
 seed. It becomes public at the first spend. `listassetauthaddresses` shows all
-preimages the wallet knows. The vault of a single token needs no backup: the
+preimages the wallet knows. The address of a single token needs no backup: the
 wallet watches it as soon as it holds the token. Run `rescanblockchain` once to
-see what is in the vault of a token you just bought or a preimage you just
+see what is at the address of a token you just bought or a preimage you just
 added.
 
 Spend with your own tokens:
@@ -184,13 +185,14 @@ $ raven-cli spendassetauth Haddr '{"Raddr": {"transfer": {"GOLD": 3}}}' "" "" '{
 |---|---|
 | token held by a key | a fresh address (`root_change`: `same`, or addresses) |
 | token behind a script, or of another holder | the same script |
-| token at another vault (chain) | the same vault |
+| token at another token-controlled address (chain) | the same address |
 | `token_outputs` | where you say |
-| vault coin and assets left over | the same vault (or `change_address`) |
-| wallet coin left over | a wallet address, never the vault |
+| coin and assets of the address left over | the same address (or `change_address`) |
+| wallet coin left over | a wallet address, never the token-controlled address |
 
-The fee comes from the vault, or from the wallet if the vault has no coin for
-it or `fee_from` says so.
+The fee comes from the token-controlled address, or from the wallet if the
+address has no coin for it or `fee_from` says so (`"address"` or `"wallet"`;
+`"vault"` is still accepted for `"address"`, deprecated).
 
 With several holders, one of them builds the transaction and all sign the
 same one:
@@ -202,14 +204,14 @@ $ raven-cli verifyassetauth HEX
 $ raven-cli sendrawtransaction HEX
 ```
 
-Signing a transaction that moves your token approves every vault input in it
+Signing a transaction that moves your token approves every input at a token-controlled address in it
 that names the token. The node refuses by default and lists what would be
 spent; the last argument (`allow_assetauth`) is your consent. Inputs that your
-own node does not know count as possible vaults. Older software cannot show
+own node does not know count as possible token-controlled addresses. Older software cannot show
 this: don't sign transactions of other people that move an owner or unique
 token with it once P2AH is active.
 
-A token that is itself in a vault still works:
+A token that is itself at a token-controlled address still works:
 
 ```
 $ raven-cli walletassetauthop Haddr reissue '{"asset_name":"ACME","qty":10,"to_address":"R..."}'
@@ -217,10 +219,10 @@ $ raven-cli walletassetauthop Haddr reissue '{"asset_name":"ACME","qty":10,"to_a
 (`issue`, `issueunique`, `reissue`, `tag`, `untag`, `freeze`, `unfreeze`,
 `freezeall`, `unfreezeall`, `message`)
 
-Limits: a lost token is a lost vault, so put a cold token in the set. A
-delegated unique can't be taken back unless the vault needs another token too.
+Limits: a lost token is a lost address, so put a cold token in the set. A
+delegated unique can't be taken back unless the address needs another token too.
 No time locks. Names and threshold are public after the first spend, and the
-vault of one token can be looked up by anybody. Anyone can send to a vault.
+address of one token can be looked up by anybody. Anyone can send to it.
 The commitment has 160 bits, so a counterparty who helps to choose the names
 could with about 2^80 work prepare two sets, as with multi-party P2SH.
 

@@ -27,7 +27,8 @@ import time
 
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, connect_nodes, disconnect_nodes, sync_blocks, set_node_times, hex_str_to_bytes, bytes_to_hex_str
-from test_framework.messages import CTransaction, from_hex, to_hex, hash256
+from test_framework.messages import CTransaction, CTxOut, from_hex, to_hex, hash256
+from test_framework.blocktools import create_block, create_coinbase
 from test_framework.key import ECKey
 from test_framework.address import key_to_p2pkh, keyhash_to_p2pkh
 from test_framework.script import CScript, OP_IF, OP_ELSE, OP_ENDIF, OP_SHA256, OP_EQUALVERIFY, OP_CHECKSIG, OP_CHECKLOCKTIMEVERIFY, OP_DROP, OP_NOP, OP_TRUE, OP_FALSE, OP_HASH160, OP_EQUAL, SIGHASH_ALL, hash160
@@ -91,6 +92,34 @@ class P2SHAssetsTest(RavenTestFramework):
                 return out["n"], hex_str_to_bytes(spk["hex"]), spk
         raise AssertionError("asset output to %s not found" % address)
 
+    def reissue_to(self, node, owner_address):
+        """A reissue of ASSET whose owner token change goes to owner_address"""
+        utxo = [u for u in node.listunspent() if u["amount"] > 200][0]
+        owner = node.listmyassets(ASSET + "!", True)[ASSET + "!"]["outpoints"][0]
+        raw = node.createrawtransaction(
+            [{"txid": utxo["txid"], "vout": utxo["vout"]}, {"txid": owner["txid"], "vout": owner["vout"]}],
+            {"n1ReissueAssetXXXXXXXXXXXXXXWG9NLd": 100, node.getnewaddress(): utxo["amount"] - 101,
+             owner_address: {"transfer": {ASSET + "!": 1}},
+             node.getnewaddress(): {"reissue": {"asset_name": ASSET, "asset_quantity": 10}}})
+        # createrawtransaction adds the owner token's change on the key hash of to_address: only the one to owner_address stays
+        tx = from_hex(CTransaction(), raw)
+        tx.vout = [o for o in tx.vout if not (o.scriptPubKey[:3] == b"\x76\xa9\x14" and b"rvnt" in o.scriptPubKey)]
+        return from_hex(CTransaction(), node.signrawtransaction(to_hex(tx))["hex"])
+
+    def block_with(self, node, tx):
+        tmpl = node.getblocktemplate()
+        coinbase = create_coinbase(tmpl["height"])
+        coinbase.vout = [CTxOut(tmpl["coinbasevalue"], hex_str_to_bytes(node.validateaddress(node.getnewaddress())["scriptPubKey"]))]
+        coinbase.rehash()
+        block = create_block(int(tmpl["previousblockhash"], 16), coinbase, tmpl["curtime"])
+        block.nVersion = tmpl["version"]
+        block.nBits = int(tmpl["bits"], 16)
+        tx.rehash()
+        block.vtx.append(tx)
+        block.hashMerkleRoot = block.calc_merkle_root()
+        block.solve()
+        return to_hex(block)
+
     def run_test(self):
         n0, n1, n2 = self.nodes
         secret = b"sisyphus-p2sh-asset-secret"
@@ -117,19 +146,56 @@ class P2SHAssetsTest(RavenTestFramework):
         self.log.info("Before activation: a transfer to a P2SH address is refused")
         assert_raises_rpc_error(None, "bad-txns-p2sh-assets-not-active", n0.transfer, ASSET, 100, htlc1_addr)
 
-        self.log.info("Signal and activate DEPLOYMENT_P2SH_ASSETS")
+        owner_p2sh = n0.addmultisigaddress(1, [n0.getnewaddress()])
+        reissue = self.reissue_to(n0, owner_p2sh)
+        reissue_hex = to_hex(reissue)
+
+        self.log.info("Signal and activate DEPLOYMENT_P2SH_ASSETS, up to the last block before it")
         mocktime = self.p2sh_start + 60
-        for _ in range(8):
+        # to the last block of a window each time: the state changes for the next block, so this stops at the last block before
+        for _ in range(60):
             set_node_times(self.nodes, mocktime)
-            n0.generate(144)
-            mocktime += 144
             if self.p2sh_status(n0) == "active":
                 break
+            left = 144 - (n0.getblockcount() + 1) % 144
+            n0.generate(left)
+            mocktime += left
         self.sync_all()
+        activation = n0.getblockcount() + 1
+        last_before = n0.getbestblockhash()
+
+        self.log.info("Block %d, the last before activation, and the mempool below it: a reissue whose owner token change goes to P2SH is refused" % (activation - 1))
+        n0.invalidateblock(last_before)
+        assert_equal(n0.getblockcount(), activation - 2)
+        assert_equal(self.p2sh_status(n0), "locked_in")
+        assert_raises_rpc_error(None, "bad-txns-reissue-owner-outpoint-not-found", n0.sendrawtransaction, reissue_hex)
+        early = self.block_with(n0, reissue)
+        assert_equal(n0.getblocktemplate({"mode": "proposal", "data": early}), "bad-txns-reissue-owner-outpoint-not-found")
+        assert_equal(n0.submitblock(early), "bad-txns-reissue-owner-outpoint-not-found")
+        n0.reconsiderblock(last_before)
+        assert_equal(n0.getbestblockhash(), last_before)
         assert_equal(self.p2sh_status(n0), "active")
         assert_equal(self.p2sh_status(n1), "active")
         assert_equal(self.p2sh_status(n2), "defined")
         set_node_times(self.nodes, mocktime)
+
+        self.log.info("Block %d, the first with p2sh_assets: the same reissue is valid, the mempool takes it and it is mined" % activation)
+        assert_equal(n0.getblocktemplate({"mode": "proposal", "data": self.block_with(n0, reissue)}), None)
+        reissue_txid = n0.sendrawtransaction(reissue_hex)
+        mocktime += 10  # getblocktemplate keeps its last template for 5 seconds
+        set_node_times(self.nodes, mocktime)
+        assert reissue_txid in [t["txid"] for t in n0.getblocktemplate()["transactions"]]
+        first = n0.generate(1)[0]
+        assert_equal(n0.getblockcount(), activation)
+        assert reissue_txid in n0.getblock(first)["tx"]
+        assert_equal(n0.listassetbalancesbyaddress(owner_p2sh), {ASSET + "!": 1})
+        sync_blocks(self.nodes[0:2])
+
+        self.log.info("node2 (4.8.0 rules) refuses that block")
+        time.sleep(2)
+        assert_equal(n2.getbestblockhash(), last_before)
+        assert first in [t["hash"] for t in n2.getchaintips() if t["status"] == "invalid"]
+        disconnect_nodes(n1, 2)
 
         self.log.info("After activation: wallet transfer of an asset into an HTLC (P2SH)")
         txid = n0.transfer(ASSET, 100, htlc1_addr)[0]
@@ -140,14 +206,8 @@ class P2SHAssetsTest(RavenTestFramework):
         assert_equal(spk["asset"]["amount"], 100)
         assert_equal(htlc1_spk[0:23], CScript([OP_HASH160, hash160(htlc1), OP_EQUAL]))
 
-        self.log.info("node2 (4.8.0 rules) refuses the block that carries it")
-        tip_before = n2.getbestblockhash()
         n0.generate(1)
         sync_blocks(self.nodes[0:2])
-        time.sleep(2)
-        assert_equal(n2.getbestblockhash(), tip_before)
-        assert n0.getbestblockhash() in [t["hash"] for t in n2.getchaintips() if t["status"] == "invalid"]
-        disconnect_nodes(n1, 2)
 
         self.log.info("Attribution: asset index and address index credit the P2SH address")
         assert_equal(n0.listassetbalancesbyaddress(htlc1_addr), {ASSET: 100})
@@ -155,6 +215,15 @@ class P2SHAssetsTest(RavenTestFramework):
         assert_equal(balances[ASSET], 100 * 100000000)
         utxos = n0.getaddressutxos({"addresses": [htlc1_addr], "assetName": ASSET})
         assert_equal([(u["txid"], u["outputIndex"], u["satoshis"]) for u in utxos], [(txid, vout, 100 * 100000000)])
+
+        self.log.info("After activation: a wallet reissue whose owner token change goes to P2SH is mined (block templates take it)")
+        reissue_txid = n0.reissue(ASSET, 10, n0.getnewaddress(), owner_p2sh)[0]
+        assert reissue_txid in n0.getrawmempool()
+        assert reissue_txid in [t["txid"] for t in n0.getblocktemplate()["transactions"]]
+        block = n0.generate(1)[0]
+        assert reissue_txid in n0.getblock(block)["tx"]
+        assert_equal(n0.listassetbalancesbyaddress(owner_p2sh), {ASSET + "!": 1})
+        sync_blocks(self.nodes[0:2])
 
         self.log.info("HTLC claim: wrong secret refused, right secret accepted")
         fee_utxo, fee_spk, fee_addr = self.fund_key(fee_key)
@@ -240,7 +309,7 @@ class P2SHAssetsTest(RavenTestFramework):
         dummy = ECKey()
         dummy.generate()
         dummy_addr = key_to_p2pkh(dummy.get_pubkey().get_bytes())
-        asset_utxo = [u for u in n0.listmyassets(ASSET, True)[ASSET]["outpoints"]][0]
+        asset_utxo = max(n0.listmyassets(ASSET, True)[ASSET]["outpoints"], key=lambda u: u["amount"])
         rvn = n0.listunspent()[0]
         raw = n0.createrawtransaction([{"txid": asset_utxo["txid"], "vout": asset_utxo["vout"]}, {"txid": rvn["txid"], "vout": rvn["vout"]}],
                                       {dummy_addr: {"transfer": {ASSET: 10}}, n0.getnewaddress(): rvn["amount"] - 1,

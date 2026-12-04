@@ -4013,6 +4013,16 @@ static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state,
     return true;
 }
 
+/** Has the transaction an output in the P2SH form of an asset (docs/proposals/assets-on-p2sh.md)? Then how it reads
+ *  depends on the block's height: before p2sh_assets it is a script like any other. */
+static bool HasP2SHAssetForm(const CTransaction& tx)
+{
+    for (const CTxOut& txout : tx.vout)
+        if (txout.scriptPubKey.IsP2SHAssetScript())
+            return true;
+    return false;
+}
+
 bool CheckBlock(const CBlock& block, CValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW, bool fCheckMerkleRoot, bool fDBCheck)
 {
     // These are checks that are independent of context.
@@ -4070,9 +4080,16 @@ bool CheckBlock(const CBlock& block, CValidationState& state, const Consensus::P
             fCheckBlock = CHECK_BLOCK_TRANSACTION_FALSE;
         }
 
-        // Without context: an asset on P2SH is read as before p2sh_assets; ConnectBlock checks it again in the block's
-        AssetP2SHReading reading(false);
-        if (!CheckTransaction(*tx, state, fCheckDuplicates, fCheckMempool, fCheckBlock)) {
+        // An asset on P2SH is read as in the block's height (p2sh_assets), which is not known here: ContextualCheckBlock checks
+        // a transaction with that form, in that one reading. Without it the two readings are the same.
+        if (HasP2SHAssetForm(*tx))
+            continue;
+        bool fTxValid;
+        {
+            AssetP2SHReading reading(false);
+            fTxValid = CheckTransaction(*tx, state, fCheckDuplicates, fCheckMempool, fCheckBlock);
+        }
+        if (!fTxValid) {
             state.SetFailedTransaction(tx->GetHash());
             return state.Invalid(false, state.GetRejectCode(), state.GetRejectReason(),
                                  strprintf("Transaction check failed (tx hash %s) %s %s", tx->GetHash().ToString(),
@@ -4256,6 +4273,22 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     for (const auto& tx : block.vtx) {
         if (!IsFinalTx(*tx, nHeight, nLockTimeCutoff)) {
             return state.DoS(10, false, REJECT_INVALID, "bad-txns-nonfinal", false, "non-final transaction");
+        }
+    }
+
+    // The transactions that CheckBlock left, with an asset on P2SH: read as in this block, by its parent's state of
+    // p2sh_assets, the reading that the mempool uses for the next block and ConnectBlock uses too
+    {
+        AssetP2SHReading reading(GetP2SHAssetsHeight(pindexPrev) >= 0);
+        for (const auto& tx : block.vtx) {
+            if (!HasP2SHAssetForm(*tx))
+                continue;
+            if (!CheckTransaction(*tx, state, CHECK_DUPLICATE_TRANSACTION_TRUE, CHECK_MEMPOOL_TRANSACTION_FALSE, CHECK_BLOCK_TRANSACTION_TRUE)) {
+                state.SetFailedTransaction(tx->GetHash());
+                return state.Invalid(false, state.GetRejectCode(), state.GetRejectReason(),
+                                     strprintf("Transaction check failed (tx hash %s) %s %s", tx->GetHash().ToString(),
+                                               state.GetDebugMessage(), state.GetRejectReason()));
+            }
         }
     }
 

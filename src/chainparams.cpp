@@ -59,8 +59,9 @@ static CBlock CreateGenesisBlock(uint32_t nTime, uint32_t nNonce, uint32_t nBits
     return CreateGenesisBlock(pszTimestamp, genesisOutputScript, nTime, nNonce, nBits, nVersion, genesisReward);
 }
 
-void CChainParams::UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)
+void CChainParams::UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods)
 {
+    consensus.vDeployments[d].nLockedInPeriods = nLockedInPeriods;
     consensus.vDeployments[d].nStartTime = nStartTime;
     consensus.vDeployments[d].nTimeout = nTimeout;
 }
@@ -170,19 +171,23 @@ public:
         // Assets on P2SH outputs (docs/proposals/assets-on-p2sh.md). Bit 12 is left free for the
         // P2AH proposal (RavenProject/Ravencoin PR #1283); bit 11 was used by upstream PR #873 and is
         // now taken by transfer_overflow.
+        // p2sh_assets: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].bit = 13;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nStartTime = 4102444800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideRuleChangeActivationThreshold = 1714;
+        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideRuleChangeActivationThreshold = 1714; // 85%
         consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
         // Not scheduled on mainnet: start and timeout are placeholders (Jan 1 2100 / Jan 1 2101) until a date is agreed.
         // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2). Bit 14 on both Ravencoin
         // and Evrmore. Not scheduled: the start time is set at release. Threshold 1815 of 2016 (90%).
+        // assets_v2: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
 
 
         // The best chain should have at least this much work
@@ -359,19 +364,23 @@ public:
         // Assets on P2SH outputs (docs/proposals/assets-on-p2sh.md). Bit 12 is left free for the
         // P2AH proposal (RavenProject/Ravencoin PR #1283); bit 11 was used by upstream PR #873 and is
         // now taken by transfer_overflow.
+        // p2sh_assets: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].bit = 13;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nStartTime = 4102444800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideRuleChangeActivationThreshold = 1310;
+        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideRuleChangeActivationThreshold = 1714; // 85%
         consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_P2SH_ASSETS].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
         // Not scheduled on testnet yet: placeholder dates as on mainnet.
         // assets_v2: the shared asset hard fork (docs/release-plan.md section 2.2). Bit 14 on both Ravencoin
         // and Evrmore. Not scheduled: the start time is set at release. Threshold 1815 of 2016 (90%).
+        // assets_v2: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = 4102444800LL; // Jan 1 2100: never
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 4133980800LL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");
@@ -583,8 +592,9 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].bit = 8;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nStartTime = 0;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nTimeout = 999999999999ULL;
-        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideRuleChangeActivationThreshold = 108;
-        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideMinerConfirmationWindow = 144;
+        // As in v4.8.0: tests run released nodes beside this one, which must activate it at the same height
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideRuleChangeActivationThreshold = 208;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_SCRIPT_SIZE].nOverrideMinerConfirmationWindow = 288;
         consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].bit = 9;
         consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].nStartTime = 0;
         consensus.vDeployments[Consensus::DEPLOYMENT_ENFORCE_VALUE].nTimeout = 999999999999ULL;
@@ -802,9 +812,9 @@ void UpdateAssetAuthEarlyCoins(bool fEarlyCoins)
     globalChainParams->UpdateAssetAuthEarlyCoins(fEarlyCoins);
 }
 
-void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)
+void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout, uint32_t nLockedInPeriods)
 {
-    globalChainParams->UpdateVersionBitsParameters(d, nStartTime, nTimeout);
+    globalChainParams->UpdateVersionBitsParameters(d, nStartTime, nTimeout, nLockedInPeriods);
 }
 
 void TurnOffSegwit(){
