@@ -658,6 +658,8 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     summary.pushKV("owner_tokens", owners);
     summary.pushKV("restricted_assets", restricted);
     summary.pushKV("token_controlled_inputs", vaults);
+    // Deprecated: the name in builds before the wording "token-controlled address"; goes in the release after the next
+    summary.pushKV("vaults", vaults);
     summary.pushKV("outputs", operations);
     summary.pushKV("change", change);
 #ifdef ENABLE_WALLET
@@ -820,6 +822,7 @@ static UniValue decodepsbt(const JSONRPCRequest& request)
             "    \"owner_tokens\" : [ ... ],      (array) Like assets\n"
             "    \"restricted_assets\" : [ ... ], (array) Names of restricted assets that are moved or changed\n"
             "    \"token_controlled_inputs\" : [ { \"input\", \"address\", \"spends\", \"required\", \"names\", \"tokens\", \"authorised\" } ],  (array) Inputs from token-controlled (P2AH) addresses\n"
+            "    \"vaults\" : [ ... ],            (array) Deprecated: the same as token_controlled_inputs, for one release\n"
             "    \"outputs\" : [ { \"vout\", \"type\", \"asset\", \"asset_amount\", \"amount\", \"address\", \"burn\", \"change\", ... } ],\n"
             "    \"change\" : [ n, ... ],         (array) Outputs that look like change; outputs[].change says why\n"
             "    \"wallet\" : { \"inputs\", \"outputs\", \"coins\", \"assets\" },  (json object) What the wallet gains or loses, if there is one\n"

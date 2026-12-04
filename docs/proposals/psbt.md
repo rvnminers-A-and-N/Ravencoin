@@ -215,7 +215,7 @@ In the commit on top of feat/p2ah (branch feat/psbt-p2ah):
   counts as "may be authorised". The consent is an argument of the call. It is never in the PSBT, where somebody else could have put it.
 - Every signature in such a transaction is ALL: other types are refused.
 - `decodepsbt` → `summary.token_controlled_inputs`: each input from a token-controlled address with its names and threshold, the tokens in the transaction, and whether it is
-  authorised.
+  authorised. Ravencoin also writes it as `summary.vaults`, the name in earlier builds, deprecated and gone after one release.
 - Output subtype `00` carries the preimage of a token-controlled address that receives, so that the next holder can see which names control the change.
 
 ## Tests

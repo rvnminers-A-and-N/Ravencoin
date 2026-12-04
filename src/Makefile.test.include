@@ -141,27 +141,16 @@ test_test_raven_fuzzy_CPPFLAGS = $(AM_CPPFLAGS) $(RAVEN_INCLUDES)
 test_test_raven_fuzzy_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 test_test_raven_fuzzy_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS)
 
-# The P2AH key store (common library) calls into the asset code of the server library, which needs
-# the common library and the wallet back, so these are linked as one group. Listing them twice does
-# not work: libtool keeps only the last copy of a repeated archive.
-if ENABLE_WALLET
-FUZZY_GROUP_WALLET = $(LIBRAVEN_WALLET),
-endif
-if ENABLE_ZMQ
-FUZZY_GROUP_ZMQ = ,$(LIBRAVEN_ZMQ)
-endif
-# (automake would refuse -Wl written out in LDADD; libtool would move it away from the archives
-# in LDFLAGS)
-FUZZY_WL = -Wl
-FUZZY_GROUP = $(FUZZY_GROUP_WALLET)$(LIBRAVEN_SERVER),$(LIBRAVEN_COMMON),$(LIBRAVEN_UTIL)$(FUZZY_GROUP_ZMQ)
-test_test_raven_fuzzy_LDADD = $(FUZZY_WL),--start-group,$(FUZZY_GROUP),--end-group \
-  $(LIBRAVEN_SERVER) $(LIBRAVEN_COMMON) $(LIBRAVEN_UTIL) $(LIBRAVEN_CONSENSUS) $(LIBRAVEN_CRYPTO) $(LIBUNIVALUE) \
-  $(LIBLEVELDB) $(LIBLEVELDB_SSE42) $(LIBMEMENV) $(LIBSECP256K1) $(EVENT_LIBS) $(EVENT_PTHREADS_LIBS) \
-  $(BDB_LIBS) $(SSL_LIBS) $(MINIUPNPC_LIBS) $(ZMQ_LIBS)
+test_test_raven_fuzzy_LDADD = \
+  $(LIBUNIVALUE) \
+  $(LIBRAVEN_SERVER) \
+  $(LIBRAVEN_COMMON) \
+  $(LIBRAVEN_UTIL) \
+  $(LIBRAVEN_CONSENSUS) \
+  $(LIBRAVEN_CRYPTO) \
+  $(LIBSECP256K1)
 
 test_test_raven_fuzzy_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS)
-test_test_raven_fuzzy_DEPENDENCIES = $(LIBRAVEN_WALLET) $(LIBRAVEN_SERVER) $(LIBRAVEN_ZMQ) $(LIBRAVEN_COMMON) $(LIBRAVEN_UTIL) \
-  $(LIBRAVEN_CONSENSUS) $(LIBRAVEN_CRYPTO) $(LIBUNIVALUE) $(LIBLEVELDB) $(LIBLEVELDB_SSE42) $(LIBMEMENV) $(LIBSECP256K1)
 #
 
 # test_raven_hash binary #
