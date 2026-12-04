@@ -41,12 +41,14 @@ public:
         auto currentActiveAssetCache = GetCurrentAssetCache();
         if (currentActiveAssetCache) {
             {
-                if (vpwallets.empty())
+                // The wallet of this model: each wallet has its own list
+                CWallet* const pwallet = parent->walletModel ? parent->walletModel->getWallet() : nullptr;
+                if (!pwallet)
                     return;
-                LOCK2(cs_main, vpwallets[0]->cs_wallet);
+                LOCK2(cs_main, pwallet->cs_wallet);
                 std::map<std::string, CAmount> balances;
                 std::map<std::string, std::vector<COutput> > outputs;
-                if (!GetAllMyAssetBalances(outputs, balances)) {
+                if (!GetAllMyAssetBalances(pwallet, outputs, balances)) {
                     qWarning("AssetTablePriv::refreshWallet: Error retrieving asset balances");
                     return;
                 }

@@ -107,7 +107,7 @@ void CoreRewardsBackend::setWalletModel(WalletModel* _walletModel)
     cachedSources.clear();
     if (walletModel) {
         connect(walletModel, SIGNAL(balanceChanged(CAmount,CAmount,CAmount,CAmount,CAmount,CAmount)), this, SLOT(balanceChanged()));
-        connect(walletModel, SIGNAL(encryptionStatusChanged(int)), this, SIGNAL(statusChanged()));
+        connect(walletModel, SIGNAL(encryptionStatusChanged()), this, SIGNAL(statusChanged()));
     }
     balanceChanged();
 }
