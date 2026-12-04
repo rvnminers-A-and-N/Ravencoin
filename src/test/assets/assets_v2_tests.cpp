@@ -354,7 +354,8 @@ BOOST_AUTO_TEST_CASE(deployment_parameters)
         for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++)
             if (i != Consensus::DEPLOYMENT_ASSETS_V2) {
                 BOOST_CHECK(GetParams().GetConsensus().vDeployments[i].bit != 14);
-                BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
+                if (i != Consensus::DEPLOYMENT_FEE_SPLIT) // fee_split has the same extended LOCKED_IN (fee_split_tests)
+                    BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
             }
     }
     BOOST_CHECK_EQUAL(ASSETS_V2_VERSION, 70031);
