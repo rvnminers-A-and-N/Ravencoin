@@ -182,6 +182,7 @@ BASE_SCRIPTS= [
     'feature_notifications.py',
     'rpc_net.py',
     'rpc_misc.py',
+    'mining_kawpow_pool.py',
     'interface_raven_cli.py',
     'mempool_resurrect.py',
     'rpc_signrawtransaction.py',
