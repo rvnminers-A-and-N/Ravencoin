@@ -48,7 +48,7 @@ std::string EncodeAssetHashField(const std::string& hash);
 std::string EncodeAssetHashText(const std::string& hash);
 std::string DecodeAssetHashText(const std::string& text);
 
-//! Issue data (what follows the letter Q). Decode gives the reject reason (F-1, F-2) in strReject when it fails
+//! Issue data (what follows the letter Q), version 2, or version 3 with a toll section (tolls.h). Decode gives the reject reason (F-1, F-2) in strReject when it fails
 std::vector<unsigned char> EncodeIssueV2(const CNewAsset& asset);
 bool DecodeIssueV2(const std::vector<unsigned char>& data, CNewAsset& asset, std::string& strReject);
 
@@ -105,6 +105,8 @@ bool ContextualCheckAssetUpdate(CAssetsCache* assetCache, const CReissueAsset& u
 
 /** A line of the state digest (U-6), and the digest of lines */
 std::string AssetDigestLine(const CNewAsset& asset);
+//! The line without the toll part (tolls.md)
+std::string AssetDigestLineV2(const CNewAsset& asset);
 std::string AssetStateDigest(std::vector<std::string> lines);
 
 #endif // RAVENCOIN_ASSETS_V2_H

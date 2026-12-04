@@ -1772,7 +1772,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
 
                 // Mineable asset registry (assets_v2); brought to the chain tip, so it needs the tip loaded
                 if (!MineableLoad()) {
-                    strLoadError = _("Failed to load mineable asset schedules");
+                    strLoadError = _("The mineable asset data does not match the block chain, perhaps because a version without assets_v2 was used");
                     break;
                 }
 

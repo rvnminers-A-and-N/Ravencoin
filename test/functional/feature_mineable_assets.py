@@ -19,11 +19,12 @@ backlog; the per-block claim cap (miner, getblocktemplate and consensus); spendi
 coinbase maturity; a reorg over the registration; the registry surviving a restart.
 """
 
+from io import BytesIO
 import time
 
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error, disconnect_nodes, set_node_times, wait_until, Decimal
-from test_framework.messages import COIN
+from test_framework.messages import COIN, CBlock, CTransaction
 from test_framework.mineable import burn_address, payload, pool_block, transfer_suffix
 
 NEVER = 4102444800
@@ -90,6 +91,84 @@ class MineableAssetsTest(RavenTestFramework):
             out["fund_script"] = claim["fund_script"][:50] + transfer_suffix(claim["asset"], fund).hex()
         return out
 
+    def owner_without_destination(self, pool_address):
+        n0 = self.nodes[0]
+        self.log.info("The owner token on a script that is no destination: the fund share stays, and follows it when it moves on")
+        n0.issue("ODD", 1)
+        n0.generate(1)
+        raw, first = self.registration(10000, 100, 1, 0, 10, root="ODD")
+        n0.sendrawtransaction(raw)
+        n0.generate(1)
+
+        def token():
+            txid, n = n0.getmineableinfo("&ODD")["owner_outpoint"].split(":")
+            return txid, int(n)
+
+        def send_token(script=None, address=None):
+            """A transaction that moves the token; signed unless the token is on the script anyone can spend"""
+            txid, n = token()
+            rvn = [u for u in n0.listunspent() if u["amount"] > 1][0]
+            placeholder = address or n0.getnewaddress()
+            raw = n0.createrawtransaction([{"txid": txid, "vout": n}, {"txid": rvn["txid"], "vout": rvn["vout"]}],
+                                          {placeholder: {"transfer": {"ODD!": 1}}, n0.getnewaddress(): rvn["amount"] - Decimal("0.1")})
+            if script:
+                # Same length, so only these bytes change
+                old = n0.validateaddress(placeholder)["scriptPubKey"]
+                assert_equal((len(old), raw.count(old)), (len(script), 1))
+                raw = raw.replace(old, script)
+            return n0.signrawtransaction(raw)
+
+        def mine(signed):
+            """In a block without claims, not through the mempool: a move to such a script is not standard"""
+            block = CBlock()
+            block.deserialize(BytesIO(bytes.fromhex(pool_block(n0, [], pool_address))))
+            tx = CTransaction()
+            tx.deserialize(BytesIO(bytes.fromhex(signed["hex"])))
+            tx.rehash()
+            block.vtx.append(tx)
+            block.hashMerkleRoot = block.calc_merkle_root()
+            block.solve()
+            assert_equal(n0.submitblock(block.serialize().hex()), None)
+            return n0.getbestblockhash(), tx.hash
+
+        odd = "51" + "61" * 24  # OP_TRUE and no-ops: anyone can spend it
+        signed = send_token(script=odd)
+        away_block, away_tx = mine(signed)
+        info = n0.getmineableinfo("&ODD")
+        assert_equal((info["fund_address"], info["owner_outpoint"]), (first, away_tx + ":0"))
+        n0.generate(1)
+        assert any(o[0] == first and o[1] == "&ODD" for o in self.coinbase_assets(n0, n0.getblockcount()))
+
+        second = n0.getnewaddress()
+        back_block, back_tx = mine(send_token(address=second))
+        info = n0.getmineableinfo("&ODD")
+        assert_equal((info["fund_address"], info["owner_outpoint"]), (second, back_tx + ":0"))
+        n0.generate(1)
+        assert any(o[0] == second and o[1] == "&ODD" for o in self.coinbase_assets(n0, n0.getblockcount()))
+        tip = n0.getbestblockhash()
+        after = n0.getmineableinfo("&ODD")
+
+        self.log.info("... over a reorg of each move, a restart, -checklevel=4 and -reindex")
+        n0.invalidateblock(back_block)
+        info = n0.getmineableinfo("&ODD")
+        assert_equal((info["fund_address"], info["owner_outpoint"]), (first, away_tx + ":0"))
+        n0.invalidateblock(away_block)
+        info = n0.getmineableinfo("&ODD")
+        assert_equal(info["fund_address"], first)
+        assert info["owner_outpoint"] != away_tx + ":0"
+        n0.reconsiderblock(away_block)
+        n0.reconsiderblock(back_block)
+        assert_equal(n0.getbestblockhash(), tip)
+        assert_equal(n0.getmineableinfo("&ODD"), after)
+        args = self.extra_args[0] + ["-mocktime=%d" % (self.mocktime_now + 3600)]
+        for extra in ([], ["-checklevel=4", "-checkblocks=20"], ["-reindex"]):
+            self.restart_node(0, args + extra)
+            wait_until(lambda: self.nodes[0].getbestblockhash() == tip, err_msg="tip after %s" % extra, timeout=300)
+            assert_equal(self.nodes[0].getmineableinfo("&ODD"), after)
+        # Complete it, so that it is out of the way of what follows
+        while not n0.getmineableinfo("&ODD")["complete"]:
+            n0.generate(1)
+
     def run_test(self):
         n0, n1 = self.nodes
 
@@ -120,6 +199,8 @@ class MineableAssetsTest(RavenTestFramework):
         assert_equal(self.status(n0), "active")
         assert_equal(self.status(n1), "defined")
         assert_equal(n0.getblocktemplate()["mineable"], {"claim_limit": 16, "bases": ["pubkeyhash", "scripthash", "assetauth"], "claims": []})
+
+        self.mocktime_now = mocktime
 
         self.log.info("Refusals")
         assert_raises_rpc_error(-8, "bad-mineable-total-not-multiple-of-per-block", n0.mineableregistrationscript, NAME, 1000, 300, 5)
@@ -317,6 +398,8 @@ class MineableAssetsTest(RavenTestFramework):
             n0.reconsiderblock(block)
         assert_equal(n0.getmineableinfo("&DRAIN")["minted"], 2500)
 
+        self.owner_without_destination(pool_address)
+
         self.log.info("Mined units are spendable after coinbase maturity")
         n0.generate(100)
         dest = n0.getnewaddress()
@@ -369,7 +452,7 @@ class MineableAssetsTest(RavenTestFramework):
         clock = "-mocktime=%d" % (mocktime + 3600)
         self.restart_node(0, self.extra_args[0] + [clock])
         assert_equal(self.nodes[0].listmineableassets(), before)
-        assert_equal(len(before), 19)
+        assert_equal(len(before), 20)
         assert_equal(self.nodes[0].getmineableinfo(NAME)["fund_address"], buyer)
 
         self.log.info("Startup block checks reconnect recent blocks against the registry rebuilt from undo data")

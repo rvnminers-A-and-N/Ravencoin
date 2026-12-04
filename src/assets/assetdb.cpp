@@ -71,6 +71,22 @@ bool CAssetsDB::EraseAssetData(const std::string& assetName)
     return Erase(std::make_pair(ASSET_FLAG, assetName));
 }
 
+bool CAssetsDB::MineableAssetNames(std::vector<std::string>& vNames)
+{
+    vNames.clear();
+    std::unique_ptr<CDBIterator> pcursor(NewIterator());
+    // A key has the length of the name before the name, so there is one range for each length
+    for (size_t nSize = 2; nSize <= MAX_ASSET_LENGTH; nSize++) {
+        std::pair<char, std::string> key;
+        for (pcursor->Seek(std::make_pair(ASSET_FLAG, "&" + std::string(nSize - 1, '\0'))); pcursor->Valid(); pcursor->Next()) {
+            if (!pcursor->GetKey(key) || key.first != ASSET_FLAG || key.second.size() != nSize || key.second[0] != '&')
+                break;
+            vNames.push_back(key.second);
+        }
+    }
+    return true;
+}
+
 bool CAssetsDB::EraseMyAssetData(const std::string& assetName)
 {
     return Erase(std::make_pair(MY_ASSET_FLAG, assetName));

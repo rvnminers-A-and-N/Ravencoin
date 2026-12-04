@@ -135,6 +135,8 @@ public:
 
     // Erase from database functions
     bool EraseAssetData(const std::string& assetName);
+    //! Names of the records of mineable ("&") assets
+    bool MineableAssetNames(std::vector<std::string>& vNames);
     bool EraseMyAssetData(const std::string& assetName);
     bool EraseAssetAddressQuantity(const std::string &assetName, const std::string &address);
     bool EraseAddressAssetQuantity(const std::string &address, const std::string &assetName);

@@ -7,6 +7,7 @@
 #ifndef RAVEN_WALLET_WALLET_H
 #define RAVEN_WALLET_WALLET_H
 
+#include "assets/tolls.h"
 #include "amount.h"
 #include "policy/feerate.h"
 #include "streams.h"
@@ -1031,6 +1032,12 @@ public:
     }
 
     /** RVN START */
+    /**
+     * Tolls: what the transfer outputs of a transaction of this wallet owe, by the present terms of their assets (inputs
+     * the wallet doesn't know give no credit). One line per output that owes; the total paid per holder in mapPaid.
+     */
+    void GetTransactionTolls(const CTransaction& tx, std::vector<CTollLine>& vLines, std::map<std::string, CAmount>& mapPaid) const;
+
     bool CreateTransactionWithAssets(const std::vector<CRecipient>& vecSend, CWalletTx& wtxNew, CReserveKey& reservekey, CAmount& nFeeRet, int& nChangePosInOut,
                                    std::string& strFailReason, const CCoinControl& coin_control, const std::vector<CNewAsset> assets, const CTxDestination destination, const AssetType& assetType, bool sign = true);
 
