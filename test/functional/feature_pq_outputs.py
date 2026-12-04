@@ -21,7 +21,7 @@ from io import BytesIO
 from decimal import Decimal
 
 from test_framework.test_framework import RavenTestFramework
-from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, hex_str_to_bytes, connect_nodes_bi, wait_until
+from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, hex_str_to_bytes, connect_nodes_bi, wait_until, sync_mempools
 from test_framework.mininode import CTransaction, CTxIn, CTxOut, COutPoint, CTxInWitness
 from test_framework.blocktools import create_coinbase, create_block, add_witness_commitment
 from test_framework.script import CScript, OP_TRUE
@@ -184,6 +184,7 @@ class PQOutputsTest(RavenTestFramework):
         assert_equal(n1.validateaddress(a1)["witness_version"], 2)
         assert_equal(n0.validateaddress(a1)["ismine"], False)
         txid = n0.sendtoaddress(a1, 10)
+        sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
         assert_equal(n1.getbalance(), Decimal("10"))
@@ -204,6 +205,7 @@ class PQOutputsTest(RavenTestFramework):
         assert_greater_than(1100, tx["vsize"])
         fee = Decimal("10") - Decimal("3") - sum(o["value"] for o in tx["vout"] if o["scriptPubKey"]["addresses"][0] != dest)
         assert_greater_than(fee, Decimal("0"))
+        sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
         assert_equal(n0.getrawtransaction(txid, 1)["confirmations"], 1)
@@ -214,6 +216,7 @@ class PQOutputsTest(RavenTestFramework):
         n0.sendtoaddress(a2, 4)
         legacy = n1.getnewaddress()
         n0.sendtoaddress(legacy, 4)
+        sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
         bal = n1.getbalance()
@@ -221,12 +224,14 @@ class PQOutputsTest(RavenTestFramework):
         tx = n1.getrawtransaction(txid, 1)
         kinds = sorted("pq" if v.get("txinwitness") else "ecdsa" for v in tx["vin"])
         assert "pq" in kinds and "ecdsa" in kinds, kinds
+        sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
 
         self.log.info("The SLH-DSA backup leaf (-pqsignscheme=slhdsa)")
         a3 = n1.getnewaddress("", "pq")
         n0.sendtoaddress(a3, 2)
+        sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
         self.restart_node(1, ["-mnemonic=" + MNEMONIC, "-pqsignscheme=slhdsa"])
@@ -238,6 +243,7 @@ class PQOutputsTest(RavenTestFramework):
         wit = n1.getrawtransaction(txid, 1)["vin"][0]["txinwitness"]
         assert_equal([len(w) // 2 for w in wit], [7856, 32, 33])
         assert_equal(wit[2][:2], "02")
+        sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
         self.restart_node(1, ["-mnemonic=" + MNEMONIC])
@@ -246,6 +252,7 @@ class PQOutputsTest(RavenTestFramework):
         self.log.info("Refusals after activation: bad signature in the mempool and in a block")
         a4 = n1.getnewaddress("", "pq")
         fund_txid = n0.sendtoaddress(a4, 3)
+        sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
         ftx = n0.getrawtransaction(fund_txid, 1)
@@ -270,6 +277,7 @@ class PQOutputsTest(RavenTestFramework):
         assert_raises_rpc_error(-26, "script-verify-flag", n0.sendrawtransaction, mal.serialize_with_witness().hex())
         spend_txid = n0.sendrawtransaction(signed["hex"])
         assert_equal(spend_txid, good.hash)
+        sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
 
@@ -331,6 +339,7 @@ class PQOutputsTest(RavenTestFramework):
 
         self.log.info("Assets to a P2SH-wrapped PQ holder")
         n0.issue("PQASSET", 1000)
+        sync_mempools(self.nodes)
         n0.generate(1)
         self.sync_all()
         holder = n1.getnewaddress("", "pq-p2sh")
@@ -342,6 +351,7 @@ class PQOutputsTest(RavenTestFramework):
             p2sh_assets = False
             self.log.info("this chain refuses assets on P2SH addresses (%s): Ravencoin needs assets_v2 for that" % e)
         if p2sh_assets:
+            sync_mempools(self.nodes)
             n0.generate(1)
             self.sync_all()
             assert_equal(n1.listmyassets("PQASSET")["PQASSET"], Decimal("100"))
@@ -349,6 +359,7 @@ class PQOutputsTest(RavenTestFramework):
             txid = n1.transfer("PQASSET", 40, back)[0]
             wit = n1.getrawtransaction(txid, 1)["vin"]
             assert any(v.get("txinwitness") for v in wit)
+            sync_mempools(self.nodes)
             n0.generate(1)
             self.sync_all()
             assert_equal(n1.listmyassets("PQASSET")["PQASSET"], Decimal("60"))
