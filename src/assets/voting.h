@@ -21,7 +21,7 @@
 class CBlockIndex;
 
 /**
- * Asset holder votes, version 1. See doc/asset-voting.md for the formats and
+ * Asset holder votes, versions 1 and 2. See doc/asset-voting.md for the formats and
  * the counting rules.
  *
  * Nothing in here is part of consensus. Proposals and ballots are ordinary
@@ -31,6 +31,9 @@ class CBlockIndex;
 namespace voting {
 
 static const unsigned char PAYLOAD_VERSION = 1;
+/** Version 2: version 1 plus token-controlled (P2AH) holders. Needs assets_v2. doc/asset-voting.md, section 10. */
+static const unsigned char PAYLOAD_VERSION_TOKEN_CONTROLLED = 2;
+static const unsigned char MAX_PAYLOAD_VERSION = 2;
 static const unsigned char TYPE_PROPOSAL = 1;
 static const unsigned char TYPE_BALLOT = 2;
 
@@ -57,7 +60,7 @@ extern const std::string VOTE_CANCELLED;
 /** The key or script hash that holds an asset output */
 struct Holder
 {
-    enum Type : unsigned char { OTHER = 0, KEY = 1, SCRIPT = 2 };
+    enum Type : unsigned char { OTHER = 0, KEY = 1, SCRIPT = 2, AUTH = 3 }; //!< AUTH: token-controlled (P2AH), version 2 only
     unsigned char type;
     uint160 hash;
 
@@ -73,6 +76,7 @@ struct Holder
 
 struct Proposal
 {
+    unsigned char nVersion;     //!< payload version, 1 or 2
     unsigned char nOptions;     //!< 2 to 16
     bool fApproval;             //!< true: any number of options per ballot; false: one
     bool fSignedBallots;        //!< true: ballots are signed messages; false: transactions
@@ -83,7 +87,7 @@ struct Proposal
     std::vector<unsigned char> vchDocHash; //!< SHA256 of the document, 32 bytes
     std::string strAsset;
 
-    Proposal() : nOptions(2), fApproval(false), fSignedBallots(false), nSnapshotHeight(0), nEndHeight(0),
+    Proposal() : nVersion(PAYLOAD_VERSION), nOptions(2), fApproval(false), fSignedBallots(false), nSnapshotHeight(0), nEndHeight(0),
                  nQuorum(0), nThreshold(0), vchDocHash(32, 0) {}
 
     bool IsValid(std::string& strError) const;
@@ -94,11 +98,12 @@ struct Proposal
 
 struct Ballot
 {
+    unsigned char nVersion;     //!< the version of its proposal
     uint256 proposal;
     std::vector<unsigned char> vchSnapshot; //!< first 8 bytes of the snapshot block hash
     uint16_t nChoice;
 
-    Ballot() : vchSnapshot(8, 0), nChoice(0) {}
+    Ballot() : nVersion(PAYLOAD_VERSION), vchSnapshot(8, 0), nChoice(0) {}
 };
 
 /** Payload and script encoding */
@@ -130,15 +135,19 @@ struct SpentOutput
 
 /**
  * Asset outputs and their holders. fAssetsV2 says whether the output was made in a block with assets_v2: only then
- * is an asset behind a P2SH script one on Ravencoin, and are the records with letters Q and R read.
+ * is an asset behind a P2SH script one on Ravencoin, and are the records with letters Q and R read. nVersion is
+ * the payload version of the vote: from 2 on such an output on the P2AH base has a token-controlled holder.
  */
-bool GetAssetFromScript(const CScript& script, bool fAssetsV2, Holder& holder, std::string& strName, CAmount& nAmount);
+bool GetAssetFromScript(const CScript& script, bool fAssetsV2, unsigned char nVersion, Holder& holder, std::string& strName, CAmount& nAmount);
 /** The holder of any output, asset or not */
-Holder GetScriptHolder(const CScript& script, bool fAssetsV2);
+Holder GetScriptHolder(const CScript& script, bool fAssetsV2, unsigned char nVersion);
 /** Whether every signature in an input covers the whole transaction, and there is at least one */
 bool IsInputSignedAll(const CTxIn& txin);
-/** The holders that authorised a transaction. prevouts are the outputs its inputs spend. */
-std::set<Holder> GetSigningHolders(const CTransaction& tx, const std::vector<SpentOutput>& prevouts);
+/**
+ * The holders that authorised a transaction. prevouts are the outputs its inputs spend. A token-controlled holder
+ * (version 2) authorised it if one of its outputs is spent: consensus let that be only with its tokens moving.
+ */
+std::set<Holder> GetSigningHolders(const CTransaction& tx, const std::vector<SpentOutput>& prevouts, unsigned char nVersion);
 
 /** Signed ballots */
 std::string GetBallotMessage(const uint256& proposal, const uint256& hashSnapshot, const std::string& strAddress, uint16_t nChoice, uint32_t nSequence);
@@ -171,8 +180,11 @@ struct FreezeChange
     FreezeChange() : fFreeze(false) {}
 };
 
-/** Reads an address or global freeze output */
-bool GetFreezeFromScript(const CScript& script, FreezeChange& change);
+/**
+ * Reads an address or global freeze output. fAssetsV2: it is in a block with assets_v2, where the typed forms for
+ * script-hash and token-controlled holders exist.
+ */
+bool GetFreezeFromScript(const CScript& script, bool fAssetsV2, FreezeChange& change);
 
 /** What is frozen of one restricted asset */
 struct FreezeState
@@ -193,6 +205,7 @@ struct FreezeState
 /** Who holds the asset after one block */
 struct Snapshot
 {
+    unsigned char nVersion; //!< payload version it was made for: who is a holder
     int nHeight;
     uint256 hashBlock;
     std::map<Holder, CAmount> holders;
@@ -201,7 +214,7 @@ struct Snapshot
     CAmount nFrozen;    //!< what could vote if it was not frozen
     FreezeState freezes;
 
-    Snapshot() : nHeight(0), nTotal(0), nEligible(0), nFrozen(0) {}
+    Snapshot() : nVersion(PAYLOAD_VERSION), nHeight(0), nTotal(0), nEligible(0), nFrozen(0) {}
     void Finish();      //!< drops empty holders and fills the totals
     bool IsFrozen(const Holder& holder) const { return freezes.fGlobal || freezes.holders.count(holder); }
     bool IsEligible(const Holder& holder) const;
@@ -217,13 +230,13 @@ struct Snapshot
  * for any height whose later blocks have not been pruned. Freezes of a
  * restricted asset are taken back in the same way.
  */
-bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, Snapshot& snapshot, std::string& strError, const VoteProgress& progress = VoteProgress());
+bool ComputeSnapshot(const std::string& strAsset, const CBlockIndex* pindex, unsigned char nVersion, Snapshot& snapshot, std::string& strError, const VoteProgress& progress = VoteProgress());
 
 /**
  * The same, but the last few are kept, as they never change. One is computed at
  * a time. fAgain: compute it even if it is there. Null if it failed.
  */
-std::shared_ptr<const Snapshot> GetSnapshot(const std::string& strAsset, const CBlockIndex* pindex, std::string& strError, const VoteProgress& progress = VoteProgress(), bool fAgain = false);
+std::shared_ptr<const Snapshot> GetSnapshot(const std::string& strAsset, const CBlockIndex* pindex, unsigned char nVersion, std::string& strError, const VoteProgress& progress = VoteProgress(), bool fAgain = false);
 
 struct ProposalRecord
 {
@@ -238,6 +251,9 @@ struct ProposalRecord
     int GetFirstHeight() const;
     bool IsInWindow(std::string& strError) const;
 };
+
+/** Whether a proposal of this version counts in a block. pindexPrev is the block's parent. */
+bool IsVersionActive(unsigned char nVersion, const CBlockIndex* pindexPrev);
 
 /** Finds a proposal in the active chain. nHeight < 0 if it isn't known. */
 bool LoadProposal(const uint256& txid, int nHeight, ProposalRecord& record, std::string& strError);

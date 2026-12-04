@@ -256,6 +256,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "purgesnapshot", 1, "block_height"},
     { "getvotesnapshot", 1, "block_height"},
     { "getvotesnapshot", 2, "verbose"},
+    { "getvotesnapshot", 3, "version"},
     { "getvoteproposal", 1, "height"},
     { "listvoteproposals", 1, "from_height"},
     { "listvoteproposals", 2, "to_height"},

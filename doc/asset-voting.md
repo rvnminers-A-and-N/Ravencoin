@@ -1,4 +1,4 @@
-# Asset holder votes, version 1
+# Asset holder votes, versions 1 and 2
 
 Holders of an asset vote on a proposal. How much a holder's vote weighs is what
 the holder had after one block, the snapshot. Everything is made of ordinary
@@ -12,6 +12,9 @@ and Evrmore use the same formats, RPCs and vectors. What differs is the asset
 marker (`rvn`, `evr`), the addresses, the burn addresses, the prefix of signed
 messages, and that before `assets_v2` assets can sit on P2SH on Evrmore only
 (section 3.1).
+
+Sections 1 to 9 describe version 1. Version 2 is version 1 with token-controlled
+(P2AH) addresses as holders; section 10 lists every difference.
 
 A vote decides nothing by itself. It can't change consensus rules, freeze or
 move anything; miners' version bits are a separate thing.
@@ -118,6 +121,16 @@ Read with `assets_v2`:
 This applies to snapshots (the outputs counted), to ballots (the outputs a
 ballot spends, each read as its own block made it) and to the owner token of an
 official proposal. The reference counter takes V as `--assets-v2-height`.
+
+Freezes of a restricted asset (section 4.1) have two more forms in a block with
+`assets_v2`, with a type byte in front of the hash:
+
+    c0 15 02 <20 byte script hash> <1 byte push> <name length> <name> <flag>
+    c0 15 03 <20 byte hash of a token-controlled address> <1 byte push> ...
+
+They change the state of the script-hash holder and of the token-controlled
+holder. The form `c0 14` stays the key hash. In a block without `assets_v2`
+these bytes are nothing.
 
 ## 4. Snapshot
 
@@ -281,3 +294,43 @@ up to date with the new blocks; "Audit" reads everything again.
 - Tags do not affect a vote: a holder that lost its tag still votes.
 - A miner can leave out ballots; voting should stay open long enough.
 - A light wallet can check its own ballot, but not that a count is complete.
+
+## 10. Version 2: token-controlled holders
+
+A token-controlled address (P2AH, part of `assets_v2`) is spent by moving its
+tokens, not with a key. Version 1 gives its outputs no holder and leaves them
+out of the eligible supply. Version 2 counts them. It is version 1 with exactly
+these differences:
+
+1. The version byte of the payloads is `02`; the layouts are those of section 1.
+   A version 2 proposal is one only in a block with `assets_v2` (height V or
+   more, section 3.1). A ballot counts for a proposal only if it has the
+   proposal's version.
+2. An output made with `assets_v2` whose script is `76 a9 14 <H> 87 77`, alone or
+   with asset data behind it, has the holder "token-controlled H". Its address
+   is the chain's P2AH address of H. The same bytes made before V have no holder.
+3. Such holders are in the snapshot and the eligible supply like the others.
+4. A ballot transaction is the ballot of a token-controlled holder if it spends
+   one of its outputs made with `assets_v2`. The input has no signature and none
+   is looked for: a block has it only if enough of the address's tokens move in
+   the same transaction, and then every signature in the transaction is ALL. The
+   other inputs vote for their holders as in section 3, so the addresses that
+   hold the tokens, and those that pay a fee, cast the same ballot.
+5. There are no signed ballots for token-controlled holders. In a proposal with
+   signed ballots they are in the eligible supply and cannot vote.
+6. A proposal is official also if the owner token is spent from a
+   token-controlled address.
+7. The first line of the tally text is `assetvote-tally 2`.
+
+The freeze forms of section 3.1 apply to both versions. In version 1 a frozen
+token-controlled address changes nothing, as it has no holder.
+
+RPC: `createvoteproposal` has the setting `"version": 2` (refused before
+`assets_v2`; the default stays 1 while other software reads only version 1);
+`getvotesnapshot` takes the version as its fourth argument; proposals,
+snapshots and decoded data show `version`, holders show `type`. `castvote`
+votes for a token-controlled address when the wallet can move enough of its
+tokens: one transaction per address, built like `spendassetauth`, that spends
+coin of the address (or one of its asset outputs) back to it. With co-holders:
+`createvoteballot` for the data, `createassetauthtx ADDRESS {"data": "hex"}`
+while the address pays the fee, and every holder signs.

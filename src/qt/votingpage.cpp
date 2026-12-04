@@ -695,6 +695,10 @@ QWidget* VotingPage::createForm()
     formOfficial->setObjectName("formOfficial");
     formOfficial->setToolTip(tr("Shows that the proposal comes from the owner of the asset. The token goes back to the address that holds it."));
     AddRow(form, nullptr, formOfficial);
+    formTokenControlled = new QCheckBox(tr("Token-controlled addresses vote too (version &2)"), page);
+    formTokenControlled->setObjectName("formTokenControlled");
+    formTokenControlled->setToolTip(tr("What a token-controlled address holds counts, and the holders of its tokens vote for it. Wallets and tools that only know version 1 can't show or count such a proposal."));
+    AddRow(form, nullptr, formTokenControlled);
 
     formDocument = new QLineEdit(page);
     formDocument->setObjectName("formDocument");
@@ -798,6 +802,7 @@ QWidget* VotingPage::createForm()
 
     connect(formAsset, SIGNAL(editTextChanged(QString)), this, SLOT(updateForm()));
     connect(formOfficial, SIGNAL(toggled(bool)), this, SLOT(updateForm()));
+    connect(formTokenControlled, SIGNAL(toggled(bool)), this, SLOT(updateForm()));
     connect(formDocument, SIGNAL(textChanged(QString)), this, SLOT(updateForm()));
     connect(buttonChooseDocument, SIGNAL(clicked()), this, SLOT(chooseDocument()));
     connect(formBallots, SIGNAL(currentIndexChanged(int)), this, SLOT(updateForm()));
@@ -996,7 +1001,8 @@ void VotingPage::updateProposal()
         for (QLabel* label : {detailAsset, detailState, detailHeights, detailRules, detailDocument, detailDocumentText, detailId})
             label->setText(QString());
     } else {
-        detailAsset->setText(proposal->asset + (proposal->fOfficial ? tr(" - official, from the owner of the asset") : tr(" - not official, anyone could have made it")));
+        detailAsset->setText(proposal->asset + (proposal->fOfficial ? tr(" - official, from the owner of the asset") : tr(" - not official, anyone could have made it")) +
+                             (proposal->version >= 2 ? tr("; token-controlled addresses vote too (version 2)") : QString()));
         QString state = VoteProposalModel::stateDetail(*proposal, model->tip());
         if (proposal->fPruned)
             state += " " + tr("This node is pruned and no longer has the blocks after the snapshot, so it can't count this vote.");
@@ -1403,10 +1409,15 @@ void VotingPage::updateBallot()
                 if (address.kind == VoteAddress::Frozen)
                     text = tr("Frozen, can't vote");
                 else if (address.kind == VoteAddress::WatchOnly)
-                    text = tr("Only watched, can't vote");
+                    text = address.fTokenControlled ? tr("Needs tokens this wallet can't move, can't vote here") : tr("Only watched, can't vote");
                 else if (address.kind == VoteAddress::NoVote)
                     text = tr("Can't vote");
-                item->setAccessibleText(tr("%1, %2 votes, %3").arg(address.address, amountText(address.amount), text));
+                if (address.fTokenControlled) {
+                    item->setToolTip(tr("Token-controlled address. Its ballot is a transaction of its own that moves its tokens and gives them back; the addresses that hold the tokens vote the same way in it."));
+                    item->setAccessibleText(tr("%1, token-controlled, %2 votes, %3").arg(address.address, amountText(address.amount), text));
+                } else {
+                    item->setAccessibleText(tr("%1, %2 votes, %3").arg(address.address, amountText(address.amount), text));
+                }
                 addressModel->appendRow({item, Item(amountText(address.amount)), Item(text)});
             }
         }
@@ -1826,6 +1837,7 @@ ProposalDraft VotingPage::draft() const
     entry.fApproval = formMethod->currentData().toInt() == Approval;
     entry.fSigned = formBallots->currentData().toInt() == Signed;
     entry.fOfficial = formOfficial->isChecked() && formOfficial->isEnabled();
+    entry.fTokenControlled = formTokenControlled->isChecked() && formTokenControlled->isEnabled();
     entry.snapshotHeight = formSnapshot->currentData().toInt() == SnapshotAt ? formSnapshotHeight->value() : 0;
     entry.length = formLength->value();
     entry.quorum = qRound(formQuorum->value() * 100);
@@ -1856,6 +1868,7 @@ void VotingPage::updateForm()
 
     const bool fOwner = backend && backend->ownsToken(entry.asset);
     formOfficial->setEnabled(fOwner);
+    formTokenControlled->setEnabled(backend && backend->hasTokenControlledVotes());
     if (entry.asset.isEmpty())
         formAssetText->setText(tr("Anyone can make a proposal for any asset. Only one that moves the owner token is shown as official."));
     else if (fOwner)
@@ -1933,6 +1946,7 @@ void VotingPage::createClicked()
     question += "<hr /><table>";
     question += Row(tr("Asset:"), entry.asset, true);
     question += Row(tr("From the owner:"), entry.fOfficial ? tr("Yes, official") : tr("No"));
+    question += Row(tr("Who votes:"), entry.fTokenControlled ? tr("Addresses and token-controlled addresses (version 2)") : tr("Addresses with keys or scripts (version 1)"));
     question += Row(tr("Document:"), entry.documentHash);
     question += Row(tr("Options:"), QString::number(entry.options) + ", " + (entry.fApproval ? tr("any number per ballot") : tr("one per ballot")));
     question += Row(tr("Ballots:"), entry.fSigned ? tr("signed messages (weaker)") : tr("transactions"));

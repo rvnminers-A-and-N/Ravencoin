@@ -230,6 +230,7 @@ RAVEN_CORE_H = \
   wallet/init.h \
   wallet/rpcwallet.h \
   wallet/voting.h \
+  rpc/assetauth.h \
   wallet/wallet.h \
   wallet/walletdb.h \
   wallet/bip39.h \

@@ -40,6 +40,8 @@ static CScript ToScript(const UniValue& hex)
 static Proposal ToProposal(const UniValue& value)
 {
     Proposal proposal;
+    if (value.exists("version"))
+        proposal.nVersion = value["version"].get_int();
     proposal.strAsset = value["asset_name"].get_str();
     proposal.nOptions = value["options"].get_int();
     proposal.fApproval = value["method"].get_str() == "approval";
@@ -74,10 +76,12 @@ BOOST_AUTO_TEST_CASE(payload_vectors)
         if (fProposal) {
             BOOST_CHECK(EncodeProposal(proposal) == payload);
             BOOST_CHECK(EncodeProposal(ToProposal(row["proposal"])) == payload);
+            BOOST_CHECK_EQUAL((int)proposal.nVersion, row["proposal"].exists("version") ? row["proposal"]["version"].get_int() : 1);
             BOOST_CHECK(GetVoteScript(payload) == script);
         }
         if (fBallot) {
             BOOST_CHECK(EncodeBallot(ballot) == payload);
+            BOOST_CHECK_EQUAL((int)ballot.nVersion, row["ballot"].exists("version") ? row["ballot"]["version"].get_int() : 1);
             BOOST_CHECK_EQUAL(ballot.proposal.GetHex(), row["ballot"]["proposal"].get_str());
             BOOST_CHECK_EQUAL(HexStr(ballot.vchSnapshot), row["ballot"]["snapshot_tag"].get_str());
             BOOST_CHECK_EQUAL(ballot.nChoice, row["ballot"]["choice"].get_int());
@@ -96,14 +100,16 @@ BOOST_AUTO_TEST_CASE(script_vectors)
         CScript script = ToScript(row["script"]);
         // The output was made in a block with assets_v2
         const bool fAssetsV2 = row.exists("assets_v2") && row["assets_v2"].get_bool();
-        Holder holder = GetScriptHolder(script, fAssetsV2);
+        // The payload version of the vote that reads it
+        const unsigned char nVersion = row.exists("version") ? row["version"].get_int() : 1;
+        Holder holder = GetScriptHolder(script, fAssetsV2, nVersion);
         BOOST_CHECK_MESSAGE((holder.type == Holder::OTHER) == row["holder"].isNull(), strName);
         if (!row["holder"].isNull())
             BOOST_CHECK_EQUAL(holder.ToString(), row["holder"].get_str());
         std::string strAsset;
         CAmount nAmount = 0;
         Holder assetHolder;
-        bool fAsset = GetAssetFromScript(script, fAssetsV2, assetHolder, strAsset, nAmount);
+        bool fAsset = GetAssetFromScript(script, fAssetsV2, nVersion, assetHolder, strAsset, nAmount);
         BOOST_CHECK_MESSAGE(fAsset == !row["asset"].isNull(), strName);
         if (fAsset) {
             BOOST_CHECK_EQUAL(strAsset, row["asset"].get_str());
@@ -135,7 +141,7 @@ BOOST_AUTO_TEST_CASE(freeze_vectors)
         const UniValue& row = rows[i];
         const std::string strName = row["name"].get_str();
         FreezeChange change;
-        bool fFreeze = GetFreezeFromScript(ToScript(row["script"]), change);
+        bool fFreeze = GetFreezeFromScript(ToScript(row["script"]), row.exists("assets_v2") && row["assets_v2"].get_bool(), change);
         BOOST_CHECK_MESSAGE(fFreeze == !row["asset"].isNull(), strName);
         if (!fFreeze)
             continue;
@@ -356,11 +362,51 @@ BOOST_AUTO_TEST_CASE(signing_holders)
     sign(key1, 0, SIGHASH_ALL);
     sign(key2, 1, SIGHASH_SINGLE | SIGHASH_ANYONECANPAY);
     // An offer signed SINGLE|ANYONECANPAY must not vote for its maker, whoever completes it
-    std::set<Holder> holders = GetSigningHolders(tx, prevouts);
+    std::set<Holder> holders = GetSigningHolders(tx, prevouts, PAYLOAD_VERSION);
     BOOST_CHECK_EQUAL(holders.size(), 1U);
     BOOST_CHECK(holders.count(Holder(Holder::KEY, key1.GetPubKey().GetID())));
     sign(key2, 1, SIGHASH_ALL);
-    BOOST_CHECK_EQUAL(GetSigningHolders(tx, prevouts).size(), 2U);
+    BOOST_CHECK_EQUAL(GetSigningHolders(tx, prevouts, PAYLOAD_VERSION).size(), 2U);
+}
+
+BOOST_AUTO_TEST_CASE(token_controlled_inputs)
+{
+    // A token-controlled input has no signature. In a vote of version 2 it is the ballot of its address, if the
+    // output was made with assets_v2; the other inputs vote as before.
+    CKey key;
+    key.MakeNewKey(true);
+    const uint160 hash = Hash160(std::vector<unsigned char>{1, 1, 4, 'A', 'B', 'C', '!'});
+    const CScript p2ah = CScript() << OP_DUP << OP_HASH160 << ToByteVector(hash) << OP_EQUAL << OP_NIP;
+    std::vector<SpentOutput> prevouts = {
+        SpentOutput(CTxOut(1, p2ah), true),
+        SpentOutput(CTxOut(1, GetScriptForDestination(key.GetPubKey().GetID())), true)};
+    CMutableTransaction tx;
+    tx.vin.resize(2);
+    tx.vin[0].scriptSig = CScript() << std::vector<unsigned char>{1, 1, 4, 'A', 'B', 'C', '!'};
+    std::vector<unsigned char> sig;
+    BOOST_CHECK(key.Sign(SignatureHash(prevouts[1].out.scriptPubKey, tx, 1, SIGHASH_ALL, 0, SIGVERSION_BASE), sig));
+    sig.push_back(SIGHASH_ALL);
+    tx.vin[1].scriptSig = CScript() << sig << ToByteVector(key.GetPubKey());
+
+    const Holder controlled(Holder::AUTH, hash);
+    const Holder signer(Holder::KEY, key.GetPubKey().GetID());
+    std::set<Holder> holders = GetSigningHolders(tx, prevouts, PAYLOAD_VERSION_TOKEN_CONTROLLED);
+    BOOST_CHECK(holders == std::set<Holder>({controlled, signer}));
+    BOOST_CHECK(GetSigningHolders(tx, prevouts, PAYLOAD_VERSION) == std::set<Holder>({signer}));
+    // The same bytes from before assets_v2 are nobody's
+    prevouts[0].fAssetsV2 = false;
+    BOOST_CHECK(GetSigningHolders(tx, prevouts, PAYLOAD_VERSION_TOKEN_CONTROLLED) == std::set<Holder>({signer}));
+
+    // The address reads back, and has no signed ballots
+    Holder parsed;
+    BOOST_CHECK(Holder::FromAddress(controlled.ToString(), parsed));
+    BOOST_CHECK(parsed == controlled);
+    SignedBallot ballot;
+    ballot.strAddress = controlled.ToString();
+    ballot.vSignatures.push_back("x");
+    std::string strError;
+    BOOST_CHECK(!VerifySignedBallot(ballot, Hash("txid"), Hash("snapshot"), parsed, strError));
+    BOOST_CHECK_EQUAL(strError, "bad-address");
 }
 
 BOOST_AUTO_TEST_CASE(signed_ballot_sequences)

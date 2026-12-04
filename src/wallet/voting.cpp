@@ -10,6 +10,7 @@
 #include "consensus/validation.h"
 #include "net.h"
 #include "policy/fees.h"
+#include "rpc/assetauth.h"
 #include "rpc/protocol.h"
 #include "script/standard.h"
 #include "txmempool.h"
@@ -37,7 +38,17 @@ CTxDestination GetDestination(const Holder& holder)
         return CKeyID(holder.hash);
     if (holder.type == Holder::SCRIPT)
         return CScriptID(holder.hash);
+    if (holder.type == Holder::AUTH)
+        return CAssetAuthID(holder.hash);
     return CNoDestination();
+}
+
+/** Whether the wallet can make a ballot for the holder by itself: its keys, or enough tokens of a token-controlled address */
+bool CanVoteFor(CWallet* pwallet, const Holder& holder)
+{
+    if (holder.type == Holder::AUTH)
+        return CanWalletSpendAssetAuth(pwallet, CAssetAuthID(holder.hash));
+    return holder.type != Holder::OTHER && IsMine(*pwallet, GetDestination(holder)) == ISMINE_SPENDABLE;
 }
 
 /** The ballot that a transaction holds for a proposal */
@@ -77,10 +88,47 @@ std::vector<SpentOutput> GetWalletPrevouts(const CWallet* pwallet, const CTransa
     return prevouts;
 }
 
+/** The ballot of a token-controlled address: its own transaction, which the address's tokens authorise */
+bool CreateAuthBallot(BallotPlan& plan, const Holder& holder, const std::map<Holder, std::set<uint256> >& pending, VoteError& error)
+{
+    Ballot ballot;
+    ballot.nVersion = plan.record.proposal.nVersion;
+    ballot.proposal = plan.record.txid;
+    ballot.vchSnapshot = SnapshotTag(plan.hashSnapshot);
+    ballot.nChoice = plan.nChoice;
+
+    std::unique_ptr<VoteTransaction> tx(new VoteTransaction(plan.pwallet));
+    tx->holders.push_back(holder);
+    CMutableTransaction mtx;
+    std::string strError;
+    if (!CreateAssetAuthDataTx(plan.pwallet, CAssetAuthID(holder.hash), GetVoteScript(EncodeBallot(ballot)), mtx, tx->nFee, tx->reservekey, strError))
+        return Fail(error, RPC_WALLET_ERROR, strError);
+    tx->wtx.fTimeReceivedIsTxTime = true;
+    tx->wtx.BindWallet(plan.pwallet);
+    tx->wtx.fFromMe = true;
+    tx->wtx.SetTx(MakeTransactionRef(CTransaction(mtx)));
+
+    std::set<uint256> parents;
+    for (const CTxIn& txin : mtx.vin) {
+        parents.insert(txin.prevout.hash);
+        plan.locker.Lock(txin.prevout);
+    }
+    auto it = pending.find(holder);
+    if (it != pending.end()) {
+        for (const uint256& txid : it->second) {
+            if (!parents.count(txid))
+                return Fail(error, RPC_WALLET_ERROR, strprintf("An earlier ballot of %s is not in a block yet (%s). Wait for it, so that the new one comes after it.", holder.ToString(), txid.GetHex()));
+        }
+    }
+    plan.ballots.push_back(std::move(tx));
+    return true;
+}
+
 /** A transaction of one batch of ballots */
 bool CreateBallot(BallotPlan& plan, const std::vector<Holder>& batch, const std::map<Holder, std::set<uint256> >& pending, VoteError& error)
 {
     Ballot ballot;
+    ballot.nVersion = plan.record.proposal.nVersion;
     ballot.proposal = plan.record.txid;
     ballot.vchSnapshot = SnapshotTag(plan.hashSnapshot);
     ballot.nChoice = plan.nChoice;
@@ -140,11 +188,20 @@ std::map<Holder, std::set<uint256> > GetPendingBallots(CWallet* pwallet, const u
 bool CreateBallots(BallotPlan& plan, VoteError& error)
 {
     const std::map<Holder, std::set<uint256> > pending = GetPendingBallots(plan.pwallet, plan.record.txid);
-    for (auto it = plan.voters.begin(); it != plan.voters.end();) {
+    // Keys and scripts share transactions. Their coins are locked before the token-controlled addresses get
+    // theirs, one each: the wallet coin that pays a fee there would vote too.
+    std::vector<Holder> signers, controlled;
+    for (const auto& item : plan.voters)
+        (item.first.type == Holder::AUTH ? controlled : signers).push_back(item.first);
+    for (auto it = signers.begin(); it != signers.end();) {
         std::vector<Holder> batch;
-        for (; it != plan.voters.end() && batch.size() < MAX_BALLOT_INPUTS; ++it)
-            batch.push_back(it->first);
+        for (; it != signers.end() && batch.size() < MAX_BALLOT_INPUTS; ++it)
+            batch.push_back(*it);
         if (!CreateBallot(plan, batch, pending, error))
+            return false;
+    }
+    for (const Holder& holder : controlled) {
+        if (!CreateAuthBallot(plan, holder, pending, error))
             return false;
     }
     return true;
@@ -159,6 +216,8 @@ bool CheckNewProposal(const Proposal& proposal, VoteError& error)
         return Fail(error, RPC_INVALID_PARAMETER, "Invalid proposal: " + strError);
 
     LOCK(cs_main);
+    if (!IsVersionActive(proposal.nVersion, chainActive.Tip()))
+        return Fail(error, RPC_INVALID_PARAMETER, "A proposal of version 2 needs assets_v2, which is not active");
     // As if it got into the next block
     ProposalRecord record;
     record.proposal = proposal;
@@ -233,7 +292,7 @@ WalletVotes GetWalletVotes(CWallet* pwallet, const std::string& strAsset, const 
         voter.holder = item.first;
         voter.nAmount = item.second;
         voter.fFrozen = snapshot.HasFrozen(item.first);
-        voter.fSpendable = mine == ISMINE_SPENDABLE;
+        voter.fSpendable = CanVoteFor(pwallet, item.first);
         if (voter.fSpendable)
             votes.nWeight += snapshot.GetWeight(item.first);
         votes.voters.push_back(voter);
@@ -247,7 +306,7 @@ WalletVotes GetWalletVotes(CWallet* pwallet, const std::string& strAsset, const 
             std::string strName;
             CAmount nAmount;
             const CScript& script = wtx.tx->vout[i].scriptPubKey;
-            if (!GetAssetFromScript(script, fAssetsV2, holder, strName, nAmount) || holder.type == Holder::OTHER || !MatchesAsset(strAsset, strName) ||
+            if (!GetAssetFromScript(script, fAssetsV2, snapshot.nVersion, holder, strName, nAmount) || holder.type == Holder::OTHER || !MatchesAsset(strAsset, strName) ||
                 IsMine(*pwallet, GetDestination(holder)) == ISMINE_NO)
                 continue;
             const int nDepth = wtx.GetDepthInMainChain();
@@ -280,7 +339,7 @@ std::vector<WalletBallot> GetWalletBallots(CWallet* pwallet, const uint256& prop
         entry.nHeight = nDepth > 0 ? chainActive.Height() + 1 - nDepth : -1;
         entry.nTime = wtx.GetTxTime();
         entry.nChoice = ballot.nChoice;
-        for (const Holder& holder : GetSigningHolders(*wtx.tx, GetWalletPrevouts(pwallet, *wtx.tx))) {
+        for (const Holder& holder : GetSigningHolders(*wtx.tx, GetWalletPrevouts(pwallet, *wtx.tx), ballot.nVersion)) {
             if (IsMine(*pwallet, GetDestination(holder)) != ISMINE_NO)
                 entry.holders.insert(holder);
         }
@@ -333,7 +392,7 @@ bool PrepareBallots(BallotPlan& plan, const ProposalRecord& record, const Snapsh
     for (const auto& item : snapshot.holders) {
         if (!snapshot.IsEligible(item.first))
             continue;
-        const bool fMine = IsMine(*pwallet, GetDestination(item.first)) == ISMINE_SPENDABLE;
+        const bool fMine = CanVoteFor(pwallet, item.first);
         if (wanted.count(item.first) && !fMine)
             return Fail(error, RPC_WALLET_ERROR, "This wallet can't sign for " + item.first.ToString());
         if (!fMine)
@@ -357,10 +416,15 @@ bool PrepareBallots(BallotPlan& plan, const ProposalRecord& record, const Snapsh
         pendingTxids.insert(item.second.begin(), item.second.end());
     std::vector<COutput> available;
     pwallet->AvailableCoins(available, true);
+    // A token-controlled address spends what it has, found when its ballot is made
+    for (const auto& item : plan.voters) {
+        if (item.first.type == Holder::AUTH && HasAssetAuthCarrier(pwallet, CAssetAuthID(item.first.hash)))
+            plan.coins[item.first] = COutPoint();
+    }
     for (const COutput& out : available) {
         if (!out.fSpendable)
             continue;
-        const Holder holder = GetScriptHolder(out.tx->tx->vout[out.i].scriptPubKey, IsWalletTxAssetsV2(*out.tx));
+        const Holder holder = GetScriptHolder(out.tx->tx->vout[out.i].scriptPubKey, IsWalletTxAssetsV2(*out.tx), PAYLOAD_VERSION);
         const COutPoint outpoint(out.tx->GetHash(), out.i);
         if (others.count(holder))
             plan.locker.Lock(outpoint);
@@ -369,8 +433,10 @@ bool PrepareBallots(BallotPlan& plan, const ProposalRecord& record, const Snapsh
     }
     // Selected coins are used although they are locked; the lock keeps each of
     // them out of the other transactions
-    for (const auto& item : plan.coins)
-        plan.locker.Lock(item.second);
+    for (const auto& item : plan.coins) {
+        if (!item.second.IsNull())
+            plan.locker.Lock(item.second);
+    }
 
     std::vector<CRecipient> recipients;
     for (const auto& item : plan.voters) {
@@ -408,7 +474,7 @@ bool PrepareBallots(BallotPlan& plan, const ProposalRecord& record, const Snapsh
         nInputs = nBytes = 0;
     };
     for (const auto& item : plan.voters) {
-        nBytes += item.first.type == Holder::KEY ? 148 : 600;
+        nBytes += item.first.type == Holder::KEY ? 148 : item.first.type == Holder::AUTH ? 1200 : 600;
         if (++nInputs == MAX_BALLOT_INPUTS)
             add();
     }
@@ -426,10 +492,12 @@ bool SendBallots(BallotPlan& plan, size_t& nSent, VoteError& error)
             return false;
         const CTransaction& tx = *plan.funding->wtx.tx;
         for (size_t i = 0; i < tx.vout.size(); i++) {
-            const Holder holder = GetScriptHolder(tx.vout[i].scriptPubKey, AreAssetsV2Deployed());
+            const Holder holder = GetScriptHolder(tx.vout[i].scriptPubKey, AreAssetsV2Deployed(), plan.record.proposal.nVersion);
             if (plan.voters.count(holder) && !plan.coins.count(holder)) {
                 plan.coins[holder] = COutPoint(tx.GetHash(), i);
-                plan.locker.Lock(plan.coins[holder]);
+                // The builder for token-controlled addresses passes over locked outputs
+                if (holder.type != Holder::AUTH)
+                    plan.locker.Lock(plan.coins[holder]);
             }
         }
         if (!CreateBallots(plan, error)) {

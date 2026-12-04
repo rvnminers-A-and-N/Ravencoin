@@ -40,6 +40,7 @@ VoteProposal ProposalFromCore(const voting::ProposalRecord& record)
     entry.height = record.nHeight;
     entry.blockHash = QString::fromStdString(record.hashBlock.GetHex());
     entry.fOfficial = record.fOfficial;
+    entry.version = record.proposal.nVersion;
     entry.asset = QString::fromStdString(record.proposal.strAsset);
     entry.options = record.proposal.nOptions;
     entry.fApproval = record.proposal.fApproval;
@@ -287,6 +288,12 @@ void CoreVotingBackend::readWallet()
 bool CoreVotingBackend::ownsToken(const QString& asset) const
 {
     return cachedOwned.contains(QString::fromStdString(voting::GetOwnerToken(asset.toStdString())));
+}
+
+bool CoreVotingBackend::hasTokenControlledVotes() const
+{
+    LOCK(cs_main);
+    return voting::IsVersionActive(voting::PAYLOAD_VERSION_TOKEN_CONTROLLED, chainActive.Tip());
 }
 
 void CoreVotingBackend::makeList()
@@ -600,7 +607,7 @@ bool CoreVotingBackend::startWeights(const VoteProposal& proposal)
             found.strError = "The snapshot block does not exist yet";
             return;
         }
-        found.snapshot = voting::GetSnapshot(record.proposal.strAsset, pindex, found.strError, progress());
+        found.snapshot = voting::GetSnapshot(record.proposal.strAsset, pindex, record.proposal.nVersion, found.strError, progress());
         if (!found.snapshot)
             return;
 
@@ -617,6 +624,7 @@ bool CoreVotingBackend::startWeights(const VoteProposal& proposal)
             VoteAddress address;
             address.address = QString::fromStdString(voter.holder.ToString());
             address.amount = voter.nAmount;
+            address.fTokenControlled = voter.holder.type == voting::Holder::AUTH;
             if (voter.fFrozen) {
                 address.kind = VoteAddress::Frozen;
                 weights.frozen += voter.nAmount;
@@ -801,6 +809,7 @@ std::unique_ptr<PendingVote> CoreVotingBackend::prepareProposal(const ProposalDr
     LOCK2(cs_main, walletModel->getWallet()->cs_wallet);
     const int nHeight = chainActive.Height();
     const int nSnapshot = draft.snapshotHeight ? draft.snapshotHeight : nHeight;
+    proposal.nVersion = draft.fTokenControlled ? voting::PAYLOAD_VERSION_TOKEN_CONTROLLED : voting::PAYLOAD_VERSION;
     proposal.strAsset = draft.asset.toStdString();
     proposal.vchDocHash = ParseHex(draft.documentHash.toStdString());
     proposal.nOptions = draft.options;

@@ -89,6 +89,7 @@ public:
     int from = 1;
     QStringList assets;
     QStringList owners; //!< assets whose owner token it holds
+    bool fVersion2 = false; //!< proposals of version 2 can be made
     bool fCurrent = true;
     bool fLocked = false;
     bool fUnlock = true;
@@ -109,6 +110,7 @@ public:
     int searchedFrom() const override { return from; }
     QStringList votableAssets() const override { return assets; }
     bool ownsToken(const QString& asset) const override { return owners.contains(asset); }
+    bool hasTokenControlledVotes() const override { return fVersion2; }
     bool isCurrent(const VoteCount&) const override { return fCurrent; }
     bool isCurrent(const VoteWeights&) const override { return fCurrent; }
     bool start(const QString& text) { if (fWorking) return false; lastWork = text; fCancelled = false; return fWorking = true; }
@@ -1137,6 +1139,17 @@ void VotingTests::formTest()
     QVERIFY(!official->isEnabled());
     QVERIFY(test.text("formAssetText").contains("isn't shown as official"));
 
+    // Version 2 only where it can count
+    QCheckBox* controlled = Find<QCheckBox>(test.page, "formTokenControlled");
+    QVERIFY(!controlled->isEnabled());
+    QVERIFY(!controlled->isChecked());
+    test.backend.fVersion2 = true;
+    asset->setEditText("ALPHA");
+    QVERIFY(controlled->isEnabled());
+    QVERIFY(!controlled->isChecked());
+    test.backend.fVersion2 = false;
+    asset->setEditText("OTHER");
+
     document->setText("12");
     QVERIFY(!create->isEnabled());
     QVERIFY(!document->styleSheet().isEmpty());
@@ -1228,6 +1241,8 @@ void VotingTests::createTest()
     QCOMPARE(draft.documentHash, DocumentHash());
     QCOMPARE(draft.options, 4);
     QVERIFY(draft.fApproval && draft.fOfficial && !draft.fSigned);
+    QVERIFY(!draft.fTokenControlled);
+    QVERIFY(text.contains("version 1"));
     QCOMPARE(draft.quorum, 1250);
     QCOMPARE(draft.threshold, 6667);
     QCOMPARE(draft.length, 43200);

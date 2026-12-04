@@ -31,6 +31,7 @@ struct VoteProposal
     int height = -1;
     QString blockHash;
     bool fOfficial = false;         //!< the transaction moved the owner token
+    int version = 1;                //!< payload version; 2: token-controlled addresses are holders
     QString asset;
     int options = 2;
     bool fApproval = false;         //!< any number of options per ballot
@@ -79,6 +80,7 @@ struct VoteAddress
     QString address;
     qint64 amount = 0;
     Kind kind = CanVote;
+    bool fTokenControlled = false;  //!< a token-controlled address: its ballot moves its tokens and gives them back
 };
 
 /** A ballot that the wallet sent. */
@@ -157,6 +159,7 @@ struct ProposalDraft
     bool fApproval = false;
     bool fSigned = false;
     bool fOfficial = false;
+    bool fTokenControlled = false;  //!< version 2: token-controlled addresses vote too
     int snapshotHeight = 0;         //!< 0: the block that is the newest when it is sent
     int length = 0;                 //!< blocks in which ballots count
     int quorum = 0;
@@ -204,6 +207,8 @@ public:
     /** The assets in the wallet whose holders can vote, and whether it holds their owner token */
     virtual QStringList votableAssets() const = 0;
     virtual bool ownsToken(const QString& asset) const = 0;
+    /** Whether a proposal of version 2 can be made now (assets_v2 is active) */
+    virtual bool hasTokenControlledVotes() const { return false; }
     /** False if the block of the count was replaced, so that it has to be made again */
     virtual bool isCurrent(const VoteCount& count) const = 0;
     virtual bool isCurrent(const VoteWeights& weights) const = 0;

@@ -31,7 +31,23 @@ using namespace voting;
 
 namespace {
 
-std::shared_ptr<const Snapshot> GetSnapshotAt(const std::string& strAsset, int nHeight)
+/** The payload version in an argument: 1 if it is left out */
+unsigned char GetVersion(const UniValue& value)
+{
+    if (value.isNull())
+        return PAYLOAD_VERSION;
+    const int nVersion = value.get_int();
+    if (nVersion < PAYLOAD_VERSION || nVersion > MAX_PAYLOAD_VERSION)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "version must be 1 or 2");
+    return nVersion;
+}
+
+const char* HolderTypeName(const Holder& holder)
+{
+    return holder.type == Holder::KEY ? "key" : holder.type == Holder::SCRIPT ? "script" : holder.type == Holder::AUTH ? "token_controlled" : "none";
+}
+
+std::shared_ptr<const Snapshot> GetSnapshotAt(const std::string& strAsset, int nHeight, unsigned char nVersion)
 {
     const CBlockIndex* pindex;
     {
@@ -41,7 +57,7 @@ std::shared_ptr<const Snapshot> GetSnapshotAt(const std::string& strAsset, int n
     if (!pindex)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "The snapshot block does not exist yet");
     std::string strError;
-    auto snapshot = GetSnapshot(strAsset, pindex, strError);
+    auto snapshot = GetSnapshot(strAsset, pindex, nVersion, strError);
     if (!snapshot)
         throw JSONRPCError(RPC_MISC_ERROR, strError);
     return snapshot;
@@ -123,6 +139,7 @@ UniValue ChoiceToJSON(const Proposal& proposal, uint16_t nChoice)
 
 void ProposalToJSON(const Proposal& proposal, UniValue& obj)
 {
+    obj.push_back(Pair("version", (int)proposal.nVersion));
     obj.push_back(Pair("asset_name", proposal.strAsset));
     obj.push_back(Pair("options", (int)proposal.nOptions));
     obj.push_back(Pair("method", proposal.fApproval ? "approval" : "single"));
@@ -275,18 +292,21 @@ UniValue SignedBallotToJSON(const SignedBallot& ballot)
 
 UniValue getvotesnapshot(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
-            "getvotesnapshot \"asset_name\" block_height ( verbose )\n"
+            "getvotesnapshot \"asset_name\" block_height ( verbose version )\n"
             "\nWho held an asset after a block. Works for past blocks and needs no index, but the blocks after it must not be pruned.\n"
             "It reads the whole chain state and takes a while on a large chain.\n"
             "\nArguments:\n"
             "1. \"asset_name\"   (string, required) The asset, or ROOT# for all unique assets of ROOT\n"
             "2. block_height   (numeric, required) The height of the snapshot block\n"
             "3. verbose        (boolean, optional, default=false) List all holders\n"
+            "4. version        (numeric, optional, default=1) The version of the proposal it is for. 2: token-controlled addresses\n"
+            "                  are holders, which needs assets_v2\n"
             "\nResult:\n"
             "{\n"
             "  \"asset_name\": \"name\",\n"
+            "  \"version\": n,\n"
             "  \"height\": n,\n"
             "  \"block_hash\": \"hash\",\n"
             "  \"total_supply\": x.xxx,      (numeric) All of it, burned units included\n"
@@ -295,7 +315,7 @@ UniValue getvotesnapshot(const JSONRPCRequest& request)
             "  \"global_freeze\": true|false,\n"
             "  \"holder_count\": n,          (numeric) Holders that can vote\n"
             "  \"snapshot_hash\": \"hex\",     (string) SHA256 of the sorted list of holders that can vote\n"
-            "  \"holders\": [ { \"address\": \"address\", \"amount\": x.xxx, \"eligible\": true|false, \"frozen\": true|false }, ... ]\n"
+            "  \"holders\": [ { \"address\": \"address\", \"type\": \"key|script|token_controlled|none\", \"amount\": x.xxx, \"eligible\": true|false, \"frozen\": true|false }, ... ]\n"
             "}\n"
             "\nExamples:\n"
             + HelpExampleCli("getvotesnapshot", "\"ASSET\" 28546")
@@ -305,10 +325,11 @@ UniValue getvotesnapshot(const JSONRPCRequest& request)
     const std::string strAsset = request.params[0].get_str();
     if (!IsVotableAsset(strAsset))
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid asset name, or a kind of asset that can't vote");
-    auto snapshot = GetSnapshotAt(strAsset, request.params[1].get_int());
+    auto snapshot = GetSnapshotAt(strAsset, request.params[1].get_int(), GetVersion(request.params[3]));
 
     UniValue result(UniValue::VOBJ);
     result.push_back(Pair("asset_name", strAsset));
+    result.push_back(Pair("version", (int)snapshot->nVersion));
     result.push_back(Pair("height", snapshot->nHeight));
     result.push_back(Pair("block_hash", snapshot->hashBlock.GetHex()));
     result.push_back(Pair("total_supply", ValueFromAmount(snapshot->nTotal)));
@@ -322,6 +343,7 @@ UniValue getvotesnapshot(const JSONRPCRequest& request)
         nCount += fEligible;
         UniValue holder(UniValue::VOBJ);
         holder.push_back(Pair("address", item.first.ToString()));
+        holder.push_back(Pair("type", HolderTypeName(item.first)));
         holder.push_back(Pair("amount", ValueFromAmount(item.second)));
         holder.push_back(Pair("eligible", fEligible));
         holder.push_back(Pair("frozen", snapshot->IsFrozen(item.first)));
@@ -362,6 +384,7 @@ UniValue decodevotedata(const JSONRPCRequest& request)
         ProposalToJSON(proposal, result);
     } else if (DecodeBallot(payload, ballot, strBallotError)) {
         result.push_back(Pair("type", "ballot"));
+        result.push_back(Pair("version", (int)ballot.nVersion));
         result.push_back(Pair("proposal", ballot.proposal.GetHex()));
         result.push_back(Pair("snapshot_tag", HexStr(ballot.vchSnapshot)));
         result.push_back(Pair("choice", (int)ballot.nChoice));
@@ -473,6 +496,7 @@ UniValue createvoteballot(const JSONRPCRequest& request)
         result.push_back(Pair("choice", (int)nChoice));
     } else {
         Ballot ballot;
+        ballot.nVersion = record.proposal.nVersion;
         ballot.proposal = record.txid;
         ballot.vchSnapshot = SnapshotTag(hashSnapshot);
         ballot.nChoice = nChoice;
@@ -552,7 +576,8 @@ UniValue verifyvoteballot(const JSONRPCRequest& request)
         for (const CTxOut& txout : tx->vout) {
             std::vector<unsigned char> payload;
             std::string strError;
-            if (GetVotePayload(txout.scriptPubKey, payload) && DecodeBallot(payload, ballot, strError) && ballot.proposal == count.record.txid) {
+            if (GetVotePayload(txout.scriptPubKey, payload) && DecodeBallot(payload, ballot, strError) && ballot.proposal == count.record.txid &&
+                ballot.nVersion == count.record.proposal.nVersion) {
                 fBallot = true;
                 break;
             }
@@ -571,7 +596,7 @@ UniValue verifyvoteballot(const JSONRPCRequest& request)
                 prevouts.push_back(SpentOutput(coin.out, IsAssetsV2Coin(coin.nHeight, nAssetsV2Height)));
             }
         }
-        std::set<Holder> holders = GetSigningHolders(*tx, prevouts);
+        std::set<Holder> holders = GetSigningHolders(*tx, prevouts, count.record.proposal.nVersion);
         const bool fSnapshot = ballot.vchSnapshot == SnapshotTag(count.snapshot->hashBlock);
         const bool fChoice = count.record.proposal.IsChoiceValid(ballot.nChoice);
         fValid = fSnapshot && fChoice && !holders.empty();
@@ -695,6 +720,8 @@ UniValue createvoteproposal(const JSONRPCRequest& request)
             "     \"method\": \"single\",           (string) \"single\" or \"approval\"\n"
             "     \"ballots\": \"chain\",           (string) \"chain\" or \"signed\"\n"
             "     \"official\": false,            (boolean) Move the owner token of the asset in the same transaction\n"
+            "     \"version\": 1,                 (numeric) 2: token-controlled addresses that hold the asset vote too. Needs\n"
+            "                                    assets_v2, and software that knows version 2 to count it\n"
             "     \"broadcast\": true             (boolean) false: only return the data\n"
             "   }\n"
             "\nResult:\n"
@@ -727,7 +754,10 @@ UniValue createvoteproposal(const JSONRPCRequest& request)
             {"ballots", UniValueType(UniValue::VSTR)},
             {"official", UniValueType(UniValue::VBOOL)},
             {"broadcast", UniValueType(UniValue::VBOOL)},
+            {"version", UniValueType(UniValue::VNUM)},
         }, true, true);
+        if (settings.exists("version"))
+            proposal.nVersion = GetVersion(settings["version"]);
         if (settings.exists("snapshot_height"))
             nSnapshot = settings["snapshot_height"].get_int();
         for (const char* key : {"quorum", "threshold"}) {
@@ -791,6 +821,10 @@ UniValue castvote(const JSONRPCRequest& request)
             "castvote \"proposal\" choice ( [\"address\",...] height )\n"
             "\nVotes with the addresses of this wallet that held the asset at the snapshot, in one or more transactions.\n"
             "Each address spends one of its coins, or first gets a small amount to spend. The assets do not move.\n"
+            "A token-controlled address (proposals of version 2) votes if the wallet can move enough of its tokens: one\n"
+            "transaction per address, in which the tokens go back to where they were. The addresses that hold those tokens\n"
+            "sign it, so they vote the same way in it. With co-holders, put the data of createvoteballot into\n"
+            "createassetauthtx ({\"data\": \"hex\"}) while the address pays the fee, and let each holder sign.\n"
             "Restricted assets that were frozen at the snapshot have no vote.\n"
             "A later ballot replaces an earlier one. The ballot is public and tied to the addresses.\n"
             + HelpRequiringPassphrase(pwallet) +
@@ -815,7 +849,7 @@ UniValue castvote(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "The ballots of this proposal are signed messages, use signvoteballot");
     uint256 hashSnapshot = GetSnapshotHash(record, true);
     uint16_t nChoice = ParseChoice(record.proposal, request.params[1]);
-    auto snapshot = GetSnapshotAt(record.proposal.strAsset, record.proposal.nSnapshotHeight);
+    auto snapshot = GetSnapshotAt(record.proposal.strAsset, record.proposal.nSnapshotHeight, record.proposal.nVersion);
     if (snapshot->hashBlock != hashSnapshot)
         throw JSONRPCError(RPC_MISC_ERROR, "The chain was reorganised, try again");
 
@@ -911,7 +945,7 @@ UniValue signvoteballot(const JSONRPCRequest& request)
 static const CRPCCommand commands[] =
 { //  category    name                       actor (function)          argNames
   //  ----------- -------------------------  ------------------------  ----------
-    { "voting",   "getvotesnapshot",         &getvotesnapshot,         {"asset_name", "block_height", "verbose"} },
+    { "voting",   "getvotesnapshot",         &getvotesnapshot,         {"asset_name", "block_height", "verbose", "version"} },
     { "voting",   "decodevotedata",          &decodevotedata,          {"hex"} },
     { "voting",   "getvoteproposal",         &getvoteproposal,         {"proposal", "height"} },
     { "voting",   "listvoteproposals",       &listvoteproposals,       {"asset_name", "from_height", "to_height"} },

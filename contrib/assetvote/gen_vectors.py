@@ -69,7 +69,9 @@ def payloads():
     add("sub asset", av.encode_proposal(prop(asset_name="VOTECO/BOARD")))
     add("unique assets of a root", av.encode_proposal(prop(asset_name="VOTECO#")))
     add("qualifier", av.encode_proposal(prop(asset_name="#MEMBER")))
-    add("bad version", good[:2] + b"\x02" + good[3:])
+    add("version 2", av.encode_proposal(prop(version=2)))
+    add("bad version", good[:2] + b"\x03" + good[3:])
+    add("version 0", good[:2] + b"\x00" + good[3:])
     add("unknown type", good[:3] + b"\x03" + good[4:])
     add("flag bit 6", good[:4] + bytes([good[4] | 0x40]) + good[5:])
     add("one option", good[:4] + b"\x00" + good[5:])
@@ -88,6 +90,8 @@ def payloads():
     add("ballot abstain", av.encode_ballot(TXID, SNAP, 0xffff))
     add("ballot too long", ballot + b"\x00")
     add("ballot too short", ballot[:-1])
+    add("ballot version 2", av.encode_ballot(TXID, SNAP, 1, 2))
+    add("ballot version 3", ballot[:2] + b"\x03" + ballot[3:])
     return out
 
 
@@ -100,13 +104,15 @@ def scripts():
         chain = av.Chain(name, "regtest")
         rows = []
 
-        def add(label, script, v2=False):
-            a = chain.asset(script, v2)
-            h = chain.script_holder(script, v2)
+        def add(label, script, v2=False, version=1):
+            a = chain.asset(script, v2, version)
+            h = chain.script_holder(script, v2, version)
             row = {"name": label, "script": script.hex(), "holder": chain.address(h) if h else None,
                    "asset": a[1] if a else None, "amount": a[2] if a else None}
             if v2:
                 row["assets_v2"] = True  # the output was made in a block with assets_v2
+            if version != 1:
+                row["version"] = version  # the payload version of the vote that reads it
             rows.append(row)
 
         def asset(base, letter, data):
@@ -150,6 +156,18 @@ def scripts():
         add("v2 issue Q cut off", asset(p2pkh, b"Q", b"\x02\x01\x06VOTECO"), True)
         add("v2 issue Q negative", asset(p2pkh, b"Q", b"\x02\x01\x06VOTECO" + struct.pack("<q", -1) + b"\x08"), True)
         add("v2 unknown letter", asset(p2pkh, b"X", q), True)
+        # Token-controlled (P2AH): a holder for a vote of version 2, of an output made with assets_v2
+        add("p2ah coin, version 1", odd, True)
+        add("p2ah coin, version 2", odd, True, 2)
+        add("p2ah coin before assets_v2, version 2", odd, False, 2)
+        add("p2ah transfer, version 2", asset(odd, b"t", t), True, 2)
+        add("p2ah transfer before assets_v2, version 2", asset(odd, b"t", t), False, 2)
+        add("p2ah issue Q, version 2", asset(odd, b"Q", q), True, 2)
+        add("p2ah update R, version 2", asset(odd, b"R", r), True, 2)
+        add("p2ah owner, version 2", asset(odd, b"o", b"\x07VOTECO!"), True, 2)
+        add("p2ah with more behind it, version 2", odd + b"\x51", True, 2)
+        add("p2pkh transfer, version 2", asset(p2pkh, b"t", t), True, 2)
+        add("p2sh transfer, version 2", asset(p2sh, b"t", t), True, 2)
         out[name] = rows
     return out
 
@@ -187,10 +205,13 @@ def freezes():
     who = bytes(range(20))
     rows = []
 
-    def add(label, script):
-        f = av.freeze(script)
-        rows.append({"name": label, "script": script.hex(), "asset": f[1] if f else None, "freeze": f[2] if f else None,
-                     "holder": C.address((av.KEY, f[0])) if f and f[0] is not None else None})
+    def add(label, script, v2=False):
+        f = av.freeze(script, v2)
+        row = {"name": label, "script": script.hex(), "asset": f[1] if f else None, "freeze": f[2] if f else None,
+               "holder": C.address(f[0]) if f and f[0] is not None else None}
+        if v2:
+            row["assets_v2"] = True  # the output is in a block with assets_v2
+        rows.append(row)
     add("freeze", b"\xc0\x14" + who + data("$VOTECO", 1))
     add("unfreeze", b"\xc0\x14" + who + data("$VOTECO", 0))
     add("longest name", b"\xc0\x14" + who + data("$" + "A" * 30, 1))
@@ -202,6 +223,14 @@ def freezes():
     add("verifier", b"\xc0\x50" + av.push(b"\x07#MEMBER"))
     add("typed form of assets_v2", b"\xc0\x15\x02" + who + data("$VOTECO", 1))
     add("empty", b"")
+    add("v2 freeze of a key hash", b"\xc0\x14" + who + data("$VOTECO", 1), True)
+    add("v2 freeze of a script hash", b"\xc0\x15\x02" + who + data("$VOTECO", 1), True)
+    add("v2 unfreeze of a script hash", b"\xc0\x15\x02" + who + data("$VOTECO", 0), True)
+    add("v2 freeze of a token-controlled address", b"\xc0\x15\x03" + who + data("$VOTECO", 1), True)
+    add("v2 typed form, key hash type", b"\xc0\x15\x01" + who + data("$VOTECO", 1), True)
+    add("v2 typed form, 32 bytes", b"\xc0\x21\x04" + bytes(range(32)) + data("$VOTECO", 1), True)
+    add("v2 tag of a script hash", b"\xc0\x15\x02" + who + data("#MEMBER", 1), True)
+    add("v2 global freeze", b"\xc0\x50\x50" + data("$VOTECO", 1), True)
     return rows
 
 
@@ -304,6 +333,10 @@ def tallies():
     add("frozen units leave the quorum", prop(asset_name="$VOTECO", quorum=5000), [[addr[0], 10], [addr[1], 90]], [[addr[0], 0, "a"]], [addr[1]])
     add("frozen burn address counts once", prop(asset_name="$VOTECO"), [[addr[0], 10], [burn, 90]], [[addr[0], 0, "a"]], [burn])
     add("all frozen", prop(asset_name="$VOTECO", quorum=0), five, [[addr[0], 0, "a"]], [], True)
+    # Version 2: a token-controlled address holds and votes; the first line of the text says 2
+    auth = C.address((av.AUTH, bytes(range(20))))
+    add("version 2, token-controlled holder", prop(version=2), [[addr[0], 500], [auth, 300], [addr[1], 100]], [[addr[0], 0, "a"], [auth, 1, "b"]])
+    add("version 2, token-controlled holder frozen", prop(version=2, asset_name="$VOTECO"), [[addr[0], 500], [auth, 300]], [[addr[0], 0, "a"], [auth, 1, "b"]], [auth])
     return out
 
 

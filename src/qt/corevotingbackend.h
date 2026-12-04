@@ -43,6 +43,7 @@ public:
     int searchedFrom() const override { return nSearchedFrom; }
     QStringList votableAssets() const override { return cachedAssets; }
     bool ownsToken(const QString& asset) const override;
+    bool hasTokenControlledVotes() const override;
     bool isCurrent(const VoteCount& count) const override { return isActiveBlock(count.tipHash); }
     bool isCurrent(const VoteWeights& weights) const override { return isActiveBlock(weights.snapshotBlock); }
     bool startSearch(int fromHeight) override;

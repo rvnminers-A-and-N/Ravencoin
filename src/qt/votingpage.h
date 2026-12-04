@@ -218,6 +218,7 @@ private:
     QComboBox* formAsset;
     QLabel* formAssetText;
     QCheckBox* formOfficial;
+    QCheckBox* formTokenControlled;
     QLineEdit* formDocument;
     QPushButton* buttonChooseDocument;
     QLabel* formDocumentText;

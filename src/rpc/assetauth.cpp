@@ -13,6 +13,7 @@
 #include "consensus/validation.h"
 #include "core_io.h"
 #include "policy/policy.h"
+#include "rpc/assetauth.h"
 #include "rpc/safemode.h"
 #include "rpc/server.h"
 #include "script/script.h"
@@ -1228,11 +1229,17 @@ static CAssetAuthID ParseVault(CWallet* pwallet, const UniValue& address, const 
     return *vault;
 }
 
-/** {"address": amount} or {"address": {"transfer": {"NAME": amount}}} */
+/** {"address": amount}, {"address": {"transfer": {"NAME": amount}}} or {"data": "hex"} */
 static AssetAuthRequest ParseAssetAuthOutputs(const UniValue& outputs)
 {
     AssetAuthRequest requested;
     for (const std::string& strAddress : outputs.get_obj().getKeys()) {
+        if (strAddress == "data") {
+            // As in createrawtransaction. A vote ballot of the address is such an output (createvoteballot).
+            const std::vector<unsigned char> data = ParseHexV(outputs[strAddress].getValStr(), "data");
+            requested.vOuts.push_back(CTxOut(0, CScript() << OP_RETURN << data));
+            continue;
+        }
         const CScript scriptPubKey = GetScriptForDestination(ParseAssetAuthDestination(strAddress));
         const UniValue& value = outputs[strAddress];
 
@@ -1261,6 +1268,92 @@ static AssetAuthRequest ParseAssetAuthOutputs(const UniValue& outputs)
     if (requested.vOuts.empty())
         throw JSONRPCError(RPC_INVALID_PARAMETER, "No outputs specified");
     return requested;
+}
+
+bool CanWalletSpendAssetAuth(CWallet* pwallet, const CAssetAuthID& address)
+{
+    CAssetAuthPreimage preimage;
+    if (!AreAssetsV2Deployed() || !GetVaultPreimage(pwallet, address, preimage))
+        return false;
+    AssetAuthResolver resolver(pwallet, CollectVaultUtxos(pwallet), std::map<std::string, COutPoint>());
+    return resolver.Vault(address, preimage, 0);
+}
+
+/** An output of the address that a transaction can spend and give back: not one of the tokens that open addresses */
+static bool IsAssetAuthCarrier(const P2AHUtxo& utxo, const CAssetAuthID& address)
+{
+    return utxo.vault == address && (utxo.assetName.empty() || !IsAssetAuthName(utxo.assetName));
+}
+
+bool HasAssetAuthCarrier(CWallet* pwallet, const CAssetAuthID& address)
+{
+    for (const P2AHUtxo& utxo : CollectVaultUtxos(pwallet)) {
+        if (IsAssetAuthCarrier(utxo, address))
+            return true;
+    }
+    return false;
+}
+
+bool CreateAssetAuthDataTx(CWallet* pwallet, const CAssetAuthID& address, const CScript& data, CMutableTransaction& mtx,
+                           CAmount& nFee, CReserveKey& reservekey, std::string& strError)
+{
+    try {
+        CAssetAuthPreimage preimage;
+        if (!AreAssetsV2Deployed() || !GetVaultPreimage(pwallet, address, preimage)) {
+            strError = "The wallet does not know the tokens of " + EncodeDestination(address);
+            return false;
+        }
+        AssetAuthRequest requested;
+        requested.vOuts.push_back(CTxOut(0, data));
+        requested.changeDest = address;
+        AssetAuthOptions options;
+        options.fRootSame = true;
+
+        // Coin of the address comes in for the fee. Without coin one asset output goes in and back.
+        bool fCoin = false;
+        const std::vector<P2AHUtxo> vUtxos = CollectVaultUtxos(pwallet);
+        for (const P2AHUtxo& utxo : vUtxos)
+            fCoin = fCoin || (IsAssetAuthCarrier(utxo, address) && utxo.assetName.empty());
+        if (!fCoin) {
+            bool fAsset = false;
+            for (const P2AHUtxo& utxo : vUtxos) {
+                if (!IsAssetAuthCarrier(utxo, address))
+                    continue;
+                CScript script = GetScriptForDestination(address);
+                CAssetTransfer(utxo.assetName, utxo.assetAmount).ConstructTransaction(script);
+                requested.vOuts.push_back(CTxOut(0, script));
+                requested.mapAssetsOut[utxo.assetName] = utxo.assetAmount;
+                fAsset = true;
+                break;
+            }
+            if (!fAsset) {
+                strError = EncodeDestination(address) + " has nothing to spend";
+                return false;
+            }
+        }
+
+        AssetAuthTx tx = BuildAssetAuthTx(pwallet, address, preimage, requested, options, reservekey);
+        // The transaction is this address's only if one of its outputs is in it
+        bool fSpends = false;
+        for (const CTxOut& prevout : tx.vPrevouts) {
+            uint160 hash;
+            fSpends = fSpends || (AssetAuthHashFromScript(prevout.scriptPubKey, hash) && hash == address);
+        }
+        if (!fSpends) {
+            strError = "The transaction would not spend from " + EncodeDestination(address);
+            return false;
+        }
+        if (!SignAssetAuthTx(pwallet, tx)) {
+            strError = "The wallet can't sign for all tokens of " + EncodeDestination(address);
+            return false;
+        }
+        mtx = tx.mtx;
+        nFee = tx.nFee;
+        return true;
+    } catch (const UniValue& objError) {
+        strError = find_value(objError, "message").isStr() ? find_value(objError, "message").get_str() : "The transaction could not be made";
+        return false;
+    }
 }
 
 static void EnsureAssetAuthActive()

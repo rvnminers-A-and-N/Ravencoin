@@ -31,16 +31,16 @@ MATURITY = 60
 ABSTAIN = 0xffff
 COIN = 100000000
 MAX_MONEY = 21000000000 * COIN
-KEY, SCRIPT = 1, 2
+KEY, SCRIPT, AUTH = 1, 2, 3  # AUTH: token-controlled (P2AH), holders of version 2 votes only
 
 NETWORKS = {
-    # chain, network: marker, assets on P2SH without assets_v2, key and script address versions, first asset height, message magic
-    ("rvn", "main"): (b"rvn", False, 60, 122, 435456, "Raven Signed Message:\n"),
-    ("rvn", "test"): (b"rvn", False, 111, 196, 6048, "Raven Signed Message:\n"),
-    ("rvn", "regtest"): (b"rvn", False, 111, 196, 0, "Raven Signed Message:\n"),
-    ("evr", "main"): (b"evr", True, 33, 92, 0, "Evrmore Signed Message:\n"),
-    ("evr", "test"): (b"evr", True, 111, 196, 0, "Evrmore Signed Message:\n"),
-    ("evr", "regtest"): (b"evr", True, 111, 196, 0, "Evrmore Signed Message:\n"),
+    # chain, network: marker, assets on P2SH without assets_v2, key, script and P2AH address versions, first asset height, message magic
+    ("rvn", "main"): (b"rvn", False, 60, 122, 40, 435456, "Raven Signed Message:\n"),
+    ("rvn", "test"): (b"rvn", False, 111, 196, 43, 6048, "Raven Signed Message:\n"),
+    ("rvn", "regtest"): (b"rvn", False, 111, 196, 43, 0, "Raven Signed Message:\n"),
+    ("evr", "main"): (b"evr", True, 33, 92, 23, 0, "Evrmore Signed Message:\n"),
+    ("evr", "test"): (b"evr", True, 111, 196, 43, 0, "Evrmore Signed Message:\n"),
+    ("evr", "regtest"): (b"evr", True, 111, 196, 43, 0, "Evrmore Signed Message:\n"),
 }
 
 TEST_BURN = [
@@ -283,19 +283,20 @@ def signed_all(script_sig, witness):
 class Chain:
     def __init__(self, chain="rvn", network="main"):
         self.id = (chain, network)
-        self.marker, self.p2sh, self.key_version, self.script_version, self.first, self.magic = NETWORKS[self.id]
+        self.marker, self.p2sh, self.key_version, self.script_version, self.auth_version, self.first, self.magic = NETWORKS[self.id]
         self.burn = set(BURN[self.id])
 
     def address(self, holder):
         if holder is None:
             return "unknown"
-        return b58check(bytes([self.key_version if holder[0] == KEY else self.script_version]) + holder[1])
+        return b58check(bytes([{KEY: self.key_version, SCRIPT: self.script_version, AUTH: self.auth_version}[holder[0]]]) + holder[1])
 
     def holder(self, address):
         data = b58decode(address)
-        if data is None or len(data) != 21 or data[0] not in (self.key_version, self.script_version):
+        kinds = {self.key_version: KEY, self.script_version: SCRIPT, self.auth_version: AUTH}
+        if data is None or len(data) != 21 or data[0] not in kinds:
             return None
-        return (KEY if data[0] == self.key_version else SCRIPT), data[1:]
+        return kinds[data[0]], data[1:]
 
     def eligible(self, holder):
         return holder is not None and self.address(holder) not in self.burn
@@ -308,15 +309,18 @@ class Chain:
                 return start
         return 0
 
-    def script_holder(self, script, v2=False):
-        """v2: the output was made in a block with assets_v2."""
+    def script_holder(self, script, v2=False, version=1):
+        """v2: the output was made in a block with assets_v2. version: the payload version of the vote."""
+        if (version >= 2 and v2 and script[:3] == b"\x76\xa9\x14" and script[23:25] == b"\x87\x77" and
+                (len(script) == 25 or self.marker_at(script, 25))):
+            return AUTH, script[3:23]
         if script[:3] == b"\x76\xa9\x14" and script[23:25] == b"\x88\xac" and (len(script) == 25 or self.marker_at(script, 25)):
             return KEY, script[3:23]
         if script[:2] == b"\xa9\x14" and script[22:23] == b"\x87" and (len(script) == 23 or ((self.p2sh or v2) and self.marker_at(script, 23))):
             return SCRIPT, script[2:22]
         return None
 
-    def asset(self, script, v2=False):
+    def asset(self, script, v2=False, version=1):
         """(holder, name, amount) of an asset output, or None. v2: the output was made in a block with assets_v2."""
         at = 0
         if (self.p2sh or v2) and script[:2] == b"\xa9\x14" and script[22:23] == b"\x87":
@@ -346,13 +350,16 @@ class Chain:
             amount = struct.unpack("<q", data[1 + n:9 + n])[0]
         if not 0 <= amount <= MAX_MONEY:
             return None
-        return self.script_holder(script, v2), name, amount
+        return self.script_holder(script, v2, version), name, amount
 
 
-def freeze(script):
-    """(key hash or None for global, name, flag) of a freeze output of a restricted asset, or None."""
+def freeze(script, v2=False):
+    """(holder or None for global, name, flag) of a freeze output of a restricted asset, or None.
+    v2: the output is in a block with assets_v2, which has typed forms for script hashes and P2AH."""
     if len(script) > 23 and script[:2] == b"\xc0\x14":
-        who, data = script[2:22], script[23:]
+        who, data = (KEY, script[2:22]), script[23:]
+    elif v2 and len(script) > 24 and script[:2] == b"\xc0\x15" and script[2] in (2, 3):
+        who, data = (SCRIPT if script[2] == 2 else AUTH, script[3:23]), script[24:]
     elif len(script) > 6 and script[:3] == b"\xc0\x50\x50":
         who, data = None, script[4:]
     else:
@@ -365,15 +372,20 @@ def freeze(script):
 
 # ----- payloads
 
+def version(p):
+    """The payload version of a proposal. The key is left out for version 1."""
+    return p.get("version", 1)
+
+
 def encode_proposal(p):
     flags = (p["options"] - 1) | (0x10 if p["method"] == "approval" else 0) | (0x20 if p["ballots"] == "signed" else 0)
-    return (b"AV\x01\x01" + bytes([flags]) + struct.pack("<IIHH", p["snapshot_height"], p["end_height"], p["quorum"], p["threshold"]) +
+    return (b"AV" + bytes([version(p)]) + b"\x01" + bytes([flags]) + struct.pack("<IIHH", p["snapshot_height"], p["end_height"], p["quorum"], p["threshold"]) +
             bytes.fromhex(p["document_hash"]) + p["asset_name"].encode())
 
 
 def decode_proposal(d):
     """None for anything but a well formed proposal. The asset name is checked by the caller's node, not here."""
-    if d is None or d[:4] != b"AV\x01\x01" or not 50 <= len(d) <= 80 or d[4] & 0xc0:
+    if d is None or d[:2] != b"AV" or d[2] not in (1, 2) or d[3] != 1 or not 50 <= len(d) <= 80 or d[4] & 0xc0:
         return None
     snapshot, end, quorum, threshold = struct.unpack("<IIHH", d[5:17])
     p = {"options": (d[4] & 15) + 1, "method": "approval" if d[4] & 0x10 else "single", "ballots": "signed" if d[4] & 0x20 else "chain",
@@ -381,17 +393,22 @@ def decode_proposal(d):
          "document_hash": d[17:49].hex(), "asset_name": d[49:].decode("latin-1")}
     if p["options"] < 2 or not 1 <= snapshot < end <= 0x7fffffff or quorum > 10000 or threshold > 10000:
         return None
+    if d[2] != 1:
+        p["version"] = d[2]
     return p
 
 
-def encode_ballot(proposal, snapshot_hash, choice):
-    return b"AV\x01\x02" + bytes.fromhex(proposal)[::-1] + bytes.fromhex(snapshot_hash)[::-1][:8] + struct.pack("<H", choice)
+def encode_ballot(proposal, snapshot_hash, choice, version=1):
+    return b"AV" + bytes([version]) + b"\x02" + bytes.fromhex(proposal)[::-1] + bytes.fromhex(snapshot_hash)[::-1][:8] + struct.pack("<H", choice)
 
 
 def decode_ballot(d):
-    if d is None or d[:4] != b"AV\x01\x02" or len(d) != 46:
+    if d is None or d[:2] != b"AV" or d[2] not in (1, 2) or d[3] != 2 or len(d) != 46:
         return None
-    return {"proposal": d[4:36][::-1].hex(), "snapshot_tag": d[36:44].hex(), "choice": struct.unpack("<H", d[44:])[0]}
+    b = {"proposal": d[4:36][::-1].hex(), "snapshot_tag": d[36:44].hex(), "choice": struct.unpack("<H", d[44:])[0]}
+    if d[2] != 1:
+        b["version"] = d[2]
+    return b
 
 
 def is_abstain(p, choice):
@@ -452,7 +469,7 @@ def multisig(script):
 def verify_signed(chain, b, proposal, snapshot_hash):
     """(holder, error)"""
     holder = chain.holder(b["address"])
-    if holder is None:
+    if holder is None or holder[0] == AUTH:  # a token-controlled address has no key
         return None, "bad-address"
     if not 1 <= len(b["signatures"]) <= 64:
         return holder, "bad-signature-count"
@@ -543,7 +560,7 @@ def snapshot_hash(chain, weight):
 
 
 def tally_text(chain, genesis, rec, p, snapshot_block, t):
-    out = ["assetvote-tally 1", "genesis " + genesis, "proposal %s %d %s" % (rec["txid"], rec["height"], rec["hash"]),
+    out = ["assetvote-tally %d" % version(p), "genesis " + genesis, "proposal %s %d %s" % (rec["txid"], rec["height"], rec["hash"]),
            "asset " + p["asset_name"], "snapshot %d %s" % (p["snapshot_height"], snapshot_block),
            "window %d %d" % (max(rec["height"], p["snapshot_height"]) + MATURITY, p["end_height"]),
            "supply %d %d %d" % (t["total"], t["eligible"], t["frozen"]), "holders %d %s" % (len(t["weight"]), snapshot_hash(chain, t["weight"]))]
@@ -599,7 +616,8 @@ class Replay:
         for tx in block["tx"][1:]:
             if tx["txid"] == txid:
                 found = [decode_proposal(vote_payload(bytes.fromhex(o["scriptPubKey"]["hex"]))) for o in tx["vout"]]
-                p = next((f for f in found if f), None)
+                # Version 2 is a proposal only in a block with assets_v2
+                p = next((f for f in found if f and (version(f) == 1 or self.v2(height))), None)
         if p is None:
             raise VoteError("no proposal there")
         first_vote = max(height, p["snapshot_height"]) + MATURITY
@@ -623,7 +641,7 @@ class Replay:
                     ballot = None
                     if first_vote <= h <= p["end_height"] and p["ballots"] == "chain":
                         decoded = (decode_ballot(vote_payload(bytes.fromhex(o["scriptPubKey"]["hex"]))) for o in tx["vout"])
-                        ballot = next((b for b in decoded if b and b["proposal"] == txid), None)
+                        ballot = next((b for b in decoded if b and b["proposal"] == txid and version(b) == version(p)), None)
                     for vin in tx["vin"]:
                         key = (vin["txid"], vin["vout"])
                         spent.append(self.prevout(vin, scripts) if need or ballot else None)
@@ -631,15 +649,17 @@ class Replay:
                             holder, amount = coins.pop(key)
                             holders[holder] -= amount
                         scripts.pop(key, None)
-                    inputs = [(s, signed_all(bytes.fromhex(v["scriptSig"]["hex"]), [bytes.fromhex(w) for w in v.get("txinwitness", [])]))
+                    # A token-controlled input has no signature: its tokens moved, or it would not be in a block
+                    inputs = [(s, (chain.script_holder(s[0], s[1], version(p)) or (0,))[0] == AUTH or
+                               signed_all(bytes.fromhex(v["scriptSig"]["hex"]), [bytes.fromhex(w) for w in v.get("txinwitness", [])]))
                               for s, v in zip(spent, tx["vin"]) if s is not None]
                     if need:
                         for (script, v2), ok in inputs:
-                            a = chain.asset(script, v2)
+                            a = chain.asset(script, v2, version(p))
                             rec["official"] |= bool(ok and a and a[1] == owner_name(p["asset_name"]))
                     if ballot:
                         status = "wrong-snapshot" if ballot["snapshot_tag"] != tag else None if choice_valid(p, ballot["choice"]) else "bad-choice"
-                        who = sorted({chain.script_holder(*s) for s, ok in inputs if ok} - {None}) if status is None else []
+                        who = sorted({chain.script_holder(s[0], s[1], version(p)) for s, ok in inputs if ok} - {None}) if status is None else []
                         if status is None and not who:
                             status = "not-signed"
                         for holder in who or [None]:
@@ -649,16 +669,16 @@ class Replay:
                     scripts[(tx["txid"], i)] = (script, self.v2(h))
                     if h > p["snapshot_height"] or h < chain.first:
                         continue
-                    f = freeze(script)
+                    f = freeze(script, self.v2(h))
                     if f and f[1] == p["asset_name"]:
                         freezes[f[0]] = f[2]
-                    a = chain.asset(script, self.v2(h))
+                    a = chain.asset(script, self.v2(h), version(p))
                     if a and matches(p["asset_name"], a[1]):
                         coins[(tx["txid"], i)] = (a[0], a[2])
                         holders[a[0]] = holders.get(a[0], 0) + a[2]
         if p["ballots"] == "signed":
             votes = collect_signed(chain, p, txid, snapshot_block, signed_ballots or [])
-        frozen = {(KEY, k) for k, flag in freezes.items() if flag and k is not None}
+        frozen = {k for k, flag in freezes.items() if flag and k is not None}
         t = count(chain, p, holders, votes, frozen, freezes.get(None, False))
         return rec, p, votes, tally_text(chain, rpc("getblockhash", 0), rec, p, snapshot_block, t)
 
