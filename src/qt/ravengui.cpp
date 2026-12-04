@@ -403,7 +403,7 @@ void RavenGUI::createActions()
     votingAction->setStatusTip(tr("Proposals to the holders of assets, and voting on them"));
     votingAction->setToolTip(votingAction->statusTip());
     votingAction->setCheckable(true);
-    votingAction->setShortcut(QKeySequence(Qt::ALT + Qt::Key_0));
+    votingAction->setShortcut(QKeySequence(Qt::ALT + Qt::SHIFT + Qt::Key_O));
     votingAction->setFont(font);
     tabGroup->addAction(votingAction);
 
