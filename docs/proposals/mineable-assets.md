@@ -322,7 +322,10 @@ rpc/assets.cpp and rpc/mining.cpp.
   The fund share then stays at the token's last destination and follows the
   token again when it moves to P2PKH or P2SH (C-11 of the joint
   specification). If the token can't be spent any more, the share stays for
-  good.
+  good. With the base rules of feat/assets-v2 (S-5) a script of 25
+  bytes or more in front of the asset data must be P2PKH or P2AH, so the
+  token can only get to such a script after a null-data prefix, where it is
+  spent for good; the registry handles the general case anyway.
 - **Completion:** when every payout is claimed. The supply then equals the
   registered total.
 - **Before activation** every asset output in a coinbase stays invalid,
