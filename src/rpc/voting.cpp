@@ -345,7 +345,8 @@ UniValue decodevotedata(const JSONRPCRequest& request)
             "\nResult:\n"
             "{ \"type\": \"proposal\"|\"ballot\", \"data\": \"hex\", \"script\": \"hex\", ... the fields }\n"
             "\nExamples:\n"
-            + HelpExampleCli("decodevotedata", "\"hex\""));
+            + HelpExampleCli("decodevotedata", "\"hex\"")
+            + HelpExampleRpc("decodevotedata", "\"hex\""));
 
     std::vector<unsigned char> data = ParseHexV(request.params[0], "hex");
     std::vector<unsigned char> payload;
@@ -394,7 +395,8 @@ UniValue getvoteproposal(const JSONRPCRequest& request)
             "  \"status\": \"invalid\"|\"pending\"|\"open\"|\"closed\"|\"final\"\n"
             "}\n"
             "\nExamples:\n"
-            + HelpExampleCli("getvoteproposal", "\"txid\""));
+            + HelpExampleCli("getvoteproposal", "\"txid\"")
+            + HelpExampleRpc("getvoteproposal", "\"txid\""));
 
     return RecordToJSON(GetProposal(request.params[0], request.params[1]));
 }
@@ -412,7 +414,8 @@ UniValue listvoteproposals(const JSONRPCRequest& request)
             "\nResult:\n"
             "[ { ... }, ... ]   (array) As getvoteproposal\n"
             "\nExamples:\n"
-            + HelpExampleCli("listvoteproposals", "\"ASSET\""));
+            + HelpExampleCli("listvoteproposals", "\"ASSET\"")
+            + HelpExampleRpc("listvoteproposals", "\"ASSET\""));
 
     ObserveSafeMode();
     const std::string strAsset = request.params[0].isNull() ? "" : request.params[0].get_str();
@@ -453,7 +456,8 @@ UniValue createvoteballot(const JSONRPCRequest& request)
             "\nResult (ballots \"signed\"):\n"
             "{ \"message\": \"text\" }                To sign with signmessage\n"
             "\nExamples:\n"
-            + HelpExampleCli("createvoteballot", "\"txid\" 0"));
+            + HelpExampleCli("createvoteballot", "\"txid\" 0")
+            + HelpExampleRpc("createvoteballot", "\"txid\", 0"));
 
     ProposalRecord record = GetProposal(request.params[0], request.params[4]);
     uint256 hashSnapshot = GetSnapshotHash(record, true);
@@ -501,7 +505,8 @@ UniValue verifyvoteballot(const JSONRPCRequest& request)
             "}\n"
             "status: counted, superseded, no-weight, frozen, conflict, pending (in the mempool), or the reason for refusal\n"
             "\nExamples:\n"
-            + HelpExampleCli("verifyvoteballot", "\"txid\" \"txid\""));
+            + HelpExampleCli("verifyvoteballot", "\"txid\" \"txid\"")
+            + HelpExampleRpc("verifyvoteballot", "\"txid\", \"txid\""));
 
     ObserveSafeMode();
     UniValue result(UniValue::VOBJ);
@@ -614,7 +619,8 @@ UniValue tallyvote(const JSONRPCRequest& request)
             "  \"tally_hash\": \"hex\"         (string) SHA256 of the text auditvote shows\n"
             "}\n"
             "\nExamples:\n"
-            + HelpExampleCli("tallyvote", "\"txid\""));
+            + HelpExampleCli("tallyvote", "\"txid\"")
+            + HelpExampleRpc("tallyvote", "\"txid\""));
 
     ObserveSafeMode();
     Count count = DoCount(request.params[0], request.params[1], request.params[2]);
@@ -642,7 +648,8 @@ UniValue auditvote(const JSONRPCRequest& request)
             "  \"matches\": true|false      (boolean) With expected_hash\n"
             "}\n"
             "\nExamples:\n"
-            + HelpExampleCli("auditvote", "\"txid\""));
+            + HelpExampleCli("auditvote", "\"txid\"")
+            + HelpExampleRpc("auditvote", "\"txid\""));
 
     ObserveSafeMode();
     Count count = DoCount(request.params[0], request.params[1], request.params[3]);
@@ -698,7 +705,8 @@ UniValue createvoteproposal(const JSONRPCRequest& request)
             "\nResult:\n"
             "{ \"proposal\": \"txid\", \"data\": \"hex\", \"script\": \"hex\" }\n"
             "\nExamples:\n"
-            + HelpExampleCli("createvoteproposal", "\"ASSET\" \"hash\" 2"));
+            + HelpExampleCli("createvoteproposal", "\"ASSET\" \"hash\" 2")
+            + HelpExampleRpc("createvoteproposal", "\"ASSET\", \"hash\", 2"));
 
     ObserveSafeMode();
     LOCK2(cs_main, pwallet->cs_wallet);
@@ -805,7 +813,8 @@ UniValue castvote(const JSONRPCRequest& request)
             "  \"weight\": x.xxx\n"
             "}\n"
             "\nExamples:\n"
-            + HelpExampleCli("castvote", "\"txid\" 0"));
+            + HelpExampleCli("castvote", "\"txid\" 0")
+            + HelpExampleRpc("castvote", "\"txid\", 0"));
 
     ObserveSafeMode();
     ProposalRecord record = GetProposal(request.params[0], request.params[3]);
@@ -883,7 +892,8 @@ UniValue signvoteballot(const JSONRPCRequest& request)
             "\nResult:\n"
             "{ \"address\": \"address\", \"choice\": n, \"sequence\": n, \"signatures\": [ \"base64\", ... ], \"redeem_script\": \"hex\" }\n"
             "\nExamples:\n"
-            + HelpExampleCli("signvoteballot", "\"txid\" 0 \"address\""));
+            + HelpExampleCli("signvoteballot", "\"txid\" 0 \"address\"")
+            + HelpExampleRpc("signvoteballot", "\"txid\", 0, \"address\""));
 
     ObserveSafeMode();
     ProposalRecord record = GetProposal(request.params[0], request.params[4]);
