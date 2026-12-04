@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QEventLoop>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QHeaderView>
@@ -245,10 +246,35 @@ void QuantumDialog::moveClicked()
     refresh();
 }
 
+/** Wait cursor and a line of text while a slow wallet call runs (SLH-DSA key generation takes about 0.3 s per key) */
+class BusyNote
+{
+public:
+    BusyNote(QLineEdit* field, const QString& text) : f(field), old(field->placeholderText())
+    {
+        f->setPlaceholderText(text);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    }
+    ~BusyNote()
+    {
+        QApplication::restoreOverrideCursor();
+        f->setPlaceholderText(old);
+    }
+private:
+    QLineEdit* f;
+    QString old;
+};
+
 void QuantumDialog::newPQClicked()
 {
     QString error;
-    QString address = backend->newPQAddress(pqWrapped->isChecked(), error);
+    QString address;
+    {
+        BusyNote busy(pqAddress, tr("Deriving keys: the wallet keeps 20 post-quantum addresses ready, and each needs an SLH-DSA key, "
+                                    "which takes a moment..."));
+        address = backend->newPQAddress(pqWrapped->isChecked(), error);
+    }
     if (address.isEmpty()) {
         inform(tr("New post-quantum address"), error, true);
         return;
@@ -278,7 +304,11 @@ QString QuantumDialog::migrationConfirmationText(const QuantumBackend::Migration
 void QuantumDialog::migrateClicked()
 {
     const QString title = tr("Migrate to post-quantum addresses");
-    QuantumBackend::Migration plan = backend->planMigration();
+    QuantumBackend::Migration plan;
+    {
+        BusyNote busy(pqAddress, tr("Working out the migration..."));
+        plan = backend->planMigration();
+    }
     if (!plan.ok) {
         inform(title, plan.error.isEmpty() ? tr("Nothing to move.") : plan.error, true);
         return;
@@ -289,7 +319,11 @@ void QuantumDialog::migrateClicked()
     }
     if (!confirm(title, migrationConfirmationText(plan, backend->pqState())))
         return;
-    QuantumBackend::Migration done = backend->migrate();
+    QuantumBackend::Migration done;
+    {
+        BusyNote busy(pqAddress, tr("Sending; new post-quantum keys are derived first..."));
+        done = backend->migrate();
+    }
     QStringList lines;
     for (int i = 0; i < done.assets.size(); i++)
         lines << tr("%1: %2").arg(done.assets[i], i < done.assetResults.size() ? done.assetResults[i] : QString());
