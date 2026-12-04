@@ -6,6 +6,7 @@
 
 #include "assettesthelpers.h"
 
+#include "qt/addresslistdialog.h"
 #include "qt/receiverequestdialog.h"
 #include "qt/corepsbtbackend.h"
 #include "qt/guiutil.h"
@@ -234,6 +235,67 @@ struct PsbtTest {
     }
 };
 
+// ---------------------------------------------------------------- Addresses
+
+class FakeAddresses : public AddressListBackend
+{
+public:
+    QList<WalletAddressEntry> list;
+    QString failLabel;
+
+    static WalletAddressEntry Entry(const QString& address, const QString& label, bool fChange, int txs, qint64 balance, const QMap<QString, qint64>& assets = {})
+    {
+        WalletAddressEntry e;
+        e.address = address;
+        e.label = label;
+        e.fChange = fChange;
+        e.transactions = txs;
+        e.received = txs ? balance + UNIT : 0;
+        e.balance = balance;
+        e.assets = assets;
+        e.path = QString("m/44'/175'/0'/%1/%2").arg(fChange ? 1 : 0).arg(address.size());
+        return e;
+    }
+    FakeAddresses()
+    {
+        list << Entry("RreceiveUsed", "Shop", false, 3, 12 * UNIT, {{"GOLD", 10 * UNIT}});
+        list << Entry("RreceiveEmpty", "", false, 1, 0);
+        list << Entry("RchangeOne", "", true, 1, 3 * UNIT);
+        list << Entry("RchangeSpent", "", true, 2, 0, {{"SILVER", UNIT / 2}});
+        WalletAddressEntry watch = Entry("RwatchCold", "Cold storage", false, 1, 100 * UNIT);
+        watch.fWatchOnly = true;
+        watch.path.clear();
+        list << watch;
+    }
+    QList<WalletAddressEntry> addresses() override { return list; }
+    bool setLabel(const QString& address, const QString& label, QString& error) override
+    {
+        if (!failLabel.isEmpty()) {
+            error = failLabel;
+            return false;
+        }
+        for (WalletAddressEntry& e : list)
+            if (e.address == address)
+                e.label = label;
+        return true;
+    }
+};
+
+struct AddressTest {
+    FakeAddresses backend;
+    AddressListDialog dialog;
+    Widgets w;
+    AddressTest() : dialog(style()), w(&dialog) { dialog.setBackend(&backend); }
+    QStringList shown() const
+    {
+        QStringList list;
+        const QAbstractItemModel* m = dialog.view()->model();
+        for (int row = 0; row < m->rowCount(); row++)
+            list << m->index(row, WalletAddressModel::Address).data().toString();
+        list.sort();
+        return list;
+    }
+};
 
 
 
@@ -248,8 +310,21 @@ struct PsbtTest {
 
 
 
-
-
+/** Answer the next input dialog with a text, or cancel it */
+void answerInput(const QString& value, bool fAccept = true)
+{
+    QTimer::singleShot(0, qApp, [value, fAccept]() {
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            QInputDialog* input = qobject_cast<QInputDialog*>(widget);
+            if (!input || !input->isVisible())
+                continue;
+            input->setTextValue(value);
+            fAccept ? input->accept() : input->reject();
+            return;
+        }
+        qWarning("no input dialog");
+    });
+}
 
 } // namespace
 
@@ -602,9 +677,112 @@ void WalletPlusTests::psbtScreenshots()
     });
 }
 
+void WalletPlusTests::addressFilterTest()
+{
+    AddressTest test;
+    QCOMPARE(test.shown().size(), 6);
+    QCOMPARE(test.w.label("addressTotals")->text(), QString("6 shown. In the wallet: 4 receiving, 2 change; 5 used, 4 with a balance."));
+    QVERIFY(test.w.choose("addressKind", QString::number(WalletAddressFilter::Change)));
+    QCOMPARE(test.shown(), QStringList() << "RchangeOne" << "RchangeSpent");
+    QVERIFY(test.w.choose("addressKind", QString::number(WalletAddressFilter::Receiving)));
+    QCOMPARE(test.shown(), QStringList() << "RreceiveEmpty" << "RreceiveNew" << "RreceiveUsed");
+    QVERIFY(test.w.choose("addressState", QString::number(WalletAddressFilter::Unused)));
+    QCOMPARE(test.shown(), QStringList("RreceiveNew"));
+    QVERIFY(test.w.choose("addressKind", QString::number(WalletAddressFilter::AllKinds)));
+    QVERIFY(test.w.choose("addressState", QString::number(WalletAddressFilter::Funded)));
+    QCOMPARE(test.shown(), QStringList() << "RchangeOne" << "RchangeSpent" << "RreceiveUsed" << "RwatchCold");
+    QVERIFY(test.w.choose("addressKind", QString::number(WalletAddressFilter::WatchOnly)));
+    QCOMPARE(test.shown(), QStringList("RwatchCold"));
+    QVERIFY(test.w.choose("addressKind", QString::number(WalletAddressFilter::AllKinds)));
+    QVERIFY(test.w.choose("addressState", QString::number(WalletAddressFilter::Used)));
+    QCOMPARE(test.shown().size(), 5);
+    QVERIFY(test.w.choose("addressState", QString::number(WalletAddressFilter::AllStates)));
+    // Text: address, label or asset
+    test.w.line("addressSearch")->setText("gold");
+    QCOMPARE(test.shown(), QStringList("RreceiveUsed"));
+    QCOMPARE(test.shown(), QStringList("RreceiveNew"));
+    test.w.line("addressSearch")->clear();
 
+    // What a row says
+    QVERIFY(test.dialog.selectAddress("RreceiveUsed"));
+    const QAbstractItemModel* m = test.dialog.view()->model();
+    int row = test.dialog.view()->selectionModel()->selectedRows().first().row();
+    QCOMPARE(m->index(row, WalletAddressModel::Type).data().toString(), QString("receiving"));
+    QCOMPARE(m->index(row, WalletAddressModel::Transactions).data().toInt(), 3);
+    QCOMPARE(m->index(row, WalletAddressModel::Assets).data().toString(), QString("10 GOLD"));
+    QCOMPARE(m->index(row, WalletAddressModel::Path).data().toString(), QString("m/44'/175'/0'/0/12"));
+    QVERIFY(test.dialog.selectAddress("RchangeSpent"));
+    row = test.dialog.view()->selectionModel()->selectedRows().first().row();
+    QCOMPARE(m->index(row, WalletAddressModel::Type).data().toString(), QString("change"));
+    QCOMPARE(m->index(row, WalletAddressModel::Assets).data().toString(), QString("0.5 SILVER"));
+    QVERIFY(test.dialog.selectAddress("RwatchCold"));
+    row = test.dialog.view()->selectionModel()->selectedRows().first().row();
+    QCOMPARE(m->index(row, WalletAddressModel::Type).data().toString(), QString("watch-only"));
 
+    // Sorted by balance, largest first
+    test.dialog.view()->sortByColumn(WalletAddressModel::Balance, Qt::DescendingOrder);
+    QCOMPARE(m->index(0, WalletAddressModel::Address).data().toString(), QString("RwatchCold"));
+    QCOMPARE(m->index(1, WalletAddressModel::Address).data().toString(), QString("RreceiveUsed"));
 
+    test.w.button("buttonCopyAddress")->click();
+    QCOMPARE(QApplication::clipboard()->text(), QString("RwatchCold"));
+    // Refreshed: the selection stays
+    test.backend.list.removeAt(0);
+    test.dialog.refresh();
+    QCOMPARE(test.dialog.selectedAddress(), QString("RwatchCold"));
+    QCOMPARE(test.shown().size(), 5);
+}
+
+void WalletPlusTests::addressLabelTest()
+{
+    AddressTest test;
+    QVERIFY(!test.w.button("buttonEditLabel")->isEnabled());
+    QVERIFY(test.dialog.selectAddress("RchangeOne"));
+    QVERIFY(test.w.button("buttonEditLabel")->isEnabled());
+    QString changed;
+    QObject::connect(&test.dialog, &AddressListDialog::labelChanged, [&changed](const QString& address, const QString& label) { changed = address + "=" + label; });
+    answerInput("  Refund from Bob ");
+    test.w.button("buttonEditLabel")->click();
+    QCOMPARE(changed, QString("RchangeOne=Refund from Bob"));
+    QCOMPARE(test.backend.list[3].label, QString("Refund from Bob"));
+    QCOMPARE(test.dialog.selectedAddress(), QString("RchangeOne"));
+    // Cancelled: nothing changes
+    changed.clear();
+    answerInput("other", false);
+    test.w.button("buttonEditLabel")->click();
+    QVERIFY(changed.isEmpty());
+    // Refused by the wallet
+    test.backend.failLabel = "The label can't be saved";
+    answerInput("x");
+    test.w.button("buttonEditLabel")->click();
+    QCOMPARE(test.w.label("addressResult")->text(), QString("The label wasn't changed: The label can't be saved"));
+}
+
+void WalletPlusTests::addressAccessibilityTest()
+{
+    inBothModes([]() {
+        AddressTest test;
+        test.dialog.show();
+        test.dialog.selectAddress("RreceiveUsed");
+        QCOMPARE(accessibilityProblem(&test.dialog), QString());
+        QCOMPARE(shortcutProblem(&test.dialog), QString());
+        QCOMPARE(contrastProblem(&test.dialog), QString());
+    });
+}
+
+void WalletPlusTests::addressScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("addresses", [](const QString& prefix) {
+        AddressTest test;
+        test.dialog.show();
+        test.dialog.selectAddress("RreceiveUsed");
+        shot(&test.dialog, prefix + "1-all");
+        test.w.choose("addressKind", QString::number(WalletAddressFilter::Change));
+        shot(&test.dialog, prefix + "2-change");
+    });
+}
 
 
 

@@ -183,6 +183,8 @@ public Q_SLOTS:
     void showAssetDetails(const QString& name = QString());
     /** The PSBT dialog for this wallet */
     void showPsbtDialog(const QString& psbt = QString());
+    /** Every address of this wallet */
+    void showAddressList();
     /** Switch to the snapshots and rewards page, with the name of an asset filled in */
     void requestSnapshot(const QString& name);
 

@@ -512,6 +512,9 @@ void RavenGUI::createActions()
 
     assetDetailsAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Asset &details..."), this);
     assetDetailsAction->setStatusTip(tr("Show what is known about an asset"));
+    addressListAction = new QAction(platformStyle->TextColorIcon(":/icons/address-book"), tr("Wallet &addresses..."), this);
+    addressListAction->setObjectName("addressListAction");
+    addressListAction->setStatusTip(tr("Every address of this wallet: receiving and change, used and unused, with their balances"));
     loadPsbtAction = new QAction(platformStyle->TextColorIcon(":/icons/open"), tr("Load PS&BT..."), this);
     loadPsbtAction->setObjectName("loadPsbtAction");
     loadPsbtAction->setStatusTip(tr("Check, sign, combine and send a partially signed transaction (PSBT)"));
@@ -558,6 +561,7 @@ void RavenGUI::createActions()
         connect(getMyWordsAction, SIGNAL(triggered()), walletFrame, SLOT(getMyWords()));
         connect(assetDetailsAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetDetails()));
         connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
+        connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(assetUpgradeAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetUpgrade()));
         connect(signMessageAction, SIGNAL(triggered()), this, SLOT(gotoSignMessageTab()));
         connect(verifyMessageAction, SIGNAL(triggered()), this, SLOT(gotoVerifyMessageTab()));
@@ -591,6 +595,7 @@ void RavenGUI::createMenuBar()
         file->addSeparator();
         file->addAction(usedSendingAddressesAction);
         file->addAction(usedReceivingAddressesAction);
+        file->addAction(addressListAction);
         file->addAction(assetDetailsAction);
         file->addAction(loadPsbtAction);
         file->addSeparator();
@@ -1114,6 +1119,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     assetUpgradeAction->setEnabled(enabled);
     assetDetailsAction->setEnabled(enabled);
     loadPsbtAction->setEnabled(enabled);
+    addressListAction->setEnabled(enabled);
     votingAction->setEnabled(enabled); // the page tells whether voting can be used
     restrictedAssetAction->setEnabled(false);
     /** RVN END */

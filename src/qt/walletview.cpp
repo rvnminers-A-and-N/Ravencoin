@@ -4,6 +4,9 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "walletview.h"
+
+#include "coreaddresslistbackend.h"
+#include "corecall.h"
 #include "corepsbtbackend.h"
 
 #include "addressbookpage.h"
@@ -591,6 +594,11 @@ void WalletView::showAssetDetails(const QString& name)
 void WalletView::showPsbtDialog(const QString& psbt)
 {
     OpenPsbtDialog(platformStyle, walletModel, this, psbt);
+}
+
+void WalletView::showAddressList()
+{
+    OpenAddressListDialog(platformStyle, walletModel, this);
 }
 void WalletView::requestSnapshot(const QString& name)
 {

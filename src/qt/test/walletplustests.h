@@ -23,6 +23,11 @@ private Q_SLOTS:
     void psbtAccessibilityTest();
     void psbtSendButtonTest();
     void psbtScreenshots();
+    // Addresses
+    void addressFilterTest();
+    void addressLabelTest();
+    void addressAccessibilityTest();
+    void addressScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H
