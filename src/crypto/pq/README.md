@@ -27,3 +27,8 @@ the NIST ACVP vectors for the two parameter sets used here is in
 
 To update: replace the directory with the new upstream tree, update the pins
 and hashes above, rerun the upstream suites and the unit tests.
+
+The slhdsa-c pin is on an unreleased commit (decision D-3 in
+docs/proposals/pq-outputs.md: move it to the first release before any testnet).
+`contrib/pq/check_slhdsa_release.py` lists the upstream tags and exits with 10
+once a release exists; run it before each release (or from a scheduled CI job).
