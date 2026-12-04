@@ -5096,7 +5096,7 @@
     {
      "id": "AUTHGRAPH-008",
      "status": "not checked by a node",
-     "comment": "one token, many vaults",
+     "comment": "one token, many token-controlled addresses",
      "chain": "both",
      "state": "active",
      "input": {
@@ -5230,7 +5230,7 @@
     {
      "id": "AUTHGRAPH-011",
      "status": "not checked by a node",
-     "comment": "one vault of two unauthorised",
+     "comment": "one token-controlled address of two unauthorised",
      "chain": "both",
      "state": "active",
      "input": {

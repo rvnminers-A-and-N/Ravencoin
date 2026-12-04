@@ -21,6 +21,7 @@ static const char MEMPOOL_REISSUED_TX = 'Z';
 static const char BLOCK_RECORD_UNDO = 'W';
 static const char FLUSH_MARKER = 'F';
 static const char ASSETS_V2_START = 'S';
+static const char ASSETS_V2_BEST = 's';
 
 static size_t MAX_DATABASE_RESULTS = 50000;
 
@@ -87,6 +88,25 @@ bool CAssetsDB::MineableAssetNames(std::vector<std::string>& vNames)
     return true;
 }
 
+bool CAssetsDB::EraseAssetAddressEntries(const std::string& assetName)
+{
+    std::vector<std::string> vAddresses;
+    {
+        std::unique_ptr<CDBIterator> pcursor(NewIterator());
+        std::pair<char, std::pair<std::string, std::string> > key;
+        for (pcursor->Seek(std::make_pair(ASSET_ADDRESS_QUANTITY_FLAG, std::make_pair(assetName, std::string()))); pcursor->Valid(); pcursor->Next()) {
+            if (!pcursor->GetKey(key) || key.first != ASSET_ADDRESS_QUANTITY_FLAG || key.second.first != assetName)
+                break;
+            vAddresses.push_back(key.second.second);
+        }
+    }
+    for (const std::string& address : vAddresses) {
+        if (!EraseAssetAddressQuantity(assetName, address) || !EraseAddressAssetQuantity(address, assetName))
+            return false;
+    }
+    return true;
+}
+
 bool CAssetsDB::EraseMyAssetData(const std::string& assetName)
 {
     return Erase(std::make_pair(MY_ASSET_FLAG, assetName));
@@ -147,6 +167,16 @@ bool CAssetsDB::WriteAssetsV2Start(const uint256& blockhash)
 bool CAssetsDB::ReadAssetsV2Start(uint256& blockhash)
 {
     return Read(ASSETS_V2_START, blockhash);
+}
+
+bool CAssetsDB::WriteAssetsV2Best(const uint256& blockhash)
+{
+    return Write(ASSETS_V2_BEST, blockhash);
+}
+
+bool CAssetsDB::ReadAssetsV2Best(uint256& blockhash)
+{
+    return Read(ASSETS_V2_BEST, blockhash);
 }
 
 bool CAssetsDB::ReadFlushMarker(uint256& blockhash)
