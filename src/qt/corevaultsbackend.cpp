@@ -672,7 +672,7 @@ bool CoreVaultsBackend::startSpend(const VaultSpend& spend)
 
     return worker->start([this, spend, pwallet]() -> AssetWorker::Result {
         UniValue options(UniValue::VOBJ);
-        options.push_back(Pair("fee_from", spend.fFeeFromWallet ? "wallet" : "vault"));
+        options.push_back(Pair("fee_from", spend.fFeeFromWallet ? "wallet" : "address"));
         options.push_back(Pair("broadcast", false));
         UniValue params(UniValue::VARR);
         params.push_back(spend.vault.toStdString());
@@ -715,7 +715,7 @@ bool CoreVaultsBackend::startProposal(const VaultSpend& spend)
         }
         if (error.isEmpty()) {
             UniValue options(UniValue::VOBJ);
-            options.push_back(Pair("fee_from", spend.fFeeFromWallet ? "wallet" : "vault"));
+            options.push_back(Pair("fee_from", spend.fFeeFromWallet ? "wallet" : "address"));
             options.push_back(Pair("roots", roots));
             UniValue params(UniValue::VARR);
             params.push_back(spend.vault.toStdString());
