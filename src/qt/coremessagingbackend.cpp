@@ -129,7 +129,7 @@ void CoreMessagingBackend::setWalletModel(WalletModel* _walletModel)
     cachedWallet.clear();
     if (walletModel) {
         connect(walletModel, SIGNAL(balanceChanged(CAmount,CAmount,CAmount,CAmount,CAmount,CAmount)), this, SLOT(walletChanged()));
-        connect(walletModel, SIGNAL(encryptionStatusChanged(int)), this, SIGNAL(statusChanged()));
+        connect(walletModel, SIGNAL(encryptionStatusChanged()), this, SIGNAL(statusChanged()));
     }
     walletChanged();
 }

@@ -27,6 +27,7 @@
 #ifdef ENABLE_WALLET
 #include "walletframe.h"
 #include "walletmodel.h"
+#include "walletview.h"
 #include "mnemonicdialog.h"
 #endif // ENABLE_WALLET
 
@@ -53,6 +54,7 @@
 #include <QWidgetAction>
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDragEnterEvent>
 #include <QListWidget>
@@ -101,10 +103,6 @@ const std::string RavenGUI::DEFAULT_UIPLATFORM =
         "other"
 #endif
         ;
-
-/** Display name for default wallet name. Uses tilde to avoid name
- * collisions in the future with additional wallets */
-const QString RavenGUI::DEFAULT_WALLET = "~Default";
 
 /* Bit of a bodge, c++ really doesn't want you to predefine values
  * in only header files, so we do one-time value assignment here. */
@@ -798,6 +796,29 @@ void RavenGUI::createToolBars()
         labelPriceStatus->setTextFormat(Qt::PlainText);
         priceLayout->addWidget(labelPriceStatus, 0, Qt::AlignVCenter | Qt::AlignLeft);
         priceLayout->addStretch();
+
+#ifdef ENABLE_WALLET
+        m_wallet_selector_label = new QLabel(headerWidget);
+        m_wallet_selector_label->setText(tr("Wallet:") + " ");
+        m_wallet_selector_label->setStyleSheet(STRING_LABEL_COLOR);
+        m_wallet_selector_label->setFont(currentMarketFont);
+        priceLayout->addWidget(m_wallet_selector_label, 0, Qt::AlignVCenter | Qt::AlignRight);
+        m_wallet_selector_label->setVisible(false);
+        m_wallet_selector = new QComboBox(headerWidget);
+        m_wallet_selector->setObjectName("walletSelector");
+        m_wallet_selector->setAccessibleName(tr("Wallet"));
+        m_wallet_selector->setToolTip(tr("The wallet that the pages show and that pays"));
+        m_wallet_selector->setFixedHeight(26);
+        m_wallet_selector->setStyleSheet(STRING_LABEL_COLOR);
+        m_wallet_selector->setFont(currentMarketFont);
+        m_wallet_selector->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        priceLayout->addWidget(m_wallet_selector, 0, Qt::AlignVCenter | Qt::AlignRight);
+        priceLayout->addSpacing(15);
+        m_wallet_selector->setVisible(false);
+        m_wallet_selector_label->setBuddy(m_wallet_selector);
+
+        connect(m_wallet_selector, SIGNAL(currentIndexChanged(const QString&)), this, SLOT(setCurrentWallet(const QString&)));
+#endif
         priceLayout->addWidget(labelVersionUpdate, 0 , Qt::AlignVCenter | Qt::AlignRight);
 
         // Create the layout for widget to the right of the tool bar
@@ -1028,12 +1049,20 @@ void RavenGUI::setClientModel(ClientModel *_clientModel)
 }
 
 #ifdef ENABLE_WALLET
-bool RavenGUI::addWallet(const QString& name, WalletModel *walletModel)
+bool RavenGUI::addWallet(WalletModel *walletModel)
 {
     if(!walletFrame)
         return false;
+    const QString name = walletModel->getWalletName();
     setWalletActionsEnabled(true);
-    return walletFrame->addWallet(name, walletModel);
+    m_wallet_selector->addItem(name);
+    if (m_wallet_selector->count() == 2) {
+        m_wallet_selector_label->setVisible(true);
+        m_wallet_selector->setVisible(true);
+        updateHeader();
+    }
+    rpcConsole->addWallet(walletModel);
+    return walletFrame->addWallet(walletModel);
 }
 
 bool RavenGUI::setCurrentWallet(const QString& name)
@@ -1567,13 +1596,15 @@ void RavenGUI::showEvent(QShowEvent *event)
 }
 
 #ifdef ENABLE_WALLET
-void RavenGUI::incomingTransaction(const QString& date, const CAmount& amount, const QString& amountText, const QString& type, const QString& address, const QString& label, const QString& assetName)
+void RavenGUI::incomingTransaction(const QString& date, const CAmount& amount, const QString& amountText, const QString& type, const QString& address, const QString& label, const QString& assetName, const QString& walletName)
 {
     // On new transaction, make an info balloon
     QString msg = tr("Date: %1\n").arg(date);
     Q_UNUSED(assetName);
     msg += tr("Amount: %1\n").arg(amountText);
-
+    if (WalletModel::isMultiwallet() && !walletName.isEmpty()) {
+        msg += tr("Wallet: %1\n").arg(walletName);
+    }
     msg += tr("Type: %1\n").arg(type);
 
     if (!label.isEmpty())
@@ -1708,6 +1739,20 @@ void RavenGUI::setEncryptionStatus(int status)
         encryptWalletAction->setEnabled(false); // TODO: decrypt currently not supported
         break;
     }
+}
+
+void RavenGUI::updateWalletStatus()
+{
+    if (!walletFrame) {
+        return;
+    }
+    WalletView * const walletView = walletFrame->currentWalletView();
+    if (!walletView) {
+        return;
+    }
+    WalletModel * const walletModel = walletView->getWalletModel();
+    setEncryptionStatus(walletModel->getEncryptionStatus());
+    setHDStatus(walletModel->hd44Enabled() ? HD44_ENABLED : walletModel->hdEnabled() ? HD_ENABLED : HD_DISABLED);
 }
 #endif // ENABLE_WALLET
 
@@ -2003,8 +2048,12 @@ void RavenGUI::setPriceKey(const QString& key)
 
 void RavenGUI::updateHeader()
 {
-    // Without a price, its status and a new version the bar would be empty
-    headerWidget->setVisible(!prices.isEmpty() || !labelPriceStatus->isHidden() || !labelVersionUpdate->isHidden());
+    // Without a price, its status, a new version and a choice of wallets the bar would be empty
+    bool fWallets = false;
+#ifdef ENABLE_WALLET
+    fWallets = m_wallet_selector && m_wallet_selector->count() > 1;
+#endif
+    headerWidget->setVisible(!prices.isEmpty() || !labelPriceStatus->isHidden() || !labelVersionUpdate->isHidden() || fWallets);
 }
 
 void RavenGUI::setUpdatesChecked(bool fChecked)

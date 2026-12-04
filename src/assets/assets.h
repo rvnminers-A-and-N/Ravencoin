@@ -591,8 +591,9 @@ std::string EncodeIPFS(std::string decoded);
 
 #ifdef ENABLE_WALLET
 
-bool GetAllMyAssetBalances(std::map<std::string, std::vector<COutput> >& outputs, std::map<std::string, CAmount>& amounts, const int confirmations = 0, const std::string& prefix = "");
-bool GetMyAssetBalance(const std::string& name, CAmount& balance, const int& confirmations);
+//! The asset balances of one wallet (false without a wallet)
+bool GetAllMyAssetBalances(CWallet* pwallet, std::map<std::string, std::vector<COutput> >& outputs, std::map<std::string, CAmount>& amounts, const int confirmations = 0, const std::string& prefix = "");
+bool GetMyAssetBalance(CWallet* pwallet, const std::string& name, CAmount& balance, const int& confirmations);
 
 //! Creates new asset issuance transaction
 bool CreateAssetTransaction(CWallet* pwallet, CCoinControl& coinControl, const CNewAsset& asset, const std::string& address, std::pair<int, std::string>& error, CWalletTx& wtxNew, CReserveKey& reservekey, CAmount& nFeeRequired, std::string* verifier_string = nullptr);
@@ -612,8 +613,6 @@ std::string GetAssetTransactionErrorMessage(const CValidationState& state);
 /** Verifies that this wallet owns the give asset */
 //! Whether a wallet can send an asset
 bool VerifyWalletHasAsset(CWallet* pwallet, const std::string& asset_name, std::pair<int, std::string>& pairError);
-//! The same for the first wallet
-bool VerifyWalletHasAsset(const std::string& asset_name, std::pair<int, std::string>& pairError);
 #endif
 
 /**

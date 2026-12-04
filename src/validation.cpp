@@ -3096,8 +3096,12 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
             }
 
 
-            if (vpwallets.size())
-                vpwallets[0]->UpdateMyRestrictedAssets(item.first, item.second.asset_name, item.second.flag, block.nTime);
+            // Tell each wallet that holds the address
+            const CTxDestination dest = DecodeDestination(item.first);
+            for (CWallet* pwallet : vpwallets) {
+                if (IsMine(*pwallet, dest) & ISMINE_ALL)
+                    pwallet->UpdateMyRestrictedAssets(item.first, item.second.asset_name, item.second.flag, block.nTime);
+            }
 
         }
     }

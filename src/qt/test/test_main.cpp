@@ -187,6 +187,10 @@ int main(int argc, char *argv[])
     if (fOldTests && QTest::qExec(&test5) != 0) {
         fInvalid = true;
     }
+    WalletsTests test10; // last: it activates assets for the whole process
+    if (QTest::qExec(&test10) != 0) {
+        fInvalid = true;
+    }
 #endif
 
     fs::remove_all(pathTemp);

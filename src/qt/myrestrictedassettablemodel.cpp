@@ -91,6 +91,10 @@ public:
             myTaggedAddresses.insert(myTaggedAddresses.end(), myRestrictedAddresses.begin(), myRestrictedAddresses.end());
             if(myTaggedAddresses.size()) {
                 for (auto item : myTaggedAddresses) {
+                    // The database is shared by all wallets: show the addresses of this one
+                    const isminetype mine = IsMine(*this->wallet, DecodeDestination(std::get<0>(item)));
+                    if (!(mine & ISMINE_ALL))
+                        continue;
                     MyRestrictedAssetRecord sub;
                     sub.address = std::get<0>(item);
                     sub.assetName = std::get<1>(item);
@@ -99,7 +103,7 @@ public:
                         sub.type = std::get<2>(item) ? MyRestrictedAssetRecord::Type::Tagged : MyRestrictedAssetRecord::Type::UnTagged;
                     else if (IsAssetNameAnRestricted(sub.assetName))
                         sub.type = std::get<2>(item) ? MyRestrictedAssetRecord::Type::Frozen : MyRestrictedAssetRecord::Type::UnFrozen;
-                    sub.involvesWatchAddress = IsMine(*this->wallet, DecodeDestination(sub.address)) & ISMINE_WATCH_ONLY;
+                    sub.involvesWatchAddress = mine & ISMINE_WATCH_ONLY;
                     vectAssetData.push_back(qMakePair(QString::fromStdString(std::get<0>(item)), QString::fromStdString(std::get<1>(item))));
                     cacheMyAssetData[qMakePair(QString::fromStdString(std::get<0>(item)), QString::fromStdString(std::get<1>(item)))] = sub;
                 }

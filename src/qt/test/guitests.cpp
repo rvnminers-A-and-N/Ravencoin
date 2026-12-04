@@ -6,24 +6,33 @@
 
 #include "qt/assetfilterproxy.h"
 #include "qt/assettablemodel.h"
+#include "qt/clientmodel.h"
+#include "qt/coreassetdetailsbackend.h"
+#include "qt/corerewardsbackend.h"
 #include "qt/darkstyle.h"
 #include "qt/guiconstants.h"
 #include "qt/guiutil.h"
 #include "qt/myrestrictedassettablemodel.h"
+#include "qt/networkstyle.h"
 #include "qt/optionsdialog.h"
 #include "qt/optionsmodel.h"
 #include "qt/platformstyle.h"
 #include "qt/pricefeed.h"
+#include "qt/ravengui.h"
 #include "qt/recentrequeststablemodel.h"
 #include "qt/reissueassetdialog.h"
 #include "qt/restrictedassetsdialog.h"
+#include "qt/rpcconsole.h"
 #include "qt/transactionrecord.h"
+#include "qt/walletframe.h"
 #include "qt/walletmodel.h"
+#include "qt/walletview.h"
 
 #include "assets/assets.h"
 #include "assets/myassetsdb.h"
 #include "base58.h"
 #include "key.h"
+#include "rpc/server.h"
 #include "script/sign.h"
 #include "script/standard.h"
 #include "test/test_raven.h"
@@ -57,6 +66,7 @@
 #include <QTableView>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTextEdit>
 #include <QTimer>
 
 #include <cmath>
@@ -951,4 +961,176 @@ void GuiTests::assetFilterTest()
     proxy.setAssetNamePrefix("");
     proxy.setAssetNameContains("ONE");
     QCOMPARE(proxy.rowCount(), 3);
+}
+
+namespace {
+UniValue echouri(const JSONRPCRequest& request)
+{
+    return request.URI;
+}
+const CRPCCommand echoUriCommand = {"test", "echouri", &echouri, {}};
+} // namespace
+
+void WalletsTests::initTestCase()
+{
+    QVERIFY(settingsDir.isValid());
+    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settingsDir.path());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir.path());
+}
+
+void WalletsTests::walletsTest()
+{
+    // Assets are active from height 432 on regtest
+    TestChain100Setup setup;
+    const CScript coinbase = GetScriptForRawPubKey(setup.coinbaseKey.GetPubKey());
+    while (!AreAssetsDeployed() && chainActive.Height() < 600)
+        setup.CreateAndProcessBlock({}, coinbase);
+    QVERIFY(AreAssetsDeployed());
+
+    CAssetsCache* cacheBefore = passets;
+    CAssetsCache cache;
+    passets = &cache;
+    CMyRestrictedDB* restrictedBefore = pmyrestricteddb;
+    CMyRestrictedDB restrictedDb(1 << 20, true, true);
+    pmyrestricteddb = &restrictedDb;
+    bitdb.MakeMock();
+    {
+        LOCK(cs_main);
+        QVERIFY(passets->AddNewAsset(CNewAsset("ALPHA", 100 * COIN, 0, 1, 0, ""), "", 1, uint256()));
+        QVERIFY(passets->AddNewAsset(CNewAsset("BETA", 100 * COIN, 0, 1, 0, ""), "", 1, uint256()));
+    }
+
+    // Two wallets, each with an asset, its owner token and a tagged address
+    std::unique_ptr<CWallet> wallets[2];
+    std::string addresses[2];
+    const char* names[2] = {"ALPHA", "BETA"};
+    for (int i = 0; i < 2; i++) {
+        wallets[i].reset(new CWallet(std::unique_ptr<CWalletDBWrapper>(new CWalletDBWrapper(&bitdb, i ? "wallet_two.dat" : "wallet_one.dat"))));
+        bool fFirstRun;
+        wallets[i]->LoadWallet(fFirstRun);
+        CKey key;
+        key.MakeNewKey(true);
+        LOCK2(cs_main, wallets[i]->cs_wallet);
+        wallets[i]->AddKeyPubKey(key, key.GetPubKey());
+        const CTxDestination dest = key.GetPubKey().GetID();
+        addresses[i] = EncodeDestination(dest);
+        CMutableTransaction tx;
+        tx.vin.push_back(CTxIn(COutPoint(GetRandHash(), 0)));
+        CScript asset = GetScriptForDestination(dest);
+        CAssetTransfer(names[i], (i + 5) * COIN).ConstructTransaction(asset);
+        CScript owner = GetScriptForDestination(dest);
+        CAssetTransfer(std::string(names[i]) + OWNER_TAG, OWNER_ASSET_AMOUNT).ConstructTransaction(owner);
+        tx.vout.push_back(CTxOut(0, asset));
+        tx.vout.push_back(CTxOut(0, owner));
+        CWalletTx wtx(wallets[i].get(), MakeTransactionRef(tx));
+        wtx.SetMerkleBranch(chainActive.Tip(), 0);
+        wallets[i]->AddToWallet(wtx);
+        QVERIFY(restrictedDb.WriteTaggedAddress(addresses[i], "#TAG", true, 1));
+    }
+
+    // The balances are those of the wallet that is asked
+    {
+        LOCK2(cs_main, wallets[1]->cs_wallet);
+        std::map<std::string, std::vector<COutput> > outputs;
+        std::map<std::string, CAmount> balances;
+        QVERIFY(GetAllMyAssetBalances(wallets[1].get(), outputs, balances));
+        QCOMPARE((int)balances.size(), 2);
+        QCOMPARE((qint64)balances["BETA"], (qint64)(6 * COIN));
+        QCOMPARE((qint64)balances["BETA!"], (qint64)OWNER_ASSET_AMOUNT);
+        CAmount balance = 0;
+        QVERIFY(GetMyAssetBalance(wallets[0].get(), "ALPHA", balance, 0));
+        QCOMPARE((qint64)balance, (qint64)(5 * COIN));
+        balance = 0;
+        QVERIFY(GetMyAssetBalance(wallets[0].get(), "BETA", balance, 0));
+        QCOMPARE((qint64)balance, (qint64)0);
+        QVERIFY(!GetAllMyAssetBalances(nullptr, outputs, balances));
+    }
+
+    std::unique_ptr<const PlatformStyle> style(PlatformStyle::instantiate("other"));
+    QSettings().setValue("fCheckUpdates", false);
+    OptionsModel options;
+    std::unique_ptr<WalletModel> models[2];
+    for (int i = 0; i < 2; i++) {
+        models[i].reset(new WalletModel(style.get(), wallets[i].get(), &options));
+        QCOMPARE(models[i]->getWalletName(), QString(i ? "wallet_two" : "wallet_one"));
+
+        // Each wallet lists its own assets, and the addresses of its own that have tags
+        AssetTableModel* assets = models[i]->getAssetTableModel();
+        QCOMPARE(assets->rowCount(QModelIndex()), 1);
+        QCOMPARE(assets->index(0, 0).data(AssetTableModel::AssetNameRole).toString(), QString(names[i]));
+        QVERIFY(assets->index(0, 0).data(AssetTableModel::AdministratorRole).toBool());
+        MyRestrictedAssetsTableModel* tagged = models[i]->getMyRestrictedAssetsTableModel();
+        QCOMPARE(tagged->rowCount(QModelIndex()), 1);
+        QCOMPARE(tagged->index(0, 0).data(MyRestrictedAssetsTableModel::AddressRole).toString(), QString::fromStdString(addresses[i]));
+    }
+
+    {
+        // The main window offers both wallets, and the pages follow the one that is chosen
+        std::unique_ptr<const NetworkStyle> network(NetworkStyle::instantiate("regtest"));
+        ClientModel client(&options);
+        RavenGUI window(style.get(), network.get());
+        window.setClientModel(&client);
+        QComboBox* selector = window.findChild<QComboBox*>("walletSelector");
+        QVERIFY(selector);
+        QVERIFY(window.addWallet(models[0].get()));
+        QVERIFY(selector->isHidden()); // nothing to choose with one wallet
+        QVERIFY(window.addWallet(models[1].get()));
+        QVERIFY(!selector->isHidden());
+        QVERIFY(!selector->parentWidget()->isHidden()); // the top bar is there also without a price
+        QCOMPARE(selector->count(), 2);
+        QCOMPARE(selector->itemText(1), QString("wallet_two"));
+        QVERIFY(!selector->accessibleName().isEmpty());
+        WalletFrame* frame = window.findChild<WalletFrame*>();
+        QVERIFY(frame);
+        QVERIFY(window.setCurrentWallet("wallet_one"));
+        for (int i : {1, 0, 1}) {
+            selector->setCurrentIndex(i);
+            WalletView* view = frame->currentWalletView();
+            QVERIFY(view);
+            QCOMPARE(view->getWalletModel(), models[i].get());
+            CoreRewardsBackend* rewards = view->findChild<CoreRewardsBackend*>();
+            QVERIFY(rewards);
+            QCOMPARE(rewards->assets(), QStringList(names[i]));
+            CoreAssetDetailsBackend* details = view->findChild<CoreAssetDetailsBackend*>();
+            QVERIFY(details);
+            QVERIFY(details->assets().contains(names[i]));
+            QVERIFY(!details->assets().contains(names[1 - i]));
+        }
+        window.removeAllWallets();
+        window.setClientModel(nullptr); // stops the console thread, as at shutdown
+    }
+
+    {
+        // The console runs commands with the wallet chosen there
+        QVERIFY(tableRPC.appendCommand("echouri", &echoUriCommand));
+        if (RPCIsInWarmup(nullptr))
+            SetRPCWarmupFinished();
+        ClientModel client(&options);
+        RPCConsole console(style.get(), nullptr);
+        console.setClientModel(&client); // starts the thread that runs commands
+        console.addWallet(models[0].get());
+        console.addWallet(models[1].get());
+        QComboBox* selector = console.findChild<QComboBox*>("WalletSelector");
+        QVERIFY(selector);
+        QCOMPARE(selector->count(), 3);
+        QCOMPARE(selector->currentIndex(), 1);
+        QLineEdit* line = console.findChild<QLineEdit*>("lineEdit");
+        QTextEdit* messages = console.findChild<QTextEdit*>("messagesWidget");
+        QVERIFY(line && messages);
+        selector->setCurrentIndex(2);
+        line->setText("echouri");
+        QVERIFY(QMetaObject::invokeMethod(&console, "on_lineEdit_returnPressed"));
+        QTRY_VERIFY2(messages->toPlainText().contains("/wallet/wallet_two"), qPrintable(messages->toPlainText()));
+        QVERIFY(!messages->toPlainText().contains("/wallet/wallet_one"));
+        console.setClientModel(nullptr);
+    }
+
+    for (int i = 0; i < 2; i++) {
+        models[i].reset();
+        wallets[i].reset();
+    }
+    bitdb.Flush(true);
+    bitdb.Reset();
+    pmyrestricteddb = restrictedBefore;
+    passets = cacheBefore;
 }
