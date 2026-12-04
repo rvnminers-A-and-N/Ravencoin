@@ -884,18 +884,13 @@ bool CheckVoteTokenRegistration(const CTransaction& tx, const CCoinsViewCache& i
 
     // Names (VN-2, VN-3)
     const std::string base = VoteTokenSourceBase(reg.strSource);
+    // "^" records exist only through registrations, so the registry is the authority on the vote name (and the cache's
+    // existence check answers yes for everything during a reindex)
     if (assetsCache) {
-        bool fSource = false;
-        if (reg.strSource.back() == '#')
-            fSource = assetsCache->CheckIfAssetExists(base, false);
-        else
-            fSource = assetsCache->CheckIfAssetExists(reg.strSource, false);
-        if (!fSource) {
+        CNewAsset sourceAsset;
+        const std::string strLookup = reg.strSource.back() == '#' ? base : reg.strSource;
+        if (!assetsCache->GetAssetMetaDataIfExists(strLookup, sourceAsset)) {
             strError = "bad-vote-source-not-found";
-            return false;
-        }
-        if (assetsCache->CheckIfAssetExists(reg.strName, false)) {
-            strError = "bad-vote-already-exists";
             return false;
         }
     }
@@ -1425,7 +1420,7 @@ bool CreateVoteTokenRegistrationTransaction(CWallet* pwallet, const CCoinControl
         return false;
     }
     CVoteRecord existing;
-    if (voteRegistry.Get(reg.strName, existing) || (passets && passets->CheckIfAssetExists(reg.strName, false))) {
+    if (voteRegistry.Get(reg.strName, existing)) {
         error = std::make_pair(RPC_INVALID_PARAMETER, reg.strName + " already exists");
         return false;
     }

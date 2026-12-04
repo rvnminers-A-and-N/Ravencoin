@@ -363,6 +363,12 @@ BOOST_AUTO_TEST_CASE(registry_serialisation)
     p.outpoint = COutPoint(OutHash(3), 2);
     p.coin = Coin(CTxOut(0, TransferScript(HolderScript("a"), "ACME^X", COIN)), 150, false);
     undo.vPruned.push_back(p);
+    CVoteBlockUndo::CoinEntry added; // a coin the block created: nothing to restore, and no Coin to write
+    added.strName = "ACME^X";
+    added.outpoint = COutPoint(OutHash(4), 0);
+    added.fExisted = false;
+    undo.vCoins.push_back(added);
+    undo.vCoins.push_back(CVoteBlockUndo::CoinEntry{"ACME^X", p.outpoint, true, p.coin});
     CDataStream ss2(SER_DISK, 0);
     ss2 << undo;
     CVoteBlockUndo undo2;
@@ -370,6 +376,9 @@ BOOST_AUTO_TEST_CASE(registry_serialisation)
     BOOST_REQUIRE_EQUAL(undo2.vPruned.size(), 1U);
     BOOST_CHECK(undo2.vPruned[0].coin.out == p.coin.out);
     BOOST_CHECK_EQUAL(undo2.vPruned[0].coin.nHeight, 150U);
+    BOOST_REQUIRE_EQUAL(undo2.vCoins.size(), 2U);
+    BOOST_CHECK(!undo2.vCoins[0].fExisted && undo2.vCoins[1].fExisted);
+    BOOST_CHECK(undo2.vCoins[1].coin.out == p.coin.out);
 }
 
 BOOST_AUTO_TEST_CASE(signature_rule_trigger)

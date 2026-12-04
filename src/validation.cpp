@@ -714,6 +714,20 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                 LOCK(pool.cs);
                 if (fVoteReg && pool.mapAssetToHash.count(voteReg.strName))
                     return state.DoS(0, false, REJECT_DUPLICATE, "vote-registration-already-in-mempool");
+                if (fVoteReg && !voteReg.IsNull()) {
+                    // The cap of open votes per source counts unconfirmed registrations too, so a block can take them all
+                    int nOpen = voteRegistry.OpenVotesOnSource(voteReg.strSource, chainActive.Height() + 1) + 1;
+                    for (auto itAsset = pool.mapAssetToHash.begin(); itAsset != pool.mapAssetToHash.end(); ++itAsset) {
+                        if (itAsset->first.find('^') == std::string::npos)
+                            continue;
+                        auto itTx = pool.mapTx.find(itAsset->second);
+                        CVoteTokenRegistration other;
+                        if (itTx != pool.mapTx.end() && VoteTokenRegistrationFromTx(itTx->GetTx(), other) && other.strSource == voteReg.strSource)
+                            nOpen++;
+                    }
+                    if (nOpen > VOTE_TOKEN_MAX_OPEN_PER_SOURCE)
+                        return state.DoS(0, false, REJECT_DUPLICATE, "vote-too-many-open-in-mempool");
+                }
                 for (const auto& key : setVoteHolders)
                     if (pool.mapVoteClaimToHash.count(key))
                         return state.DoS(0, false, REJECT_DUPLICATE, "vote-claim-already-in-mempool");
