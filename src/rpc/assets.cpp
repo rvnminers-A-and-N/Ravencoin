@@ -3866,7 +3866,8 @@ UniValue issuemineabletestrun(const JSONRPCRequest& request)
             "}\n"
             "\nExamples:\n"
             + HelpExampleCli("issuemineabletestrun", "\"MYCORPCOIN\" 21000000 6000 60")
-            + HelpExampleCli("issuemineabletestrun", "\"MYCORPCOIN\" 21000000 1000 60 0 50"));
+            + HelpExampleCli("issuemineabletestrun", "\"MYCORPCOIN\" 21000000 1000 60 0 50")
+            + HelpExampleRpc("issuemineabletestrun", "\"MYCORPCOIN\", 21000000, 6000, 60"));
 
     const CMineableAsset asset = MineableAssetFromParams(request.params);
     std::string strError;
@@ -3914,7 +3915,8 @@ UniValue issuemineable(const JSONRPCRequest& request)
             "\"txid\"               (string) The transaction id\n"
             "\nExamples:\n"
             + HelpExampleCli("issuemineable", "\"MYCORPCOIN\" 21000000 6000 60")
-            + HelpExampleCli("issuemineable", "\"MYCORPCOIN/GAME\" 21000000 6000 60 0 100 \"\" true QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E"));
+            + HelpExampleCli("issuemineable", "\"MYCORPCOIN/GAME\" 21000000 6000 60 0 100 \"\" true QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E")
+            + HelpExampleRpc("issuemineable", "\"MYCORPCOIN\", 21000000, 6000, 60"));
 
     CWallet * const pwallet = GetWalletForJSONRPCRequest(request);
     if (!EnsureWalletIsAvailable(pwallet, request.fHelp))
@@ -3983,7 +3985,9 @@ UniValue mineableregistrationscript(const JSONRPCRequest& request)
             "  \"payouts\": n,     (numeric)\n"
             "  \"owner_tokens\": [\"NAME!\"]  (array) the owner tokens to spend and send on; the first receives the fund share\n"
             "}\n"
-            + HelpExampleCli("mineableregistrationscript", "\"&MYCOIN\" 21000000 100 10 0 10"));
+            "\nExamples:\n"
+            + HelpExampleCli("mineableregistrationscript", "\"&MYCOIN\" 21000000 100 10 0 10")
+            + HelpExampleRpc("mineableregistrationscript", "\"&MYCOIN\", 21000000, 100, 10, 0, 10"));
 
     CMineableAsset asset;
     asset.strName = request.params[0].get_str();
@@ -4056,7 +4060,9 @@ UniValue getmineableinfo(const JSONRPCRequest& request)
             "  \"complete\": true|false,     (boolean) every payout claimed\n"
             "  \"next_payout_height\": n     (numeric) when the next payout matures, -1 if none\n"
             "}\n"
-            + HelpExampleCli("getmineableinfo", "\"&MYCOIN\""));
+            "\nExamples:\n"
+            + HelpExampleCli("getmineableinfo", "\"&MYCOIN\"")
+            + HelpExampleRpc("getmineableinfo", "\"&MYCOIN\""));
 
     LOCK(cs_main);
     CMineableSchedule schedule;
@@ -4070,7 +4076,15 @@ UniValue listmineableassets(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 0)
         throw std::runtime_error(
             "listmineableassets\n"
-            "\nLists every registered mineable asset (see getmineableinfo).\n");
+            "\nLists every registered mineable asset (see getmineableinfo).\n"
+            "\nResult:\n"
+            "[\n"
+            "  { ... },      (json object) one per mineable asset, the result of getmineableinfo\n"
+            "  ...\n"
+            "]\n"
+            "\nExamples:\n"
+            + HelpExampleCli("listmineableassets", "")
+            + HelpExampleRpc("listmineableassets", ""));
 
     LOCK(cs_main);
     UniValue result(UniValue::VARR);
