@@ -453,6 +453,7 @@ class MineableUpgradeTest(RavenTestFramework):
         disconnect_nodes(n0, 1)
         n0.issuemineable("ROOT", 500, 100, 50)
         block = n0.generate(1)[0]
+        fund_address = n0.getmineableinfo("&ROOT")["fund_address"]
         assert_equal(n1.submitblock(n0.getblock(block, False)), None)
         for _ in range(8):
             raw = pool_block(n0, [], n0.getnewaddress())
@@ -471,6 +472,9 @@ class MineableUpgradeTest(RavenTestFramework):
         assert_raises_rpc_error(-8, "No mineable asset", n1.getmineableinfo, "&ROOT")
         assert_equal(n1.getassetdata("&ROOT"), None)
         assert_equal(n1.listassets("&*"), ["&OTHER"])
+        # Its balance in the address index went with it (-assetindex)
+        assert "&ROOT" not in n1.listassetbalancesbyaddress(fund_address)
+        assert_equal(n1.listaddressesbyasset("&ROOT"), {})
         n1.reconsiderblock(block)
         assert_equal(n1.getbestblockhash(), n0.getbestblockhash())
         assert_equal(n1.listmineableassets(), n0.listmineableassets())
