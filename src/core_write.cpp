@@ -22,6 +22,7 @@
 #include "assets/assets.h"
 #include "assets/mineable.h"
 #include "assets/assetsv2.h"
+#include "assets/assetsv3.h"
 
 std::string ValueFromAmountString(const CAmount& amount, const int8_t units)
 {
@@ -183,8 +184,15 @@ void AddIssueV2ToUniv(const CNewAsset& asset, UniValue& out)
     out.pushKV("remintable", UniValue(asset.IsRemintable()));
     AddAssetHashToUniv(asset.GetMetadataHash(), "ipfs_hash", "txid", out);
     AddAssetHashToUniv(asset.strPermanentIPFSHash, "permanent_ipfs_hash", "permanent_txid", out);
-    if (asset.HasTollData())
+    // assets_v3
+    out.pushKV("consumable", UniValue(asset.nConsumable != 0));
+    if (asset.nExpiryBlocks > 0)
+        out.pushKV("expires_in", (int)asset.nExpiryBlocks);
+    if (asset.HasTollData()) {
         AddTollToUniv(asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable != 0, asset.nTollHolderMutable != 0, out);
+        out.pushKV("toll_bps", (int)asset.nTollBps);
+        out.pushKV("toll_bps_mutable", UniValue(asset.nTollBpsMutable != 0));
+    }
 }
 
 void AddUpdateV2ToUniv(const CReissueAsset& update, UniValue& out)
@@ -199,8 +207,12 @@ void AddUpdateV2ToUniv(const CReissueAsset& update, UniValue& out)
     out.pushKV("remintable", UniValue(update.nRemintable != 0));
     AddAssetHashToUniv(update.strIPFSHash, "ipfs_hash", "txid", out);
     AddAssetHashToUniv(update.strPermanentIPFSHash, "permanent_ipfs_hash", "permanent_txid", out);
-    if (update.fToll)
+    out.pushKV("consumable", UniValue(update.nConsumable != 0));
+    if (update.fToll) {
         AddTollToUniv(update.nTollAmount, update.strTollHolder, update.nTollAmountMutable != 0, update.nTollHolderMutable != 0, out);
+        out.pushKV("toll_bps", (int)update.nTollBps);
+        out.pushKV("toll_bps_mutable", UniValue(update.nTollBpsMutable != 0));
+    }
 }
 /** RVN END */
 
@@ -238,9 +250,15 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
             assetInfo.pushKV("name", data.assetName);
             assetInfo.pushKV("amount", ValueFromAmount(data.nAmount));
             if (!data.message.empty())
-                assetInfo.pushKV("message", EncodeAssetData(data.message));
+                assetInfo.pushKV("message", data.message.size() == ASSET_HASH_CIDV1_SIZE ? EncodeAssetHashText(data.message) : EncodeAssetData(data.message));
             if(data.expireTime)
                 assetInfo.pushKV("expire_time", data.expireTime);
+            // assets_v3 NB: a lock (whether it counts depends on the block that created the output)
+            if (type == TX_TRANSFER_ASSET) {
+                const int32_t nNotBefore = GetTransferNotBefore(scriptPubKey);
+                if (nNotBefore > 0)
+                    assetInfo.pushKV("not_before", nNotBefore);
+            }
 
             switch (type) {
                 case TX_NONSTANDARD:
