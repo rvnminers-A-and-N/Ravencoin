@@ -6202,6 +6202,41 @@ bool AssetsV2BlocksConnectedWithRules()
            passetsdb->ReadAssetsV2Best(hash) && hash == ptip->GetBlockHash();
 }
 
+bool AssetsV2BlocksMarkedInvalid()
+{
+    LOCK(cs_main);
+    for (const auto& entry : mapBlockIndex) {
+        const CBlockIndex* pindex = entry.second;
+        if ((pindex->nStatus & BLOCK_FAILED_VALID) && pindex->pprev && IsAssetsV2ActiveAfter(pindex->pprev))
+            return true;
+    }
+    return false;
+}
+
+int ReconsiderAssetsV2BlocksMarkedInvalid()
+{
+    LOCK(cs_main);
+    // Only while no block was connected with the rules: then a mark on a block with assets_v2 may be from a release without
+    // them, which refused the first such block and stopped below the activation (19b item 7)
+    uint256 hash;
+    if (!passetsdb || passetsdb->ReadAssetsV2Start(hash))
+        return 0;
+    std::vector<CBlockIndex*> vMarked;
+    for (const auto& entry : mapBlockIndex) {
+        CBlockIndex* pindex = entry.second;
+        if ((pindex->nStatus & BLOCK_FAILED_VALID) && pindex->pprev && IsAssetsV2ActiveAfter(pindex->pprev))
+            vMarked.push_back(pindex);
+    }
+    for (CBlockIndex* pindex : vMarked) {
+        LogPrintf("Block %s at height %d has assets_v2 and is marked invalid, perhaps by a version without it: checking it again\n",
+                  pindex->GetBlockHash().ToString(), pindex->nHeight);
+        ResetBlockFailureFlags(pindex);
+        if (pindexBestHeader == nullptr || pindexBestHeader->nChainWork < pindex->nChainWork)
+            pindexBestHeader = pindex;
+    }
+    return vMarked.size();
+}
+
 bool IsDGWActive(unsigned int nBlockNumber) {
     return nBlockNumber >= GetParams().DGWActivationBlock();
 }

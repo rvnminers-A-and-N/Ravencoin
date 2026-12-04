@@ -115,7 +115,11 @@ v4.8.0's own undo data is used for blocks before activation only.
 
 The asset database remembers the first block that was connected with the rules, and the best block of each write. A node
 that was upgraded after the activation finds none, one that went back to an older release for a while finds another best
-block; both ask for `-reindex-chainstate` (the block files are fine; the chain state is rebuilt from them).
+block; both ask for `-reindex-chainstate` (the block files are fine; the chain state is rebuilt from them), or for `-reindex`
+if the older release refused a block with assets_v2: `-reindex-chainstate` keeps the block index and its marks of invalid
+blocks. A node of an older release that refused the first block with assets_v2 and stopped below the activation needs
+nothing: while no block was connected with the rules, the upgraded node clears the marks of blocks with assets_v2 at start,
+says so in its log, and checks them again.
 
 When the next block is the first with assets_v2, the mempool drops what was accepted by the old reading; on the way back it
 drops what needs the new one.
@@ -149,7 +153,7 @@ go: without them it is K only.
 
 **Everybody.** It is a hard fork: a node below this release stops at the first block with one of the new forms, and is
 disconnected by upgraded nodes. Upgrade before the end of LOCKED_IN, 30.8 days after lock-in; `getblockchaininfo` shows the
-state. Upgraded too late, or back from an older release: start once with `-reindex-chainstate`. Going back to an older release needs `-reindex` there, and it stays on
+state. Upgraded too late, or back from an older release: start once with the option the node names (`-reindex-chainstate`, or `-reindex`). Going back to an older release needs `-reindex` there, and it stays on
 the old chain. Disk formats change only for what uses the new forms.
 
 **Burns.** Sending asset units to 25 zero bytes or another made-up script in front of the asset data is refused from

@@ -834,7 +834,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
 
     def test_late_upgrade(self):
         n0, n1, n2 = self.nodes
-        self.log.info("A node that is upgraded after the activation needs -reindex-chainstate")
+        self.log.info("A node that is upgraded after the activation needs -reindex-chainstate, or -reindex")
         final, tip = self.digest(), n0.getbestblockhash()
         assert_equal(n2.getblockcount(), self.activation_height - 1)
         # blocks that are valid for both, connected by the one that doesn't know the rules
@@ -843,10 +843,17 @@ class AssetsV2Test(AssetsV2MetadataTest):
         n2.generate(3)
         self.stop_node(2)
         n2.args[0] = n0.args[0]
-        self.assert_start_raises_init_error(2, self.extra_args[0], "You need to rebuild the database using -reindex-chainstate")
-        self.start_node(2, self.extra_args[0] + ["-reindex-chainstate", "-mocktime=%d" % self.mocktime])
+        self.assert_start_raises_init_error(2, self.extra_args[0], "You need to rebuild the database using -reindex")
+        # If it marked the first block with assets_v2 invalid (it usually does), the mark stays with -reindex-chainstate and
+        # the message names -reindex; else -reindex-chainstate is enough
+        with open(os.path.join(self.options.tmpdir, "node2", "regtest", "debug.log"), encoding="utf8", errors="replace") as log:
+            refused = [x for x in log if "connected by a version without it" in x][-1]
+        option = "-reindex" if "and it refused others" in refused else "-reindex-chainstate"
+        assert refused.rstrip().endswith("using " + option), refused
+        self.log.info("... with %s" % option)
+        self.start_node(2, self.extra_args[0] + [option, "-mocktime=%d" % self.mocktime])
         set_node_times([n2], self.mocktime)
-        wait_until(lambda: n2.getblockcount() == self.activation_height + 2, err_msg="reindex", timeout=240)
+        wait_until(lambda: n2.getblockcount() == self.activation_height + 2, err_msg=option, timeout=240)
         connect_nodes_bi(self.nodes, 0, 2)
         wait_until(lambda: n2.getbestblockhash() == tip, err_msg="sync", timeout=240)
         assert_equal(self.digest(n2), final)
