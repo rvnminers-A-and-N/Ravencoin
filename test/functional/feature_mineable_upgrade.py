@@ -113,7 +113,10 @@ class MineableUpgradeTest(RavenTestFramework):
         out["assets"] = node.listassets("*", True, 1000)
         owners = [n + "!" for n in names if n[0] not in "#$&" and "#" not in n and "~" not in n]
         out["holders"] = {n: node.listaddressesbyasset(n) for n in names + owners}
-        out["data"] = {n: node.getassetdata(n) for n in names}
+        # (fields that the metadata slice adds, which the base release doesn't have)
+        new_fields = ("burned_total", "circulating", "currently_burned", "issue_version", "metadata_mutable", "remintable",
+                      "reminted_total", "version", "permanent_ipfs_hash", "permanent_txid")
+        out["data"] = {n: {k: v for k, v in node.getassetdata(n).items() if k not in new_fields} for n in names}
         addresses = sorted(set(a for h in out["holders"].values() for a in h))
         out["by_address"] = {a: node.listassetbalancesbyaddress(a) for a in addresses}
         out["tags"] = {a: node.listtagsforaddress(a) for a in addresses}
@@ -153,6 +156,38 @@ class MineableUpgradeTest(RavenTestFramework):
 
     def mine(self, n=1):
         self.nodes[1].generate(n)
+
+    def is_base(self):
+        return self.nodes[1].args[0] == self.base
+
+    def feed(self):
+        """node0's blocks to node1 by hand, from where they part; the first refusal, or None. Past the activation
+        node0 drops the base release as a peer (A-8 of the combined branch), so this is how it can follow."""
+        n0, n1 = self.nodes
+        h = min(n0.getblockcount(), n1.getblockcount())
+        while h > 0 and n0.getblockhash(h) != n1.getblockhash(h):
+            h -= 1
+        for height in range(h + 1, n0.getblockcount() + 1):
+            result = n1.submitblock(n0.getblock(n0.getblockhash(height), False))
+            if result not in (None, "duplicate", "inconclusive"):
+                return result
+        return None
+
+    def sync(self):
+        """node1 at node0's tip: over the network, or by hand for the base release past the activation"""
+        n0, n1 = self.nodes
+        if self.is_base() and n0.getblockchaininfo()["bip9_softforks"]["assets_v2"]["status"] == "active":
+            assert_equal(self.feed(), None)
+            assert_equal(n1.getbestblockhash(), n0.getbestblockhash())
+        else:
+            connect_nodes_bi(self.nodes, 0, 1)
+            sync_blocks(self.nodes, timeout=120)
+
+    def rebuild_asked(self, message):
+        """The new version on a directory where the base release connected blocks with assets_v2: the activation block
+        (combined branch) or a registration (mineable slice); either way -reindex-chainstate"""
+        assert message is not None and "-reindex-chainstate" in message, message
+        assert "mineable asset data does not match" in message or "connected by a version without it" in message, message
 
     # -- the test
 
@@ -260,9 +295,14 @@ class MineableUpgradeTest(RavenTestFramework):
         for limit in points:
             self.load(name)
             results.append(self.cut_short(limit))
-            self.use("new")
-            self.same(before, self.state(n1), "after a start cut short at %d" % limit)
-            self.stop_node(1)
+            message = self.refused("new")
+            if message is None:
+                self.same(before, self.state(n1), "after a start cut short at %d" % limit)
+                self.stop_node(1)
+            else:
+                # The combined branch on a directory where the base release connected the activation block
+                assert_equal(name, "active")
+                self.rebuild_asked(message)
             # Cut short again on what is there now, then back to the base release
             self.cut_short(limit)
             self.use("base")
@@ -292,7 +332,7 @@ class MineableUpgradeTest(RavenTestFramework):
                 break
         assert_equal(n0.getblockchaininfo()["bip9_softforks"]["assets_v2"]["status"], "active")
         n0.generate(3)
-        sync_blocks(self.nodes)
+        self.sync()
         self.save("active")
 
     def late_upgrade(self):
@@ -300,7 +340,10 @@ class MineableUpgradeTest(RavenTestFramework):
         self.log.info("A late upgrade: the base release followed past the activation, nothing was registered")
         self.use("base")
         before = self.state(n1)
-        self.use("new")
+        # The combined branch doesn't trust blocks with assets_v2 that it didn't connect itself
+        self.rebuild_asked(self.refused("new"))
+        self.use("new", ["-reindex-chainstate"])
+        wait_until(lambda: self.nodes[1].getbestblockhash() == before["tip"], err_msg="reindex-chainstate", timeout=300)
         self.same(before, self.state(n1), "late upgrade")
         self.use("base")
         self.same(before, self.state(n1), "and back")
@@ -310,14 +353,12 @@ class MineableUpgradeTest(RavenTestFramework):
         self.log.info("A late upgrade with a registration in between: the chain state has to be rebuilt")
         self.load("active")
         self.use("base")
-        connect_nodes_bi(self.nodes, 0, 1)
-        sync_blocks(self.nodes)
+        self.sync()
         n0.issuemineable("OTHER", 2000, 100, 5, 0, 10)
         n0.generate(4)
-        sync_blocks(self.nodes)
+        self.sync()
         self.save("registered-by-base")
-        message = self.refused("new")
-        assert message is not None and "mineable asset data does not match" in message and "-reindex-chainstate" in message, message
+        self.rebuild_asked(self.refused("new"))
         # Nothing is lost by trying: the base release still reads it
         self.use("base")
         assert_equal(n1.getbestblockhash(), n0.getbestblockhash())
@@ -330,11 +371,9 @@ class MineableUpgradeTest(RavenTestFramework):
         self.log.info("The base release stops at the first claim; the new version goes on from there")
         self.load("registered-by-base")
         self.use("base")
-        connect_nodes_bi(self.nodes, 0, 1)
         n0.generate(6)
         last = n0.getmineableinfo("&OTHER")["start_height"] + 4
-        wait_until(lambda: self.nodes[1].getblockcount() >= last, err_msg="the blocks before the claim", timeout=60)
-        time.sleep(3)
+        assert self.feed() is not None
         assert_equal(n1.getblockcount(), last)
         assert_equal(n0.getmineableinfo("&OTHER")["minted"], 100)
         message = self.refused("new")
@@ -363,8 +402,7 @@ class MineableUpgradeTest(RavenTestFramework):
         wait_until(lambda: self.nodes[1].getblockcount() >= n0.getmineableinfo("&OTHER")["start_height"] + 4, err_msg="reindex", timeout=300)
         time.sleep(3)
         assert_equal(n1.getblockcount(), n0.getmineableinfo("&OTHER")["start_height"] + 4)
-        message = self.refused("new")
-        assert message is not None and "mineable asset data does not match" in message, message
+        self.rebuild_asked(self.refused("new"))
         self.save("reindexed-by-base")
         # Its -reindex marked the block with the claim as invalid, which -reindex-chainstate keeps and -reindex doesn't
         claim = n0.getblockhash(n0.getmineableinfo("&OTHER")["start_height"] + 5)
@@ -442,8 +480,7 @@ class MineableUpgradeTest(RavenTestFramework):
         n1.invalidateblock(block)
         self.mine()
         assert_equal(len(n1.getblock(n1.getbestblockhash())["tx"]), 2)
-        message = self.refused("new")
-        assert message is not None and "mineable asset data does not match" in message, message
+        self.rebuild_asked(self.refused("new"))
 
 
 if __name__ == '__main__':
