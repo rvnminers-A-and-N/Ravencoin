@@ -31,7 +31,7 @@ NameInfo Info(const QString& name, const QString& address, bool fRecord, int con
     NameInfo info;
     info.name = name;
     info.ownerToken = name + "!";
-    info.holder = "RholderAddressOf" + name.left(5);
+    info.holder = "RholderAddressOf" + name.section(QChar(0x2e), 0, 0);
     info.address = fRecord ? address : info.holder;
     info.source = fRecord ? "record" : "owner";
     info.recordStatus = fRecord ? "valid" : "none";
@@ -153,7 +153,7 @@ void NamesTests::listTest()
     TestPage test;
     const QString texts = test.texts("namesTable");
     QVERIFY2(texts.contains(ALICE + " | RrecordTargetAddress0000000000000 | record | set | 120"), qPrintable(texts));
-    QVERIFY2(texts.contains(BOB + " | RholderAddressOfBOB.R | owner token | none | 3"), qPrintable(texts));
+    QVERIFY2(texts.contains(BOB + " | RholderAddressOfBOB | owner token | none | 3"), qPrintable(texts));
     QVERIFY(!test.button("namesCopy")->isEnabled());
     QVERIFY(!test.find<QGroupBox>("namesRecordBox")->isEnabled());
 
@@ -215,7 +215,7 @@ void NamesTests::recordFormTest()
     answerBox(QMessageBox::Yes, &question);
     test.button("namesSaveRecord")->click();
     QCOMPARE(test.backend.calls, QStringList("record " + BOB));
-    QVERIFY2(question.contains("public") && question.contains("RholderAddressOfBOB.R"), qPrintable(question));
+    QVERIFY2(question.contains("public") && question.contains("RholderAddressOfBOB"), qPrintable(question));
     QCOMPARE(test.backend.lastRecord.address, QString("RnewAddressOfThisWallet000000000"));
     QCOMPARE(test.backend.lastRecord.other.value("BTC"), QString("bc1qexample"));
     QCOMPARE(test.backend.lastRecord.other.value("SIS"), QString("sis1x"));
