@@ -3758,14 +3758,14 @@ bool GetBestAssetAddressAmount(CAssetsCache& cache, const std::string& assetName
 
 #ifdef ENABLE_WALLET
 //! sets _balances_ with the total quantity of each owned asset
-bool GetAllMyAssetBalances(std::map<std::string, std::vector<COutput> >& outputs, std::map<std::string, CAmount>& amounts, const int confirmations, const std::string& prefix) {
+bool GetAllMyAssetBalances(CWallet* pwallet, std::map<std::string, std::vector<COutput> >& outputs, std::map<std::string, CAmount>& amounts, const int confirmations, const std::string& prefix) {
 
-    // Return false if no wallet was found to compute asset balances
-    if (!vpwallets.size())
+    // Return false if no wallet was given to compute asset balances
+    if (!pwallet)
         return false;
 
     // Get the map of assetnames to outputs
-    vpwallets[0]->AvailableAssets(outputs, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, confirmations);
+    pwallet->AvailableAssets(outputs, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, confirmations);
 
     // Loop through all pairs of Asset Name -> vector<COutput>
     for (const auto& pair : outputs) {
@@ -3783,15 +3783,15 @@ bool GetAllMyAssetBalances(std::map<std::string, std::vector<COutput> >& outputs
     return true;
 }
 
-bool GetMyAssetBalance(const std::string& name, CAmount& balance, const int& confirmations) {
+bool GetMyAssetBalance(CWallet* pwallet, const std::string& name, CAmount& balance, const int& confirmations) {
 
-    // Return false if no wallet was found to compute asset balances
-    if (!vpwallets.size())
+    // Return false if no wallet was given to compute asset balances
+    if (!pwallet)
         return false;
 
     // Get the map of assetnames to outputs
     std::map<std::string, std::vector<COutput> > outputs;
-    vpwallets[0]->AvailableAssets(outputs, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, confirmations);
+    pwallet->AvailableAssets(outputs, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, confirmations);
 
     // Loop through all pairs of Asset Name -> vector<COutput>
     if (outputs.count(name)) {
@@ -4404,11 +4404,6 @@ bool VerifyWalletHasAsset(CWallet* pwallet, const std::string& asset_name, std::
 
     pairError = std::make_pair(RPC_INVALID_REQUEST, strprintf("Wallet doesn't have asset: %s", asset_name));
     return false;
-}
-
-bool VerifyWalletHasAsset(const std::string& asset_name, std::pair<int, std::string>& pairError)
-{
-    return VerifyWalletHasAsset(vpwallets.empty() ? nullptr : vpwallets[0], asset_name, pairError);
 }
 
 #endif
