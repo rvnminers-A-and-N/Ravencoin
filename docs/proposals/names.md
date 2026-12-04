@@ -24,7 +24,7 @@ Same rules, RPCs and Qt on both chains. The only difference is the suffix: `.RVN
   holders decide where they point. The list at height 4653395 (Ravencoin, 8 names) and 2137921 (Evrmore, 3) is in names-mainnet.md; contrib/names/list_name_assets.py makes it again.
 - **N-4** No reserved parent asset. Considered (e.g. names under `NAMES/...`) and refused: it makes one holder the gatekeeper
   of all names and costs a sub-asset per name anyway. Phase 2 can add a cheaper path without a gatekeeper (section 9).
-- **N-5a** Registering a sub-name spends the parent's owner token (asset rules). `registername` sends it back to the address
+- **N-5a** (approved by the owner 2026-12-04) Registering a sub-name spends the parent's owner token (asset rules). `registername` sends it back to the address
   that held it (unless a change address is given) and, when the parent has a valid record, puts that record in the same
   transaction (C-2), so the parent keeps pointing where it did. With another change address the record ends, as on any move.
 - **N-5** `registername` issues the name with 1 unit, 0 decimals, not reissuable, no IPFS field. Records don't need a reissue
@@ -180,6 +180,7 @@ Also fixed on the way: `sendtoaddress` read `conf_target` and `estimate_mode` on
 - D-5 Owner token moved < 60 blocks ago: warn, don't refuse.
 - D-6 Look-alikes: warn (RPC, Qt), don't refuse, in phase 1.
 - D-7 `expected_address` as the explicit confirmation in RPC (a new last argument), no separate "confirm" call.
+- D-8 Sub-name registration carries the parent's record forward in the same transaction (N-5a, C-2); approved 2026-12-04.
 
 ## 11. Differences from AIP-9 (for the credit note)
 Same idea (asset names, owner-token fallback, records for other chains). Different: record carrier and the holder rule
