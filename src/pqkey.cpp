@@ -6,6 +6,7 @@
 
 #include "pqkey.h"
 #include "crypto/sha256.h"
+#include "random.h"
 
 #include <cstring>
 
@@ -49,8 +50,12 @@ void CPQKey::MakeNewKey()
 {
     Clear();
     unsigned char pk[mldsa::PUBLICKEY_BYTES];
+    unsigned char seed[mldsa::SEED_BYTES];
+    GetStrongRandBytes(seed, sizeof(seed));
 
-    if (!mldsa::KeyGenRandom(pk, keydata.data())) {
+    const bool ok = mldsa::KeyGen(pk, keydata.data(), seed);
+    memory_cleanse(seed, sizeof(seed));
+    if (!ok) {
         Clear();
         memory_cleanse(pk, sizeof(pk));
         return;
@@ -90,10 +95,15 @@ bool CPQKey::Sign(const uint256& hash, std::vector<unsigned char>& sigOut,
     sigOut.resize(mldsa::SIGNATURE_BYTES);
     size_t siglen = 0;
 
-    if (!mldsa::Sign(sigOut.data(), &siglen,
+    // Hedged signing (FIPS 204 section 3.4): fresh randomness for every signature
+    unsigned char rnd[mldsa::RND_BYTES];
+    GetStrongRandBytes(rnd, sizeof(rnd));
+    const bool ok = mldsa::Sign(sigOut.data(), &siglen,
                      hash.begin(), 32,
                      context, contextlen,
-                     keydata.data())) {
+                     keydata.data(), rnd);
+    memory_cleanse(rnd, sizeof(rnd));
+    if (!ok) {
         sigOut.clear();
         return false;
     }

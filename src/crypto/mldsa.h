@@ -3,7 +3,10 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 // RIP-25: ML-DSA-44 (FIPS 204) post-quantum digital signature wrapper.
-// Uses the pinned liboqs 0.16.0 mldsa-native backend.
+// Backend: the vendored mldsa-native v2.1.0 (src/crypto/pq), the same code
+// liboqs 0.16.0 embeds, built without liboqs. This file has no dependency on
+// the node's random number generator, so it can live in the consensus library:
+// callers pass the key seed and the signing randomness.
 
 #ifndef RAVEN_CRYPTO_MLDSA_H
 #define RAVEN_CRYPTO_MLDSA_H
@@ -19,6 +22,7 @@ static const size_t PUBLICKEY_BYTES  = 1312;
 static const size_t SECRETKEY_BYTES  = 2560;
 static const size_t SIGNATURE_BYTES  = 2420;
 static const size_t SEED_BYTES       = 32;
+static const size_t RND_BYTES        = 32;
 static const size_t MAX_CONTEXT_BYTES = 255;
 
 /**
@@ -35,18 +39,10 @@ static const size_t MAX_CONTEXT_BYTES = 255;
 bool KeyGen(unsigned char* pk, unsigned char* sk, const unsigned char* seed);
 
 /**
- * Generate an ML-DSA-44 keypair from random entropy.
- * Uses OQS_SIG_keypair() internally.
- *
- * @param[out] pk  Public key buffer (must be PUBLICKEY_BYTES)
- * @param[out] sk  Secret key buffer (must be SECRETKEY_BYTES)
- * @return true on success
- */
-bool KeyGenRandom(unsigned char* pk, unsigned char* sk);
-
-/**
- * Sign a message using ML-DSA-44.
- * Uses the FIPS 204 context-string API. Empty contexts are rejected.
+ * Sign a message using ML-DSA-44 (FIPS 204 pure ML-DSA with a context string,
+ * Algorithm 2 with the caller's randomness). Empty contexts are rejected.
+ * rnd: 32 fresh random bytes for the hedged variant (FIPS 204 section 3.4),
+ * or 32 zero bytes for the deterministic variant (test vectors only).
  *
  * @param[out] sig     Signature buffer (must be SIGNATURE_BYTES)
  * @param[out] siglen  Actual signature length (always SIGNATURE_BYTES for ML-DSA-44)
@@ -60,11 +56,10 @@ bool KeyGenRandom(unsigned char* pk, unsigned char* sk);
 bool Sign(unsigned char* sig, size_t* siglen,
           const unsigned char* msg, size_t msglen,
           const unsigned char* context, size_t contextlen,
-          const unsigned char* sk);
+          const unsigned char* sk, const unsigned char* rnd);
 
 /**
- * Verify an ML-DSA-44 signature.
- * Uses OQS_SIG_verify() internally.
+ * Verify an ML-DSA-44 signature (FIPS 204 Algorithm 3 with a context string).
  *
  * @param[in] sig     Signature (SIGNATURE_BYTES)
  * @param[in] siglen  Signature length

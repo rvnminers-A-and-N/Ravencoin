@@ -43,6 +43,8 @@ public:
     bool IsValid() const { return vch.size() == mldsa::PUBLICKEY_BYTES; }
 
     /** Compute witness v2 program: SHA256(mldsa_pubkey) */
+    //! RIP-25 single-key program SHA256(pk). The pq_v2 output of this branch commits to a leaf tree
+    //! instead (script/pq.h, PQLeafHash and PQRootHash).
     uint256 GetWitnessProgram() const;
 
     /** Verify an ML-DSA-44 signature over a 32-byte hash and explicit context. */

@@ -25,6 +25,9 @@ BOOST_FIXTURE_TEST_SUITE(pqkey_tests, BasicTestingSetup)
 // ML-DSA-44 Low-Level Tests
 // ============================================================
 
+// Deterministic ML-DSA (rnd = 0): the hedged signing of CPQKey is covered below
+static const unsigned char TEST_RND[mldsa::RND_BYTES] = {0};
+
 BOOST_AUTO_TEST_CASE(mldsa_keygen_deterministic)
 {
     // Same seed must produce same keypair
@@ -72,7 +75,7 @@ BOOST_AUTO_TEST_CASE(mldsa_sign_verify_roundtrip)
     unsigned char sig[mldsa::SIGNATURE_BYTES];
     size_t siglen = 0;
     BOOST_CHECK(mldsa::Sign(sig, &siglen, msg, msglen,
-                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk));
+                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk, TEST_RND));
     BOOST_CHECK_EQUAL(siglen, mldsa::SIGNATURE_BYTES);
 
     // Verify with correct key and message
@@ -95,7 +98,7 @@ BOOST_AUTO_TEST_CASE(mldsa_verify_wrong_message)
     unsigned char sig[mldsa::SIGNATURE_BYTES];
     size_t siglen = 0;
     BOOST_CHECK(mldsa::Sign(sig, &siglen, msg1, sizeof(msg1) - 1,
-                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk));
+                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk, TEST_RND));
 
     // Must fail with different message
     BOOST_CHECK(!mldsa::Verify(sig, siglen, msg2, sizeof(msg2) - 1,
@@ -119,7 +122,7 @@ BOOST_AUTO_TEST_CASE(mldsa_verify_wrong_key)
     unsigned char sig[mldsa::SIGNATURE_BYTES];
     size_t siglen = 0;
     BOOST_CHECK(mldsa::Sign(sig, &siglen, msg, sizeof(msg) - 1,
-                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk1));
+                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk1, TEST_RND));
 
     // Must succeed with correct key
     BOOST_CHECK(mldsa::Verify(sig, siglen, msg, sizeof(msg) - 1,
@@ -143,7 +146,7 @@ BOOST_AUTO_TEST_CASE(mldsa_verify_tampered_signature)
     unsigned char sig[mldsa::SIGNATURE_BYTES];
     size_t siglen = 0;
     BOOST_CHECK(mldsa::Sign(sig, &siglen, msg, sizeof(msg) - 1,
-                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk));
+                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk, TEST_RND));
 
     // Tamper with signature
     sig[100] ^= 0xFF;
@@ -164,7 +167,7 @@ BOOST_AUTO_TEST_CASE(mldsa_verify_wrong_siglen)
     unsigned char sig[mldsa::SIGNATURE_BYTES];
     size_t siglen = 0;
     BOOST_CHECK(mldsa::Sign(sig, &siglen, msg, sizeof(msg) - 1,
-                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk));
+                            TEST_CONTEXT, sizeof(TEST_CONTEXT) - 1, sk, TEST_RND));
 
     // Wrong signature length must fail
     BOOST_CHECK(!mldsa::Verify(sig, siglen - 1, msg, sizeof(msg) - 1,

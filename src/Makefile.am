@@ -80,6 +80,9 @@ endif
 .PHONY: FORCE check-symbols check-security
 # raven core #
 RAVEN_CORE_H = \
+  bech32.h \
+  pqkey.h \
+  wallet/pqderivation.h \
   addrdb.h \
   addressindex.h \
   algo/sph_groestl.h \
@@ -324,10 +327,29 @@ libraven_wallet_a_SOURCES = \
   wallet/wallet.cpp \
   wallet/walletdb.cpp \
   wallet/bip39.cpp \
+  wallet/pqderivation.cpp \
   $(RAVEN_CORE_H)
 
+# post-quantum signature code: vendored, pinned (crypto/pq/README.md)
+PQ_CPPFLAGS = -I$(srcdir)/crypto/pq
+PQ_SOURCES = \
+  crypto/mldsa.cpp \
+  crypto/mldsa.h \
+  crypto/slhdsa.cpp \
+  crypto/slhdsa.h \
+  crypto/pq/mldsa44.c \
+  crypto/pq/mldsa_config.h \
+  crypto/pq/slhdsa-c/sha2_256.c \
+  crypto/pq/slhdsa-c/sha2_512.c \
+  crypto/pq/slhdsa-c/sha3_api.c \
+  crypto/pq/slhdsa-c/sha3_f1600.c \
+  crypto/pq/slhdsa-c/slh_dsa.c \
+  crypto/pq/slhdsa-c/slh_prehash.c \
+  crypto/pq/slhdsa-c/slh_sha2.c \
+  crypto/pq/slhdsa-c/slh_shake.c
+
 # crypto primitives library
-crypto_libraven_crypto_a_CPPFLAGS = $(AM_CPPFLAGS)
+crypto_libraven_crypto_a_CPPFLAGS = $(AM_CPPFLAGS) $(PQ_CPPFLAGS)
 crypto_libraven_crypto_a_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 crypto_libraven_crypto_a_SOURCES = \
   crypto/aes.cpp \
@@ -369,7 +391,8 @@ crypto_libraven_crypto_a_SOURCES = \
   crypto/ethash/lib/keccak/keccakf800.c \
   crypto/ethash/lib/support/attributes.h \
   crypto/ethash/helpers.hpp \
-  crypto/ethash/progpow_test_vectors.hpp
+  crypto/ethash/progpow_test_vectors.hpp \
+  $(PQ_SOURCES)
 
 if USE_ASM
 crypto_libraven_crypto_a_SOURCES += crypto/sha256_sse4.cpp
@@ -420,6 +443,8 @@ libraven_common_a_CPPFLAGS = $(AM_CPPFLAGS) $(RAVEN_INCLUDES)
 libraven_common_a_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 libraven_common_a_SOURCES = \
   base58.cpp \
+  bech32.cpp \
+  pqkey.cpp \
   chainparams.cpp \
   coins.cpp \
   compressor.cpp \
@@ -552,7 +577,7 @@ endif
 
 libravenconsensus_la_LDFLAGS = $(AM_LDFLAGS) -no-undefined $(RELDFLAGS)
 libravenconsensus_la_LIBADD = $(LIBSECP256K1) $(BOOST_LIBS)
-libravenconsensus_la_CPPFLAGS = $(AM_CPPFLAGS) -I$(builddir)/obj -I$(srcdir)/secp256k1/include -DBUILD_RAVEN_INTERNAL
+libravenconsensus_la_CPPFLAGS = $(AM_CPPFLAGS) $(PQ_CPPFLAGS) -I$(builddir)/obj -I$(srcdir)/secp256k1/include -DBUILD_RAVEN_INTERNAL
 libravenconsensus_la_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 
 endif
