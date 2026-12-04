@@ -14,7 +14,7 @@ Set P2AH_OLD_RAVEND to a v4.8.0 ravend to use it as node2 instead.
 
 Covers activation and the boundary, old hash locks, thresholds, unique assets as keys, chains, rings, assets, the
 source of fees and change, signing by several holders, hash types, preimage encoding and size, restricted assets and
-tags, operations from a vault, reorganisations, restart, reindex, rescan, and a node without the deployment.
+tags, operations from a token-controlled address, reorganisations, restart, reindex, rescan, and a node without the deployment.
 """
 
 import os
@@ -122,11 +122,11 @@ class P2AHTest(RavenTestFramework):
             entry["assetAuthPreimage"] = bytes_to_hex_str(raw)
         return entry
 
-    def raw_spend(self, vault_inputs, tokens, outputs, fee=True, node=None):
+    def raw_spend(self, tca_inputs, tokens, outputs, fee=True, node=None):
         """Sign a transaction that spends P2AH outputs, with the wallet's tokens, without the wallet's own checks"""
         node = node or self.nodes[0]
-        inputs = [u for u, _ in vault_inputs] + tokens
-        prevs = [self.prev(u, raw) for u, raw in vault_inputs]
+        inputs = [u for u, _ in tca_inputs] + tokens
+        prevs = [self.prev(u, raw) for u, raw in tca_inputs]
         outputs = dict(outputs)
         if fee:
             c = self.coin(node=node)
@@ -258,12 +258,12 @@ class P2AHTest(RavenTestFramework):
         # Nodes without the deployment agree on all of it so far
         assert_equal(n2.getbestblockhash(), n0.getbestblockhash())
 
-        self.log.info("The wallet watches the vaults of its tokens, and doesn't see old coins as theirs")
-        vaults = {v["address"]: v for v in n0.listassetauthaddresses()}
-        assert_equal(vaults[address]["balance"], self.new_coin["amount"])
-        assert_equal(vaults[address]["held_by_wallet"], ["ACME!"])
+        self.log.info("The wallet watches the token-controlled addresses of its tokens, and doesn't see old coins as theirs")
+        tcas = {v["address"]: v for v in n0.listassetauthaddresses()}
+        assert_equal(tcas[address]["balance"], self.new_coin["amount"])
+        assert_equal(tcas[address]["held_by_wallet"], ["ACME!"])
         for name in ("BETA!", "GAMMA!", "OLD!"):
-            assert n0.getassetauthaddress(name)["address"] in vaults
+            assert n0.getassetauthaddress(name)["address"] in tcas
         n0.rescanblockchain()
         assert_equal([u["txid"] for u in n0.listassetauthutxos(address)], [self.new_coin["txid"]])
 
@@ -341,13 +341,13 @@ class P2AHTest(RavenTestFramework):
         n0.issueunique("ACME", ["CFO", "CTO"])
         self.mine()
         names = ["ACME!", "ACME#CFO", "ACME#CTO"]
-        vault = n0.addassetauthaddress(2, names)
-        assert_equal(vault["owner_assets"], sorted(names))
+        tca = n0.addassetauthaddress(2, names)
+        assert_equal(tca["owner_assets"], sorted(names))
         raw = preimage(2, names)
-        assert_equal(vault["preimage"], bytes_to_hex_str(raw))
-        txid = n0.sendtoaddress(vault["address"], 10)
+        assert_equal(tca["preimage"], bytes_to_hex_str(raw))
+        txid = n0.sendtoaddress(tca["address"], 10)
         self.mine()
-        n, _ = self.vout(txid, vault["address"])
+        n, _ = self.vout(txid, tca["address"])
         utxo = {"txid": txid, "vout": n}
         dest = n1.getnewaddress()
 
@@ -388,11 +388,11 @@ class P2AHTest(RavenTestFramework):
         for name in big:
             n0.issue(name, 1)
         self.mine()
-        vault = n0.addassetauthaddress(15, [b + "!" for b in big])
-        assert_equal(len(vault["preimage"]) // 2, 482)
-        n0.sendtoaddress(vault["address"], 3)
+        tca = n0.addassetauthaddress(15, [b + "!" for b in big])
+        assert_equal(len(tca["preimage"]) // 2, 482)
+        n0.sendtoaddress(tca["address"], 3)
         self.mine()
-        spend = n0.spendassetauth(vault["address"], {n1.getnewaddress(): 1})
+        spend = n0.spendassetauth(tca["address"], {n1.getnewaddress(): 1})
         assert_equal(len(spend["owner_assets_moved"]), 15)
         self.mine()
         assert_raises_rpc_error(-8, "larger than 15", n0.createassetauthaddress, 1, [base + "%02d!" % i for i in range(16)])
@@ -401,66 +401,75 @@ class P2AHTest(RavenTestFramework):
         n0, n1, n2 = self.nodes
         self.log.info("Change goes back to its source")
         self.issue("FEES")
-        vault = n0.getassetauthaddress("FEES")["address"]
+        tca = n0.getassetauthaddress("FEES")["address"]
 
         def values(txid):
             tx = n0.getrawtransaction(txid, 1)
-            to_vault = sum(o["value"] for o in tx["vout"] if vault in o["scriptPubKey"].get("addresses", []))
-            own = [o for o in tx["vout"] if o["value"] > 0 and vault not in o["scriptPubKey"].get("addresses", [])]
-            return to_vault, own, tx
+            to_tca = sum(o["value"] for o in tx["vout"] if tca in o["scriptPubKey"].get("addresses", []))
+            own = [o for o in tx["vout"] if o["value"] > 0 and tca not in o["scriptPubKey"].get("addresses", [])]
+            return to_tca, own, tx
 
-        # the vault pays: its change returns, nothing of the wallet's coin moves
-        n0.sendtoaddress(vault, 100)
+        # the token-controlled address pays: its change returns, nothing of the wallet's coin moves
+        n0.sendtoaddress(tca, 100)
         self.mine()
         dest = n1.getnewaddress()
-        spend = n0.spendassetauth(vault, {dest: 40})
-        to_vault, own, tx = values(spend["txid"])
-        assert_equal(to_vault, 60 - spend["fee"])
+        spend = n0.spendassetauth(tca, {dest: 40})
+        to_tca, own, tx = values(spend["txid"])
+        assert_equal(to_tca, 60 - spend["fee"])
         assert_equal([o["scriptPubKey"]["addresses"] for o in own], [[dest]])
         self.mine()
+        # the same said explicitly, and with "vault", the deprecated name of that value
+        for value in ("address", "vault"):
+            before = sum(u["amount"] for u in n0.listassetauthutxos(tca))
+            spend = n0.spendassetauth(tca, {dest: 5}, "", "", {"fee_from": value})
+            to_tca, own, tx = values(spend["txid"])
+            assert_equal(to_tca, before - 5 - spend["fee"])
+            assert_equal([o["scriptPubKey"]["addresses"] for o in own], [[dest]])
+            self.mine()
+        assert_raises_rpc_error(-8, 'fee_from must be "address" or "wallet"', n0.spendassetauth, tca, {dest: 5}, "", "", {"fee_from": "key"})
 
-        # the wallet pays: the vault's change is exact, the wallet's change is the wallet's
-        balance = sum(u["amount"] for u in n0.listassetauthutxos(vault))
-        spend = n0.spendassetauth(vault, {dest: 10}, "", "", {"fee_from": "wallet"})
-        to_vault, own, tx = values(spend["txid"])
-        assert_equal(to_vault, balance - 10)
+        # the wallet pays: the token-controlled address's change is exact, the wallet's change is the wallet's
+        balance = sum(u["amount"] for u in n0.listassetauthutxos(tca))
+        spend = n0.spendassetauth(tca, {dest: 10}, "", "", {"fee_from": "wallet"})
+        to_tca, own, tx = values(spend["txid"])
+        assert_equal(to_tca, balance - 10)
         mine = [o for o in own if o["scriptPubKey"]["addresses"] != [dest]]
         assert_equal(len(mine), 1)
         assert n0.validateaddress(mine[0]["scriptPubKey"]["addresses"][0])["ismine"]
         self.mine()
 
-        # assets only: the vault has no coin for the fee, so the wallet pays, and gets its change
+        # assets only: the token-controlled address has no coin for the fee, so the wallet pays, and gets its change
         self.issue("FEESB")
-        vault = n0.getassetauthaddress("FEESB")["address"]
-        n0.transfer("FEES", 10, vault)
+        tca = n0.getassetauthaddress("FEESB")["address"]
+        n0.transfer("FEES", 10, tca)
         self.mine()
-        spend = n0.spendassetauth(vault, {dest: {"transfer": {"FEES": 4}}})
-        to_vault, own, tx = values(spend["txid"])
-        assert_equal(to_vault, 0)
+        spend = n0.spendassetauth(tca, {dest: {"transfer": {"FEES": 4}}})
+        to_tca, own, tx = values(spend["txid"])
+        assert_equal(to_tca, 0)
         assert_equal(len(own), 1)
         self.mine()
-        assert_equal(n0.listassetbalancesbyaddress(vault), {"FEES": 6})
-        assert_equal(n0.getaddressbalance({"addresses": [vault]})["balance"], 0)
+        assert_equal(n0.listassetbalancesbyaddress(tca), {"FEES": 6})
+        assert_equal(n0.getaddressbalance({"addresses": [tca]})["balance"], 0)
 
-        # the vault can't pay the outputs: refused, the wallet doesn't
-        assert_raises_rpc_error(-6, "Insufficient funds at the P2AH address", n0.spendassetauth, vault, {dest: 1})
+        # the token-controlled address can't pay the outputs: refused, the wallet doesn't
+        assert_raises_rpc_error(-6, "Insufficient funds at the P2AH address", n0.spendassetauth, tca, {dest: 1})
 
         self.log.info("Where tokens go")
-        spend = n0.spendassetauth(vault, {dest: {"transfer": {"FEES": 1}}})
+        spend = n0.spendassetauth(tca, {dest: {"transfer": {"FEES": 1}}})
         fresh = spend["owner_asset_destinations"][0]
         self.mine()
-        spend = n0.spendassetauth(vault, {dest: {"transfer": {"FEES": 1}}}, "", "", {"root_change": "same"})
+        spend = n0.spendassetauth(tca, {dest: {"transfer": {"FEES": 1}}}, "", "", {"root_change": "same"})
         assert_equal(spend["owner_asset_destinations"], [fresh])
         self.mine()
         there = n1.getnewaddress()
-        spend = n0.spendassetauth(vault, {dest: {"transfer": {"FEES": 1}}}, "", "", {"token_outputs": {"FEESB!": there}})
+        spend = n0.spendassetauth(tca, {dest: {"transfer": {"FEES": 1}}}, "", "", {"token_outputs": {"FEESB!": there}})
         assert_equal(spend["owner_asset_destinations"], [there])
         self.mine()
-        # the token is gone, and with it the vault
-        assert_raises_rpc_error(-4, "cannot authorize", n0.spendassetauth, vault, {dest: {"transfer": {"FEES": 1}}})
-        assert vault in [v["address"] for v in n1.listassetauthaddresses()]
+        # the token is gone, and with it the token-controlled address
+        assert_raises_rpc_error(-4, "cannot authorize", n0.spendassetauth, tca, {dest: {"transfer": {"FEES": 1}}})
+        assert tca in [v["address"] for v in n1.listassetauthaddresses()]
         n1.rescanblockchain()
-        n1.spendassetauth(vault, {n1.getnewaddress(): {"transfer": {"FEES": 1}}})
+        n1.spendassetauth(tca, {n1.getnewaddress(): {"transfer": {"FEES": 1}}})
         sync_mempools(self.nodes[0:2])
         self.mine()
 
@@ -532,7 +541,7 @@ class P2AHTest(RavenTestFramework):
         spend = n0.spendassetauth(vc, {n1.getnewaddress(): 1}, "", "", {"token_outputs": {"CHB!": n0.getnewaddress()}})
         self.mine()
         assert_equal(n0.listassetauthutxos(va), [])
-        self.chain_vaults = [va, vb, vc]
+        self.chain_tcas = [va, vb, vc]
 
     def test_holders(self):
         n0, n1, n2 = self.nodes
@@ -542,22 +551,22 @@ class P2AHTest(RavenTestFramework):
         n0.transfer("HOLDB!", 1, holder_address)
         n0.transfer("HOLDC!", 1, n1.getnewaddress())
         names = ["HOLDA!", "HOLDB!", "HOLDC!"]
-        vault = n0.addassetauthaddress(2, names)["address"]
-        n0.sendtoaddress(vault, 50)
+        tca = n0.addassetauthaddress(2, names)["address"]
+        n0.sendtoaddress(tca, 50)
         self.mine()
         dest = n1.getnewaddress()
-        assert_raises_rpc_error(-4, "cannot authorize", n0.spendassetauth, vault, {dest: 20})
-        assert_raises_rpc_error(-4, "cannot authorize", n0.createassetauthtx, vault, {dest: 20})
+        assert_raises_rpc_error(-4, "cannot authorize", n0.spendassetauth, tca, {dest: 20})
+        assert_raises_rpc_error(-4, "cannot authorize", n0.createassetauthtx, tca, {dest: 20})
         root = self.token("HOLDB!", n1)
-        assert_raises_rpc_error(-8, "does not hold it", n0.createassetauthtx, vault, {dest: 20}, {"roots": {"HOLDC!": root}})
-        tx = n0.createassetauthtx(vault, {dest: 20}, {"roots": {"HOLDB!": root}})
+        assert_raises_rpc_error(-8, "does not hold it", n0.createassetauthtx, tca, {dest: 20}, {"roots": {"HOLDC!": root}})
+        tx = n0.createassetauthtx(tca, {dest: 20}, {"roots": {"HOLDB!": root}})
         assert_equal(sorted(tx["required_tokens"]), ["HOLDA!", "HOLDB!"])
-        assert_equal(list(tx["preimages"]), [vault])
+        assert_equal(list(tx["preimages"]), [tca])
 
         # signing needs consent, and the refusal says what would be spent
-        assert_raises_rpc_error(-8, "HOLDA! authorises this transaction to spend: 50.00 RVN from " + vault, n0.signrawtransaction, tx["hex"], tx["prevtxs"])
+        assert_raises_rpc_error(-8, "HOLDA! authorises this transaction to spend: 50.00 RVN from " + tca, n0.signrawtransaction, tx["hex"], tx["prevtxs"])
         assert_raises_rpc_error(-8, "HOLDB! authorises", n1.signrawtransaction, tx["hex"], tx["prevtxs"])
-        # also when the other side leaves the vault input out of what it tells
+        # also when the other side leaves the token-controlled address input out of what it tells
         assert_raises_rpc_error(-8, "Signing for HOLDB!", n1.signrawtransaction, tx["hex"])
         one = n0.signrawtransaction(tx["hex"], tx["prevtxs"], None, "ALL", True)
         assert_equal(one["complete"], False)
@@ -578,12 +587,12 @@ class P2AHTest(RavenTestFramework):
         assert_equal(n1.getreceivedbyaddress(dest), 20)
         assert_equal(self.vout(txid, holder_address, "HOLDB!")[1]["scriptPubKey"]["asset"]["amount"], 1)
 
-        self.log.info("The other holder never watched the vault: it gets the preimage with the transaction")
-        txid = n0.sendtoaddress(vault, 1)
+        self.log.info("The other holder never watched the token-controlled address: it gets the preimage with the transaction")
+        txid = n0.sendtoaddress(tca, 1)
         self.mine()
-        assert_equal(n1.getassetauthinfo(vault)["known"], True)
+        assert_equal(n1.getassetauthinfo(tca)["known"], True)
 
-        # signing for a token that no spent vault names needs no consent
+        # signing for a token that no spent token-controlled address names needs no consent
         c = self.coin()
         raw = n0.createrawtransaction([self.token("HOLDA!"), {"txid": c["txid"], "vout": c["vout"]}],
                                       {n0.getnewaddress(): {"transfer": {"HOLDA!": 1}}, n0.getnewaddress(): c["amount"] - Decimal("0.1")})
@@ -600,67 +609,67 @@ class P2AHTest(RavenTestFramework):
         self.mine()
         n0.issuerestrictedasset("$SEC", 10000, "#KYC", mine)
         self.mine()
-        vault = n0.getassetauthaddress("ACME")["address"]
-        twin = twin_address(n0, vault)
+        tca = n0.getassetauthaddress("ACME")["address"]
+        twin = twin_address(n0, tca)
         p2sh = n0.addmultisigaddress(1, [n0.getnewaddress()])
-        for address in (vault, p2sh):
+        for address in (tca, p2sh):
             assert_raises_rpc_error(-8, None, n0.transfer, "$SEC", 100, address)
 
-        txid = n0.addtagtoaddress("#KYC", vault)[0]
+        txid = n0.addtagtoaddress("#KYC", tca)[0]
         data = [o["scriptPubKey"] for o in n0.getrawtransaction(txid, 1)["vout"] if o["scriptPubKey"]["type"] == "nullassetdata"]
         assert_equal(len(data), 1)
         assert_equal(data[0]["asset_data"]["holder_type"], "assetauth")
-        assert_equal(data[0]["asset_data"]["address"], vault)
+        assert_equal(data[0]["asset_data"]["address"], tca)
         assert data[0]["hex"].startswith("c01503" + self.acme["hash"])
         n0.addtagtoaddress("#KYC", p2sh)
         self.mine()
-        assert_equal(n0.checkaddresstag(vault, "#KYC"), True)
+        assert_equal(n0.checkaddresstag(tca, "#KYC"), True)
         assert_equal(n0.checkaddresstag(p2sh, "#KYC"), True)
-        # a tag of the vault is not a tag of the key hash of the same bytes, nor the other way
+        # a tag of the token-controlled address is not a tag of the key hash of the same bytes, nor the other way
         assert_equal(n0.checkaddresstag(twin, "#KYC"), False)
-        assert_equal(n1.checkaddresstag(vault, "#KYC"), True)
+        assert_equal(n1.checkaddresstag(tca, "#KYC"), True)
         # the node without the deployment read the same blocks and recorded nothing
         self.sync_blocks(self.nodes)
         assert_equal(n2.checkaddresstag(twin, "#KYC"), False)
 
-        self.log.info("A block with a restricted asset on a tagged vault stops the old node")
+        self.log.info("A block with a restricted asset on a tagged token-controlled address stops the old node")
         disconnect_nodes(n1, 2)
         self.live = self.nodes[0:2]
         self.fork_height = n0.getblockcount()
-        n0.transfer("$SEC", 100, vault)
+        n0.transfer("$SEC", 100, tca)
         self.mine()
         assert n2.submitblock(n0.getblock(n0.getbestblockhash(), False)) is not None
         assert_equal(n2.getblockcount(), self.fork_height)
         n0.transfer("$SEC", 50, p2sh)
         self.mine()
-        assert_equal(n0.listassetbalancesbyaddress(vault)["$SEC"], 100)
+        assert_equal(n0.listassetbalancesbyaddress(tca)["$SEC"], 100)
         assert_equal(n0.listassetbalancesbyaddress(p2sh)["$SEC"], 50)
 
-        self.log.info("Out of the vault: to tagged holders only, change included")
-        n0.sendtoaddress(vault, 10)
+        self.log.info("Out of the token-controlled address: to tagged holders only, change included")
+        n0.sendtoaddress(tca, 10)
         self.mine()
         untagged, tagged = n1.getnewaddress(), n1.getnewaddress()
         n0.addtagtoaddress("#KYC", tagged)
         self.mine()
-        assert_raises_rpc_error(-4, "Transaction was rejected", n0.spendassetauth, vault, {untagged: {"transfer": {"$SEC": 5}}})
-        n0.spendassetauth(vault, {tagged: {"transfer": {"$SEC": 5}}})
+        assert_raises_rpc_error(-4, "Transaction was rejected", n0.spendassetauth, tca, {untagged: {"transfer": {"$SEC": 5}}})
+        n0.spendassetauth(tca, {tagged: {"transfer": {"$SEC": 5}}})
         self.mine()
-        assert_equal(n0.listassetbalancesbyaddress(vault)["$SEC"], 95)
+        assert_equal(n0.listassetbalancesbyaddress(tca)["$SEC"], 95)
 
         self.log.info("Freeze")
-        n0.freezeaddress("$SEC", vault)
+        n0.freezeaddress("$SEC", tca)
         self.mine()
-        assert_equal(n0.checkaddressrestriction(vault, "$SEC"), True)
+        assert_equal(n0.checkaddressrestriction(tca, "$SEC"), True)
         assert_equal(n0.checkaddressrestriction(twin, "$SEC"), False)
-        assert_raises_rpc_error(-4, "Transaction was rejected", n0.spendassetauth, vault, {tagged: {"transfer": {"$SEC": 5}}})
+        assert_raises_rpc_error(-4, "Transaction was rejected", n0.spendassetauth, tca, {tagged: {"transfer": {"$SEC": 5}}})
         # other contents move
-        n0.spendassetauth(vault, {tagged: 1})
+        n0.spendassetauth(tca, {tagged: 1})
         self.mine()
-        n0.unfreezeaddress("$SEC", vault)
+        n0.unfreezeaddress("$SEC", tca)
         self.mine()
-        n0.spendassetauth(vault, {tagged: {"transfer": {"$SEC": 5}}})
+        n0.spendassetauth(tca, {tagged: {"transfer": {"$SEC": 5}}})
         self.mine()
-        assert_equal(n0.listassetbalancesbyaddress(vault)["$SEC"], 90)
+        assert_equal(n0.listassetbalancesbyaddress(tca)["$SEC"], 90)
 
         self.log.info("One change per asset and holder, the burn, and the authority")
         qual = self.token("#KYC")
@@ -694,7 +703,7 @@ class P2AHTest(RavenTestFramework):
         n0.sendrawtransaction(build([typed], 1))
         self.mine()
         assert_equal(n0.checkaddresstag(other, "#KYC"), True)
-        self.tagged = [vault, p2sh, other, twin, tagged]
+        self.tagged = [tca, p2sh, other, twin, tagged]
 
     def test_operations(self):
         n0, n1, n2 = self.nodes
@@ -704,80 +713,80 @@ class P2AHTest(RavenTestFramework):
         k0, k1 = n0.getnewaddress(), n0.getnewaddress()
         ms = n0.addmultisigaddress(2, [k0, k1])
         n0.transfer("MSROOT!", 1, ms)
-        msvault = n0.getassetauthaddress("MSROOT")["address"]
+        mstca = n0.getassetauthaddress("MSROOT")["address"]
         n0.addassetauthaddress(1, ["MSROOT!"])
-        n0.sendtoaddress(msvault, 5)
+        n0.sendtoaddress(mstca, 5)
         self.mine()
-        spend = n0.spendassetauth(msvault, {n1.getnewaddress(): 1})
+        spend = n0.spendassetauth(mstca, {n1.getnewaddress(): 1})
         assert_equal(spend["owner_asset_destinations"], [ms])
         self.mine()
 
-        self.log.info("Using a token that is held in a vault")
+        self.log.info("Using a token that is held at a token-controlled address")
         self.issue("OPSKEY", "OPS")
         n0.issuequalifierasset("#OPS", 10)
         self.mine()
-        vault = n0.getassetauthaddress("OPSKEY")["address"]
-        n0.transfer("OPS!", 1, vault)
-        n0.transferqualifier("#OPS", 10, vault)
+        tca = n0.getassetauthaddress("OPSKEY")["address"]
+        n0.transfer("OPS!", 1, tca)
+        n0.transferqualifier("#OPS", 10, tca)
         self.mine()
         to = n0.getnewaddress()
         assert_raises_rpc_error(None, None, n0.reissue, "OPS", 5, to)
-        n0.walletassetauthop(vault, "reissue", {"asset_name": "OPS", "qty": 5, "to_address": to})
+        n0.walletassetauthop(tca, "reissue", {"asset_name": "OPS", "qty": 5, "to_address": to})
         self.mine()
         assert_equal(n0.getassetdata("OPS")["amount"], 1005)
-        n0.walletassetauthop(vault, "issue", {"asset_name": "OPS/SUB", "qty": 7, "to_address": to})
+        n0.walletassetauthop(tca, "issue", {"asset_name": "OPS/SUB", "qty": 7, "to_address": to})
         self.mine()
         assert_equal(n0.getassetdata("OPS/SUB")["amount"], 7)
-        n0.walletassetauthop(vault, "issueunique", {"root_name": "OPS", "asset_tags": ["A", "B"], "to_address": to})
+        n0.walletassetauthop(tca, "issueunique", {"root_name": "OPS", "asset_tags": ["A", "B"], "to_address": to})
         self.mine()
         assert_equal(n0.listassetbalancesbyaddress(to)["OPS#A"], 1)
         target = n1.getnewaddress()
-        n0.walletassetauthop(vault, "tag", {"tag_name": "#OPS", "address": target})
+        n0.walletassetauthop(tca, "tag", {"tag_name": "#OPS", "address": target})
         self.mine()
         assert_equal(n0.checkaddresstag(target, "#OPS"), True)
-        n0.walletassetauthop(vault, "untag", {"tag_name": "#OPS", "address": target})
+        n0.walletassetauthop(tca, "untag", {"tag_name": "#OPS", "address": target})
         self.mine()
         assert_equal(n0.checkaddresstag(target, "#OPS"), False)
         n0.addtagtoaddress("#KYC", to)
         self.mine()
         # freezes need NAME! of the restricted asset
-        n0.transfer("SEC!", 1, vault)
+        n0.transfer("SEC!", 1, tca)
         self.mine()
-        n0.walletassetauthop(vault, "freeze", {"asset_name": "$SEC", "address": target})
+        n0.walletassetauthop(tca, "freeze", {"asset_name": "$SEC", "address": target})
         self.mine()
         assert_equal(n0.checkaddressrestriction(target, "$SEC"), True)
-        n0.walletassetauthop(vault, "unfreeze", {"asset_name": "$SEC", "address": target})
+        n0.walletassetauthop(tca, "unfreeze", {"asset_name": "$SEC", "address": target})
         n0.generate(1)
-        n0.walletassetauthop(vault, "freezeall", {"asset_name": "$SEC"})
+        n0.walletassetauthop(tca, "freezeall", {"asset_name": "$SEC"})
         self.mine()
         assert_equal(n0.checkglobalrestriction("$SEC"), True)
-        n0.walletassetauthop(vault, "unfreezeall", {"asset_name": "$SEC"})
+        n0.walletassetauthop(tca, "unfreezeall", {"asset_name": "$SEC"})
         self.mine()
-        n0.walletassetauthop(vault, "message", {"channel": "OPS!", "ipfs_hash": "QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E"})
+        n0.walletassetauthop(tca, "message", {"channel": "OPS!", "ipfs_hash": "QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E"})
         self.mine()
-        assert_raises_rpc_error(-8, "Unknown operation", n0.walletassetauthop, vault, "nothing", {})
-        assert_raises_rpc_error(-8, "Unknown argument", n0.walletassetauthop, vault, "reissue", {"asset_name": "OPS", "quantity": 1})
+        assert_raises_rpc_error(-8, "Unknown operation", n0.walletassetauthop, tca, "nothing", {})
+        assert_raises_rpc_error(-8, "Unknown argument", n0.walletassetauthop, tca, "reissue", {"asset_name": "OPS", "quantity": 1})
         # it all came back
-        assert_equal(n0.listassetbalancesbyaddress(vault), {"OPS!": 1, "#OPS": 10, "SEC!": 1})
-        self.ops_vault = vault
+        assert_equal(n0.listassetbalancesbyaddress(tca), {"OPS!": 1, "#OPS": 10, "SEC!": 1})
+        self.ops_tca = tca
 
-    def test_issue_to_vault(self):
+    def test_issue_to_tca(self):
         n0, n1, n2 = self.nodes
-        self.log.info("New assets straight into a vault; owner and asset must go to one holder")
-        vault = n0.getassetauthaddress("ACME")["address"]
-        n0.issue("INVAULT", 10, vault)
+        self.log.info("New assets straight at a token-controlled address; owner and asset must go to one holder")
+        tca = n0.getassetauthaddress("ACME")["address"]
+        n0.issue("INVAULT", 10, tca)
         self.mine()
-        balances = n0.listassetbalancesbyaddress(vault)
+        balances = n0.listassetbalancesbyaddress(tca)
         assert_equal((balances["INVAULT"], balances["INVAULT!"]), (10, 1))
-        n0.spendassetauth(vault, {n0.getnewaddress(): {"transfer": {"INVAULT!": 1}}})
+        n0.spendassetauth(tca, {n0.getnewaddress(): {"transfer": {"INVAULT!": 1}}})
         self.mine()
-        assert "INVAULT!" not in n0.listassetbalancesbyaddress(vault)
+        assert "INVAULT!" not in n0.listassetbalancesbyaddress(tca)
 
         # issue with the owner output at the key hash of the same bytes
         c = [u for u in n0.listunspent() if u["spendable"] and u["amount"] > 510][0]
         raw = n0.createrawtransaction([{"txid": c["txid"], "vout": c["vout"]}], {
             n0.getnewaddress(): c["amount"] - 501, "n1issueAssetXXXXXXXXXXXXXXXXWdnemQ": 500,
-            vault: {"issue": {"asset_name": "SPLIT", "asset_quantity": 1, "units": 0, "reissuable": 1, "has_ipfs": 0}}})
+            tca: {"issue": {"asset_name": "SPLIT", "asset_quantity": 1, "units": 0, "reissuable": 1, "has_ipfs": 0}}})
         tx = from_hex(CTransaction(), raw)
         owner = bytes(tx.vout[-2].scriptPubKey)
         assert owner.startswith(p2ah_script(preimage(1, ["ACME!"])))
@@ -785,12 +794,12 @@ class P2AHTest(RavenTestFramework):
         assert_raises_rpc_error(-26, "bad-txns-owner-address-mismatch", n0.sendrawtransaction, n0.signrawtransaction(to_hex(tx))["hex"])
         txid = n0.sendrawtransaction(n0.signrawtransaction(raw)["hex"])
         self.mine()
-        assert_equal(n0.listassetbalancesbyaddress(vault)["SPLIT"], 1)
+        assert_equal(n0.listassetbalancesbyaddress(tca)["SPLIT"], 1)
 
         self.log.info("One encoding for assets on P2AH")
         c = self.coin()
         raw = n0.createrawtransaction([self.token("GAMMA"), {"txid": c["txid"], "vout": c["vout"]}],
-                                      {vault: {"transfer": {"GAMMA": 1000}}, n0.getnewaddress(): c["amount"] - Decimal("0.1")})
+                                      {tca: {"transfer": {"GAMMA": 1000}}, n0.getnewaddress(): c["amount"] - Decimal("0.1")})
         tx = from_hex(CTransaction(), raw)
         for o in tx.vout:
             if bytes(o.scriptPubKey).startswith(p2ah_script(preimage(1, ["ACME!"]))):
@@ -800,7 +809,7 @@ class P2AHTest(RavenTestFramework):
     def test_reorg_and_restart(self):
         n0, n1, n2 = self.nodes
         self.log.info("Reorganise over tags, freezes, deposits and spends")
-        addresses = self.tagged + self.chain_vaults + [self.acme["address"], self.ops_vault]
+        addresses = self.tagged + self.chain_tcas + [self.acme["address"], self.ops_tca]
         before = self.snapshot(n0, addresses, ["#KYC"])
         assert_equal(self.snapshot(n1, addresses, ["#KYC"]), before)
         tip, height = n0.getbestblockhash(), n0.getblockcount()
@@ -844,21 +853,21 @@ class P2AHTest(RavenTestFramework):
 
     def test_wallet_discovery(self):
         n0, n1, n2 = self.nodes
-        self.log.info("A wallet with the token's key finds the vault")
+        self.log.info("A wallet with the token's key finds the token-controlled address")
         self.issue("FIND")
-        vault = n0.getassetauthaddress("FIND")["address"]
-        n0.sendtoaddress(vault, 2)
+        tca = n0.getassetauthaddress("FIND")["address"]
+        n0.sendtoaddress(tca, 2)
         self.mine()
         tok = self.token("FIND!")
         key_address = n0.gettxout(tok["txid"], tok["vout"])["scriptPubKey"]["addresses"][0]
         key = n0.dumpprivkey(key_address)
-        assert vault not in [v["address"] for v in n1.listassetauthaddresses()]
+        assert tca not in [v["address"] for v in n1.listassetauthaddresses()]
         n1.importprivkey(key)
         n1.rescanblockchain()
         found = {v["address"]: v for v in n1.listassetauthaddresses()}
-        assert_equal(found[vault]["balance"], 2)
-        assert_equal(found[vault]["held_by_wallet"], ["FIND!"])
-        n1.spendassetauth(vault, {n1.getnewaddress(): 1})
+        assert_equal(found[tca]["balance"], 2)
+        assert_equal(found[tca]["held_by_wallet"], ["FIND!"])
+        n1.spendassetauth(tca, {n1.getnewaddress(): 1})
         sync_mempools(self.live)
         self.mine()
 
@@ -866,8 +875,8 @@ class P2AHTest(RavenTestFramework):
         n0, n1, n2 = self.nodes
         self.log.info("Reorganise to a tip before activation: P2AH transactions leave the mempool")
         height = n0.getblockcount()
-        vault = self.acme["address"]
-        pending = [n0.sendtoaddress(vault, 1)]
+        tca = self.acme["address"]
+        pending = [n0.sendtoaddress(tca, 1)]
         pending.append(n0.sendtoaddress(n0.getnewaddress(), 1))
         assert set(pending) <= set(n0.getrawmempool())
         bad = n0.getblockhash(self.activation_height)
@@ -883,7 +892,7 @@ class P2AHTest(RavenTestFramework):
             for out in n0.getrawtransaction(txid, 1)["vout"]:
                 assert out["scriptPubKey"]["type"] != "assetauth"
                 assert out["scriptPubKey"].get("asset_script_type") != "assetauth"
-        assert_raises_rpc_error(None, "not active yet", n0.sendtoaddress, vault, 1)
+        assert_raises_rpc_error(None, "not active yet", n0.sendtoaddress, tca, 1)
         n0.generate(1)
         assert_equal(self.status(n0), "active")
         n0.reconsiderblock(bad2)
@@ -904,15 +913,15 @@ class P2AHTest(RavenTestFramework):
         self.test_holders()
         self.test_restricted()
         self.test_operations()
-        self.test_issue_to_vault()
+        self.test_issue_to_tca()
         self.test_reorg_and_restart()
         self.test_wallet_discovery()
         self.test_reorg_below_activation()
 
 
-def twin_address(node, vault):
+def twin_address(node, tca):
     """the key hash address of the same 20 bytes"""
-    info = node.getassetauthinfo(vault)
+    info = node.getassetauthinfo(tca)
     return node.decodescript("76a914" + info["hash"] + "88ac")["addresses"][0]
 
 

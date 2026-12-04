@@ -3379,6 +3379,11 @@ bool static FlushStateToDisk(const CChainParams& chainparams, CValidationState &
             }
 
             SimulateCrash("-assetcrashratio", "after the asset databases");
+            // A release without assets_v2 moves the chain state, but not this (AssetsV2BlocksConnectedWithRules)
+            uint256 hashAssetsV2Best;
+            if (passetsdb && (fFlushMarker || passetsdb->ReadAssetsV2Best(hashAssetsV2Best)) && !passetsdb->WriteAssetsV2Best(pcoinsTip->GetBestBlock()))
+                return AbortNode(state, "Failed to write to asset database");
+
             if (fFlushMarker && !passetsdb->EraseFlushMarker())
                 return AbortNode(state, "Failed to write to asset database");
 
@@ -5536,7 +5541,8 @@ bool ReplayBlocks(const CChainParams& params, CCoinsView* view)
     assetsCache.Flush();
     if (fReplayAssets) {
         // In this order: if it is interrupted here, the next start finds the marker's block and rebuilds
-        const bool fWritten = currentActiveAssetCache->DumpCacheToDatabase() && passetsdb->EraseFlushMarker();
+        const bool fWritten = currentActiveAssetCache->DumpCacheToDatabase() && passetsdb->WriteAssetsV2Best(pindexNew->GetBlockHash()) &&
+                              passetsdb->EraseFlushMarker();
         chainActive.SetTip(nullptr);
         if (!fWritten)
             return error("ReplayBlocks(): failed to write the asset databases");
@@ -6347,8 +6353,12 @@ bool AssetsV2BlocksConnectedWithRules()
     LOCK(cs_main);
     const CBlockIndex* ptip = chainActive.Tip();
     const int nHeight = GetAssetsV2Height(ptip);
+    if (nHeight < 0 || ptip->nHeight < nHeight)
+        return true;
+    // The first block was connected with the rules, and the chain state is where a release with them left it
     uint256 hash;
-    return nHeight < 0 || ptip->nHeight < nHeight || (passetsdb && passetsdb->ReadAssetsV2Start(hash) && hash == chainActive[nHeight]->GetBlockHash());
+    return passetsdb && passetsdb->ReadAssetsV2Start(hash) && hash == chainActive[nHeight]->GetBlockHash() &&
+           passetsdb->ReadAssetsV2Best(hash) && hash == ptip->GetBlockHash();
 }
 
 bool IsDGWActive(unsigned int nBlockNumber) {

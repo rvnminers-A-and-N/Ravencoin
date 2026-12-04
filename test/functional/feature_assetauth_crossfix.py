@@ -313,7 +313,7 @@ class CrossFixTest(RavenTestFramework):
         # The chain state is the one from before the deposit and the spend
         assert_equal(n0.listassetbalancesbyaddress(p2ah).get('DPA', 0), 0)
         # The wallet gave the deposit the height it was made at as lock time, so it is not final at the lower tip;
-        # it and its spend wait outside the mempool. Vault coins count like other
+        # it and its spend wait outside the mempool. Token-controlled address coins count like other
         # wallet coins: in a block or in the mempool
         tip = n0.getblockcount()
         fund_txid = _t[0] if isinstance(_t, list) else _t

@@ -805,7 +805,7 @@ static bool MineableCheckAssetRecords()
         LogPrintf("%s: erasing the record of %s, which has no schedule\n", __func__, strName);
         if (passetsCache)
             passetsCache->Erase(strName);
-        if (!passetsdb->EraseAssetData(strName))
+        if (!passetsdb->EraseAssetData(strName) || !passetsdb->EraseAssetAddressEntries(strName))
             return false;
     }
     for (const auto& item : mineableRegistry.mapSchedules) {

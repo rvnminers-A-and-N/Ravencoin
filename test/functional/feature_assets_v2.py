@@ -48,7 +48,7 @@ def typed(kind, hash20, name, flag):
 class AssetsV2Test(AssetsV2MetadataTest):
     # ---- helpers
 
-    def vault(self, names, m=1):
+    def tca(self, names, m=1):
         info = self.nodes[0].addassetauthaddress(m, names)
         assert_equal(info["preimage"], bytes_to_hex_str(preimage(m, names)))
         return info["address"]
@@ -71,15 +71,15 @@ class AssetsV2Test(AssetsV2MetadataTest):
                 txin.scriptSig = CScript(script)
         return to_hex(tx)
 
-    def vault_output(self, address, name=None):
-        """An unspent output of a vault: coin, or of an asset"""
+    def tca_output(self, address, name=None):
+        """An unspent output of a token-controlled address: coin, or of an asset"""
         for u in self.nodes[0].listassetauthutxos(address):
             if u.get("asset", {}).get("name") == name:
                 return {"txid": u["txid"], "vout": u["vout"], "amount": u["amount"]}
         raise AssertionError("nothing in %s: %s" % (address, name))
 
-    def sign_vault(self, hextx, inputs, raw):
-        """Sign with the wallet's keys, and reveal the preimage in the vault's inputs"""
+    def sign_tca(self, hextx, inputs, raw):
+        """Sign with the wallet's keys, and reveal the preimage at the token-controlled address's inputs"""
         n0 = self.nodes[0]
         prevs = []
         for u in inputs:
@@ -321,7 +321,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
     def test_forms(self):
         n0, n1, n2 = self.nodes
         self.log.info("Letters and asset types on every base, and the strict envelope")
-        s, a = self.multisig(), self.vault(["TOK!"])
+        s, a = self.multisig(), self.tca(["TOK!"])
         for i, address in enumerate((s, a)):
             name = "FORM%d" % i
             n0.issue(name, 1000, address, "", 0, True, False, "", "", {"metadata_mutable": True, "remintable": True})
@@ -330,7 +330,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
             assert_equal(self.balance(address, name + "!"), 1)  # owner tokens go with the asset
             base = bytes_to_hex_str(self.base(address))
             assert_equal(self.line("O|%s!|" % name), ["O|%s!|%s" % (name, base)])
-        # from P2SH the wallet can work: reissue to the vault and to the script
+        # from P2SH the wallet can work: reissue to the token-controlled address and to the script
         n0.reissue("FORM0", 10, a, s, True, -1, "", "", {"version": 2})
         self.mine()
         assert_equal(self.balance(a, "FORM0"), 10)
@@ -427,7 +427,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
 
     def test_mineable(self):
         n0, n1, n2 = self.nodes
-        self.log.info("Mineable: fund token in a vault, behind a script, and after a metadata update of the root")
+        self.log.info("Mineable: fund token at a token-controlled address, behind a script, and after a metadata update of the root")
         assert_equal(n0.getassetdata("ACME2")["version"], 1)
         # 10 of 1000 units are already claimed by the node's own blocks
         n0.issue("FUND", 1000, "", "", 0, True, False, "", "", {"metadata_mutable": True})
@@ -436,29 +436,29 @@ class AssetsV2Test(AssetsV2MetadataTest):
         n0.issuemineable("FUND", 100000, 100, 1, 0, 10)
         self.mine()
         key_address = n0.getmineableinfo("&FUND")["fund_address"]
-        vault = self.vault(["FUNDKEY!"])
-        n0.transfer("FUND!", 1, vault)
+        tca = self.tca(["FUNDKEY!"])
+        n0.transfer("FUND!", 1, tca)
         self.mine()  # this block still pays the address before it
-        assert_equal(n0.getmineableinfo("&FUND")["fund_address"], vault)
-        pool_s, pool_a, pool_k = self.multisig(), self.vault(["ACME2!"]), n0.getnewaddress()
+        assert_equal(n0.getmineableinfo("&FUND")["fund_address"], tca)
+        pool_s, pool_a, pool_k = self.multisig(), self.tca(["ACME2!"]), n0.getnewaddress()
         for pool in (pool_s, pool_a, pool_k):
             paid = self.claim("&FUND", pool)
-            assert_equal(sorted(paid), sorted([(pool, 90), (vault, 10)]))
-        # The node's own miner, paying a vault
+            assert_equal(sorted(paid), sorted([(pool, 90), (tca, 10)]))
+        # The node's own miner, paying a token-controlled address
         n0.generatetoaddress(1, pool_a)
-        assert (vault, Decimal(10)) in [(v["scriptPubKey"]["addresses"][0], v["scriptPubKey"]["asset"]["amount"])
+        assert (tca, Decimal(10)) in [(v["scriptPubKey"]["addresses"][0], v["scriptPubKey"]["asset"]["amount"])
                                         for v in n0.getblock(n0.getbestblockhash(), 2)["tx"][0]["vout"] if v["scriptPubKey"].get("asset", {}).get("name") == "&FUND"]
         sync_blocks(self.live)
-        assert_equal(self.line("M|&FUND|")[0].split("|")[-1], bytes_to_hex_str(self.base(vault)))
+        assert_equal(self.line("M|&FUND|")[0].split("|")[-1], bytes_to_hex_str(self.base(tca)))
 
-        self.log.info("Out of the vault to P2SH")
+        self.log.info("Out of the token-controlled address to P2SH")
         treasury = self.multisig()
-        n0.sendtoaddress(vault, 5)
+        n0.sendtoaddress(tca, 5)
         self.mine()
-        n0.spendassetauth(vault, {treasury: {"transfer": {"FUND!": 1}}})
+        n0.spendassetauth(tca, {treasury: {"transfer": {"FUND!": 1}}})
         block = self.mine()[0]
         # the block that moves it pays the holder before
-        assert any(v["scriptPubKey"].get("addresses") == [vault] and v["scriptPubKey"].get("asset", {}).get("name") == "&FUND"
+        assert any(v["scriptPubKey"].get("addresses") == [tca] and v["scriptPubKey"].get("asset", {}).get("name") == "&FUND"
                    for v in n0.getblock(block, 2)["tx"][0]["vout"])
         paid = self.claim("&FUND", pool_s)
         assert_equal(sorted(paid), sorted([(pool_s, 90), (treasury, 10)]))
@@ -476,14 +476,14 @@ class AssetsV2Test(AssetsV2MetadataTest):
         assert_equal(sorted(paid), sorted([(pool_a, 90), (change, 10)]))
         assert key_address != change
 
-        self.log.info("Claimed units: mature, then out of script and vault")
+        self.log.info("Claimed units: mature, then out of script and token-controlled address")
         self.mine(101)
-        assert self.balance(vault, "&FUND") >= 40
+        assert self.balance(tca, "&FUND") >= 40
         assert self.balance(pool_a, "&FUND") >= 180
         to = n0.getnewaddress()
-        n0.sendtoaddress(vault, 5)
+        n0.sendtoaddress(tca, 5)
         self.mine()
-        n0.spendassetauth(vault, {to: {"transfer": {"&FUND": 40}}})
+        n0.spendassetauth(tca, {to: {"transfer": {"&FUND": 40}}})
         n0.transferfromaddress("&FUND", pool_s, 100, to)
         self.mine()
         assert_equal(self.balance(to, "&FUND"), 140)
@@ -491,12 +491,12 @@ class AssetsV2Test(AssetsV2MetadataTest):
         bad = self.update_tx(update_data(METADATA, "&FUND", 0, "r", meta=txid_field()), "FUND!", METADATA)
         self.refused(bad, "bad-asset-v2-name")
 
-    def test_vault_burn(self):
+    def test_tca_burn(self):
         n0, n1, n2 = self.nodes
-        self.log.info("Burn from a vault, remint with the owner token in a vault")
+        self.log.info("Burn from a token-controlled address, remint with the owner token at a token-controlled address")
         n0.issue("CYCLE", 1000, "", "", 0, True, False, "", "", {"remintable": True, "metadata_mutable": True})
         self.mine()
-        units, tokens = self.vault(["FUNDKEY!"]), self.vault(["FUNDKEY!", "TOK!"])
+        units, tokens = self.tca(["FUNDKEY!"]), self.tca(["FUNDKEY!", "TOK!"])
         n0.transfer("CYCLE", 300, units)
         n0.transfer("CYCLE!", 1, tokens)
         n0.sendtoaddress(units, 10)
@@ -509,9 +509,9 @@ class AssetsV2Test(AssetsV2MetadataTest):
         assert_raises_rpc_error(None, "", n0.remint, "CYCLE", 20, n0.getnewaddress())
 
         raw = preimage(1, ["FUNDKEY!", "TOK!"])
-        owner = self.vault_output(tokens, "CYCLE!")
+        owner = self.tca_output(tokens, "CYCLE!")
         for to, amount in ((n0.getnewaddress(), 20), (units, 30), (self.multisig(), 50)):
-            owner = self.vault_output(tokens, "CYCLE!")
+            owner = self.tca_output(tokens, "CYCLE!")
             key, coin = self.token("FUNDKEY!"), self.coin()
             outs = {n0.getnewaddress(): coin["amount"] - Decimal("0.3"), self.burn_addresses["reissue_or_remint_asset"]: Decimal("0.1"),
                     n0.getnewaddress(): {"transfer": {"FUNDKEY!": 1}},
@@ -519,21 +519,21 @@ class AssetsV2Test(AssetsV2MetadataTest):
             hextx = n0.createrawtransaction([{"txid": u["txid"], "vout": u["vout"]} for u in (owner, key, coin)], outs)
             # without the key it isn't authorised
             before = self.balance(to, "CYCLE")
-            n0.sendrawtransaction(self.sign_vault(hextx, [owner], raw))
+            n0.sendrawtransaction(self.sign_tca(hextx, [owner], raw))
             sync_mempools(self.live)
             self.mine()
             assert_equal(self.balance(to, "CYCLE") - before, amount)
         self.counters("CYCLE", 1000, 120, 20)
-        owner = self.vault_output(tokens, "CYCLE!")
+        owner = self.tca_output(tokens, "CYCLE!")
         coin = self.coin()
         hextx = n0.createrawtransaction([{"txid": u["txid"], "vout": u["vout"]} for u in (owner, coin)], {
             n0.getnewaddress(): coin["amount"] - Decimal("0.3"), self.burn_addresses["reissue_or_remint_asset"]: Decimal("0.1"),
             n0.getnewaddress(): {"update": {"asset_name": "CYCLE", "operation": "remint", "asset_quantity": 1, "owner_change_address": tokens}}})
-        self.refused(self.sign_vault(hextx, [owner], raw), "bad-txns-assetauth-insufficient-owner-movement")
+        self.refused(self.sign_tca(hextx, [owner], raw), "bad-txns-assetauth-insufficient-owner-movement")
         # what is left of the 120 can be reminted, not more; a legacy reissue isn't for a version 2 record
         assert_raises_rpc_error(-8, "bad-asset-v2-remint-amount", n0.createrawtransaction, [], {
             n0.getnewaddress(): {"update": {"asset_name": "CYCLE", "operation": "remint", "asset_quantity": 21}}})
-        # operations of the wallet with a token in a vault use the form the record needs
+        # operations of the wallet with a token at a token-controlled address use the form the record needs
         n0.sendtoaddress(tokens, 300)
         self.mine()
         n0.walletassetauthop(tokens, "reissue", {"asset_name": "CYCLE", "qty": 10, "to_address": units})
@@ -553,105 +553,105 @@ class AssetsV2Test(AssetsV2MetadataTest):
 
     def test_nft_keys(self):
         n0, n1, n2 = self.nodes
-        self.log.info("Vaults that open with a unique whose metadata changes")
+        self.log.info("Token-controlled addresses that open with a unique whose metadata changes")
         n0.issueunique("ACME", ["KEY1"], [CID0], "", "", None, {"metadata_mutable": True})
         self.mine()
-        vault = self.vault(["ACME#KEY1"])
-        n0.sendtoaddress(vault, 20)
-        n0.transfer("TOK", 50, vault)
+        tca = self.tca(["ACME#KEY1"])
+        n0.sendtoaddress(tca, 20)
+        n0.transfer("TOK", 50, tca)
         self.mine()
         n0.updatemetadata("ACME#KEY1", "", CID0B)
         self.mine()
         self.check("ACME#KEY1", ipfs_hash=CID0B)
-        n0.spendassetauth(vault, {n0.getnewaddress(): {"transfer": {"TOK": 5}}})
+        n0.spendassetauth(tca, {n0.getnewaddress(): {"transfer": {"TOK": 5}}})
         self.mine()
-        assert_equal(self.balance(vault, "TOK"), 45)
+        assert_equal(self.balance(tca, "TOK"), 45)
         # the update and the spend in one transaction: an update can't have P2AH inputs missing their key
         coin, root = self.coin(), self.token("ACME!")
-        u = self.vault_output(vault)
+        u = self.tca_output(tca)
         raw = preimage(1, ["ACME#KEY1"])
         hextx = n0.createrawtransaction([{"txid": x["txid"], "vout": x["vout"]} for x in (u, coin, root)], {
             n0.getnewaddress(): coin["amount"] + u["amount"] - Decimal("1.2"), self.burn_addresses["reissue_or_remint_asset"]: 1,
             n0.getnewaddress(): {"update": {"asset_name": "ACME#KEY1", "operation": "metadata", "ipfs_hash": CID0}}})
-        self.refused(self.sign_vault(hextx, [u], raw), "bad-txns-assetauth-insufficient-owner-movement")
+        self.refused(self.sign_tca(hextx, [u], raw), "bad-txns-assetauth-insufficient-owner-movement")
         # with the key next to it, both happen
         key = self.token("ACME#KEY1")
         hextx = n0.createrawtransaction([{"txid": x["txid"], "vout": x["vout"]} for x in (u, coin, root, key)], {
             n0.getnewaddress(): coin["amount"] + u["amount"] - Decimal("1.2"), self.burn_addresses["reissue_or_remint_asset"]: 1,
             n0.getnewaddress(): {"transfer": {"ACME#KEY1": 1}},
             n0.getnewaddress(): {"update": {"asset_name": "ACME#KEY1", "operation": "metadata", "ipfs_hash": CID0}}})
-        n0.sendrawtransaction(self.sign_vault(hextx, [u], raw))
+        n0.sendrawtransaction(self.sign_tca(hextx, [u], raw))
         self.mine()
         self.check("ACME#KEY1", ipfs_hash=CID0)
-        assert_equal(n0.listassetauthutxos(vault)[0]["asset"]["name"], "TOK")
-        # the key itself behind a vault, updated there, chained
-        outer = self.vault(["ACME!"])
+        assert_equal(n0.listassetauthutxos(tca)[0]["asset"]["name"], "TOK")
+        # the key itself behind a token-controlled address, updated there, chained
+        outer = self.tca(["ACME!"])
         n0.transfer("ACME#KEY1", 1, outer)
         n0.sendtoaddress(outer, 5)
         self.mine()
         n0.updatemetadata("ACME#KEY1", "", CID0B)
         self.mine()
-        n0.spendassetauth(vault, {n0.getnewaddress(): {"transfer": {"TOK": 5}}}, "", "", {"fee_from": "wallet"})
+        n0.spendassetauth(tca, {n0.getnewaddress(): {"transfer": {"TOK": 5}}}, "", "", {"fee_from": "wallet"})
         self.mine()
-        assert_equal(self.balance(vault, "TOK"), 40)
+        assert_equal(self.balance(tca, "TOK"), 40)
         assert_equal(self.balance(outer, "ACME#KEY1"), 1)
 
     def test_restricted(self):
         n0, n1, n2 = self.nodes
-        self.log.info("Restricted assets on vaults and scripts: tags, freezes, version 2 issue, long verifiers")
-        vault, script, key = self.vault(["TOK!"]), self.multisig(), n0.getnewaddress()
-        untagged = self.vault(["ACME2!"])
-        for address in (vault, script, key, self.burn_mint):
+        self.log.info("Restricted assets on token-controlled addresses and scripts: tags, freezes, version 2 issue, long verifiers")
+        tca, script, key = self.tca(["TOK!"]), self.multisig(), n0.getnewaddress()
+        untagged = self.tca(["ACME2!"])
+        for address in (tca, script, key, self.burn_mint):
             n0.addtagtoaddress("#KYC", address)
         self.mine()
         n0.issuerestrictedasset("$SEC", 10000, "#KYC", key, "", 0, True, False, "", "", {"remintable": True, "metadata_mutable": True})
         self.mine()
         self.check("$SEC", issue_version=2)
-        n0.transfer("$SEC", 100, vault)
+        n0.transfer("$SEC", 100, tca)
         n0.transfer("$SEC", 100, script)
         self.mine()
-        assert_equal((self.balance(vault, "$SEC"), self.balance(script, "$SEC")), (100, 100))
+        assert_equal((self.balance(tca, "$SEC"), self.balance(script, "$SEC")), (100, 100))
         assert_raises_rpc_error(-8, None, n0.transfer, "$SEC", 1, untagged)
-        n0.sendtoaddress(vault, 20)
+        n0.sendtoaddress(tca, 20)
         self.mine()
 
-        self.log.info("Freeze a vault, unfreeze it; the script and the key hash of the same bytes are others")
-        n0.freezeaddress("$SEC", vault)
+        self.log.info("Freeze a token-controlled address, unfreeze it; the script and the key hash of the same bytes are others")
+        n0.freezeaddress("$SEC", tca)
         self.mine()
         spend = {script: {"transfer": {"$SEC": 5}}}
-        assert_raises_rpc_error(-4, "rejected", n0.spendassetauth, vault, spend)
+        assert_raises_rpc_error(-4, "rejected", n0.spendassetauth, tca, spend)
         assert_equal(len(self.line("F|$SEC|")), 1)
         n0.transferfromaddress("$SEC", script, 10, key)
         self.mine()
-        n0.unfreezeaddress("$SEC", vault)
+        n0.unfreezeaddress("$SEC", tca)
         n0.freezeaddress("$SEC", script)
         self.mine()
-        n0.spendassetauth(vault, {key: {"transfer": {"$SEC": 5}}})
+        n0.spendassetauth(tca, {key: {"transfer": {"$SEC": 5}}})
         self.mine()
         assert_raises_rpc_error(None, "", n0.transferfromaddress, "$SEC", script, 10, key)
         n0.unfreezeaddress("$SEC", script)
         n0.freezerestrictedasset("$SEC")
         self.mine()
-        assert_raises_rpc_error(-4, "rejected", n0.spendassetauth, vault, {key: {"transfer": {"$SEC": 5}}})
+        assert_raises_rpc_error(-4, "rejected", n0.spendassetauth, tca, {key: {"transfer": {"$SEC": 5}}})
         n0.unfreezerestrictedasset("$SEC")
         self.mine()
 
-        self.log.info("Burn from the vault and remint to it (R-5)")
-        n0.spendassetauth(vault, {self.burn_mint: {"transfer": {"$SEC": 15}}})
+        self.log.info("Burn from the token-controlled address and remint to it (R-5)")
+        n0.spendassetauth(tca, {self.burn_mint: {"transfer": {"$SEC": 15}}})
         self.mine()
         self.counters("$SEC", 10000, 15, 15)
         assert_raises_rpc_error(None, "", n0.remint, "$SEC", 5, untagged)
-        n0.remint("$SEC", 5, vault)
+        n0.remint("$SEC", 5, tca)
         self.mine()
         self.counters("$SEC", 10000, 15, 10)
 
         self.log.info("Tags come off; several changes in a block")
-        n0.removetagfromaddress("#KYC", vault)
+        n0.removetagfromaddress("#KYC", tca)
         self.mine()
-        assert_raises_rpc_error(-8, None, n0.transfer, "$SEC", 1, vault)
-        n0.addtagtoaddress("#KYC", vault)
+        assert_raises_rpc_error(-8, None, n0.transfer, "$SEC", 1, tca)
+        n0.addtagtoaddress("#KYC", tca)
         self.mine()
-        assert_equal(len([x for x in self.line("T|#KYC|") if x.endswith(bytes_to_hex_str(self.base(vault)))]), 1)
+        assert_equal(len([x for x in self.line("T|#KYC|") if x.endswith(bytes_to_hex_str(self.base(tca)))]), 1)
 
         self.log.info("Verifiers of 75 to 80 characters (V-1)")
         n0.issuequalifierasset("#AML", 1)
@@ -669,7 +669,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
             self.mine()
             assert_equal(n0.getverifierstring("$SEC"), text)
             assert_equal(self.line("V|$SEC|"), ["V|$SEC|" + text])
-            n0.transferfromaddress("$SEC", key, 1, vault)
+            n0.transferfromaddress("$SEC", key, 1, tca)
             self.mine()
         assert_equal(self.digest(n1), self.digest())
 
@@ -710,8 +710,8 @@ class AssetsV2Test(AssetsV2MetadataTest):
         n0, n1, n2 = self.nodes
         self.log.info("Every kind of change within 60 blocks")
         start = n0.getblockcount()
-        vault, script = self.vault(["TOK!"]), self.multisig()
-        n0.issue("LASTONE", 1000, vault, "", 0, True, True, CID0, CID0B, {"metadata_mutable": True, "remintable": True})  # Q
+        tca, script = self.tca(["TOK!"]), self.multisig()
+        n0.issue("LASTONE", 1000, tca, "", 0, True, True, CID0, CID0B, {"metadata_mutable": True, "remintable": True})  # Q
         n0.issue("LASTTWO", 1000, "", "", 0, True, False, "", "", {"metadata_mutable": True, "remintable": True})
         n0.reissue("UNITS", 5, script, "", True, 2)  # legacy r
         self.mine()
@@ -719,7 +719,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
         n0.updatemetadata("SEC", "", "", CID0)  # first R of a v1 asset, op 2
         n0.transfer("LASTTWO", 100, self.burn_mint)
         self.mine()
-        n0.remint("LASTTWO", 40, vault, "", False)  # op 3, a flag cleared
+        n0.remint("LASTTWO", 40, tca, "", False)  # op 3, a flag cleared
         n0.issuemineable("LASTTWO", 10000, 100, 1, 0, 25)  # registration
         self.mine()
         for _ in range(13):
@@ -728,30 +728,30 @@ class AssetsV2Test(AssetsV2MetadataTest):
         assert info["backlog"] > 10
         self.mine()  # a claim of part of it
         assert_equal(n0.getmineableinfo("&LASTTWO")["payouts_claimed"], 10)
-        n0.transfer("LASTTWO!", 1, vault)  # fund token move
-        n0.transfer("TOK", 10, vault)
-        n0.sendtoaddress(vault, 30)
+        n0.transfer("LASTTWO!", 1, tca)  # fund token move
+        n0.transfer("TOK", 10, tca)
+        n0.sendtoaddress(tca, 30)
         self.mine()
-        other = self.vault(["LASTTWO!"])
+        other = self.tca(["LASTTWO!"])
         n0.sendtoaddress(other, 10)
         n0.transfer("TOK", 7, other)
-        for address in (vault, script, other):  # a tag, or its removal, of each type
+        for address in (tca, script, other):  # a tag, or its removal, of each type
             try:
                 n0.addtagtoaddress("#KYC", address)
             except Exception:
                 n0.removetagfromaddress("#KYC", address)
         self.mine()
-        n0.freezeaddress("$SEC", vault)
+        n0.freezeaddress("$SEC", tca)
         n0.freezeaddress("$SEC", script)
         n0.freezerestrictedasset("$SEC")
         self.mine()
         n0.unfreezerestrictedasset("$SEC")
-        n0.unfreezeaddress("$SEC", vault)
+        n0.unfreezeaddress("$SEC", tca)
         self.mine()
         to = n0.getnewaddress()
-        n0.spendassetauth(other, {to: {"transfer": {"TOK": 3}}})  # chained: LASTTWO! is in a vault
+        n0.spendassetauth(other, {to: {"transfer": {"TOK": 3}}})  # chained: LASTTWO! is at a token-controlled address
         self.mine()
-        n0.spendassetauth(vault, {to: {"transfer": {"LASTTWO!": 1}}})
+        n0.spendassetauth(tca, {to: {"transfer": {"LASTTWO!": 1}}})
         self.mine()
         assert_equal(n0.getmineableinfo("&LASTTWO")["fund_address"], to)
         assert_equal(self.balance(to, "TOK"), 3)
@@ -834,7 +834,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
 
     def test_late_upgrade(self):
         n0, n1, n2 = self.nodes
-        self.log.info("A node that is upgraded after the activation needs -reindex")
+        self.log.info("A node that is upgraded after the activation needs -reindex-chainstate")
         final, tip = self.digest(), n0.getbestblockhash()
         assert_equal(n2.getblockcount(), self.activation_height - 1)
         # blocks that are valid for both, connected by the one that doesn't know the rules
@@ -843,8 +843,8 @@ class AssetsV2Test(AssetsV2MetadataTest):
         n2.generate(3)
         self.stop_node(2)
         n2.args[0] = n0.args[0]
-        self.assert_start_raises_init_error(2, self.extra_args[0], "You need to rebuild the database using -reindex")
-        self.start_node(2, self.extra_args[0] + ["-reindex", "-mocktime=%d" % self.mocktime])
+        self.assert_start_raises_init_error(2, self.extra_args[0], "You need to rebuild the database using -reindex-chainstate")
+        self.start_node(2, self.extra_args[0] + ["-reindex-chainstate", "-mocktime=%d" % self.mocktime])
         set_node_times([n2], self.mocktime)
         wait_until(lambda: n2.getblockcount() == self.activation_height + 2, err_msg="reindex", timeout=240)
         connect_nodes_bi(self.nodes, 0, 2)
@@ -867,7 +867,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
         self.test_forms()
         self.test_raw()
         self.test_mineable()
-        self.test_vault_burn()
+        self.test_tca_burn()
         self.test_nft_keys()
         self.test_checklevel()
         self.test_restricted()

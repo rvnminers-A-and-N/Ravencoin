@@ -493,6 +493,7 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
             mapPendingClaim[it->first] = it->second;
     }
     std::vector<std::string> vReasons; // why holders with rights are left out
+    std::set<CScript> setAuthHinted;   // token-controlled holders already pointed to from_address
 
     // Holders of the wallet: snapshot coins (height <= S, the source) and the rights they carry
     struct HolderInfo { std::vector<COutPoint> snapshot; std::map<std::string, CAmount> amounts; CAmount nSnapshot = 0; };
@@ -547,6 +548,7 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
         if (holder.IsPayToAssetAuthHash()) {
             // Its tokens authorise a spend of it, not a key of the wallet (G5)
             vReasons.push_back(strprintf("%s is a token-controlled address: claim for it with the option from_address", strHolder));
+            setAuthHinted.insert(holder);
             continue;
         }
         auto itPending = mapPendingClaim.find(key);
@@ -643,6 +645,14 @@ static std::string BuildVoteTx(CWallet* pwallet, const CVoteRecord& r, CAmount n
             }
         }
     }
+
+    // A token-controlled address named in addresses is never claimed for here, whatever the wallet sees of it (its coins
+    // may be watch-only, or its rights may only show with the mempool): its tokens, not a key of the wallet, authorise
+    // its claim (G5), so the answer points to from_address instead of "no rights"
+    if (pAddresses)
+        for (const CScript& address : *pAddresses)
+            if (address.IsPayToAssetAuthHash() && !setAuthHinted.count(address))
+                vReasons.push_back(strprintf("%s is a token-controlled address: claim for it with the option from_address", HolderText(address)));
 
     CMutableTransaction mtx;
     std::set<COutPoint> setUsed;
