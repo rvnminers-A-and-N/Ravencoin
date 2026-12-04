@@ -28,6 +28,7 @@ struct Expected {
 
 // The fork deployments of this branch
 const std::vector<Expected> FORKS = {
+    {"assets_v2", 14, 1815},
     {"pq_v2", 15, 1814}
 };
 

@@ -340,10 +340,31 @@ bool CScript::IsStrictAssetEnvelope(int& nBaseType, int& nLetter) const
     // "rvn", letter, data, OP_DROP, end
     if (nSize < 5 || this->size() != nData + nSize + 1 || this->back() != OP_DROP)
         return false;
+    if (IsPaddedAssetTransfer()) {
+        nLetter = nData + 4;
+        return true;
+    }
     if ((*this)[nData] != RVN_ASSET_MARKER[0] || (*this)[nData + 1] != RVN_ASSET_MARKER[1] || (*this)[nData + 2] != RVN_ASSET_MARKER[2])
         return false;
     nLetter = nData + 3;
     return true;
+}
+
+bool CScript::IsPaddedAssetTransfer() const
+{
+    // EvrLight's transfer: P2PKH or P2SH, OP_RVN_ASSET, a direct push of 0x13, "rvn", 't', data; OP_DROP. v4.8.0 reads it
+    // through the branch of its parser that looks for the marker one byte later (as Evrmore 1.1.0 does)
+    int nBaseType;
+    size_t nPush;
+    if (!GetAssetBase(nBaseType, nPush) || (nBaseType != TX_PUBKEYHASH && nBaseType != TX_SCRIPTHASH))
+        return false;
+    nPush++; // after OP_RVN_ASSET
+    if (this->size() < nPush + 7 || (*this)[nPush] >= OP_PUSHDATA1 || (*this)[nPush] < 6)
+        return false;
+    const size_t nData = nPush + 1;
+    return this->size() == nData + (*this)[nPush] + 1 && this->back() == OP_DROP && (*this)[nData] == ASSET_TRANSFER_PAD &&
+           (*this)[nData + 1] == RVN_ASSET_MARKER[0] && (*this)[nData + 2] == RVN_ASSET_MARKER[1] &&
+           (*this)[nData + 3] == RVN_ASSET_MARKER[2] && (*this)[nData + 4] == RVN_T;
 }
 
 bool CScript::IsAssetV2Script(int& nType, int& nScriptType, bool& fIsOwner, int& nStartingIndex) const

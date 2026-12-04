@@ -353,10 +353,11 @@ BOOST_AUTO_TEST_CASE(deployment_parameters)
         BOOST_CHECK(fRegtest || d.nStartTime == 4102444800LL); // not scheduled
         for (int i = 0; i < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; i++)
             if (i != Consensus::DEPLOYMENT_ASSETS_V2) {
-                BOOST_CHECK(GetParams().GetConsensus().vDeployments[i].bit != 14);
-                // pq_v2: the same lock-in on main net and testnet (deployments_tests)
-                if (i != Consensus::DEPLOYMENT_PQ_V2)
-                    BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[i].nLockedInPeriods, 1U);
+                const Consensus::BIP9Deployment& other = GetParams().GetConsensus().vDeployments[i];
+                BOOST_CHECK(other.bit != 14);
+                // the deployments from before assets_v2 keep one window; later ones (bits 15 and up) have tests of their own
+                if (other.bit < 14 || other.bit == 28)
+                    BOOST_CHECK_EQUAL(other.nLockedInPeriods, 1U);
             }
     }
     BOOST_CHECK_EQUAL(ASSETS_V2_VERSION, 70031);
@@ -812,6 +813,67 @@ BOOST_AUTO_TEST_CASE(record_undo_on_disk)
         BOOST_CHECK_EQUAL(back[i].prior.nBurnedTotal, i);
         BOOST_CHECK_EQUAL(back[i].strAddress, undo[i].strAddress);
         BOOST_CHECK_EQUAL(back[i].fPriorSet, undo[i].fPriorSet);
+    }
+}
+
+//! EvrLight's transfer, c0 <n+1> 13 "rvn" 't' ...: v4.8.0 takes it (its parser looks for the marker one byte later too), and so
+//! does assets_v2, on P2PKH and P2SH, as the transfer it always was (Evrmore keeps it the same way)
+BOOST_AUTO_TEST_CASE(evrlight_padded_transfer)
+{
+    // EvrLight's swap vector (HTLC on P2SH, 5 GOLD), with this chain's marker
+    const std::vector<unsigned char> bytes = ParseHex("a9141560ea68776eb3a8c5d96b221c662aaa5e492f5f87c0121372766e7404474f4c440065cd1d0000000075");
+    const CScript script(bytes.begin(), bytes.end());
+    const CScript p2pkh = CScript() << OP_DUP << OP_HASH160 << std::vector<unsigned char>(20, 0x11) << OP_EQUALVERIFY << OP_CHECKSIG;
+    CScript onK(p2pkh);
+    onK.insert(onK.end(), script.begin() + 23, script.end());
+    for (const CScript& s : {script, onK}) {
+        const bool fP2SH = s == script;
+        BOOST_CHECK(s.IsPaddedAssetTransfer());
+        // v4.8.0 reads the K form as a transfer; the P2SH form is an asset only with assets_v2
+        for (const bool fAssetsV2 : {false, true}) {
+            if (fP2SH && !fAssetsV2)
+                continue;
+            int nType = 0, nScriptType = 0, nStart = 0;
+            bool fIsOwner = true;
+            BOOST_CHECK(s.IsAssetScript(nType, nScriptType, fIsOwner, nStart, fAssetsV2));
+            BOOST_CHECK_EQUAL(nType, TX_TRANSFER_ASSET);
+            BOOST_CHECK_EQUAL(nScriptType, fP2SH ? TX_SCRIPTHASH : TX_PUBKEYHASH);
+            BOOST_CHECK_EQUAL(nStart, fP2SH ? 30 : 32); // after the letter
+            // The data of the K form is read from where the marker is only with transfer_script (active on main net since
+            // 2020); this test's chain doesn't have it, and before it v4.8.0 read from byte 31
+            if (!fP2SH && !AreTransferScriptsSizeDeployed())
+                continue;
+            CAssetTransfer transfer;
+            std::string strAddress;
+            BOOST_CHECK(TransferAssetFromScript(s, transfer, strAddress, fAssetsV2));
+            BOOST_CHECK(transfer.strName == "GOLD" && transfer.nAmount == 5 * COIN);
+        }
+        if (!fP2SH && !AreTransferScriptsSizeDeployed())
+            continue;
+        std::string strReject;
+        BOOST_CHECK_MESSAGE(CheckAssetV2Output(CTxOut(0, s), strReject), strReject);
+        BOOST_CHECK_MESSAGE(IsStrictAssetScript(s, strReject), strReject);
+    }
+    BOOST_CHECK(script.IsP2SHAssetScript());
+
+    // That byte only, the transfer only, P2PKH and P2SH only
+    std::vector<CScript> others;
+    CScript other(script);
+    other[25] = 0x12;
+    others.push_back(other);
+    other = script;
+    other[29] = 'o';
+    others.push_back(other);
+    other = script;
+    other[24] = 0x13; // push one byte longer than the data
+    others.push_back(other);
+    CScript onA = CScript() << OP_DUP << OP_HASH160 << std::vector<unsigned char>(20, 0x11) << OP_EQUAL << OP_NIP;
+    onA.insert(onA.end(), script.begin() + 23, script.end());
+    others.push_back(onA);
+    for (const CScript& s : others) {
+        std::string strReject;
+        BOOST_CHECK(!s.IsPaddedAssetTransfer());
+        BOOST_CHECK(!IsStrictAssetScript(s, strReject));
     }
 }
 
