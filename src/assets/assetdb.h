@@ -140,6 +140,8 @@ public:
     bool EraseAssetData(const std::string& assetName);
     //! Names of the records of mineable ("&") assets
     bool MineableAssetNames(std::vector<std::string>& vNames);
+    //! Erase every balance of an asset in the address index (-assetindex), both directions
+    bool EraseAssetAddressEntries(const std::string& assetName);
     bool EraseMyAssetData(const std::string& assetName);
     bool EraseAssetAddressQuantity(const std::string &assetName, const std::string &address);
     bool EraseAddressAssetQuantity(const std::string &address, const std::string &assetName);
