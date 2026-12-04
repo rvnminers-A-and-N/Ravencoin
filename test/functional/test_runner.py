@@ -192,7 +192,11 @@ BASE_SCRIPTS= [
 
 SKIPPED_TESTS = [
     # List of tests that are not going to be run
-    'feature_pruning.py',           # Needs several GB of disk and a long time
+    # Runs on this branch up to "Mine 220 more blocks" (about 90 minutes); there, on a host at load 50 to 110, the peers
+    # lose node 0 while it mines large blocks from a mempool of large transactions (a download times out after one
+    # block interval, 60 s on regtest; with one block and one sync at a time a peer still closed the connection) and
+    # the sync times out. Three runs on each chain, 2026-12-04. Run it alone on an idle machine.
+    'feature_pruning.py',
     'wallet_bumpfee.py',            # The bumpfee RPC always fails ("has been deprecated"), see rpc_deprecated.py
 ]
 
