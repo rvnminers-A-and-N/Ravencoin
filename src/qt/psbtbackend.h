@@ -24,6 +24,12 @@ struct PsbtInput
     int signatures = 0;     //!< partial signatures in it
     QString next;           //!< role it has to go to next (signer, finalizer, ...)
     QStringList missing;    //!< what is missing, in words
+    // From a token-controlled address (summary.token_controlled_inputs of decodepsbt)
+    bool fTokenControlled = false;
+    int nTokensRequired = 0;        //!< 0 while the address's names are not known
+    QStringList tokenNames;         //!< owner tokens the address names
+    QStringList authorisingTokens;  //!< owner tokens that move in the transaction and authorise the spend
+    bool fAuthorised = false;
 };
 
 /** An output and what it does. */

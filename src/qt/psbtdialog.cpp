@@ -298,6 +298,12 @@ void PsbtDialog::showInfo()
             signedText = tr("%n signature(s)", "", in.signatures);
         else
             signedText = tr("not signed");
+        if (in.fTokenControlled) {
+            // No signature of its own: what counts is whether the owner tokens move with it
+            QString needs = in.nTokensRequired > 0 ? tr("%1 of %2").arg(in.nTokensRequired).arg(in.tokenNames.join(", ")) : tr("token names not known here");
+            signedText = in.fAuthorised ? tr("token-controlled, authorised by %1").arg(in.authorisingTokens.join(", "))
+                                        : tr("token-controlled, not authorised yet (needs %1)").arg(needs);
+        }
         if (!in.state.isEmpty() && in.state != "unspent" && in.state != "unconfirmed")
             signedText += " - " + in.state;
         cell(inputs, i, 4, signedText);

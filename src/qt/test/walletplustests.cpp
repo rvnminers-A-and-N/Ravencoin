@@ -2980,3 +2980,37 @@ void WalletPlusTests::immatureAssetTest()
     record.quantity = 0;
     QCOMPARE(AssetTableModel::formatWithImmature(&record), QString("0 + 2.50 immature"));
 }
+
+void WalletPlusTests::psbtTokenControlledTest()
+{
+    // summary.token_controlled_inputs as decodepsbt of feat/psbt-p2ah writes it: one input authorised, one not
+    const UniValue decoded = Json(R"({
+        "tx": {"txid": "99", "vin": [{"txid": "11", "vout": 0}, {"txid": "22", "vout": 1}, {"txid": "33", "vout": 2}], "vout": []},
+        "inputs": [
+          {"utxo": {"amount": 5.0, "scriptPubKey": {"addresses": ["Rtoken1"], "type": "assetauth"}}},
+          {"utxo": {"amount": 2.0, "scriptPubKey": {"type": "assetauth"}}},
+          {"utxo": {"amount": 1.0, "scriptPubKey": {"addresses": ["Rmine"], "type": "pubkeyhash"}}}
+        ],
+        "summary": {
+          "token_controlled_inputs": [
+            {"input": 0, "address": "Rtoken1", "spends": "5.00000000 RVN", "required": 1, "names": ["GOLD!", "SILVER!"], "tokens": ["GOLD!"], "authorised": true},
+            {"input": 1, "address": "Rtoken2", "spends": "2.00000000 RVN", "tokens": [], "authorised": false},
+            {"input": 7, "address": "Rnowhere", "authorised": true}
+          ],
+          "warnings": ["Input 1 spends from a token-controlled address whose names are not known here"]
+        }
+    })");
+    const PsbtInfo info = CorePsbtBackend::infoFrom(decoded, Json("{}"));
+    QCOMPARE(info.inputs.size(), 3);
+    QVERIFY(info.inputs[0].fTokenControlled);
+    QCOMPARE(info.inputs[0].nTokensRequired, 1);
+    QCOMPARE(info.inputs[0].tokenNames, QStringList() << "GOLD!" << "SILVER!");
+    QCOMPARE(info.inputs[0].authorisingTokens, QStringList("GOLD!"));
+    QVERIFY(info.inputs[0].fAuthorised);
+    QVERIFY(info.inputs[1].fTokenControlled);
+    QCOMPARE(info.inputs[1].address, QString("Rtoken2"));
+    QCOMPARE(info.inputs[1].nTokensRequired, 0);
+    QVERIFY(!info.inputs[1].fAuthorised);
+    QVERIFY(!info.inputs[2].fTokenControlled);
+    QCOMPARE(info.warnings.size(), 1);
+}

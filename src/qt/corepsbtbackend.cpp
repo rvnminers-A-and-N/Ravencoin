@@ -97,6 +97,29 @@ PsbtInfo CorePsbtBackend::infoFrom(const UniValue& decoded, const UniValue& anal
         info.inputs << input;
     }
 
+    // Inputs from token-controlled addresses have no signature: owner tokens moving in the transaction authorise them
+    const UniValue& tokenControlled = find_value(summary, "token_controlled_inputs");
+    for (unsigned int i = 0; tokenControlled.isArray() && i < tokenControlled.size(); i++) {
+        const UniValue& entry = tokenControlled[i];
+        const int index = integer(entry, "input", -1);
+        if (index < 0 || index >= info.inputs.size())
+            continue;
+        PsbtInput& input = info.inputs[index];
+        input.fTokenControlled = true;
+        input.nTokensRequired = integer(entry, "required");
+        if (input.address.isEmpty())
+            input.address = str(entry, "address");
+        const UniValue& names = find_value(entry, "names");
+        for (unsigned int j = 0; names.isArray() && j < names.size(); j++)
+            if (names[j].isStr())
+                input.tokenNames << QString::fromStdString(names[j].get_str());
+        const UniValue& tokens = find_value(entry, "tokens");
+        for (unsigned int j = 0; tokens.isArray() && j < tokens.size(); j++)
+            if (tokens[j].isStr())
+                input.authorisingTokens << QString::fromStdString(tokens[j].get_str());
+        input.fAuthorised = flag(entry, "authorised");
+    }
+
     const UniValue& outputs = find_value(summary, "outputs");
     for (unsigned int i = 0; outputs.isArray() && i < outputs.size(); i++) {
         const UniValue& out = outputs[i];
