@@ -2120,11 +2120,11 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
             }
         }
     }
-    /** RVN START - P2AH: signing for a token that a spent vault names is the authority to spend that vault, so it
+    /** RVN START - P2AH: signing for a token that a spent token-controlled address names is the authority to spend that token-controlled address, so it
      *  needs the caller's consent. Compared after signing, so every way of signing is covered. */
     if (AreAssetAuthDeployed() && !fAllowAssetAuth) {
-        std::set<std::string> setNamed; // tokens that the spent vaults name
-        bool fUnknown = false;          // a vault whose preimage isn't known here, or an input this node doesn't know
+        std::set<std::string> setNamed; // tokens that the spent token-controlled addresses name
+        bool fUnknown = false;          // a token-controlled address whose preimage isn't known here, or an input this node doesn't know
         std::string strVaults;
         for (const CTxIn& txin : mtx.vin) {
             const Coin& coin = view.AccessCoin(txin.prevout);
