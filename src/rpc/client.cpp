@@ -121,6 +121,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "createmultisig", 1, "keys" },
     { "listunspent", 0, "minconf" },
     { "listexposedaddresses", 0, "include_empty" },
+    { "moveexposed", 0, "dryrun" },
     { "listunspent", 1, "maxconf" },
     { "listunspent", 2, "addresses" },
     { "listunspent", 3, "include_unsafe" },

@@ -180,6 +180,8 @@ class WalletQuantumReadinessTest(RavenTestFramework):
         assert_equal(u[0]["pubkey_exposed"], True)
         exposed = {e["address"]: e for e in n1.listexposedaddresses()}
         assert_equal(exposed[addr1]["amount"], Decimal("3"))
+        assert_equal(exposed[addr1]["exposed_by"], ["sister_chain"])
+        assert_equal(exposed[addr1]["received"], 1)
 
         self.log.info("importexposedhashes from a file: hex, addresses of either chain, comments")
         path = os.path.join(self.options.tmpdir, "exposed.txt")
@@ -211,6 +213,49 @@ class WalletQuantumReadinessTest(RavenTestFramework):
         res = n2.importexposedhashes(out)
         assert_equal(res["imported"], len(n0.dumpexposedhashes()))
         assert_equal(res["matching"], 0)
+
+        self.test_move_exposed()
+
+    def test_move_exposed(self):
+        n0, n1 = self.nodes[0], self.nodes[1]
+        self.log.info("moveexposed: dry run gives the exact size and fee, then moves all exposed coin to one new address")
+        exposed = n1.listexposedaddresses()
+        total = sum(e["amount"] for e in exposed)
+        assert_greater_than(total, 0)
+        by = {e["address"]: e["exposed_by"] for e in exposed}
+        assert_equal(by[self.exposed_addr], ["on_chain"])
+        dry = n1.moveexposed()
+        assert_equal(dry["dryrun"], True)
+        assert_equal(dry["amount"], total)
+        assert_equal(dry["asset_utxos"], 1)  # QREADY stays: assets go with transfer
+        assert "txid" not in dry
+        assert_greater_than(dry["fee"], 0)
+        assert_greater_than(dry["size"], 0)
+        res = n1.moveexposed(False)
+        assert_equal(res["amount"], dry["amount"])
+        assert_equal(res["utxos"], dry["utxos"])
+        tx = n1.decoderawtransaction(n1.gettransaction(res["txid"])["hex"])
+        assert_equal(len(tx["vout"]), 1)
+        assert_equal(tx["vout"][0]["scriptPubKey"]["addresses"], [res["to"]])
+        assert_equal(tx["vout"][0]["value"], total - res["fee"])
+        assert_equal(n1.validateaddress(res["to"])["pubkey_exposed"], False)
+        # the dry run's size came from dummy signatures; real ones are at most a few bytes shorter
+        assert abs(tx["size"] - dry["size"]) <= 2 * dry["utxos"]
+        n0.generate(1)
+        self.sync_all()
+        assert_equal(sum(e["amount"] for e in n1.listexposedaddresses()), 0)
+        assert_equal(n1.moveexposed()["utxos"], 0)
+
+        self.log.info("received counts reuse: a second payment to one address")
+        addr = n1.getnewaddress()
+        n0.sendtoaddress(addr, 1)
+        n0.sendtoaddress(addr, 1)
+        n0.generate(1)
+        self.sync_all()
+        n1.signmessage(addr, "reuse")
+        exposed = {e["address"]: e for e in n1.listexposedaddresses()}
+        assert_equal(exposed[addr]["received"], 2)
+        assert_equal(exposed[addr]["exposed_by"], ["signed_message"])
 
 
 if __name__ == '__main__':
