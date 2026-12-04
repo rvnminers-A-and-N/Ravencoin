@@ -1136,7 +1136,7 @@ public:
     /**
      * -avoidpartialspends: add the other coins and asset coins of every address the selected inputs spend
      * from (addresses with at most AVOID_PARTIAL_SPENDS_MAX_GROUP coins), so nothing stays behind a public
-     * key the transaction reveals.
+     * key the transaction reveals. Owner tokens, qualifiers and restricted assets are never added.
      */
     void SweepSpentAddresses(const std::vector<COutput>& vAvailableCoins,
                              const std::map<std::string, std::vector<COutput> >& mapAvailableAssets,

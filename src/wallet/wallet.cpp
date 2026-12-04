@@ -3470,6 +3470,11 @@ void CWallet::SweepSpentAddresses(const std::vector<COutput>& vAvailableCoins,
                 continue;
             if (!GetAssetData(txout.scriptPubKey, data) || data.nAmount <= 0)
                 continue;
+            // Owner tokens, qualifiers and restricted assets stay where they are: moving them changes who may
+            // reissue or tag, and a restricted asset may not be allowed on the change address. migrateexposed
+            // moves them on purpose (ownership tokens first).
+            if (IsAssetNameAnOwner(data.assetName) || IsAssetNameAQualifier(data.assetName) || IsAssetNameAnRestricted(data.assetName))
+                continue;
             if (setAssets.insert(CInputCoin(out.tx, out.i)).second)
                 mapAssetsIn[data.assetName] += data.nAmount;
         }

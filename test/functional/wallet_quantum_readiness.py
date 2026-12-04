@@ -9,7 +9,8 @@
 - -avoidpartialspends (default on): spending one coin of an address spends all of them
 - -avoidpartialspends=0: the coin left behind is reported as exposed
   (listunspent, validateaddress, getwalletinfo, listexposedaddresses), including assets
-- -avoidpartialspends also sweeps asset coins on a spent address, and the coins of an address spent
+- -avoidpartialspends also sweeps asset coins on a spent address (never owner tokens, qualifiers or restricted
+  assets), and the coins of an address spent
   only for an asset
 - signmessage marks its key as exposed, and the wallet remembers that across a restart
 - importexposedhashes / dumpexposedhashes: hashes exposed on the sister chain (array, file, addresses)
@@ -111,7 +112,9 @@ class WalletQuantumReadinessTest(RavenTestFramework):
             self.log.info("Asset coins on a spent address are swept along (%s)" % label)
             name = "QSWEEP" + ("A" if label == "default" else "B")
             addr = node.getnewaddress()
-            node.issue(name, 100, addr)
+            node.issue(name, 100, addr)  # the owner token NAME! goes to addr too
+            if label == "default":
+                node.issuequalifierasset("#" + name, 1, addr)
             n0.sendtoaddress(addr, 10)
             self.sync_all()  # the issue may come from another node: into n0's mempool before n0 mines
             n0.generate(1)
@@ -125,7 +128,9 @@ class WalletQuantumReadinessTest(RavenTestFramework):
             left = node.listassetbalancesbyaddress(addr)
             assert_equal(node.listmyassets(name)[name], Decimal("100"))
             if label == "default":
+                # the coin and the asset are swept; the owner token and the qualifier are never moved by it
                 assert name not in left, left
+                assert_equal(left, {name + "!": Decimal("1"), "#" + name: Decimal("1")})
                 assert_equal(self.utxos_at(node, addr), [])
             else:
                 assert_equal(left[name], Decimal("100"))
