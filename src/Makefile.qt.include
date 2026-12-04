@@ -169,6 +169,19 @@ QT_MOC_CPP = \
   qt/moc_corerewardsbackend.cpp \
   qt/moc_pricefeed.cpp \
   qt/moc_rewardspage.cpp \
+  qt/moc_assetrightsfields.cpp \
+  qt/moc_assetupdatebackend.cpp \
+  qt/moc_assetupdatepage.cpp \
+  qt/moc_assetupgrade.cpp \
+  qt/moc_coreassetupdatebackend.cpp \
+  qt/moc_coreassetupgrade.cpp \
+  qt/moc_coremineablebackend.cpp \
+  qt/moc_corevaultsbackend.cpp \
+  qt/moc_manageassetspage.cpp \
+  qt/moc_mineablebackend.cpp \
+  qt/moc_mineablepage.cpp \
+  qt/moc_vaultsbackend.cpp \
+  qt/moc_vaultspage.cpp \
   qt/moc_myrestrictedassettablemodel.cpp \
   qt/moc_peertablemodel.cpp \
   qt/moc_paymentserver.cpp \
@@ -267,6 +280,22 @@ RAVEN_QT_H = \
   qt/corerewardsbackend.h \
   qt/pricefeed.h \
   qt/rewardspage.h \
+  qt/assetrightsfields.h \
+  qt/assetupdatebackend.h \
+  qt/assetupdatepage.h \
+  qt/assetupgrade.h \
+  qt/assetwidgets.h \
+  qt/coreassetupdatebackend.h \
+  qt/coreassetupgrade.h \
+  qt/corecall.h \
+  qt/coremineablebackend.h \
+  qt/corevaultsbackend.h \
+  qt/manageassetspage.h \
+  qt/mineablebackend.h \
+  qt/mineablepage.h \
+  qt/tokenwarnings.h \
+  qt/vaultsbackend.h \
+  qt/vaultspage.h \
   qt/myrestrictedassettablemodel.h \
   qt/myrestrictedassetrecord.h \
   qt/networkstyle.h \
@@ -373,6 +402,8 @@ RES_ICONS = \
   qt/res/icons/messaging_selected.png \
   qt/res/icons/rewards.png \
   qt/res/icons/rewards_selected.png \
+  qt/res/icons/vaults.png \
+  qt/res/icons/vaults_selected.png \
   qt/res/icons/restricted_asset.png \
   qt/res/icons/restricted_asset_selected.png \
   qt/res/icons/send.png \
@@ -481,6 +512,19 @@ RAVEN_QT_WALLET_CPP = \
   qt/assetworker.cpp \
   qt/corerewardsbackend.cpp \
   qt/rewardspage.cpp \
+  qt/assetrightsfields.cpp \
+  qt/assetupdatepage.cpp \
+  qt/assetupgrade.cpp \
+  qt/assetwidgets.cpp \
+  qt/coreassetupdatebackend.cpp \
+  qt/coreassetupgrade.cpp \
+  qt/corecall.cpp \
+  qt/coremineablebackend.cpp \
+  qt/corevaultsbackend.cpp \
+  qt/manageassetspage.cpp \
+  qt/mineablepage.cpp \
+  qt/tokenwarnings.cpp \
+  qt/vaultspage.cpp \
   qt/myrestrictedassettablemodel.cpp \
   qt/myrestrictedassetrecord.cpp \
   qt/paymentrequestplus.cpp \

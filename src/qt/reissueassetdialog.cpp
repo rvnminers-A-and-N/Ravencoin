@@ -6,12 +6,15 @@
 
 #include "reissueassetdialog.h"
 #include "ui_reissueassetdialog.h"
+#include "assetrightsfields.h"
+#include "coreassetupdatebackend.h"
 #include "platformstyle.h"
 #include "walletmodel.h"
 #include "assettablemodel.h"
 #include "addresstablemodel.h"
 #include "core_io.h"
 #include "univalue.h"
+#include "assets/assetsv2.h"
 #include "assets/assettypes.h"
 #include "assetamount.h"
 #include "ravenunits.h"
@@ -52,10 +55,17 @@
 ReissueAssetDialog::ReissueAssetDialog(const PlatformStyle *_platformStyle, QWidget *parent) :
         QDialog(parent),
         ui(new Ui::ReissueAssetDialog),
-        platformStyle(_platformStyle)
+        clientModel(nullptr),
+        model(nullptr),
+        platformStyle(_platformStyle),
+        asset(nullptr)
 {
     ui->setupUi(this);
     setWindowTitle("Reissue Assets");
+    rights = new AssetRightsFields(this);
+    ui->verticalLayout_6->insertWidget(ui->verticalLayout_6->indexOf(ui->messageLabel), rights);
+    rights->hide();
+    connect(rights, SIGNAL(changed()), this, SLOT(rightsChanged()));
     connect(ui->comboBox, SIGNAL(activated(int)), this, SLOT(onAssetSelected(int)));
     connect(ui->quantitySpinBox, SIGNAL(valueChanged(double)), this, SLOT(onQuantityChanged(double)));
     connect(ui->ipfsBox, SIGNAL(clicked()), this, SLOT(onIPFSStateChanged()));
@@ -272,6 +282,45 @@ bool ReissueAssetDialog::eventFilter(QObject *sender, QEvent *event)
         }
     }
     return QWidget::eventFilter(sender,event);
+}
+
+void ReissueAssetDialog::setAssetsV2Active(bool fActive)
+{
+    fAssetsV2Active = fActive;
+    rights->setVisible(fActive && asset && !asset->strName.empty());
+}
+
+void ReissueAssetDialog::rightsChanged()
+{
+    if (!model || !asset || asset->strName.empty())
+        return;
+    buildUpdatedData();
+    CheckFormState();
+}
+
+CReissueAsset ReissueAssetDialog::reissueFromForm() const
+{
+    const bool fHash = ui->ipfsBox->isChecked() && !ui->ipfsText->text().isEmpty();
+    const std::string hash = fHash ? ui->ipfsText->text().toStdString() : "";
+    const CAmount nAmount = AssetAmount::fromDouble(ui->quantitySpinBox->value(), asset->units);
+    const int nUnits = ui->unitSpinBox->value() == asset->units ? -1 : ui->unitSpinBox->value();
+    const bool fReissuable = ui->reissuableBox->isChecked();
+    if (!rights->isOn())
+        return CReissueAsset(asset->strName, nAmount, nUnits, fReissuable ? 1 : 0, fHash ? DecodeAssetData(hash) : "");
+
+    CReissueAsset update;
+    update.strName = asset->strName;
+    update.nAmount = nAmount;
+    update.nUnits = nUnits;
+    update.nReissuable = fReissuable ? 1 : 0;
+    update.strIPFSHash = DecodeAssetHashText(hash);
+    update.nVersion = 2;
+    update.nOperation = (int8_t)AssetUpdateOperation::REISSUE;
+    // An asset of the old form that becomes fixed gets fixed metadata too
+    update.nMetadataMutable = rights->isMetadataMutable() && (asset->nIssueVersion == 2 || fReissuable) ? 1 : 0;
+    update.nRemintable = rights->isRemintable() ? 1 : 0;
+    update.strPermanentIPFSHash = DecodeAssetHashText(rights->permanentHash().toStdString());
+    return update;
 }
 
 /** Helper Methods */
@@ -542,6 +591,11 @@ void ReissueAssetDialog::CheckFormState()
             ui->openIpfsButton->setDisabled(false);
     }
 
+    if (rights->isOn() && !rights->permanentHash().isEmpty() && DecodeAssetHashText(rights->permanentHash().toStdString()).empty()) {
+        showMessage(tr("The permanent hash is not an IPFS hash or transaction ID"));
+        return;
+    }
+
     if (fReissuingRestricted) {
 
         QString qVerifier = ui->lineEditVerifierString->text();
@@ -587,7 +641,7 @@ void ReissueAssetDialog::CheckFormState()
     }
 
     // Keep the button disabled if no changes have been made
-    if ((!ui->ipfsBox->isChecked() || (ui->ipfsBox->isChecked() && ui->ipfsText->text().isEmpty())) && ui->reissuableBox->isChecked() && ui->quantitySpinBox->value() == 0 && ui->unitSpinBox->value() == asset->units && ui->lineEditVerifierString->text().isEmpty()) {
+    if ((!ui->ipfsBox->isChecked() || (ui->ipfsBox->isChecked() && ui->ipfsText->text().isEmpty())) && ui->reissuableBox->isChecked() && ui->quantitySpinBox->value() == 0 && ui->unitSpinBox->value() == asset->units && ui->lineEditVerifierString->text().isEmpty() && !rights->isChanged()) {
         hideMessage();
         return;
     }
@@ -610,6 +664,8 @@ void ReissueAssetDialog::disableAll()
     ui->lineEditVerifierString->setDisabled(true);
 
     asset->SetNull();
+    rights->clear();
+    rights->hide();
 }
 
 void ReissueAssetDialog::enableDataEntry()
@@ -682,6 +738,18 @@ void ReissueAssetDialog::buildUpdatedData()
     }
 
 
+    QString rightsText;
+    if (rights->isOn()) {
+        const QString permanent = rights->permanentHash();
+        if (!permanent.isEmpty())
+            rightsText += formatGreen.arg(tr("Permanent hash"), ":", permanent.toHtmlEscaped()) + "<br>";
+        else if (!asset->strPermanentIPFSHash.empty())
+            rightsText += formatBlack.arg(tr("Permanent hash"), ":", QString::fromStdString(EncodeAssetHashText(asset->strPermanentIPFSHash))) + "<br>";
+        const CReissueAsset update = reissueFromForm();
+        rightsText += (asset->IsMetadataMutable() == (update.nMetadataMutable != 0) ? formatBlack : formatGreen).arg(tr("Can change metadata"), ":", update.nMetadataMutable ? tr("Yes") : tr("No")) + "<br>";
+        rightsText += (asset->IsRemintable() == (update.nRemintable != 0) ? formatBlack : formatGreen).arg(tr("Can remint"), ":", update.nRemintable ? tr("Yes") : tr("No"));
+    }
+
     ui->updatedAssetData->clear();
     ui->updatedAssetData->append(name);
     ui->updatedAssetData->append(quantity);
@@ -691,6 +759,8 @@ void ReissueAssetDialog::buildUpdatedData()
         ui->updatedAssetData->append(ipfs);
     if (!verifierString.isEmpty())
         ui->updatedAssetData->append(verifierString);
+    if (!rightsText.isEmpty())
+        ui->updatedAssetData->append(rightsText);
     ui->updatedAssetData->show();
     ui->updatedAssetData->setFixedHeight(ui->updatedAssetData->document()->size().height());
 }
@@ -724,6 +794,11 @@ void ReissueAssetDialog::onAssetSelected(int index)
             ui->currentAssetData->clear();
             return;
         }
+
+        AssetRecord record;
+        CoreAssetUpdateBackend::fillRecord(*asset, record);
+        rights->setRecord(record);
+        rights->setVisible(fAssetsV2Active);
 
         bool fRestrictedAssetSelected = IsAssetNameAnRestricted(qstr_name.toStdString());
 
@@ -816,7 +891,9 @@ void ReissueAssetDialog::onVerifierStringChanged(QString verifier)
 
 bool ReissueAssetDialog::checkIPFSHash(QString hash)
 {
-    if (!hash.isEmpty()) {
+    if (rights->isOn() && !hash.isEmpty() && !DecodeAssetHashText(hash.toStdString()).empty()) {
+        // Also the forms that only the new asset records have
+    } else if (!hash.isEmpty()) {
         if (!AreMessagesDeployed()) {
             if (hash.length() > 46) {
                 showMessage(tr("Only IPFS Hashes allowed until RIP5 is activated"));
@@ -924,13 +1001,6 @@ void ReissueAssetDialog::onReissueAssetClicked()
     }
 
     QString name = ui->comboBox->currentText();
-    CAmount quantity = AssetAmount::fromDouble(ui->quantitySpinBox->value(), asset->units);
-    bool reissuable = ui->reissuableBox->isChecked();
-    bool hasIPFS = ui->ipfsBox->isChecked() && !ui->ipfsText->text().isEmpty();
-
-    int unit = ui->unitSpinBox->value();
-    if (unit == asset->units)
-        unit = -1;
 
     // Always use a CCoinControl instance, use the CoinControlDialog instance if CoinControl has been enabled
     CCoinControl ctrl;
@@ -939,11 +1009,7 @@ void ReissueAssetDialog::onReissueAssetClicked()
 
     updateCoinControlState(ctrl);
 
-    std::string ipfsDecoded = "";
-    if (hasIPFS)
-        ipfsDecoded = DecodeAssetData(ui->ipfsText->text().toStdString());
-
-    CReissueAsset reissueAsset(name.toStdString(), quantity, unit, reissuable ? 1 : 0, ipfsDecoded);
+    const CReissueAsset reissueAsset = reissueFromForm();
 
     CWalletTx tx;
     CReserveKey reservekey(model->getWallet());
@@ -966,13 +1032,13 @@ void ReissueAssetDialog::onReissueAssetClicked()
 
     // Create the transaction
     if (!CreateReissueAssetTransaction(model->getWallet(), ctrl, reissueAsset, address.toStdString(), error, tx, reservekey, nFeeRequired, verifier_string.empty() ? nullptr : &verifier_string)) {
-        showMessage("Invalid: " + QString::fromStdString(error.second));
+        showMessage("Invalid: " + CoreAssetUpdateBackend::reasonText(QString::fromStdString(error.second)));
         return;
     }
 
     std::string strError = "";
-    if (!ContextualCheckReissueAsset(passets, reissueAsset, strError, *tx.tx.get(), AreAssetsV2Deployed())) {
-        showMessage("Invalid: " + QString::fromStdString(strError));
+    if (!(reissueAsset.nVersion == 2 ? ContextualCheckAssetUpdate(passets, reissueAsset, *tx.tx, strError) : ContextualCheckReissueAsset(passets, reissueAsset, strError, *tx.tx.get(), AreAssetsV2Deployed()))) {
+        showMessage("Invalid: " + CoreAssetUpdateBackend::reasonText(QString::fromStdString(strError)));
         return;
     }
 
@@ -1031,8 +1097,12 @@ void ReissueAssetDialog::onReissueAssetClicked()
     questionString.append(QString("<span style='font-size:10pt;font-weight:normal;'><br />(=%2)</span>")
                                   .arg(alternativeUnits.join(" " + tr("or") + "<br />")));
 
+    questionString = questionString.arg(formatted.join("<br />"));
+    for (const QString& line : rights->confirmLines())
+        questionString.append("<hr />" + line);
+
     SendConfirmationDialog confirmationDialog(tr("Confirm reissue assets"),
-                                              questionString.arg(formatted.join("<br />")), SEND_CONFIRM_DELAY, this);
+                                              questionString, SEND_CONFIRM_DELAY, this);
     confirmationDialog.exec();
     QMessageBox::StandardButton retval = (QMessageBox::StandardButton)confirmationDialog.result();
 

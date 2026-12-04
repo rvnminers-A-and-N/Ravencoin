@@ -6,6 +6,7 @@
 #define RAVEN_QT_ASSETDETAILSBACKEND_H
 
 #include "assetpage.h"
+#include "assetupdatebackend.h" // AssetRecord
 #include "rewardsbackend.h" // HolderEntry
 
 #include <QList>
@@ -24,6 +25,7 @@ struct AssetDetails
         Qualifier,
         SubQualifier,
         Restricted,
+        Mineable,
         Owner,
         Other
     };
@@ -41,6 +43,12 @@ struct AssetDetails
     // Restricted assets
     QString verifier;
     bool fFrozen = false;   //!< for everyone
+
+    // With the next asset rules
+    bool fRecord = false;   //!< they are active, and this kind of asset has a record
+    AssetRecord record;
+    QStringList vaults;     //!< with something in them, opened by this token, as far as this wallet knows
+    QString mineable;       //!< the schedule, for a mineable asset or its owner token; empty if there is none
 
     // In this wallet
     qint64 balance = 0;     //!< can be sent

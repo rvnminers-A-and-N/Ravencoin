@@ -4,14 +4,18 @@
 
 #include "coreassetdetailsbackend.h"
 
+#include "assetamount.h"
 #include "assetworker.h"
 #include "clientmodel.h"
+#include "coreassetupdatebackend.h"
 #include "optionsmodel.h"
+#include "tokenwarnings.h"
 #include "transactiontablemodel.h"
 #include "walletmodel.h"
 
 #include "assets/assetdb.h"
 #include "assets/assets.h"
+#include "assets/mineable.h"
 #include "assets/restricteddb.h"
 #include "base58.h"
 #include "sync.h"
@@ -36,6 +40,7 @@ AssetDetails::Kind KindFromCore(AssetType type)
     case AssetType::QUALIFIER: return AssetDetails::Qualifier;
     case AssetType::SUB_QUALIFIER: return AssetDetails::SubQualifier;
     case AssetType::RESTRICTED: return AssetDetails::Restricted;
+    case AssetType::MINEABLE: return AssetDetails::Mineable;
     case AssetType::OWNER: return AssetDetails::Owner;
     default: return AssetDetails::Other;
     }
@@ -51,6 +56,8 @@ std::string GetControllingToken(const std::string& name, AssetType type)
     case AssetType::UNIQUE:
     case AssetType::MSGCHANNEL:
         return GetParentName(name) + OWNER_TAG;
+    case AssetType::MINEABLE:
+        return MineableFundToken(name);
     case AssetType::RESTRICTED:
         return RestrictedNameToOwnerName(name);
     case AssetType::SUB_QUALIFIER:
@@ -225,7 +232,37 @@ bool CoreAssetDetailsBackend::details(const QString& _name, AssetDetails& detail
         details.fFrozen = passets->CheckForGlobalRestriction(name, true);
     }
 
+    // With the next asset rules
+    if (AreAssetsV2Deployed()) {
+        CNewAsset record;
+        if (passets->GetAssetMetaDataIfExists(name, record) && (type == AssetType::ROOT || type == AssetType::SUB || type == AssetType::RESTRICTED || type == AssetType::UNIQUE)) {
+            details.fRecord = true;
+            CoreAssetUpdateBackend::fillRecord(record, details.record);
+            if (!record.strPermanentIPFSHash.empty() || record.nRecordVersion == 2)
+                details.hash = details.record.hash; // also the forms of hashes that only these records have
+        }
+        for (const TokenControl& control : FindTokenControls(walletModel, QStringList(_name))) {
+            for (const TokenControl::Vault& vault : control.vaults)
+                details.vaults << tr("%1, opened by %2 of %3 tokens: %4").arg(vault.name).arg(vault.required).arg(vault.tokens).arg(vault.contents.join(", "));
+            if (!control.mineable.isEmpty())
+                details.mineable = tr("The owner's share of %1: %2 of every payout. Backlog: %3 payouts").arg(control.mineable, control.mineableShare).arg(control.mineableBacklog);
+        }
+        CMineableSchedule schedule;
+        if (type == AssetType::MINEABLE && mineableRegistry.Get(name, schedule)) {
+            const int units = schedule.asset.nUnits;
+            details.mineable = tr("%1 every %2 blocks, %3 in all. Payouts: %4, claimed: %5, backlog: %6")
+                .arg(AssetAmount::format(schedule.asset.nPerBlock, units, true)).arg(schedule.asset.nInterval).arg(AssetAmount::format(schedule.asset.nTotal, units, true))
+                .arg(schedule.asset.Payouts()).arg(schedule.nClaimed).arg(schedule.Backlog(chainActive.Height() + 1));
+        }
+    }
+
     if (wallet) {
+        if (details.fRecord) {
+            const std::string recordToken = details.record.ownerToken.toStdString();
+            for (const AssetCoin& coin : GetCoins(wallet, name))
+                details.record.balance += coin.fLocked || coin.fFrozen ? 0 : coin.amount;
+            details.record.fOwner = !recordToken.empty() && !GetCoins(wallet, recordToken).empty();
+        }
         details.fOwner = !token.empty() && !GetCoins(wallet, token).empty();
         for (const AssetCoin& coin : GetCoins(wallet, name)) {
             if (coin.fLocked || coin.fFrozen || details.fFrozen)

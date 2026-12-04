@@ -5,6 +5,7 @@
 
 #include "createassetdialog.h"
 #include "ui_createassetdialog.h"
+#include "assetrightsfields.h"
 #include "platformstyle.h"
 #include "walletmodel.h"
 #include "addresstablemodel.h"
@@ -26,6 +27,7 @@
 #include <wallet/wallet.h>
 #include <core_io.h>
 #include <policy/policy.h>
+#include "assets/assetsv2.h"
 #include "assets/assettypes.h"
 #include "assettablemodel.h"
 
@@ -48,10 +50,16 @@
 CreateAssetDialog::CreateAssetDialog(const PlatformStyle *_platformStyle, QWidget *parent) :
         QDialog(parent, Qt::WindowTitleHint | Qt::CustomizeWindowHint | Qt::WindowCloseButtonHint | Qt::WindowMaximizeButtonHint),
         ui(new Ui::CreateAssetDialog),
+        clientModel(nullptr),
+        model(nullptr),
         platformStyle(_platformStyle)
 {
     ui->setupUi(this);
     setWindowTitle("Create Assets");
+    rights = new AssetRightsFields(this);
+    ui->verticalLayout_6->insertWidget(ui->verticalLayout_6->indexOf(ui->messageLabel), rights);
+    rights->hide();
+    connect(rights, SIGNAL(changed()), this, SLOT(rightsChanged()));
     connect(ui->ipfsBox, SIGNAL(clicked()), this, SLOT(ipfsStateChanged()));
     connect(ui->openIpfsButton, SIGNAL(clicked()), this, SLOT(openIpfsBrowser()));
     connect(ui->availabilityButton, SIGNAL(clicked()), this, SLOT(checkAvailabilityClicked()));
@@ -259,6 +267,26 @@ bool CreateAssetDialog::eventFilter(QObject *sender, QEvent *event)
         }
     }
     return QWidget::eventFilter(sender,event);
+}
+
+void CreateAssetDialog::setAssetsV2Active(bool fActive)
+{
+    fAssetsV2Active = fActive;
+    updateRights();
+}
+
+void CreateAssetDialog::updateRights()
+{
+    const bool fUnique = type == IntFromAssetType(AssetType::UNIQUE);
+    const bool fSupply = type == IntFromAssetType(AssetType::ROOT) || type == IntFromAssetType(AssetType::SUB) || type == IntFromAssetType(AssetType::RESTRICTED);
+    rights->setVisible(fAssetsV2Active && (fUnique || fSupply));
+    rights->setNew(fSupply);
+}
+
+void CreateAssetDialog::rightsChanged()
+{
+    if (model)
+        CheckFormState();
 }
 
 /** Helper Methods */
@@ -500,7 +528,10 @@ bool CreateAssetDialog::checkIPFSHash(QString hash)
 {
     ui->openIpfsButton->setDisabled(true);
 
-    if (!hash.isEmpty()) {
+    if (rights->isOn() && !hash.isEmpty() && !DecodeAssetHashText(hash.toStdString()).empty()) {
+        // Also the forms that only the new asset records have
+    }
+    else if (!hash.isEmpty()) {
         std::string error;
         if (!CheckEncoded(DecodeAssetData(hash.toStdString()), error)) {
             ui->ipfsText->setStyleSheet("border: 2px solid red");
@@ -605,6 +636,11 @@ void CreateAssetDialog::CheckFormState()
     if (ui->ipfsBox->isChecked())
         if (!checkIPFSHash(ui->ipfsText->text()))
             return;
+
+    if (rights->isOn() && !rights->permanentHash().isEmpty() && DecodeAssetHashText(rights->permanentHash().toStdString()).empty()) {
+        showMessage(tr("The permanent hash is not an IPFS hash or transaction ID"));
+        return;
+    }
 
     if (checkedAvailablity) {
         showValidMessage(tr("Valid Asset"));
@@ -793,9 +829,23 @@ void CreateAssetDialog::onCreateAssetClicked()
 
     std::string ipfsDecoded = "";
     if (hasIPFS)
-        ipfsDecoded = DecodeAssetData(ui->ipfsText->text().toStdString());
+        ipfsDecoded = rights->isOn() ? DecodeAssetHashText(ui->ipfsText->text().toStdString()) : DecodeAssetData(ui->ipfsText->text().toStdString());
 
     CNewAsset asset(name.toStdString(), quantity, units, reissuable ? 1 : 0, hasIPFS ? 1 : 0, ipfsDecoded);
+
+    if (rights->isOn()) {
+        asset.nIssueVersion = 2;
+        asset.nRecordVersion = 2;
+        asset.nMetadataMutable = rights->isMetadataMutable() ? 1 : 0;
+        asset.nRemintable = rights->isRemintable() ? 1 : 0;
+        asset.strPermanentIPFSHash = DecodeAssetHashText(rights->permanentHash().toStdString());
+        CNewAsset decoded;
+        std::string strReject;
+        if (!DecodeIssueV2(EncodeIssueV2(asset), decoded, strReject)) {
+            showMessage("Invalid: " + QString::fromStdString(strReject));
+            return;
+        }
+    }
 
     std::string verifierStripped = GetStrippedVerifierString(ui->lineEditVerifierString->text().toStdString());
     bool fRestrictedAssetCreation = false;
@@ -892,8 +942,12 @@ void CreateAssetDialog::onCreateAssetClicked()
     questionString.append(QString("<span style='font-size:10pt;font-weight:normal;'><br />(=%2)</span>")
                                   .arg(alternativeUnits.join(" " + tr("or") + "<br />")));
 
+    questionString = questionString.arg(formatted.join("<br />"));
+    for (const QString& line : rights->confirmLines())
+        questionString.append("<hr />" + line);
+
     SendConfirmationDialog confirmationDialog(tr("Confirm send assets"),
-                                              questionString.arg(formatted.join("<br />")), SEND_CONFIRM_DELAY, this);
+                                              questionString, SEND_CONFIRM_DELAY, this);
     confirmationDialog.exec();
     QMessageBox::StandardButton retval = (QMessageBox::StandardButton)confirmationDialog.result();
 
@@ -981,6 +1035,8 @@ void CreateAssetDialog::onAssetTypeActivated(int index)
     } else {
         clearSelected();
     }
+
+    updateRights();
 
     // Get the identifier for the asset type
     QString identifier = GetSpecialCharacter();
@@ -1491,6 +1547,8 @@ void CreateAssetDialog::clear()
     ui->nameText->setEnabled(true);
 
     ui->reissuableBox->setDisabled(false);
+    rights->clear();
+    updateRights();
     hideMessage();
     disableCreateButton();
 }

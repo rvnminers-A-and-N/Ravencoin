@@ -256,6 +256,20 @@ void WalletFrame::gotoRewardsPage()
         i.value()->gotoRewardsPage();
 }
 
+void WalletFrame::gotoVaultsPage()
+{
+    QMap<QString, WalletView*>::const_iterator i;
+    for (i = mapWalletViews.constBegin(); i != mapWalletViews.constEnd(); ++i)
+        i.value()->gotoVaultsPage();
+}
+
+void WalletFrame::showAssetUpgrade()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showAssetUpgrade();
+}
+
 void WalletFrame::showAssetDetails()
 {
     WalletView* walletView = currentWalletView();

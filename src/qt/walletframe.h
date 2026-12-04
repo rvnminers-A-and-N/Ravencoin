@@ -108,6 +108,10 @@ public Q_SLOTS:
     void gotoMessagingPage();
     /** Switch to the snapshots and rewards page */
     void gotoRewardsPage();
+    /** Switch to the vaults page */
+    void gotoVaultsPage();
+    /** Tell what the next asset rules bring and whether they are active */
+    void showAssetUpgrade();
     /** Show what is known about an asset */
     void showAssetDetails();
     /** RVN END */

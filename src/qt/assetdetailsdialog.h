@@ -18,6 +18,7 @@ class AssetListProxy;
 
 QT_BEGIN_NAMESPACE
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -52,6 +53,8 @@ public:
 Q_SIGNALS:
     /** Fill in the form that requests a snapshot */
     void snapshotRequested(const QString& asset);
+    /** Go to the form that changes, burns or remints; tab is one of AssetUpdatePage */
+    void updateRequested(const QString& asset, int tab);
 
 private Q_SLOTS:
     void updateStatus();
@@ -88,6 +91,16 @@ private:
     QLabel* detailOwner;
     QLabel* detailRestrictions;
     QLabel* detailBalance;
+    QLabel* detailPermanent;
+    QLabel* detailMetadata;
+    QLabel* detailBurned;
+    QLabel* detailRemint;
+    QLabel* detailControls;
+    QWidget* recordButtons;
+    QPushButton* buttonMetadata;
+    QPushButton* buttonBurn;
+    QPushButton* buttonRemint;
+    QFormLayout* detailForm;
     QPushButton* buttonCopyHash;
     QPushButton* buttonOpen;
     QPushButton* buttonSnapshot;

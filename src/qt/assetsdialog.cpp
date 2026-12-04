@@ -5,6 +5,7 @@
 
 #include "assetsdialog.h"
 #include "sendcoinsdialog.h"
+#include "tokenwarnings.h"
 #include "ui_assetsdialog.h"
 
 #include "addresstablemodel.h"
@@ -458,8 +459,19 @@ void AssetsDialog::on_sendButton_clicked()
 //        questionString.append("</span>");
 //    }
 
+    questionString = questionString.arg(formatted.join("<br />"));
+
+    // What goes with a token that opens a vault or gets the share of a mineable asset
+    QStringList tokens;
+    for (const SendAssetsRecipient& rcp : recipients) {
+        if (!tokens.contains(rcp.assetName))
+            tokens << rcp.assetName;
+    }
+    for (const QString& warning : TokenWarningTexts(FindTokenControls(model, tokens)))
+        questionString.append(QString("<hr /><span style='color:%1;'>").arg(COLOR_WARNING.name()) + GUIUtil::HtmlEscape(warning) + "</span>");
+
     SendConfirmationDialog confirmationDialog(tr("Confirm send assets"),
-                                              questionString.arg(formatted.join("<br />")), SEND_CONFIRM_DELAY, this);
+                                              questionString, SEND_CONFIRM_DELAY, this);
     confirmationDialog.exec();
     QMessageBox::StandardButton retval = (QMessageBox::StandardButton)confirmationDialog.result();
 

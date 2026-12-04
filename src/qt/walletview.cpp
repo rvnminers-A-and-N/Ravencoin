@@ -10,11 +10,19 @@
 #include "ravengui.h"
 #include "clientmodel.h"
 #include "assetdetailsdialog.h"
+#include "assetupdatepage.h"
+#include "assetupgrade.h"
 #include "coreassetdetailsbackend.h"
+#include "coreassetupdatebackend.h"
+#include "coreassetupgrade.h"
 #include "coremessagingbackend.h"
+#include "coremineablebackend.h"
 #include "corerewardsbackend.h"
+#include "corevaultsbackend.h"
 #include "guiutil.h"
+#include "manageassetspage.h"
 #include "messagingpage.h"
+#include "mineablepage.h"
 #include "rewardspage.h"
 #include "optionsmodel.h"
 #include "overviewpage.h"
@@ -26,6 +34,7 @@
 #include "transactiontablemodel.h"
 #include "assettablemodel.h"
 #include "transactionview.h"
+#include "vaultspage.h"
 #include "walletmodel.h"
 #include "assetsdialog.h"
 #include "createassetdialog.h"
@@ -82,6 +91,15 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     rewardsPage->setBackend(rewardsBackend);
     assetDetailsBackend = new CoreAssetDetailsBackend(this);
     assetDetailsDialog = new AssetDetailsDialog(platformStyle, assetDetailsBackend, this);
+    assetUpgradeBackend = new CoreAssetUpgradeBackend(this);
+    vaultsBackend = new CoreVaultsBackend(this);
+    vaultsPage = new VaultsPage(platformStyle);
+    vaultsPage->setBackend(vaultsBackend);
+    managePage = new ManageAssetsPage(platformStyle, manageAssetsPage);
+    mineableBackend = new CoreMineableBackend(this);
+    managePage->mineablePage()->setBackend(mineableBackend);
+    assetUpdateBackend = new CoreAssetUpdateBackend(this);
+    managePage->updatePage()->setBackend(assetUpdateBackend);
 
     usedSendingAddressesPage = new AddressBookPage(platformStyle, AddressBookPage::ForEditing, AddressBookPage::SendingTab, this);
     usedReceivingAddressesPage = new AddressBookPage(platformStyle, AddressBookPage::ForEditing, AddressBookPage::ReceivingTab, this);
@@ -94,10 +112,11 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     /** RVN START */
     addWidget(assetsPage);
     addWidget(createAssetsPage);
-    addWidget(manageAssetsPage);
+    addWidget(managePage);
     addWidget(restrictedAssetsPage);
     addWidget(messagingPage);
     addWidget(rewardsPage);
+    addWidget(vaultsPage);
     /** RVN END */
 
     // Clicking on a transaction on the overview pre-selects the transaction on the transaction history page
@@ -126,9 +145,14 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     connect(transactionView, SIGNAL(assetDetailsClicked(QString)), this, SLOT(showAssetDetails(QString)));
     connect(rewardsPage, SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
     connect(assetDetailsDialog->page(), SIGNAL(snapshotRequested(QString)), this, SLOT(requestSnapshot(QString)));
+    connect(assetDetailsDialog->page(), SIGNAL(updateRequested(QString,int)), this, SLOT(updateAsset(QString,int)));
+    connect(managePage->mineablePage(), SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
+    connect(vaultsPage, SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
+    connect(assetUpgradeBackend, SIGNAL(activeChanged(bool)), this, SLOT(setAssetsV2Active(bool)));
     connect(overviewPage, SIGNAL(assetSendClicked(QModelIndex)), assetsPage, SLOT(focusAsset(QModelIndex)));
     connect(overviewPage, SIGNAL(assetIssueSubClicked(QModelIndex)), createAssetsPage, SLOT(focusSubAsset(QModelIndex)));
     connect(overviewPage, SIGNAL(assetIssueUniqueClicked(QModelIndex)), createAssetsPage, SLOT(focusUniqueAsset(QModelIndex)));
+    connect(overviewPage, SIGNAL(assetReissueClicked(QModelIndex)), managePage, SLOT(showReissue()));
     connect(overviewPage, SIGNAL(assetReissueClicked(QModelIndex)), manageAssetsPage, SLOT(focusReissueAsset(QModelIndex)));
     /** RNV END */
 }
@@ -171,6 +195,13 @@ void WalletView::setRavenGUI(RavenGUI *gui)
         // Pass through checkAssets calls to the GUI
         connect(this, SIGNAL(checkAssets()), gui, SLOT(checkAssets()));
 
+        // The entries that need the next asset rules
+        connect(this, SIGNAL(assetsV2ActiveChanged(bool)), gui, SLOT(setAssetsV2Active(bool)));
+        gui->setAssetsV2Active(assetUpgradeBackend->state().isActive());
+
+        // Another page asks for the manage assets page
+        connect(this, SIGNAL(manageAssetsPageRequested()), gui, SLOT(gotoManageAssetsPage()));
+
         // Another page asks for the rewards page
         connect(this, SIGNAL(rewardsPageRequested()), gui, SLOT(gotoRewardsPage()));
 
@@ -189,6 +220,10 @@ void WalletView::setClientModel(ClientModel *_clientModel)
     messagingBackend->setClientModel(_clientModel);
     rewardsBackend->setClientModel(_clientModel);
     assetDetailsBackend->setClientModel(_clientModel);
+    vaultsBackend->setClientModel(_clientModel);
+    mineableBackend->setClientModel(_clientModel);
+    assetUpdateBackend->setClientModel(_clientModel);
+    assetUpgradeBackend->setClientModel(_clientModel);
 }
 
 void WalletView::setWalletModel(WalletModel *_walletModel)
@@ -211,6 +246,9 @@ void WalletView::setWalletModel(WalletModel *_walletModel)
     messagingBackend->setWalletModel(_walletModel);
     rewardsBackend->setWalletModel(_walletModel);
     assetDetailsBackend->setWalletModel(_walletModel);
+    vaultsBackend->setWalletModel(_walletModel);
+    mineableBackend->setWalletModel(_walletModel);
+    assetUpdateBackend->setWalletModel(_walletModel);
 
     if (_walletModel)
     {
@@ -490,7 +528,7 @@ void WalletView::gotoCreateAssetsPage()
 
 void WalletView::gotoManageAssetsPage()
 {
-    setCurrentWidget(manageAssetsPage);
+    setCurrentWidget(managePage);
 }
 
 void WalletView::gotoRestrictedAssetsPage()
@@ -506,6 +544,33 @@ void WalletView::gotoMessagingPage()
 void WalletView::gotoRewardsPage()
 {
     setCurrentWidget(rewardsPage);
+}
+
+void WalletView::gotoVaultsPage()
+{
+    setCurrentWidget(vaultsPage);
+}
+
+void WalletView::showAssetUpgrade()
+{
+    AssetUpgradeDialog* dialog = new AssetUpgradeDialog(assetUpgradeBackend, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->show();
+}
+
+void WalletView::setAssetsV2Active(bool fActive)
+{
+    createAssetsPage->setAssetsV2Active(fActive);
+    manageAssetsPage->setAssetsV2Active(fActive);
+    managePage->setActive(fActive);
+    Q_EMIT assetsV2ActiveChanged(fActive);
+}
+
+void WalletView::updateAsset(const QString& name, int tab)
+{
+    Q_EMIT manageAssetsPageRequested();
+    managePage->showUpdate(name, tab);
+    assetDetailsDialog->hide();
 }
 
 void WalletView::showAssetDetails(const QString& name)

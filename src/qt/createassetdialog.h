@@ -10,6 +10,7 @@
 
 #include <QDialog>
 
+class AssetRightsFields;
 class PlatformStyle;
 class WalletModel;
 class ClientModel;
@@ -54,6 +55,9 @@ public:
     void clear();
     void selectTypeName(int type, QString name);
 
+    /** Show the fields that need the next asset rules, or hide them */
+    void setAssetsV2Active(bool fActive);
+
     QStringListModel* stringModel;
     QSortFilterProxyModel* proxy;
     QCompleter* completer;
@@ -66,6 +70,11 @@ private:
     const PlatformStyle *platformStyle;
 
     bool checkedAvailablity = false;
+
+    AssetRightsFields* rights;
+    bool fAssetsV2Active = false;
+    /** The rights fit the kind of asset that is chosen */
+    void updateRights();
 
     void toggleIPFSText();
     void setUpValues();
@@ -99,6 +108,7 @@ private:
     bool checkIPFSHash(QString hash);
 
 private Q_SLOTS:
+    void rightsChanged();
     void ipfsStateChanged();
     void checkAvailabilityClicked();
     void openIpfsBrowser();

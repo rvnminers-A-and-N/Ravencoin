@@ -408,6 +408,15 @@ void RavenGUI::createActions()
     rewardsAction->setFont(font);
     tabGroup->addAction(rewardsAction);
 
+    vaultsAction = new QAction(platformStyle->SingleColorIconOnOff(":/icons/vaults_selected", ":/icons/vaults"), tr("Va&ults"), this);
+    vaultsAction->setStatusTip(tr("Coins and assets that are opened by moving tokens"));
+    vaultsAction->setToolTip(vaultsAction->statusTip());
+    vaultsAction->setCheckable(true);
+    vaultsAction->setShortcut(QKeySequence(Qt::ALT + Qt::SHIFT + Qt::Key_V));
+    vaultsAction->setFont(font);
+    vaultsAction->setVisible(false); // until the rules they need are active
+    tabGroup->addAction(vaultsAction);
+
     votingAction = new QAction(platformStyle->SingleColorIcon(":/icons/edit"), tr("&Voting"), this);
     votingAction->setStatusTip(tr("Coming Soon"));
     votingAction->setToolTip(votingAction->statusTip());
@@ -453,6 +462,8 @@ void RavenGUI::createActions()
     connect(messagingAction, SIGNAL(triggered()), this, SLOT(gotoMessagingPage()));
     connect(rewardsAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
     connect(rewardsAction, SIGNAL(triggered()), this, SLOT(gotoRewardsPage()));
+    connect(vaultsAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
+    connect(vaultsAction, SIGNAL(triggered()), this, SLOT(gotoVaultsPage()));
     // TODO add voting actions to go to voting page when clicked
 #endif // ENABLE_WALLET
 
@@ -496,6 +507,9 @@ void RavenGUI::createActions()
     networkActiveAction->setChecked(true);
     networkActiveAction->setEnabled(false); // until the node is there
     connect(networkActiveAction, SIGNAL(triggered()), this, SLOT(toggleNetworkActive()));
+
+    assetUpgradeAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("&Vaults, mineable assets and metadata..."), this);
+    assetUpgradeAction->setStatusTip(tr("What the next asset rules bring, and whether they are active on this network"));
 
     assetDetailsAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Asset &details..."), this);
     assetDetailsAction->setStatusTip(tr("Show what is known about an asset"));
@@ -541,6 +555,7 @@ void RavenGUI::createActions()
         connect(changePassphraseAction, SIGNAL(triggered()), walletFrame, SLOT(changePassphrase()));
         connect(getMyWordsAction, SIGNAL(triggered()), walletFrame, SLOT(getMyWords()));
         connect(assetDetailsAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetDetails()));
+        connect(assetUpgradeAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetUpgrade()));
         connect(signMessageAction, SIGNAL(triggered()), this, SLOT(gotoSignMessageTab()));
         connect(verifyMessageAction, SIGNAL(triggered()), this, SLOT(gotoVerifyMessageTab()));
         connect(usedSendingAddressesAction, SIGNAL(triggered()), walletFrame, SLOT(usedSendingAddresses()));
@@ -597,6 +612,8 @@ void RavenGUI::createMenuBar()
         help->addAction(openWalletRepairAction);
     }
     help->addAction(showHelpMessageAction);
+    if (walletFrame)
+        help->addAction(assetUpgradeAction);
     help->addSeparator();
     help->addAction(aboutAction);
     help->addAction(aboutQtAction);
@@ -654,6 +671,7 @@ void RavenGUI::createToolBars()
         m_toolbar->addAction(restrictedAssetAction);
         m_toolbar->addAction(messagingAction);
         m_toolbar->addAction(rewardsAction);
+        m_toolbar->addAction(vaultsAction);
 //        m_toolbar->addAction(votingAction);
 
         QString openSansFontString = "font: normal 22pt \"Open Sans\";";
@@ -1057,6 +1075,8 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     manageAssetAction->setEnabled(false);
     messagingAction->setEnabled(enabled); // the page tells whether messaging can be used
     rewardsAction->setEnabled(enabled);
+    vaultsAction->setEnabled(enabled);
+    assetUpgradeAction->setEnabled(enabled);
     assetDetailsAction->setEnabled(enabled);
     votingAction->setEnabled(false);
     restrictedAssetAction->setEnabled(false);
@@ -1246,6 +1266,19 @@ void RavenGUI::gotoMessagingPage()
 {
     messagingAction->setChecked(true);
     if (walletFrame) walletFrame->gotoMessagingPage();
+}
+
+void RavenGUI::gotoVaultsPage()
+{
+    vaultsAction->setChecked(true);
+    if (walletFrame) walletFrame->gotoVaultsPage();
+}
+
+void RavenGUI::setAssetsV2Active(bool fActive)
+{
+    vaultsAction->setVisible(fActive);
+    if (!fActive && vaultsAction->isChecked())
+        gotoOverviewPage(); // after a reorganisation to before the activation
 }
 
 void RavenGUI::gotoRewardsPage()

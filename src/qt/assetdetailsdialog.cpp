@@ -6,6 +6,7 @@
 
 #include "assetamount.h"
 #include "assetlistmodel.h"
+#include "assetupdatepage.h"
 #include "guiutil.h"
 #include "messagingpage.h"
 #include "platformstyle.h"
@@ -140,14 +141,35 @@ QWidget* AssetDetailsPage::createDetails()
     hashLayout->addWidget(buttonOpen);
     hashLayout->addStretch(1);
     form->addRow(QString(), hashLayout);
+    detailPermanent = CreateDetail("detailPermanent", tr("Permanent hash:"), form, page, true);
+    detailMetadata = CreateDetail("detailMetadata", tr("Metadata:"), form, page);
+    detailBurned = CreateDetail("detailBurned", tr("Burned:"), form, page);
+    detailRemint = CreateDetail("detailRemint", tr("Reminting:"), form, page);
     detailOwner = CreateDetail("detailOwner", tr("Owner token:"), form, page);
     detailRestrictions = CreateDetail("detailRestrictions", tr("Restrictions:"), form, page);
+    detailControls = CreateDetail("detailControls", tr("Controls:"), form, page);
     detailBalance = CreateDetail("detailBalance", tr("In this wallet:"), form, page);
+    detailForm = form;
 
     buttonSnapshot = CreateButton("buttonSnapshot", tr("Re&quest a snapshot..."), tr("Go to the Rewards page, with this asset filled in"), page);
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->addWidget(buttonSnapshot);
+    recordButtons = new QWidget(page);
+    recordButtons->setObjectName("recordButtons");
+    buttonMetadata = CreateButton("buttonMetadata", tr("Change &metadata..."), tr("Go to Manage Assets, with this asset filled in"), recordButtons);
+    buttonBurn = CreateButton("buttonBurn", tr("&Burn..."), tr("Go to Manage Assets, with this asset filled in"), recordButtons);
+    buttonRemint = CreateButton("buttonRemint", tr("R&emint..."), tr("Go to Manage Assets, with this asset filled in"), recordButtons);
+    QHBoxLayout* recordLayout = new QHBoxLayout(recordButtons);
+    recordLayout->setContentsMargins(0, 0, 0, 0);
+    recordLayout->addWidget(buttonMetadata);
+    recordLayout->addWidget(buttonBurn);
+    recordLayout->addWidget(buttonRemint);
+    recordButtons->hide();
+    buttons->addWidget(recordButtons);
     buttons->addStretch(1);
+    connect(buttonMetadata, &QPushButton::clicked, [this]() { Q_EMIT updateRequested(asset.name, AssetUpdatePage::TAB_METADATA); });
+    connect(buttonBurn, &QPushButton::clicked, [this]() { Q_EMIT updateRequested(asset.name, AssetUpdatePage::TAB_BURN); });
+    connect(buttonRemint, &QPushButton::clicked, [this]() { Q_EMIT updateRequested(asset.name, AssetUpdatePage::TAB_REMINT); });
 
     QVBoxLayout* layout = new QVBoxLayout(page);
     layout->addLayout(form);
@@ -263,6 +285,7 @@ QString AssetDetailsPage::kindText(AssetDetails::Kind kind)
     case AssetDetails::Qualifier: return tr("Qualifier: its holder can tag addresses");
     case AssetDetails::SubQualifier: return tr("Sub-qualifier: its holder can tag addresses");
     case AssetDetails::Restricted: return tr("Restricted asset");
+    case AssetDetails::Mineable: return tr("Mineable asset: created in blocks by a fixed schedule");
     case AssetDetails::Owner: return tr("Owner token: its holder controls the asset");
     default: return tr("Unknown");
     }
@@ -360,6 +383,39 @@ void AssetDetailsPage::reload()
     detailReissuable->setText(!fShown ? QString() : asset.fReissuable ? tr("Yes: the holder of the owner token can make more, and change the hash and the decimals") : tr("No: amount, hash and decimals are final"));
     detailHeight->setText(asset.height > 0 ? tr("%1 (issued, or last reissued)").arg(asset.height) : QString());
     detailHash->setText(!fShown ? QString() : asset.hash.isEmpty() ? tr("None") : asset.hash);
+
+    // What the next asset rules know
+    const AssetRecord& record = asset.record;
+    if (fShown && asset.fRecord && record.fIssuedV2 && !asset.fReissuable)
+        detailReissuable->setText(tr("No: nothing can be added, and the decimals are final"));
+    else if (fShown && asset.fRecord && asset.fReissuable && !record.fMetadataMutable)
+        detailReissuable->setText(tr("Yes: the holder of the owner token can make more, and change the decimals"));
+    detailPermanent->setText(record.permanentHash.isEmpty() ? tr("None") : record.permanentHash);
+    detailMetadata->setText(AssetUpdatePage::metadataText(record));
+    detailBurned->setText(record.burnedTotal == 0 ? tr("Nothing since the chain counts it") :
+        tr("%1 in all, %2 of it minted again. In circulation: %3").arg(amountText(record.burnedTotal), amountText(record.remintedTotal()), amountText(record.circulating())));
+    detailRemint->setText(record.fRemintable ? tr("%1. At most now: %2").arg(AssetUpdatePage::remintText(record), amountText(record.currentlyBurned)) : AssetUpdatePage::remintText(record));
+    QStringList controls;
+    for (const QString& vault : asset.vaults)
+        controls << tr("Vault %1").arg(vault);
+    if (!asset.mineable.isEmpty())
+        controls << asset.mineable;
+    detailControls->setText(controls.join("\n"));
+    auto setRowVisible = [this](QWidget* field, bool fVisible) {
+        field->setVisible(fVisible);
+        if (QWidget* label = detailForm->labelForField(field))
+            label->setVisible(fVisible);
+    };
+    const bool fRecord = fShown && asset.fRecord;
+    setRowVisible(detailPermanent, fRecord);
+    setRowVisible(detailMetadata, fRecord);
+    setRowVisible(detailBurned, fRecord && record.fBurnable);
+    setRowVisible(detailRemint, fRecord && record.fBurnable);
+    setRowVisible(detailControls, fShown && !controls.isEmpty());
+    recordButtons->setVisible(fRecord);
+    buttonMetadata->setEnabled(fRecord && record.fOwner);
+    buttonBurn->setEnabled(fRecord && record.fBurnable && record.balance > 0);
+    buttonRemint->setEnabled(fRecord && record.fOwner && record.fRemintable && record.currentlyBurned > 0);
 
     if (!fShown || asset.ownerToken.isEmpty())
         detailOwner->setText(fShown ? tr("None") : QString());

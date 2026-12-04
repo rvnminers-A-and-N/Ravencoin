@@ -25,6 +25,12 @@ class CreateAssetDialog;
 class ReissueAssetDialog;
 class RestrictedAssetsDialog;
 class AssetDetailsDialog;
+class CoreAssetUpdateBackend;
+class CoreAssetUpgradeBackend;
+class CoreMineableBackend;
+class CoreVaultsBackend;
+class ManageAssetsPage;
+class VaultsPage;
 class CoreAssetDetailsBackend;
 class CoreMessagingBackend;
 class CoreRewardsBackend;
@@ -93,6 +99,12 @@ private:
     RewardsPage *rewardsPage;
     CoreAssetDetailsBackend *assetDetailsBackend;
     AssetDetailsDialog *assetDetailsDialog;
+    ManageAssetsPage *managePage;
+    CoreAssetUpgradeBackend *assetUpgradeBackend;
+    CoreVaultsBackend *vaultsBackend;
+    VaultsPage *vaultsPage;
+    CoreMineableBackend *mineableBackend;
+    CoreAssetUpdateBackend *assetUpdateBackend;
     /** RVN END */
 
 public Q_SLOTS:
@@ -154,6 +166,14 @@ public Q_SLOTS:
     void gotoMessagingPage();
     /** Switch to the snapshots and rewards page */
     void gotoRewardsPage();
+    /** Switch to the vaults page */
+    void gotoVaultsPage();
+    /** Tell what the next asset rules bring and whether they are active */
+    void showAssetUpgrade();
+    /** Show the entries that need the next asset rules, or hide them */
+    void setAssetsV2Active(bool fActive);
+    /** Switch to the form that changes, burns or remints an asset */
+    void updateAsset(const QString& name, int tab);
     /** Show what is known about an asset; the name may be empty */
     void showAssetDetails(const QString& name = QString());
     /** Switch to the snapshots and rewards page, with the name of an asset filled in */
@@ -162,6 +182,10 @@ public Q_SLOTS:
     /** RVN END */
 
 Q_SIGNALS:
+    /** The entries that need the next asset rules are to be shown or hidden */
+    void assetsV2ActiveChanged(bool fActive);
+    /** The manage assets page is wanted */
+    void manageAssetsPageRequested();
     /** The snapshots and rewards page is wanted */
     void rewardsPageRequested();
     /** Number of unread messages on message channels */

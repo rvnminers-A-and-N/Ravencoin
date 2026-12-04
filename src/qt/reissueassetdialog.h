@@ -10,10 +10,12 @@
 
 #include <QDialog>
 
+class AssetRightsFields;
 class PlatformStyle;
 class WalletModel;
 class ClientModel;
 class CNewAsset;
+class CReissueAsset;
 class QStringListModel;
 class QSortFilterProxyModel;
 class QCompleter;
@@ -45,6 +47,8 @@ public:
     void setupAssetDataView(const PlatformStyle *platformStyle);
     void setupFeeControl(const PlatformStyle *platformStyle);
     void updateAssetsList();
+    /** Show the fields that need the next asset rules, or hide them */
+    void setAssetsV2Active(bool fActive);
 
     void clear();
 
@@ -60,6 +64,11 @@ private:
     bool fFeeMinimized;
 
     CNewAsset *asset;
+
+    AssetRightsFields* rights;
+    bool fAssetsV2Active = false;
+    /** The reissue of the form; the new form if it or the asset needs it */
+    CReissueAsset reissueFromForm() const;
 
     void toggleIPFSText();
     void setUpValues();
@@ -96,6 +105,7 @@ protected:
     bool eventFilter( QObject* sender, QEvent* event);
 
 private Q_SLOTS:
+    void rightsChanged();
     void onAssetSelected(int index);
     void onQuantityChanged(double qty);
     void onIPFSStateChanged();

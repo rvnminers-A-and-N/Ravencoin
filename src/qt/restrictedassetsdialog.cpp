@@ -9,6 +9,7 @@
 #include "ravenunits.h"
 #include "clientmodel.h"
 #include "guiutil.h"
+#include "tokenwarnings.h"
 #include "optionsmodel.h"
 #include "platformstyle.h"
 #include "walletmodel.h"
@@ -331,6 +332,10 @@ void RestrictedAssetsDialog::freezeAddressClicked()
     questionString.append(QString("<span style='font-size:10pt;font-weight:normal;'><br />(=%2)</span>")
                                   .arg(alternativeUnits.join(" " + tr("or") + "<br />")));
 
+    const QString vaultWarning = VaultTagWarning(QString::fromStdString(address));
+    if (!vaultWarning.isEmpty())
+        questionString.append(QString("<hr /><span style='color:%1;'>").arg(COLOR_WARNING.name()) + GUIUtil::HtmlEscape(vaultWarning) + "</span>");
+
     QString addString = tr("Confirm adding restriction");
     QString removingString = tr("Confirm removing resetricton");
     SendConfirmationDialog confirmationDialog(flag ? addString : removingString,
@@ -449,6 +454,10 @@ void RestrictedAssetsDialog::assignQualifierClicked()
                                   .arg(RavenUnits::formatHtmlWithUnit(model->getOptionsModel()->getDisplayUnit(), totalAmount)));
     questionString.append(QString("<span style='font-size:10pt;font-weight:normal;'><br />(=%2)</span>")
                                   .arg(alternativeUnits.join(" " + tr("or") + "<br />")));
+
+    const QString vaultWarning = VaultTagWarning(QString::fromStdString(address));
+    if (!vaultWarning.isEmpty())
+        questionString.append(QString("<hr /><span style='color:%1;'>").arg(COLOR_WARNING.name()) + GUIUtil::HtmlEscape(vaultWarning) + "</span>");
 
     QString addString = tr("Confirm adding qualifier");
     QString removingString = tr("Confirm removing qualifier");

@@ -134,6 +134,8 @@ private:
     QAction *manageAssetAction = nullptr;
     QAction *messagingAction = nullptr;
     QAction *rewardsAction = nullptr;
+    QAction *vaultsAction = nullptr;
+    QAction *assetUpgradeAction = nullptr;
     QAction *assetDetailsAction = nullptr;
     QAction *networkActiveAction = nullptr;
     QAction *votingAction = nullptr;
@@ -259,6 +261,8 @@ public Q_SLOTS:
     /** Show incoming transaction notification for new transactions. */
     void incomingTransaction(const QString& date, const CAmount& amount, const QString& amountText, const QString& type, const QString& address, const QString& label, const QString& assetName);
 
+    /** Show the entries that need the next asset rules, or hide them */
+    void setAssetsV2Active(bool fActive);
     /** Show the number of unread messages at the messaging button */
     void setUnreadMessages(int count);
 
@@ -295,6 +299,8 @@ private Q_SLOTS:
 
     /** Switch to the messages and channels page */
     void gotoMessagingPage();
+    /** Switch to the vaults page */
+    void gotoVaultsPage();
     /** Switch to the snapshots and rewards page */
     void gotoRewardsPage();
     /** RVN END */
