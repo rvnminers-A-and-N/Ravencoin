@@ -42,7 +42,9 @@ A name resolves to:
 - **R-1** Only confirmed state counts (the UTXO set at the tip). An unconfirmed move of `NAME!` gives a warning, not a change.
 - **R-2** `NAME!` is exactly one unit, so there is exactly one holder. A P2SH or token-controlled (P2AH, assets_v2) holder is
   returned as it is, with a warning that a script controls it.
-- **R-3** Indexes: a node resolves the names its wallet holds without any index. Other names need `-assetindex` (to find the
+- **R-3** Indexes: a node resolves without any index the names whose current owner-token output (confirmed, unspent in the
+  chain) is in one of its wallet's transactions: names it holds, names whose owner token an unconfirmed transaction of the
+  wallet spends, and names it sold (the sale's output to the buyer). Other names need `-assetindex` (to find the
   holder); their records also need `-addressindex` (to find the owner-token output). Without it the holder is returned with
   `record_status: unknown_needs_addressindex` and a warning. No UTXO-set scan is done.
 - **R-4** The record and the holder are read the same way on every node; two nodes with the same tip and the indexes give
@@ -121,6 +123,9 @@ can add renewals only with a fork and only for names created after it (section 9
   60 blocks ago (#1306's recommended confirmations); an unconfirmed transaction moves the owner token; a record came with the
   owner token from another address and is ignored; the record could not be checked (index or pruning); the holder is a script or
   token-controlled address. Qt shows the look-alike warning in red with the differing characters marked.
+- **W-5** Payment links (`raven:ALICE.RVN?amount=1`, `evrmore:ALICE.EVR?...`) and the QR codes made from them may carry a
+  name. The wallet that opens one fills the pay-to field with the name; the look-up and the ticked confirmation are the same
+  as for a typed name. Qt's Names page makes such a request ("Payment request").
 
 ## 7. Look-alikes (display and warnings)
 Names are ASCII upper case, so the confusable set is small:
