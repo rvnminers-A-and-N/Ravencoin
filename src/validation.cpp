@@ -1808,6 +1808,15 @@ bool AbortNode(CValidationState& state, const std::string& strMessage, const std
 
 } // namespace
 
+/** Names (assets/names.cpp) read the spent outputs of a block */
+bool ReadBlockUndo(CBlockUndo& blockundo, const CBlockIndex* pindex)
+{
+    if (!pindex || !pindex->pprev) return false;
+    CDiskBlockPos pos = pindex->GetUndoPos();
+    if (pos.IsNull()) return false;
+    return UndoReadFromDisk(blockundo, pos, pindex->pprev->GetBlockHash());
+}
+
 enum DisconnectResult
 {
     DISCONNECT_OK,      // All good.

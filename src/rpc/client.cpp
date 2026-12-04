@@ -52,6 +52,8 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "issueunique", 6, "options"},
     { "transfer", 1, "qty"},
     { "transfer", 4, "expire_time"},
+    { "encodenamerecord", 0, "record"},
+    { "setnamerecord", 1, "record"},
     { "transferfromaddress", 2, "qty"},
     { "transferfromaddress", 5, "expire_time"},
     { "transferfromaddresses", 1, "from_addresses"},

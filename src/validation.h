@@ -444,6 +444,10 @@ bool GetAddressUnspent(uint160 addressHash, int type, std::string assetName,
 bool GetAddressUnspent(uint160 addressHash, int type,
                        std::vector<std::pair<CAddressUnspentKey, CAddressUnspentValue> > &unspentOutputs);
 
+/** The undo data (spent outputs) of a block on disk; false if it is not there (pruned) */
+class CBlockUndo;
+bool ReadBlockUndo(CBlockUndo& blockundo, const CBlockIndex* pindex);
+
 /** Functions for disk access for blocks */
 bool ReadBlockFromDisk(CBlock& block, const CDiskBlockPos& pos, const Consensus::Params& consensusParams);
 bool ReadBlockFromDisk(CBlock& block, const CBlockIndex* pindex, const Consensus::Params& consensusParams);

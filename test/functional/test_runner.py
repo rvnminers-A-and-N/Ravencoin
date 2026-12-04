@@ -101,6 +101,7 @@ BASE_SCRIPTS= [
     'feature_p2ah.py',
     'feature_messaging.py',
     'feature_assets_reorg.py',
+    'feature_names.py',
     'feature_assets_mempool.py',
     'feature_assets_v2.py',
     'feature_assets_v2.py --crash',
