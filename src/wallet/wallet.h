@@ -1096,6 +1096,8 @@ public:
     bool AddExposedHash(const uint160& hash);
     //! Remember that a message was signed with this key, so the key counts as exposed
     void MarkSignedMessageKey(const CKeyID& keyID);
+    //! Coin and number of unspent outputs (coin and assets) on exposed destinations, for the GUI warning
+    void GetExposedSummary(CAmount& nAmount, int& nUtxos) const;
     //! Exposed destinations found on chain only (spends and pay-to-pubkey), for export to the sister chain
     std::set<CTxDestination> GetOnChainExposedDestinations() const;
     std::map<CTxDestination, CAmount> GetAddressBalances();

@@ -17,6 +17,7 @@
 #include "assetfilterproxy.h"
 #include "assettablemodel.h"
 #include "walletmodel.h"
+#include "wallet/wallet.h"
 #include "assetrecord.h"
 
 #include <QAbstractItemDelegate>
@@ -554,6 +555,7 @@ OverviewPage::~OverviewPage()
 
 void OverviewPage::setBalance(const CAmount& balance, const CAmount& unconfirmedBalance, const CAmount& immatureBalance, const CAmount& watchOnlyBalance, const CAmount& watchUnconfBalance, const CAmount& watchImmatureBalance)
 {
+    updateAlerts(strClientWarnings);
     int unit = walletModel->getOptionsModel()->getDisplayUnit();
     currentBalance = balance;
     currentUnconfirmedBalance = unconfirmedBalance;
@@ -665,8 +667,27 @@ void OverviewPage::updateDisplayUnit()
 
 void OverviewPage::updateAlerts(const QString &warnings)
 {
-    this->ui->labelAlerts->setVisible(!warnings.isEmpty());
-    this->ui->labelAlerts->setText(warnings);
+    strClientWarnings = warnings;
+    QString text = warnings;
+    // Quantum readiness: coins and assets behind a public key that is already on chain
+    if (walletModel && walletModel->getWallet()) {
+        CAmount nExposed = 0;
+        int nOutputs = 0;
+        {
+            CWallet* pwallet = walletModel->getWallet();
+            LOCK2(cs_main, pwallet->cs_wallet);
+            pwallet->GetExposedSummary(nExposed, nOutputs);
+        }
+        if (nOutputs > 0) {
+            if (!text.isEmpty())
+                text += "<br>";
+            text += tr("%n output(s), %1 in coin, sit on addresses whose public key is already on chain. Move them to new addresses "
+                       "(listexposedaddresses lists them).", "", nOutputs).arg(
+                RavenUnits::formatWithUnit(walletModel->getOptionsModel()->getDisplayUnit(), nExposed));
+        }
+    }
+    this->ui->labelAlerts->setVisible(!text.isEmpty());
+    this->ui->labelAlerts->setText(text);
 }
 
 void OverviewPage::showOutOfSyncWarning(bool fShow)

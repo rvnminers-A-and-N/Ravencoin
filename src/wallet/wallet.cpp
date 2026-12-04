@@ -4422,6 +4422,32 @@ std::set<CTxDestination> CWallet::GetExposedDestinations() const
     return setExposed;
 }
 
+void CWallet::GetExposedSummary(CAmount& nAmount, int& nUtxos) const
+{
+    AssertLockHeld(cs_wallet);
+    nAmount = 0;
+    nUtxos = 0;
+    const std::set<CTxDestination> setExposed = GetExposedDestinations();
+    if (setExposed.empty())
+        return;
+    std::vector<COutput> vCoins;
+    std::map<std::string, std::vector<COutput> > mapAssetCoins;
+    AvailableCoinsAll(vCoins, mapAssetCoins, true, true, false, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0, 9999999);
+    for (const COutput& out : vCoins) {
+        CTxDestination dest;
+        if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest)) {
+            nAmount += out.tx->tx->vout[out.i].nValue;
+            nUtxos++;
+        }
+    }
+    for (const auto& item : mapAssetCoins)
+        for (const COutput& out : item.second) {
+            CTxDestination dest;
+            if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest))
+                nUtxos++;
+        }
+}
+
 std::set<CTxDestination> CWallet::GetOnChainExposedDestinations() const
 {
     AssertLockHeld(cs_wallet);
