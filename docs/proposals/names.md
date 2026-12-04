@@ -43,6 +43,9 @@ A name resolves to:
   returned as it is, with a warning that a script controls it. Its holders set the record together: `setnamerecord` with
   `{"from_address": ...}` returns the transaction with the fee paid and signed by the calling wallet and the owner-token input
   left for the co-holders (`signrawtransaction` with the returned `prevtxs`, then `sendrawtransaction`).
+  This is a raw transaction rather than a PSBT because feat/assets-v2, the base of feat/names, has no PSBT (feat/psbt is a
+  separate branch); a PSBT form can follow once they are merged. Tested with a 2-of-2 P2SH holder; a token-controlled (P2AH)
+  holder goes the same way but has no test yet.
 - **R-3** Indexes: a node resolves without any index the names whose current owner-token output (confirmed, unspent in the
   chain) is in one of its wallet's transactions: names it holds, names whose owner token an unconfirmed transaction of the
   wallet spends, and names it sold (the sale's output to the buyer). Other names need `-assetindex` (to find the
@@ -84,6 +87,10 @@ entry = type (1 byte) | length (1 byte) | value
   a reissue, so a non-reissuable name can never change its record; that problem doesn't exist here.)
 - **C-7** Works on today's rules on both chains: an asset transfer with one OP_RETURN output is standard and valid on 4.8.0
   and 1.1.0. assets_v2 is not needed; with assets_v2 active a P2SH or P2AH holder works the same (ADDR kind 2 encodes an A address).
+
+Test vectors: `src/test/data/names_vectors.json`, the same bytes on both chains (`{S}` stands for the suffix; address
+entries are given as kind and hash160), checked by `names_tests/names_vectors`: name syntax, look-alike pairs, non-ASCII
+refusals with their error text, record encode/decode, bad formats with the decode error, unknown entry types.
 
 ### 3.1 Record states (RPC `record_status`)
 `none`, `valid`, `ignored_not_set_by_holder`, `ignored_ambiguous`, `ignored_bad_format`, `unverifiable`, `unknown_needs_addressindex`.
