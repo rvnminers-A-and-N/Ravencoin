@@ -523,6 +523,7 @@ UniValue issuevault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 3 || request.params.size() > 4)
         throw std::runtime_error(
             "issuevault \"name\" qty fund ( options )\n"
+            "Evrmore's 2022 sketch called this mintasset; that name is not an alias.\n"
             "\nIssues a vault asset ^NAME: qty units backed by fund coins held in escrow by consensus. Needs the owner\n"
             "token NAME! and burns what issuing NAME's type costs (500 coins for a root, 100 for a sub-asset). The face\n"
             "value of a unit is fund / units. Interest or demurrage, if any, is set here and paid from or into the\n"
@@ -625,7 +626,8 @@ UniValue topupvault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
         throw std::runtime_error(
             "topupvault \"name\" amount ( options )\n"
-            "\nPuts coins into a vault's fund (Evrmore's \"monetize\"): every unit's face value rises. Anybody may do it,\n"
+            "Evrmore's 2022 sketch called this monetizeasset; that name is not an alias.\n"
+            "\nPuts coins into a vault's fund: every unit's face value rises. Anybody may do it,\n"
             "and the coins can then only leave by melting. Refused while no units circulate.\n"
             "\nArguments:\n"
             "1. \"name\"    (string, required) the vault\n"
@@ -705,6 +707,7 @@ UniValue meltvault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
             "meltvault \"name\" qty ( \"to_address\" options )\n"
+            "Evrmore's 2022 sketch called this meltasset; that name is not an alias.\n"
             "\nMelts units of a vault: they leave circulation and their face value (rounded down) is paid out of the\n"
             "fund. The last units take the whole fund.\n"
             "\nArguments:\n"
@@ -869,6 +872,7 @@ UniValue unmeltvault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
             "unmeltvault \"name\" qty ( \"to_address\" options )\n"
+            "Evrmore's 2022 sketch called this unmeltasset; that name is not an alias.\n"
             "\nPuts melted units back into circulation; needs the owner token and a deposit of their face value\n"
             "(rounded up) into the fund, so nobody's face value drops. Refused if the vault needs a vote for it.\n"
             "\nArguments:\n"
@@ -885,6 +889,7 @@ UniValue remintvault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
             "remintvault \"name\" qty ( \"to_address\" options )\n"
+            "Evrmore's 2022 sketch called this remintasset; that name is not an alias.\n"
             "\nCreates new units of a remintable vault at face value (rounded up), paid into the fund; needs the owner\n"
             "token and burns 100 coins. With qty 0 it only changes flags, units or metadata and burns 1 coin. Flags\n"
             "can only be made stricter.\n"

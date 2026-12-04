@@ -680,4 +680,67 @@ BOOST_AUTO_TEST_CASE(vault_demurrage_and_names)
     BOOST_CHECK(IsAssetNameValid("ACME^VOTE", type) && type == AssetType::VOTE);
 }
 
+// The owner approved the open decisions VD-1..VD-14 at their recommended defaults (2026-12-04, spec section 16). Each
+// default is pinned here; the behaviour behind it is tested in the case named, and in feature_vault_assets.py.
+BOOST_AUTO_TEST_CASE(vault_owner_approved_defaults)
+{
+    SelectParams(CBaseChainParams::REGTEST);
+    // VD-1: bit 18, protocol 70032, its own deployment (vault_deployment_parameters)
+    BOOST_CHECK_EQUAL(GetParams().GetConsensus().vDeployments[Consensus::DEPLOYMENT_VAULT_ASSETS].bit, 18);
+    BOOST_CHECK_EQUAL(VAULT_ASSETS_VERSION, 70032);
+    // VD-2 escrow as balances, VD-3 interest from the reserve, VD-4 reserve locked while interest is positive, VD-9 lazy
+    // settlement, VD-11 no top-up while nothing circulates: vault_operations_and_escrow, vault_interest_reserve_and_lock
+    CVaultState st;
+    st.strName = "^ACME";
+    st.nTotal = 100 * COIN;
+    st.nFund = 100 * COIN;
+    st.nReserve = 10 * COIN;
+    st.terms.nPeriod = 60;
+    st.terms.nRate = 10000000; // 1% per period
+    st.terms.interestScript = HolderB;
+    st.nStart = 0;
+    st.Settle(59); // VD-9: nothing moves before a boundary, and nothing is stored for an idle vault
+    BOOST_CHECK_EQUAL(st.nFund, 100 * COIN);
+    st.Settle(60); // VD-3: interest comes out of the reserve, never from new coins
+    BOOST_CHECK_EQUAL(st.nFund, 101 * COIN);
+    BOOST_CHECK_EQUAL(st.nReserve, 9 * COIN);
+    // VD-5 period bounds, VD-6 rate bound
+    std::string strError;
+    CVaultTerms terms = st.terms;
+    for (uint32_t nPeriod : {VAULT_MIN_PERIOD - 1, VAULT_MIN_PERIOD, VAULT_MAX_PERIOD, VAULT_MAX_PERIOD + 1}) {
+        terms.nPeriod = nPeriod;
+        BOOST_CHECK_EQUAL(terms.IsValid(strError), nPeriod >= 60 && nPeriod <= 525600);
+    }
+    terms.nPeriod = 60;
+    for (int32_t nRate : {VAULT_MAX_RATE, VAULT_MAX_RATE + 1, -VAULT_MAX_RATE, -VAULT_MAX_RATE - 1}) {
+        terms.nRate = nRate;
+        BOOST_CHECK_EQUAL(terms.IsValid(strError), nRate >= -100000000 && nRate <= 100000000);
+    }
+    BOOST_CHECK_EQUAL(VAULT_MAX_RATE, VAULT_RATE_SCALE / 10);
+    // VD-7 vote defaults: quorum 50% of eligible supply, threshold above 50% of yes + no
+    BOOST_CHECK_EQUAL(VAULT_DEFAULT_QUORUM, 5000);
+    BOOST_CHECK_EQUAL(VAULT_MIN_THRESHOLD, 5001);
+    // VD-8 the four actions of section 9.1
+    BOOST_CHECK_EQUAL((int)VAULT_ACTION_UNMELT, 1);
+    BOOST_CHECK_EQUAL((int)VAULT_ACTION_ZERO_REMINT, 2);
+    BOOST_CHECK_EQUAL((int)VAULT_ACTION_TERMS, 3);
+    BOOST_CHECK_EQUAL((int)VAULT_ACTION_WITHDRAW, 4);
+    // VD-10 burns: MINT as issuing the base type, remint as reissue, metadata only 1 coin
+    BOOST_CHECK_EQUAL(GetBurnAmount(AssetType::ROOT), 500 * COIN);
+    BOOST_CHECK_EQUAL(GetBurnAmount(AssetType::SUB), 100 * COIN);
+    BOOST_CHECK_EQUAL(VAULT_REMINT_BURN, GetBurnAmount(AssetType::REISSUE));
+    BOOST_CHECK_EQUAL(VAULT_METADATA_BURN, 1 * COIN);
+    // VD-12: no aliases (feature_vault_assets.py checks the help and that mintasset is not a command)
+    // VD-13: executing late, within 525,600 blocks after the vote ends
+    BOOST_CHECK_EQUAL(VAULT_EXECUTE_EXPIRY, 525600);
+    // VD-14: "^" first is a vault, "^" inside is the vote form; a vote token keeps it inside
+    AssetType type;
+    BOOST_CHECK(IsAssetNameValid("^ACME", type) && type == AssetType::VAULT);
+    BOOST_CHECK(IsAssetNameValid("^ACME/BONDS", type) && type == AssetType::VAULT);
+    BOOST_CHECK(IsAssetNameValid("ACME^VOTE", type) && type == AssetType::VOTE);
+    BOOST_CHECK(!IsAssetNameValid("^ACME^VOTE", type));
+    BOOST_CHECK(!IsAssetNameValid("^^ACME", type));
+    SelectParams(CBaseChainParams::MAIN);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
