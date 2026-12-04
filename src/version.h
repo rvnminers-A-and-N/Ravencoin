@@ -10,7 +10,7 @@
  * network protocol versioning
  */
 
-static const int PROTOCOL_VERSION = 70031;
+static const int PROTOCOL_VERSION = 70032;
 
 //! initial proto version, to be increased after version/verack negotiation
 static const int INIT_PROTO_VERSION = 209;
@@ -62,5 +62,8 @@ static const int MESSAGING_RESTRICTED_ASSETS_VERSION = 70026;
 
 //! assets_v2: from its first block on, peers below this version are on another chain and are disconnected
 static const int ASSETS_V2_VERSION = 70031;
+
+//! vault_assets: from its first block on, peers below this version are on another chain and are disconnected (VA-2)
+static const int VAULT_ASSETS_VERSION = 70032;
 
 #endif // RAVEN_VERSION_H

@@ -862,6 +862,13 @@ static bool IsTipAssetsV2()
     return chainActive.Tip() != nullptr && GetAssetsV2Height(chainActive.Tip()->pprev) >= 0;
 }
 
+/** Does the tip have vault_assets? Then peers without it are on another chain (VA-2) */
+static bool IsTipVaultAssets()
+{
+    LOCK(cs_main);
+    return chainActive.Tip() != nullptr && IsVaultAssetsActiveAfter(chainActive.Tip()->pprev);
+}
+
 void PeerLogicValidation::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload) {
     const int nNewHeight = pindexNew->nHeight;
     connman->SetBestHeight(nNewHeight);
@@ -872,6 +879,15 @@ void PeerLogicValidation::UpdatedBlockTip(const CBlockIndex *pindexNew, const CB
         connman->ForEachNode([](CNode* pnode) {
             if (pnode->nVersion != 0 && pnode->nVersion < ASSETS_V2_VERSION && !pnode->fDisconnect) {
                 LogPrintf("peer=%d using obsolete version %i; disconnecting because assets_v2 is active\n", pnode->GetId(), pnode->nVersion);
+                pnode->fDisconnect = true;
+            }
+        });
+    }
+    // vault_assets, the same way (VA-2)
+    if (IsVaultAssetsActiveAfter(pindexNew->pprev)) {
+        connman->ForEachNode([](CNode* pnode) {
+            if (pnode->nVersion != 0 && pnode->nVersion < VAULT_ASSETS_VERSION && !pnode->fDisconnect) {
+                LogPrintf("peer=%d using obsolete version %i; disconnecting because vault_assets is active\n", pnode->GetId(), pnode->nVersion);
                 pnode->fDisconnect = true;
             }
         });
@@ -1651,6 +1667,14 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             return false;
         }
 
+        if (nVersion < VAULT_ASSETS_VERSION && IsTipVaultAssets()) {
+            LogPrintf("peer=%d using obsolete version %i; disconnecting because peer isn't signalling protocol version for vault_assets\n", pfrom->GetId(), nVersion);
+            connman->PushMessage(pfrom, CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::REJECT, strCommand, REJECT_OBSOLETE,
+                                                                              strprintf("Version must be %d or greater", VAULT_ASSETS_VERSION)));
+            pfrom->fDisconnect = true;
+            return false;
+        }
+
         if (nVersion == 10300)
             nVersion = 300;
         if (!vRecv.empty())
@@ -1782,7 +1806,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
     if (strCommand == NetMsgType::VERACK)
     {
         // The tip may have moved since its version message
-        if (pfrom->nVersion < ASSETS_V2_VERSION && IsTipAssetsV2()) {
+        if ((pfrom->nVersion < ASSETS_V2_VERSION && IsTipAssetsV2()) || (pfrom->nVersion < VAULT_ASSETS_VERSION && IsTipVaultAssets())) {
             pfrom->fDisconnect = true;
             return false;
         }
