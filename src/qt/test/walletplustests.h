@@ -39,6 +39,10 @@ private Q_SLOTS:
     void invoiceRecordTest();
     void invoicesDialogTest();
     void invoicesScreenshots();
+    // Watch-only
+    void watchOnlyCallTest();
+    void watchOnlyDialogTest();
+    void watchOnlyScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

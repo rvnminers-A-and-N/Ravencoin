@@ -521,6 +521,9 @@ void RavenGUI::createActions()
     invoicesAction = new QAction(platformStyle->TextColorIcon(":/icons/send"), tr("&Invoices..."), this);
     invoicesAction->setObjectName("invoicesAction");
     invoicesAction->setStatusTip(tr("Payment requests of others to pay, with their status"));
+    watchOnlyAction = new QAction(platformStyle->TextColorIcon(":/icons/eye"), tr("&Watch-only addresses..."), this);
+    watchOnlyAction->setObjectName("watchOnlyAction");
+    watchOnlyAction->setStatusTip(tr("Follow addresses without their keys, with their coins and assets"));
     loadPsbtAction = new QAction(platformStyle->TextColorIcon(":/icons/open"), tr("Load PS&BT..."), this);
     loadPsbtAction->setObjectName("loadPsbtAction");
     loadPsbtAction->setStatusTip(tr("Check, sign, combine and send a partially signed transaction (PSBT)"));
@@ -570,6 +573,7 @@ void RavenGUI::createActions()
         connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
         connect(invoicesAction, SIGNAL(triggered()), walletFrame, SLOT(showInvoices()));
+        connect(watchOnlyAction, SIGNAL(triggered()), walletFrame, SLOT(showWatchOnly()));
         connect(assetUpgradeAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetUpgrade()));
         connect(signMessageAction, SIGNAL(triggered()), this, SLOT(gotoSignMessageTab()));
         connect(verifyMessageAction, SIGNAL(triggered()), this, SLOT(gotoVerifyMessageTab()));
@@ -619,6 +623,7 @@ void RavenGUI::createMenuBar()
         settings->addAction(changePassphraseAction);
         settings->addAction(getMyWordsAction);
         settings->addAction(walletInfoAction);
+        settings->addAction(watchOnlyAction);
         settings->addSeparator();
     }
     settings->addAction(optionsAction);
@@ -1132,6 +1137,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     addressListAction->setEnabled(enabled);
     walletInfoAction->setEnabled(enabled);
     invoicesAction->setEnabled(enabled);
+    watchOnlyAction->setEnabled(enabled);
     votingAction->setEnabled(enabled); // the page tells whether voting can be used
     restrictedAssetAction->setEnabled(false);
     /** RVN END */

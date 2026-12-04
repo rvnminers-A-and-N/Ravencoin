@@ -10,6 +10,7 @@
 #include "corepsbtbackend.h"
 #include "corewalletinfo.h"
 #include "invoicesdialog.h"
+#include "watchonlydialog.h"
 
 #include "addressbookpage.h"
 #include "askpassphrasedialog.h"
@@ -397,6 +398,22 @@ bool WalletView::handlePaymentRequest(const SendCoinsRecipient& recipient)
         store.addRequest(recipient);
     }
     return sendCoinsPage->handlePaymentRequest(recipient);
+}
+
+void WalletView::showWatchOnly()
+{
+    WatchOnlyDialog* dialog = new WatchOnlyDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CWallet* wallet = walletModel ? walletModel->getWallet() : nullptr;
+    CoreAddressListBackend* addresses = new CoreAddressListBackend(wallet);
+    CoreWatchOnlyBackend* backend = new CoreWatchOnlyBackend(addresses, CoreCallerFor(wallet));
+    connect(dialog, &QObject::destroyed, [addresses, backend]() { delete backend; delete addresses; });
+    WalletModel* model = walletModel;
+    dialog->setCoinFormatter([model](qint64 amount) { return FormatCoins(model, amount); });
+    dialog->setBackend(backend);
+    if (walletModel)
+        connect(walletModel, SIGNAL(balanceChanged(CAmount, CAmount, CAmount, CAmount, CAmount, CAmount)), dialog, SLOT(refresh()));
+    dialog->show();
 }
 
 void WalletView::showInvoices()

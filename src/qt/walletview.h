@@ -189,6 +189,8 @@ public Q_SLOTS:
     void showWalletInfo();
     /** Payment requests of others to pay */
     void showInvoices();
+    /** Addresses watched without keys */
+    void showWatchOnly();
     /** Switch to the snapshots and rewards page, with the name of an asset filled in */
     void requestSnapshot(const QString& name);
 

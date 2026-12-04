@@ -24,6 +24,7 @@
 #include "qt/psbtdialog.h"
 #include "qt/sendcoinsdialog.h"
 #include "qt/transactiondetail.h"
+#include "qt/watchonlydialog.h"
 
 #include <univalue.h>
 
@@ -399,6 +400,36 @@ public:
     }
 };
 
+class FakeWatch : public WatchOnlyBackend
+{
+public:
+    QList<WalletAddressEntry> list;
+    QStringList calls;
+    QString fail;
+    QList<WalletAddressEntry> addresses() override { return list; }
+    bool setLabel(const QString&, const QString&, QString&) override { return true; }
+    bool isAddress(const QString& text) const override { return text.startsWith("R"); }
+    bool importWatch(const QString& what, const QString& label, bool fRescan, QString& error) override
+    {
+        calls << QString("import %1 %2 %3").arg(what, label).arg(fRescan);
+        if (!fail.isEmpty()) {
+            error = fail;
+            return false;
+        }
+        WalletAddressEntry e = FakeAddresses::Entry(what, label, false, fRescan ? 2 : 0, fRescan ? 5 * UNIT : 0, fRescan ? QMap<QString, qint64>{{"GOLD", 3 * UNIT}} : QMap<QString, qint64>());
+        e.fWatchOnly = true;
+        list << e;
+        return true;
+    }
+    bool removeWatch(const QString& address, QString& error) override
+    {
+        calls << "remove " + address;
+        for (int i = 0; i < list.size(); i++)
+            if (list[i].address == address)
+                list.removeAt(i--);
+        return true;
+    }
+};
 
 
 
@@ -1232,8 +1263,95 @@ void WalletPlusTests::invoicesScreenshots()
     });
 }
 
+void WalletPlusTests::watchOnlyCallTest()
+{
+    std::string method;
+    UniValue params = CoreWatchOnlyBackend::importCall(" RAddr ", " Cold ", true, true, method);
+    QCOMPARE(QString::fromStdString(method), QString("importaddress"));
+    QCOMPARE(QString::fromStdString(params.write()), QString("[\"RAddr\",\"Cold\",true,false]"));
+    const QString pubkey = "02" + QString(64, 'a');
+    params = CoreWatchOnlyBackend::importCall(pubkey, "", false, false, method);
+    QCOMPARE(QString::fromStdString(method), QString("importpubkey"));
+    QCOMPARE(params.size(), (size_t)3);
+    params = CoreWatchOnlyBackend::importCall("5221aa52ae", "", false, false, method);
+    QCOMPARE(QString::fromStdString(method), QString("importaddress"));
+    QVERIFY(params[3].get_bool());   // a script: its P2SH address too
 
+    // The list is the address list's watch-only part
+    FakeAddresses addresses;
+    QStringList calls;
+    CoreWatchOnlyBackend backend(&addresses, [&calls](const std::string& m, const UniValue& p, UniValue& r, QString& e) {
+        calls << QString::fromStdString(m + " " + p.write());
+        return true;
+    });
+    QCOMPARE(backend.addresses().size(), 1);
+    QCOMPARE(backend.addresses()[0].address, QString("RwatchCold"));
+    QString error;
+    QVERIFY(!backend.importWatch("not hex", "", false, error));
+    QVERIFY(calls.isEmpty());
+    QVERIFY(backend.removeWatch("RwatchCold", error));
+    QCOMPARE(calls, QStringList("removewatchonly [\"RwatchCold\"]"));
+}
 
+void WalletPlusTests::watchOnlyDialogTest()
+{
+    FakeWatch backend;
+    WatchOnlyDialog dialog(style());
+    dialog.setBackend(&backend);
+    Widgets w(&dialog);
+    QCOMPARE(w.label("watchTotals")->text(), QString("No address is watched."));
+    QVERIFY(!w.button("buttonImportWatch")->isEnabled());
+    w.line("watchInput")->setText("RcoldOne");
+    w.line("watchLabel")->setText("Cold");
+    QVERIFY(w.box("watchRescan")->isChecked());
+    w.button("buttonImportWatch")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls, QStringList("import RcoldOne Cold 1"));
+    QCOMPARE(w.label("watchResult")->text(), QString("Watching it now; past payments are counted."));
+    QVERIFY(w.line("watchInput")->text().isEmpty());
+    QCOMPARE(dialog.view()->model()->rowCount(), 1);
+    QCOMPARE(w.label("watchTotals")->text(), QString("Watched: 5; assets: 3 GOLD"));
+
+    backend.fail = "Invalid Raven address or script";
+    w.line("watchInput")->setText("zz");
+    w.box("watchRescan")->setChecked(false);
+    w.button("buttonImportWatch")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("watchResult")->text(), QString("Not imported: Invalid Raven address or script"));
+    QCOMPARE(w.line("watchInput")->text(), QString("zz"));
+
+    // Removing asks first
+    dialog.view()->selectRow(0);
+    QVERIFY(w.button("buttonRemoveWatch")->isEnabled());
+    answerBox(QMessageBox::Cancel);
+    w.button("buttonRemoveWatch")->click();
+    QCOMPARE(dialog.view()->model()->rowCount(), 1);
+    checkLooks([&backend]() {
+        WatchOnlyDialog* other = new WatchOnlyDialog(style());
+        other->setBackend(&backend);
+        return other;
+    });
+    dialog.view()->selectRow(0);
+    answerBox(QMessageBox::Yes);
+    w.button("buttonRemoveWatch")->click();
+    QCOMPARE(dialog.view()->model()->rowCount(), 0);
+    QVERIFY(backend.calls.contains("remove RcoldOne"));
+}
+
+void WalletPlusTests::watchOnlyScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("watchonly", [](const QString& prefix) {
+        FakeWatch backend;
+        QString error;
+        backend.importWatch("RcoldStorageAddress", "Cold storage", true, error);
+        WatchOnlyDialog dialog(style());
+        dialog.setBackend(&backend);
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
 
 
 

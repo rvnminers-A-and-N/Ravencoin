@@ -119,6 +119,7 @@ public Q_SLOTS:
     void showAddressList();
     void showWalletInfo();
     void showInvoices();
+    void showWatchOnly();
 
     /** Switch to the page of asset holder votes */
     void gotoVotingPage();

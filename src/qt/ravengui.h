@@ -144,6 +144,7 @@ private:
     QAction *addressListAction = nullptr;
     QAction *walletInfoAction = nullptr;
     QAction *invoicesAction = nullptr;
+    QAction *watchOnlyAction = nullptr;
     QAction *networkActiveAction = nullptr;
     QAction *votingAction = nullptr;
     QAction *restrictedAssetAction = nullptr;
