@@ -37,7 +37,7 @@ CVoteRegistry voteRegistry;
 
 //! Asset DB keys: records, rights rows, live coin index, per-block undo, the last block applied
 static const char VOTE_RECORD_FLAG = 'v';
-static const char VOTE_RIGHT_FLAG = 'k';
+static const char VOTE_RIGHT_FLAG = 'r'; // 'k' is the vault assets' undo flag (integration finding)
 static const char VOTE_COIN_FLAG = 'y';
 static const char VOTE_UNDO_FLAG = 'u';
 static const char VOTE_BEST_BLOCK_FLAG = 'j';
