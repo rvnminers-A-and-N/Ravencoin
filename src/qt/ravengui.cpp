@@ -417,6 +417,14 @@ void RavenGUI::createActions()
     vaultsAction->setVisible(false); // until the rules they need are active
     tabGroup->addAction(vaultsAction);
 
+    tradeAction = new QAction(platformStyle->SingleColorIconOnOff(":/icons/tx_atomic_swap", ":/icons/tx_atomic_swap"), tr("Tra&de"), this);
+    tradeAction->setStatusTip(tr("Offers and swaps of assets, without anybody in the middle"));
+    tradeAction->setToolTip(tradeAction->statusTip());
+    tradeAction->setCheckable(true);
+    tradeAction->setShortcut(QKeySequence(Qt::ALT + Qt::SHIFT + Qt::Key_T));
+    tradeAction->setFont(font);
+    tabGroup->addAction(tradeAction);
+
     votingAction = new QAction(platformStyle->SingleColorIcon(":/icons/edit"), tr("&Voting"), this);
     votingAction->setStatusTip(tr("Coming Soon"));
     votingAction->setToolTip(votingAction->statusTip());
@@ -464,6 +472,8 @@ void RavenGUI::createActions()
     connect(rewardsAction, SIGNAL(triggered()), this, SLOT(gotoRewardsPage()));
     connect(vaultsAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
     connect(vaultsAction, SIGNAL(triggered()), this, SLOT(gotoVaultsPage()));
+    connect(tradeAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
+    connect(tradeAction, SIGNAL(triggered()), this, SLOT(gotoTradePage()));
     // TODO add voting actions to go to voting page when clicked
 #endif // ENABLE_WALLET
 
@@ -672,6 +682,7 @@ void RavenGUI::createToolBars()
         m_toolbar->addAction(messagingAction);
         m_toolbar->addAction(rewardsAction);
         m_toolbar->addAction(vaultsAction);
+        m_toolbar->addAction(tradeAction);
 //        m_toolbar->addAction(votingAction);
 
         QString openSansFontString = "font: normal 22pt \"Open Sans\";";
@@ -1076,6 +1087,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     messagingAction->setEnabled(enabled); // the page tells whether messaging can be used
     rewardsAction->setEnabled(enabled);
     vaultsAction->setEnabled(enabled);
+    tradeAction->setEnabled(enabled);
     assetUpgradeAction->setEnabled(enabled);
     assetDetailsAction->setEnabled(enabled);
     votingAction->setEnabled(false);
@@ -1272,6 +1284,12 @@ void RavenGUI::gotoVaultsPage()
 {
     vaultsAction->setChecked(true);
     if (walletFrame) walletFrame->gotoVaultsPage();
+}
+
+void RavenGUI::gotoTradePage()
+{
+    tradeAction->setChecked(true);
+    if (walletFrame) walletFrame->gotoTradePage();
 }
 
 void RavenGUI::setAssetsV2Active(bool fActive)

@@ -135,6 +135,7 @@ private:
     QAction *messagingAction = nullptr;
     QAction *rewardsAction = nullptr;
     QAction *vaultsAction = nullptr;
+    QAction *tradeAction = nullptr;
     QAction *assetUpgradeAction = nullptr;
     QAction *assetDetailsAction = nullptr;
     QAction *networkActiveAction = nullptr;
@@ -301,6 +302,8 @@ private Q_SLOTS:
     void gotoMessagingPage();
     /** Switch to the vaults page */
     void gotoVaultsPage();
+    /** Switch to the trade page */
+    void gotoTradePage();
     /** Switch to the snapshots and rewards page */
     void gotoRewardsPage();
     /** RVN END */

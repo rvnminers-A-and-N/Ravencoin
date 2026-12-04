@@ -29,8 +29,10 @@ class CoreAssetUpdateBackend;
 class CoreAssetUpgradeBackend;
 class CoreMineableBackend;
 class CoreVaultsBackend;
+class CoreTradeBackend;
 class ManageAssetsPage;
 class VaultsPage;
+class TradePage;
 class CoreAssetDetailsBackend;
 class CoreMessagingBackend;
 class CoreRewardsBackend;
@@ -103,6 +105,8 @@ private:
     CoreAssetUpgradeBackend *assetUpgradeBackend;
     CoreVaultsBackend *vaultsBackend;
     VaultsPage *vaultsPage;
+    CoreTradeBackend *tradeBackend;
+    TradePage *tradePage;
     CoreMineableBackend *mineableBackend;
     CoreAssetUpdateBackend *assetUpdateBackend;
     /** RVN END */
@@ -168,6 +172,8 @@ public Q_SLOTS:
     void gotoRewardsPage();
     /** Switch to the vaults page */
     void gotoVaultsPage();
+    /** Switch to the trade page (offers and HTLC swaps) */
+    void gotoTradePage();
     /** Tell what the next asset rules bring and whether they are active */
     void showAssetUpgrade();
     /** Show the entries that need the next asset rules, or hide them */
