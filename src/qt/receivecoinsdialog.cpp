@@ -17,6 +17,9 @@
 #include "walletmodel.h"
 #include "guiconstants.h"
 
+#include <QComboBox>
+#include <QDateTime>
+#include <QLabel>
 #include <QAction>
 #include <QCursor>
 #include <QItemSelection>
@@ -215,6 +218,7 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
     }
     SendCoinsRecipient info(address, label,
         ui->reqAmount->value(), ui->reqMessage->text());
+    info.nTime = QDateTime::currentDateTime().toTime_t();
     ReceiveRequestDialog *dialog = new ReceiveRequestDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setModel(model);

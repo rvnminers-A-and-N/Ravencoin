@@ -156,7 +156,7 @@ int main(int argc, char *argv[])
         fInvalid = true;
     }
     RewardsTests test7;
-    if (QTest::qExec(&test7) != 0) {
+    if (QTest::qExec(&votingTests) != 0) {
         fInvalid = true;
     }
     AssetDetailsTests test8;
@@ -179,8 +179,8 @@ int main(int argc, char *argv[])
     if (QTest::qExec(&test6) != 0) {
         fInvalid = true;
     }
-    VotingTests test7;
-    if (QTest::qExec(&test7) != 0) {
+    VotingTests votingTests;
+    if (QTest::qExec(&votingTests) != 0) {
         fInvalid = true;
     }
     WalletTests test5;

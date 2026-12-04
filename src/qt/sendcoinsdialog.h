@@ -23,6 +23,7 @@ namespace Ui {
 }
 
 QT_BEGIN_NAMESPACE
+class QPushButton;
 class QUrl;
 QT_END_NAMESPACE
 

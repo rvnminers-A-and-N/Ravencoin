@@ -27,6 +27,7 @@
 #include "wallet/fees.h"
 
 #include <QGraphicsDropShadowEffect>
+#include <QDateTime>
 #include <QFontMetrics>
 #include <QMessageBox>
 #include <QScrollBar>
