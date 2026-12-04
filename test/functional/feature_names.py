@@ -199,6 +199,11 @@ class NamesTest(RavenTestFramework):
         assert_equal(r['pending_move'], True)
         assert any("unconfirmed transaction moves" in w for w in r['warnings'])
         assert_equal(n2.resolvename(bob)['address'], r['holder'])   # no -addressindex: the record can't be read, the holder
+        # The seller's wallet, without -assetindex, sees its owner token spent by the unconfirmed sale: it still resolves
+        r0 = n0.resolvename(bob)
+        assert_equal(r0['holder'], r['holder'])
+        assert_equal(r0['address'], bob_target)
+        assert_equal(r0['pending_move'], True)
         for node in self.nodes:
             node.reconsiderblock(sale_block)
         self.sync_all()

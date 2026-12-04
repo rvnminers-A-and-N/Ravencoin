@@ -561,6 +561,28 @@ bool ResolveName(const std::string& input, CWallet* pwallet, NameResolution& res
                 fOutpoint = true;
             }
         }
+        if (!fOutpoint) {
+            // The wallet's own view: an owner token of this wallet that an unconfirmed transaction spends is not "available",
+            // but its confirmed output is still the one that counts
+            for (const auto& entry : pwallet->mapWallet) {
+                const CWalletTx& wtx = entry.second;
+                if (wtx.GetDepthInMainChain() < 1) continue;
+                for (unsigned int i = 0; i < wtx.tx->vout.size() && !fOutpoint; i++) {
+                    std::string strAsset;
+                    CAmount nAmount = 0;
+                    if (!GetAssetInfoFromScript(wtx.tx->vout[i].scriptPubKey, strAsset, nAmount) || strAsset != res.ownerToken) continue;
+                    const COutPoint op(wtx.GetHash(), i);
+                    Coin c;
+                    CTxDestination dest;
+                    if (!pcoinsTip->GetCoin(op, c) || !ExtractDestination(wtx.tx->vout[i].scriptPubKey, dest, true)) continue;
+                    res.holder = EncodeDestination(dest);
+                    res.ownerOutpoint = op;
+                    res.fMine = IsMine(*pwallet, dest) & ISMINE_SPENDABLE;
+                    fOutpoint = true;
+                }
+                if (fOutpoint) break;
+            }
+        }
     }
 #endif
     if (res.holder.empty()) {
