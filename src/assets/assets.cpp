@@ -5104,9 +5104,14 @@ bool ContextualCheckNullAssetTxOut(const CTxOut& txout, CAssetsCache* assetCache
     }
 
 #ifdef ENABLE_WALLET
-    if (myNullAssetData && vpwallets.size()) {
-        if (IsMine(*vpwallets[0], DecodeDestination(address)) & ISMINE_ALL) {
-            myNullAssetData->emplace_back(std::make_pair(address, data));
+    // Keep the change if the address is in any of the loaded wallets
+    if (myNullAssetData) {
+        const CTxDestination dest = DecodeDestination(address);
+        for (CWallet* pwallet : vpwallets) {
+            if (IsMine(*pwallet, dest) & ISMINE_ALL) {
+                myNullAssetData->emplace_back(std::make_pair(address, data));
+                break;
+            }
         }
     }
 #endif
