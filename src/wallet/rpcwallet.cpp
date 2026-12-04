@@ -6,6 +6,7 @@
 
 #include "amount.h"
 #include "base58.h"
+#include "hash.h"
 #include "chain.h"
 #include "consensus/validation.h"
 #include "core_io.h"
@@ -2976,10 +2977,14 @@ static bool ParseExposedHash(const std::string& str, uint160& hashRet)
         memcpy(hashRet.begin(), v.data(), 20);
         return true;
     }
+    // DecodeBase58Check is declared inline in base58.h and cannot be called from here; check the 4-byte checksum directly
     std::vector<unsigned char> data;
-    if (DecodeBase58Check(s, data) && data.size() == 21) {
-        memcpy(hashRet.begin(), data.data() + 1, 20);
-        return true;
+    if (DecodeBase58(s, data) && data.size() == 25) {
+        uint256 check = Hash(data.begin(), data.end() - 4);
+        if (memcmp(check.begin(), data.data() + 21, 4) == 0) {
+            memcpy(hashRet.begin(), data.data() + 1, 20);
+            return true;
+        }
     }
     return false;
 }
