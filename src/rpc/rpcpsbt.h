@@ -29,6 +29,12 @@ void FillPSBTInputsFromChain(PartiallySignedTransaction& psbt);
 void RemoveInvalidPSBTSignatures(PartiallySignedTransaction& psbt);
 
 /**
+ * Signing for a token that a spent vault (P2AH) names is the authority to spend the vault, so it needs the caller's consent.
+ * Throws an RPC error that lists the vaults if one of the inputs that were signed is such a token, or may be.
+ */
+void CheckPSBTAssetAuthConsent(const PartiallySignedTransaction& psbt, const std::set<unsigned int>& setSigned);
+
+/**
  * What the transaction does: coins, assets, owner tokens, restricted assets, fee, change, and what a signer should look at.
  * With a wallet also what it means for that wallet. Needs cs_main (and cs_wallet).
  */

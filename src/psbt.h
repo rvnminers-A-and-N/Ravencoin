@@ -58,6 +58,8 @@ static constexpr uint8_t PSBT_PROPRIETARY = 0xFC;
 static const char* const PSBT_ASSETS_IDENTIFIER = "ASSETS";
 //! Global, no key data. Value: hash of the genesis block (32 bytes, as in a block header) of the chain
 static constexpr uint64_t PSBT_ASSETS_GLOBAL_CHAIN = 0x00;
+//! Output, no key data. Value: preimage of the P2AH (pay-to-asset-hash) output
+static constexpr uint64_t PSBT_ASSETS_OUT_P2AH_PREIMAGE = 0x00;
 
 // The separator is 0x00. Reading this in means that the unserializer can interpret it
 // as a 0 length key which indicates that this is the separator. The separator has no value.
@@ -315,6 +317,9 @@ struct PartiallySignedTransaction
 
     //! Genesis hash the PSBT names, if it does
     bool GetChain(uint256& hashGenesis) const;
+
+    //! Whether an input spends a P2AH output, as far as the PSBT has the outputs. All signatures have to be ALL then
+    bool SpendsAssetAuth() const;
     void SetChain(const uint256& hashGenesis);
 
     template <typename Stream>
@@ -362,6 +367,7 @@ struct PartiallySignedTransaction
         for (unsigned int i = 0; i < tx->vout.size() && !s.empty(); ++i) {
             PSBTOutput output;
             s >> output;
+            CheckOutput(i, output);
             outputs.push_back(output);
         }
         if (outputs.size() != tx->vout.size())
@@ -371,6 +377,7 @@ struct PartiallySignedTransaction
 private:
     void Read(uint8_t type, const PSBTBytes& key, const PSBTBytes& value);
     void CheckUTXO(unsigned int index, const PSBTInput& input) const;
+    void CheckOutput(unsigned int index, const PSBTOutput& output) const;
 };
 
 enum class PSBTRole {
@@ -401,6 +408,7 @@ struct PSBTInputStatus
     std::set<CKeyID> signed_keys;      //!< signed just now
     uint160 missing_redeem_script;
     uint160 missing_witness_script;
+    uint160 missing_preimage;          //!< of a P2AH output
 };
 
 /**
@@ -413,6 +421,7 @@ private:
     const CKeyStore* base;
     std::map<CKeyID, CPubKey> mapPubKeys;
     std::map<CScriptID, CScript> mapScripts;
+    std::map<uint160, PSBTBytes> mapPreimages;
     void AddScript(const CScript& script);
 
 public:
@@ -429,6 +438,9 @@ public:
     bool AddCScript(const CScript& redeemScript) override { return false; }
     bool HaveCScript(const CScriptID& hash) const override;
     bool GetCScript(const CScriptID& hash, CScript& redeemScriptOut) const override;
+    bool AddAssetAuthPreimage(const std::vector<unsigned char>& vchPreimage) override { return false; }
+    bool HaveAssetAuthPreimage(const uint160& hash) const override;
+    bool GetAssetAuthPreimage(const uint160& hash, std::vector<unsigned char>& vchPreimageOut) const override;
     bool AddWatchOnly(const CScript& dest) override { return false; }
     bool RemoveWatchOnly(const CScript& dest) override { return false; }
     bool HaveWatchOnly(const CScript& dest) const override { return false; }

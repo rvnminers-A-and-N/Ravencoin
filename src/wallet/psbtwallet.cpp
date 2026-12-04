@@ -215,7 +215,9 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
         int nType = 0;
         bool fIsOwner = false;
         const bool fAsset = out.scriptPubKey.IsAssetScript(nType, fIsOwner);
-        if ((fAsset || out.scriptPubKey.IsNullAsset()) && nFirstAsset == tx.vout.size())
+        if (!pwallet->CheckAssetAuthDeposit(out.scriptPubKey, strError))
+            return false;
+        if ((fAsset || out.scriptPubKey.IsNullAsset() || out.scriptPubKey.IsTypedNullAssetForm()) && nFirstAsset == tx.vout.size())
             nFirstAsset = i;
         if (!fAsset)
             continue;
@@ -223,7 +225,7 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
         std::string strAddress;
         if (nType != TX_TRANSFER_ASSET) {
             fIssue = true;
-        } else if (TransferAssetFromScript(out.scriptPubKey, transfer, strAddress)) {
+        } else if (TransferAssetFromScript(out.scriptPubKey, transfer, strAddress, AreAssetAuthDeployed())) {
             CAmount& nNeed = mapAssetNeed[transfer.strName];
             nNeed += transfer.nAmount;
             if (transfer.nAmount <= 0 || !MoneyRange(nNeed)) {
@@ -240,7 +242,7 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
     std::vector<CScript> vInputScripts;
     const auto addAsset = [&](const CTxOut& out) {
         CAssetOutputEntry data;
-        if (!out.scriptPubKey.IsAssetScript() || !GetAssetData(out.scriptPubKey, data))
+        if (!out.scriptPubKey.IsAssetScript() || !GetAssetData(out.scriptPubKey, data, AreAssetAuthDeployed()))
             return;
         mapAssetIn[data.assetName] += data.nAmount;
         mapAssetFrom[data.assetName].push_back(data.destination);
@@ -249,6 +251,11 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
         auto it = mapInputs.find(txin.prevout);
         if (it == mapInputs.end()) {
             strError = strprintf(_("Input %s:%d was not found (already spent, or its transaction is unknown)"), txin.prevout.hash.ToString(), txin.prevout.n);
+            return false;
+        }
+        if (it->second.scriptPubKey.IsAssetAuthScript()) {
+            // Change of a vault, of its tokens and of the wallet goes to different places
+            strError = _("A vault (P2AH) can't be an input here. Use createassetauthtx and converttopsbt");
             return false;
         }
         nCoinIn += it->second.nValue;
@@ -275,6 +282,8 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
         pwallet->AvailableAssets(mapAvailable, true, &options.coinControl);
         for (const auto& missing : mapAssetMissing) {
             for (const COutput& coin : mapAvailable[missing.first]) {
+                if (coin.tx->tx->vout[coin.i].scriptPubKey.IsAssetAuthScript())
+                    continue; // only its tokens may spend it
                 if (!mapInputs.count(COutPoint(coin.tx->GetHash(), coin.i)))
                     mapChoice[missing.first].push_back(coin);
             }
@@ -353,6 +362,8 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
     std::vector<COutput> vAvailable, vChoice;
     pwallet->AvailableCoins(vAvailable, true, &options.coinControl);
     for (const COutput& coin : vAvailable) {
+        if (coin.tx->tx->vout[coin.i].scriptPubKey.IsAssetAuthScript())
+            continue;
         if (!mapInputs.count(COutPoint(coin.tx->GetHash(), coin.i)))
             vChoice.push_back(coin);
     }
@@ -473,9 +484,9 @@ UniValue walletprocesspsbt(const JSONRPCRequest& request)
     if (!EnsureWalletIsAvailable(pwallet, request.fHelp))
         return NullUniValue;
 
-    if (request.fHelp || request.params.size() < 1 || request.params.size() > 5)
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 6)
         throw std::runtime_error(
-            "walletprocesspsbt \"psbt\" ( sign sighashtype bip32derivs finalize )\n"
+            "walletprocesspsbt \"psbt\" ( sign sighashtype bip32derivs finalize allow_assetauth )\n"
             "\nUpdate a PSBT with input information from our wallet and then sign inputs that we can sign for.\n"
             "Implements the Updater, Signer and Finalizer roles. Look at decodepsbt first: it shows what the transaction does.\n"
             "A PSBT for another chain, with signatures that do not fit the transaction or with false claims about the outputs it\n"
@@ -494,6 +505,10 @@ UniValue walletprocesspsbt(const JSONRPCRequest& request)
             "       \"SINGLE|ANYONECANPAY\"\n"
             "4. bip32derivs                   (boolean, optional, default=true) Include the derivation paths of public keys that we know\n"
             "5. finalize                      (boolean, optional, default=true) Also finalize inputs that are complete\n"
+            "6. allow_assetauth               (boolean, optional, default=false) Sign for an owner or unique token although that authorises\n"
+            "                                 spending P2AH (pay-to-asset-hash) inputs of the transaction. Without it such a transaction is\n"
+            "                                 refused and the error lists what would be spent. Transactions that spend P2AH inputs are only\n"
+            "                                 signed with sighashtype ALL\n"
             "\nResult:\n"
             "{\n"
             "  \"psbt\" : \"value\",          (string) The base64-encoded partially signed transaction\n"
@@ -505,7 +520,7 @@ UniValue walletprocesspsbt(const JSONRPCRequest& request)
             + HelpExampleCli("walletprocesspsbt", "\"psbt\"")
         );
 
-    RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VBOOL, UniValue::VSTR, UniValue::VBOOL, UniValue::VBOOL}, true);
+    RPCTypeCheck(request.params, {UniValue::VSTR, UniValue::VBOOL, UniValue::VSTR, UniValue::VBOOL, UniValue::VBOOL, UniValue::VBOOL}, true);
     ObserveSafeMode();
 
     PartiallySignedTransaction psbt = PSBTFromParam(request.params[0]);
@@ -529,6 +544,10 @@ UniValue walletprocesspsbt(const JSONRPCRequest& request)
     if (!FillPSBT(pwallet, filled, nHashType, fSign, fDerivs, fFinalize, fComplete, statuses, strError))
         throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
 
+    // With what the wallet has added, an input may turn out to be a vault
+    if (fSign && nHashType != SIGHASH_ALL && filled.SpendsAssetAuth())
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "P2AH (pay-to-asset-hash) inputs require SIGHASH_ALL signatures");
+    std::set<unsigned int> setSigned;
     UniValue signedInputs(UniValue::VARR);
     for (unsigned int i = 0; i < statuses.size(); ++i) {
         if (statuses[i].sighash_mismatch)
@@ -537,7 +556,11 @@ UniValue walletprocesspsbt(const JSONRPCRequest& request)
             throw JSONRPCError(RPC_INVALID_PARAMETER, strprintf("Input %u: SINGLE needs an output at the same index", i));
         if (!statuses[i].signed_keys.empty())
             signedInputs.push_back((int)i);
+        if (!statuses[i].signed_keys.empty())
+            setSigned.insert(i);
     }
+    if (request.params[5].isNull() || !request.params[5].get_bool())
+        CheckPSBTAssetAuthConsent(filled, setSigned);
 
     UniValue result(UniValue::VOBJ);
     result.pushKV("psbt", EncodeBase64PSBT(filled));
@@ -742,7 +765,7 @@ static const CRPCCommand commands[] =
 { //  category              name                        actor (function)           argNames
   //  --------------------- ------------------------    -----------------------    ----------
     { "wallet",             "walletcreatefundedpsbt",   &walletcreatefundedpsbt,   {"inputs","outputs","locktime","options","bip32derivs"} },
-    { "wallet",             "walletprocesspsbt",        &walletprocesspsbt,        {"psbt","sign","sighashtype","bip32derivs","finalize"} },
+    { "wallet",             "walletprocesspsbt",        &walletprocesspsbt,        {"psbt","sign","sighashtype","bip32derivs","finalize","allow_assetauth"} },
 };
 
 void RegisterPSBTWalletRPCCommands(CRPCTable& t)

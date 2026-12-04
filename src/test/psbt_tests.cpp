@@ -399,6 +399,79 @@ BOOST_AUTO_TEST_CASE(key_expressions)
     }
 }
 
+BOOST_AUTO_TEST_CASE(p2ah_inputs)
+{
+    const CKey key = NewKey();
+    CBasicKeyStore keystore;
+    keystore.AddKey(key);
+    const CAssetAuthPreimage names(1, {"GOLD!"});
+    const PSBTBytes raw = {1, 1, 5, 'G', 'O', 'L', 'D', '!'};
+    BOOST_CHECK(names.GetHash() == Hash160(raw));
+    CScript vault;
+    names.ConstructTransaction(vault);
+    PSBTInputStatus status;
+    std::string error;
+
+    for (const CScript& script : {vault, AssetScript(vault, "SILVER", COIN)}) {
+        Spend spend(script, script.IsAssetScript() ? 0 : COIN);
+        BOOST_CHECK(spend.psbt.SpendsAssetAuth());
+        BOOST_CHECK(!Sign(keystore, spend.psbt, status));
+        BOOST_CHECK(status.missing_preimage == names.GetHash());
+
+        // An updater that knows the preimage, then anybody can finalize
+        CBasicKeyStore updater;
+        BOOST_CHECK(updater.AddAssetAuthPreimage(raw));
+        std::map<CKeyID, CPubKey> found;
+        UpdatePSBTInput(updater, spend.psbt, 0, found);
+        BOOST_CHECK(found.empty());
+        BOOST_CHECK_EQUAL(spend.psbt.inputs[0].hash160_preimages.size(), 1U);
+        PartiallySignedTransaction psbt = RoundTrip(spend.psbt);
+        BOOST_CHECK(FinalizePSBT(psbt));
+        BOOST_CHECK(psbt.inputs[0].final_script_sig == CScript() << raw);
+        BOOST_CHECK(VerifyFinalPSBTInput(psbt, 0));
+
+        // Only with the transaction of the output
+        psbt = spend.psbt;
+        psbt.inputs[0].witness_utxo = spend.prev->vout[0];
+        psbt.inputs[0].non_witness_utxo = nullptr;
+        BOOST_CHECK(!Sign(keystore, psbt, status));
+        BOOST_CHECK(status.need_non_witness_utxo);
+
+        // A preimage with another hash is no preimage
+        psbt = spend.psbt;
+        psbt.inputs[0].hash160_preimages.begin()->second.back() = '?';
+        PartiallySignedTransaction read;
+        BOOST_CHECK(!DecodeBase64PSBT(read, EncodeBase64PSBT(psbt), error));
+
+        // Other inputs: ALL only
+        Spend token(AssetScript(GetScriptForDestination(key.GetPubKey().GetID()), "GOLD!", COIN));
+        for (int sighash : {int(SIGHASH_ALL), int(SIGHASH_NONE), SIGHASH_SINGLE | SIGHASH_ANYONECANPAY, SIGHASH_ALL | SIGHASH_ANYONECANPAY}) {
+            PartiallySignedTransaction both = spend.psbt;
+            both.tx->vin.push_back(token.psbt.tx->vin[0]);
+            both.inputs.push_back(token.psbt.inputs[0]);
+            both.tx->vout.push_back(CTxOut(0, token.prev->vout[0].scriptPubKey));
+            both.outputs.push_back(PSBTOutput());
+            BOOST_CHECK(SignPSBTInput(&keystore, both, 1, sighash, true, false, status));
+            BOOST_CHECK_EQUAL(CheckPSBTSignatures(both, error), sighash == SIGHASH_ALL);
+            FinalizePSBT(both);
+            BOOST_CHECK_EQUAL(VerifyFinalPSBTInput(both, 1), sighash == SIGHASH_ALL);
+        }
+    }
+
+    // Outputs
+    Spend pay(GetScriptForDestination(key.GetPubKey().GetID()), COIN);
+    pay.psbt.tx->vout[0].scriptPubKey = vault;
+    CBasicKeyStore updater;
+    updater.AddAssetAuthPreimage(raw);
+    std::map<CKeyID, CPubKey> found;
+    UpdatePSBTOutput(updater, pay.psbt, 0, found);
+    BOOST_CHECK(pay.psbt.outputs[0].unknown.at(PSBTAssetsKey(PSBT_ASSETS_OUT_P2AH_PREIMAGE)) == raw);
+    RoundTrip(pay.psbt);
+    pay.psbt.outputs[0].unknown.begin()->second.push_back(0);
+    PartiallySignedTransaction read;
+    BOOST_CHECK(!DecodeBase64PSBT(read, EncodeBase64PSBT(pay.psbt), error));
+}
+
 /** What a reader must survive: any bytes. What it accepts, it must write again and read to the same */
 static void Survive(const PSBTBytes& data)
 {
