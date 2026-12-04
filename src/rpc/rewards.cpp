@@ -90,7 +90,7 @@ UniValue requestsnapshot(const JSONRPCRequest& request) {
         );
 
     if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+        throw JSONRPCError(RPC_MISC_ERROR, "This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur");
     }
 
     //  Extract parameters
@@ -128,7 +128,7 @@ UniValue getsnapshotrequest(const JSONRPCRequest& request) {
         );
 
     if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+        throw JSONRPCError(RPC_MISC_ERROR, "This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur");
     }
 
     //  Extract parameters
@@ -181,7 +181,7 @@ UniValue listsnapshotrequests(const JSONRPCRequest& request) {
         );
 
     if (!fAssetIndex)
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+        throw JSONRPCError(RPC_MISC_ERROR, "This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur");
 
     //  Extract parameters
     std::string asset_name = "";
@@ -234,7 +234,7 @@ UniValue cancelsnapshotrequest(const JSONRPCRequest& request) {
         );
 
     if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+        throw JSONRPCError(RPC_MISC_ERROR, "This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur");
     }
 
     //  Extract parameters
@@ -303,7 +303,7 @@ UniValue distributereward(const JSONRPCRequest& request) {
         );
 
     if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+        throw JSONRPCError(RPC_MISC_ERROR, "This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur");
     }
 
     //  Figure out which wallet to use
@@ -385,16 +385,19 @@ UniValue getdistributestatus(const JSONRPCRequest& request) {
 
                 "\nResult:\n"
                 "{\n"
-                "  \"Asset Name\": \"name\",           (string) the asset whose holders are paid\n"
-                "  \"Height\": \"n\",                 (string) the snapshot height\n"
-                "  \"Distribution Name\": \"name\",    (string) what is paid\n"
-                "  \"Distribution Amount\": n,       (numeric) the amount that is divided\n"
-                "  \"Status\": n,                    (numeric) 0 error, 1 under way, 2 complete, 3 low funds, 4 not enough for the fee,\n"
-                "                                   5 not enough of the asset, 6 stuck transaction, 7 network error,\n"
-                "                                   8 transaction not created, 9 transaction not committed\n"
-                "  \"Transactions\": [\"txid\", ...]   (array) what was sent\n"
+                "  \"asset_name\": \"name\",                (string) the asset whose holders are paid\n"
+                "  \"snapshot_height\": n,                 (numeric) the snapshot height\n"
+                "  \"distribution_asset_name\": \"name\",   (string) what is paid\n"
+                "  \"gross_distribution_amount\": n,       (numeric) the amount that is divided\n"
+                "  \"status\": n,                          (numeric) 0 error, 1 under way, 2 complete, 3 low funds, 4 not enough for the fee,\n"
+                "                                         5 not enough of the asset, 6 stuck transaction, 7 network error,\n"
+                "                                         8 transaction not created, 9 transaction not committed\n"
+                "  \"transactions\": [\"txid\", ...]         (array) what was sent\n"
+                "  \"Asset Name\", \"Height\", \"Distribution Name\", \"Distribution Amount\", \"Status\", \"Transactions\":\n"
+                "                                         the same values under the names of earlier versions (Height as a string);\n"
+                "                                         deprecated, to be removed in the next release\n"
                 "}\n"
-                "or the text \"Distribution not found\"\n"
+                "An unknown distribution is an error (code -32600, \"Distribution not found\").\n"
 
                 "\nExamples:\n"
                 + HelpExampleCli("getdistributestatus", "\"TRONCO\" 12345 \"RVN\" 1000")
@@ -404,7 +407,7 @@ UniValue getdistributestatus(const JSONRPCRequest& request) {
         );
 
     if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+        throw JSONRPCError(RPC_MISC_ERROR, "This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur");
     }
 
     ObserveSafeMode();
@@ -428,22 +431,29 @@ UniValue getdistributestatus(const JSONRPCRequest& request) {
     auto hash = distribRewardSnapshotData.GetHash();
 
     CRewardSnapshot temp;
-    if (!pDistributeSnapshotDb->RetrieveDistributeSnapshotRequest(hash, temp)) {
-        return "Distribution not found";
-    }
+    if (!pDistributeSnapshotDb->RetrieveDistributeSnapshotRequest(hash, temp))
+        throw JSONRPCError(RPC_INVALID_REQUEST, std::string("Distribution not found"));
 
     UniValue responseObj(UniValue::VOBJ);
-
-    responseObj.push_back(std::make_pair("Asset Name", temp.strOwnershipAsset));
-    responseObj.push_back(std::make_pair("Height", std::to_string(temp.nHeight)));
-    responseObj.push_back(std::make_pair("Distribution Name", temp.strDistributionAsset));
-    responseObj.push_back(std::make_pair("Distribution Amount", ValueFromAmount(temp.nDistributionAmount)));
-    responseObj.push_back(std::make_pair("Status", temp.nStatus));
 
     UniValue txids(UniValue::VARR);
     uint256 txid;
     for (int i = 0; pDistributeSnapshotDb->GetDistributeTransaction(hash, i, txid); i++)
         txids.push_back(txid.GetHex());
+
+    responseObj.push_back(std::make_pair("asset_name", temp.strOwnershipAsset));
+    responseObj.push_back(std::make_pair("snapshot_height", (int)temp.nHeight));
+    responseObj.push_back(std::make_pair("distribution_asset_name", temp.strDistributionAsset));
+    responseObj.push_back(std::make_pair("gross_distribution_amount", ValueFromAmount(temp.nDistributionAmount)));
+    responseObj.push_back(std::make_pair("status", (int)temp.nStatus));
+    responseObj.push_back(std::make_pair("transactions", txids));
+
+    // The names of earlier versions, deprecated: to be removed in the next release
+    responseObj.push_back(std::make_pair("Asset Name", temp.strOwnershipAsset));
+    responseObj.push_back(std::make_pair("Height", std::to_string(temp.nHeight)));
+    responseObj.push_back(std::make_pair("Distribution Name", temp.strDistributionAsset));
+    responseObj.push_back(std::make_pair("Distribution Amount", ValueFromAmount(temp.nDistributionAmount)));
+    responseObj.push_back(std::make_pair("Status", (int)temp.nStatus));
     responseObj.push_back(std::make_pair("Transactions", txids));
 
     return responseObj;

@@ -10,6 +10,7 @@ import shutil
 from decimal import Decimal
 
 from test_framework.test_framework import RavenTestFramework
+from test_framework.authproxy import JSONRPCException
 from test_framework.util import assert_equal, assert_raises_rpc_error, connect_nodes_bi
 
 PROCESSING, COMPLETE, LOW_FUNDS = 1, 2, 3
@@ -42,8 +43,13 @@ class RewardsResumeTest(RavenTestFramework):
         self.sync_all()
 
     def status(self, args):
-        status = self.nodes[1].getdistributestatus(*args)
-        return status if isinstance(status, str) else status["Status"]
+        try:
+            status = self.nodes[1].getdistributestatus(*args)
+        except JSONRPCException as e:
+            assert_equal(e.error["code"], -32600)
+            return e.error["message"]
+        assert_equal(status["Status"], status["status"])  # the deprecated name, for one more release
+        return status["status"]
 
     def received(self, address):
         return self.nodes[0].getreceivedbyaddress(address, 0)
@@ -79,7 +85,7 @@ class RewardsResumeTest(RavenTestFramework):
         assert_equal(self.received(holder), 3000)
         self.mine(3)
         assert_equal(self.status(args), COMPLETE)
-        txids = n1.getdistributestatus(*args)["Transactions"]
+        txids = n1.getdistributestatus(*args)["transactions"]
         assert_equal(len(txids), 1)
         assert_equal(n1.gettransaction(txids[0])["reward_batch"].split(":")[1], "0")
 
@@ -95,7 +101,7 @@ class RewardsResumeTest(RavenTestFramework):
         height = self.snapshot("RESUME")
         args = ["RESUME", height, "RVN", 100, owner]
         n1.distributereward(*args)
-        sent = n1.getdistributestatus(*args)["Transactions"]
+        sent = n1.getdistributestatus(*args)["transactions"]
         assert_equal(len(sent), 1)
         self.sync_all()
         self.mine(2)
@@ -103,7 +109,7 @@ class RewardsResumeTest(RavenTestFramework):
         self.restart(remove=["rewards", "distributerequests"])
         assert_equal(self.status(args), "Distribution not found")
         n1.distributereward(*args)
-        assert_equal(n1.getdistributestatus(*args)["Transactions"], sent)
+        assert_equal(n1.getdistributestatus(*args)["transactions"], sent)
         self.sync_all()
         self.mine(3)
         assert_equal(self.received(holder), 3100)
@@ -133,7 +139,7 @@ class RewardsResumeTest(RavenTestFramework):
         change = n1.getnewaddress()
         args = ["RESUME", height, "RVN", 10, owner]
         n1.distributereward(*(args + [change]))
-        txid = n1.getdistributestatus(*args)["Transactions"][0]
+        txid = n1.getdistributestatus(*args)["transactions"][0]
         paid = [a for out in n1.getrawtransaction(txid, True)["vout"] for a in out["scriptPubKey"]["addresses"]]
         assert_equal(sorted(paid), sorted([holder, change]))
         self.sync_all()
@@ -154,7 +160,7 @@ class RewardsResumeTest(RavenTestFramework):
         self.sync_all()
         self.mine(3)
         assert_equal(self.status(args), COMPLETE)
-        assert_equal(len(n1.getdistributestatus(*args)["Transactions"]), 1)
+        assert_equal(len(n1.getdistributestatus(*args)["transactions"]), 1)
         for address in [addresses[0], addresses[-1]]:
             assert 1 - self.received(address) <= Decimal("0.00000001")  # shares are rounded down
 

@@ -1076,8 +1076,8 @@ UniValue issueunique(const JSONRPCRequest& request)
 
 UniValue listassetbalancesbyaddress(const JSONRPCRequest& request)
 {
-    if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+    if (!fAssetIndex && !request.fHelp) {
+        throw JSONRPCError(RPC_MISC_ERROR, "This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur");
     }
 
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 1)
@@ -1476,8 +1476,8 @@ UniValue listmyassets(const JSONRPCRequest &request)
 
 UniValue listaddressesbyasset(const JSONRPCRequest &request)
 {
-    if (!fAssetIndex) {
-        return "_This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur";
+    if (!fAssetIndex && !request.fHelp) {
+        throw JSONRPCError(RPC_MISC_ERROR, "This rpc call is not functional unless -assetindex is enabled. To enable, please run the wallet with -assetindex, this will require a reindex to occur");
     }
 
     if (request.fHelp || !AreAssetsDeployed() || request.params.size() > 4 || request.params.size() < 1)

@@ -38,6 +38,13 @@ class RewardsPreviewTest(RavenTestFramework):
     def run_test(self):
         n0, n1 = self.nodes
         self.mine(440)
+        self.log.info("Without -assetindex the calls that need it give an error, not a text")
+        for call, args in (("requestsnapshot", ["HOLD", 500]), ("getsnapshotrequest", ["HOLD", 500]), ("listsnapshotrequests", []),
+                           ("cancelsnapshotrequest", ["HOLD", 500]), ("distributereward", ["HOLD", 500, "PAY", 1]),
+                           ("getdistributestatus", ["HOLD", 500, "PAY", 1]), ("listaddressesbyasset", ["HOLD"]),
+                           ("listassetbalancesbyaddress", [n1.getnewaddress()])):
+            assert_raises_rpc_error(-1, "not functional unless -assetindex is enabled", getattr(n1, call), *args)
+        assert "Result" in n1.help("listaddressesbyasset")
         owner = n0.getnewaddress()
         holders = [n1.getnewaddress() for _ in range(3)]
         n0.issue("HOLD", 1000, owner, "", 2)
@@ -68,7 +75,7 @@ class RewardsPreviewTest(RavenTestFramework):
             assert_equal(preview, n0.distributereward(asset_name="HOLD", snapshot_height=height, distribution_asset_name=reward, gross_distribution_amount=amount, exception_addresses=exceptions, dry_run=True))
             # nothing was sent or stored
             assert_equal(n0.getrawmempool(), [])
-            assert_equal(n0.getdistributestatus(*args), "Distribution not found")
+            assert_raises_rpc_error(-32600, "Distribution not found", n0.getdistributestatus, *args)
 
             excluded = [a.strip() for a in exceptions.split(",") if a]
             assert_equal(preview["holders"], 4)
@@ -85,7 +92,7 @@ class RewardsPreviewTest(RavenTestFramework):
                     assert_equal(holdings[address], amount_held)
 
             n0.distributereward(*args)
-            txids = n0.getdistributestatus(*args)["Transactions"]
+            txids = n0.getdistributestatus(*args)["transactions"]
             paid = self.paid(n0, txids)
             for payment in preview["payments"]:
                 assert_equal(paid[(reward, payment["address"])], payment["amount"])
