@@ -23,6 +23,7 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
+
 using namespace AssetWidgets;
 
 enum VaultColumn { VAULT_NAME, VAULT_FACE, VAULT_CIRCULATING, VAULT_FUND, VAULT_RESERVE, VAULT_TERMS, VAULT_HELD };
@@ -80,13 +81,13 @@ QWidget* VaultAssetsPage::createVaults()
     buttonReserve = button("vaultAssetReserve", tr("Fund r&eserve"), tr("Add coins to the reserve that interest is paid from. Anybody may."), group);
     buttonUnmelt = button("vaultAssetUnmelt", tr("&Unmelt"), tr("Owner: put melted units back into circulation by paying their face value"), group);
     buttonRemint = button("vaultAssetRemint", tr("&Remint"), tr("Owner: create new units by paying their face value"), group);
-    buttonWithdraw = button("vaultAssetWithdraw", tr("&Withdraw reserve"), tr("Owner: take coins out of the reserve to the interest address"), group);
+    buttonWithdraw = button("vaultAssetWithdraw", tr("Withdraw re&serve"), tr("Owner: take coins out of the reserve to the interest address"), group);
     buttonDetails = button("vaultAssetDetailsButton", tr("Asset &details..."), tr("Show what is known about the asset"), group);
     actionResult = text("vaultAssetResult", group);
 
     QFormLayout* form = new QFormLayout();
     addRow(form, tr("&Amount:"), actionAmount);
-    addRow(form, tr("To a&ddress:"), actionAddress);
+    addRow(form, tr("Recipie&nt address:"), actionAddress);
     QHBoxLayout* anyone = new QHBoxLayout();
     anyone->addWidget(buttonMelt);
     anyone->addWidget(buttonTopUp);
@@ -186,7 +187,7 @@ QWidget* VaultAssetsPage::createIssue()
     addRow(form, tr("&Name:"), issueName);
     addRow(form, tr("&Units to issue:"), issueQty);
     addRow(form, tr("Deci&mals:"), issueUnits);
-    addRow(form, tr("&Fund (coins):"), issueFund);
+    addRow(form, tr("Fund (&coins):"), issueFund);
     addRow(form, tr("R&eserve (coins):"), issueReserve);
     addRow(form, tr("To &address:"), issueAddress);
     addRow(form, tr("Meta&data:"), issueHash);
@@ -200,7 +201,7 @@ QWidget* VaultAssetsPage::createIssue()
     addRow(interestForm, tr("&Period (blocks):"), issuePeriod);
     addRow(interestForm, tr("&Rate (%):"), issueRate);
     addRow(interestForm, tr("Fi&xed (coins):"), issueFixed);
-    addRow(interestForm, tr("&Interest address:"), issueInterestAddress);
+    addRow(interestForm, tr("Withdrawals &go to:"), issueInterestAddress);
     QGroupBox* votes = new QGroupBox(tr("Holder votes"), page);
     QFormLayout* voteForm = new QFormLayout(votes);
     addRow(voteForm, tr("Least &quorum:"), issueQuorum);
@@ -280,11 +281,11 @@ QWidget* VaultAssetsPage::createVotes()
     QFormLayout* form = new QFormLayout(propose);
     addRow(form, tr("&Action:"), voteAction);
     addRow(form, tr("A&mount:"), voteAmount);
-    addRow(form, tr("Peri&od (blocks):"), votePeriod);
+    addRow(form, tr("Period (b&locks):"), votePeriod);
     addRow(form, tr("&Rate (%):"), voteRate);
-    addRow(form, tr("&Interest address:"), voteInterestAddress);
+    addRow(form, tr("Withdrawals &go to:"), voteInterestAddress);
     addRow(form, tr("&Snapshot in (blocks):"), voteDelay);
-    addRow(form, tr("&Voting (blocks):"), voteDuration);
+    addRow(form, tr("Voting d&uration (blocks):"), voteDuration);
     form->addRow(voteHash);
     form->addRow(voteWarning);
     QHBoxLayout* proposeButtons = new QHBoxLayout();
@@ -371,10 +372,18 @@ QString VaultAssetsPage::amountText(qint64 amount, int units) const
     return backend ? backend->formatUnits(amount, units) : AssetAmount::format(amount, units, true);
 }
 
+// A rate in parts per 10^9 is a percent with 7 decimals; AssetAmount counts in 10^-8, hence the factor 10
+static qint64 ParseRate(const QString& text)
+{
+    qint64 amount = 0;
+    if (text.trimmed().isEmpty() || !AssetAmount::parse(text.trimmed(), 7, amount))
+        return -1;
+    return amount / 10;
+}
+
 static QString PercentText(qint64 rate)
 {
-    // parts per 10^9 = percent with 7 decimals
-    QString s = AssetAmount::format(std::abs(rate), 7, false);
+    QString s = AssetAmount::format(std::abs(rate) * 10, 7, false);
     while (s.contains('.') && (s.endsWith('0') || s.endsWith('.')))
         s.chop(1);
     return (rate < 0 ? "-" : "") + s;
@@ -523,7 +532,7 @@ void VaultAssetsPage::updateIssueForm()
     else if (!issueHash->text().trimmed().isEmpty() && !backend->checkHash(issueHash->text().trimmed()))
         problem = tr("The metadata is not an IPFS hash or a transaction ID.");
     else if (kind != "none") {
-        const qint64 rate = issueRate->text().trimmed().isEmpty() ? 0 : parseAmount(issueRate->text(), 7);
+        const qint64 rate = issueRate->text().trimmed().isEmpty() ? 0 : ParseRate(issueRate->text());
         const qint64 fixed = issueFixed->text().trimmed().isEmpty() ? 0 : parseAmount(issueFixed->text(), 8);
         if (rate < 0 || rate > 100000000)
             problem = tr("The rate is a percent between 0 and 10, with at most 7 decimals.");
@@ -536,7 +545,7 @@ void VaultAssetsPage::updateIssueForm()
     }
     if (problem.isEmpty()) {
         issueSummary->setText(tr("%1 units of %2 with a face value of %3 each, rounded down. Issuing burns what issuing the asset itself costs.")
-                                  .arg(amountText(qty, units), issueName->currentText(), backend->formatCoins(qty > 0 ? (qint64)((__int128)fund * AssetAmount::factor(units) / qty) : 0)));
+                                  .arg(amountText(qty, units), issueName->currentText(), backend->formatCoins(qty > 0 ? (qint64)((__int128)fund * 100000000 / qty) : 0)));
     } else {
         issueSummary->setText(problem);
     }
@@ -598,7 +607,7 @@ void VaultAssetsPage::updateVoteForm()
         r.actionType = type;
         r.actionAmount = parseAmount(voteAmount->text(), type == "withdraw" ? 8 : e.units);
         r.period = votePeriod->value();
-        r.rate = voteRate->text().trimmed().isEmpty() ? 0 : (voteRate->text().trimmed().startsWith('-') ? -parseAmount(voteRate->text().trimmed().mid(1), 7) : parseAmount(voteRate->text(), 7));
+        r.rate = voteRate->text().trimmed().isEmpty() ? 0 : (voteRate->text().trimmed().startsWith('-') ? -ParseRate(voteRate->text().trimmed().mid(1)) : ParseRate(voteRate->text()));
         r.interestAddress = voteInterestAddress->text().trimmed();
         QString error;
         const QString hash = backend->actionHash(r, error);
@@ -661,7 +670,7 @@ void VaultAssetsPage::act(VaultAssetRequest::Operation op)
         if (kind != "none") {
             const qint64 sign = kind == "demurrage" ? -1 : 1;
             r.period = issuePeriod->value();
-            r.rate = sign * (issueRate->text().trimmed().isEmpty() ? 0 : parseAmount(issueRate->text(), 7));
+            r.rate = sign * (issueRate->text().trimmed().isEmpty() ? 0 : ParseRate(issueRate->text()));
             r.fixed = sign * (issueFixed->text().trimmed().isEmpty() ? 0 : parseAmount(issueFixed->text(), 8));
             r.interestAddress = issueInterestAddress->text().trimmed();
         }
@@ -684,7 +693,7 @@ void VaultAssetsPage::act(VaultAssetRequest::Operation op)
         r.actionType = voteAction->currentData().toString();
         r.actionAmount = parseAmount(voteAmount->text(), r.actionType == "withdraw" ? 8 : e.units);
         r.period = votePeriod->value();
-        r.rate = voteRate->text().trimmed().isEmpty() ? 0 : (voteRate->text().trimmed().startsWith('-') ? -parseAmount(voteRate->text().trimmed().mid(1), 7) : parseAmount(voteRate->text(), 7));
+        r.rate = voteRate->text().trimmed().isEmpty() ? 0 : (voteRate->text().trimmed().startsWith('-') ? -ParseRate(voteRate->text().trimmed().mid(1)) : ParseRate(voteRate->text()));
         r.interestAddress = voteInterestAddress->text().trimmed();
         r.snapshotDelay = voteDelay->value();
         r.duration = voteDuration->value();
@@ -705,7 +714,7 @@ void VaultAssetsPage::act(VaultAssetRequest::Operation op)
         r.actionType = voteAction->currentData().toString();
         r.actionAmount = parseAmount(voteAmount->text(), r.actionType == "withdraw" ? 8 : e.units);
         r.period = votePeriod->value();
-        r.rate = voteRate->text().trimmed().isEmpty() ? 0 : (voteRate->text().trimmed().startsWith('-') ? -parseAmount(voteRate->text().trimmed().mid(1), 7) : parseAmount(voteRate->text(), 7));
+        r.rate = voteRate->text().trimmed().isEmpty() ? 0 : (voteRate->text().trimmed().startsWith('-') ? -ParseRate(voteRate->text().trimmed().mid(1)) : ParseRate(voteRate->text()));
         r.interestAddress = voteInterestAddress->text().trimmed();
         r.address = actionAddress->text().trimmed();
         title = tr("Carry out the action of the vote?");

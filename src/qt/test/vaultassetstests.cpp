@@ -76,6 +76,7 @@ VaultAssetEntry Vault(const QString& name, const QString& kind, bool fOwner)
     e.total = 1000 * UNIT;
     e.circulating = 990 * UNIT;
     e.melted = 10 * UNIT;
+    e.units = 8;
     e.fund = 495 * UNIT;
     e.reserve = kind == "interest" ? 20 * UNIT : 0;
     e.faceValue = UNIT / 2;

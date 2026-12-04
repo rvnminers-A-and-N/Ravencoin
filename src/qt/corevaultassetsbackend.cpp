@@ -150,7 +150,7 @@ UniValue ActionObject(const VaultAssetRequest& r)
     a.pushKV("type", r.actionType.toStdString());
     if (r.actionType == "terms") {
         a.pushKV("period", r.period);
-        a.pushKV("rate", r.rate);
+        a.pushKV("rate", (int64_t)r.rate);
         if (r.fixed)
             a.pushKV("fixed", Coins(r.fixed));
         if (!r.interestAddress.isEmpty())
@@ -184,7 +184,7 @@ bool CoreVaultAssetsBackend::RequestToCall(const VaultAssetRequest& r, std::stri
         o.pushKV("metadata_mutable", r.fMetadataMutable);
         if (!r.ipfsHash.isEmpty()) o.pushKV("ipfs_hash", r.ipfsHash.toStdString());
         o.pushKV("period", r.period);
-        o.pushKV("rate", r.rate);
+        o.pushKV("rate", (int64_t)r.rate);
         if (r.fixed) o.pushKV("fixed", r.fixed < 0 ? UniValue(UniValue::VNUM, "-" + ValueFromAmount(-r.fixed).getValStr()) : Coins(r.fixed));
         if (!r.interestAddress.isEmpty()) o.pushKV("interest_address", r.interestAddress.toStdString());
         o.pushKV("quorum_min", r.quorumMin);

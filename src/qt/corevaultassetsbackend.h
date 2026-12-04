@@ -7,6 +7,8 @@
 
 #include "vaultassetsbackend.h"
 
+#include <univalue.h>
+
 class AssetWorker;
 class ClientModel;
 class CWallet;
