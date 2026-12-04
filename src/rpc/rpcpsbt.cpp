@@ -6,6 +6,7 @@
 #include "rpc/rpcpsbt.h"
 
 #include "assets/assets.h"
+#include "assets/tolls.h"
 #include "base58.h"
 #include "chain.h"
 #include "chainparams.h"
@@ -502,6 +503,44 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     }
 
     // Outputs
+    // Tolls (tolls.md): what the transfer outputs owe their holders, by the tip's terms
+    std::map<std::string, CAmount> mapTollOwed;
+    UniValue tolls(UniValue::VARR);
+    if (fAllKnown && AreTollsDeployed()) {
+        std::vector<CTxOut> vPrevouts;
+        CMutableTransaction mtxTolls(tx);
+        for (unsigned int i = 0; i < tx.vin.size(); ++i) {
+            CTxOut utxo;
+            psbt.GetInputUTXO(utxo, i);
+            vPrevouts.push_back(utxo);
+            if (i < psbt.inputs.size() && !psbt.inputs[i].final_script_sig.empty())
+                mtxTolls.vin[i].scriptSig = psbt.inputs[i].final_script_sig; // an HTLC claim or refund owes none
+        }
+        std::vector<CTollLine> vLines;
+        CAmount nMissing = 0;
+        std::string strError;
+        LOCK(cs_main);
+        if (!AddTollOutputs(mtxTolls, vPrevouts, MakeTollLookup(GetCurrentAssetCache()), nMissing, strError, nullptr, &vLines)) {
+            warnings.push_back("The tolls of this transaction are out of range");
+        } else {
+            for (const CTollLine& line : vLines) {
+                UniValue entry(UniValue::VOBJ);
+                entry.pushKV("vout", (int)line.nOutput);
+                entry.pushKV("asset", line.name);
+                entry.pushKV("toll", ValueFromAmount(line.nToll));
+                entry.pushKV("holder", TollHolderToString(line.holder));
+                tolls.push_back(entry);
+                mapTollOwed[line.holder] += line.nToll;
+            }
+            for (const auto& owed : mapTollOwed) {
+                const CAmount nPaid = GetTollPaid(tx.vout, owed.first);
+                if (nPaid < owed.second)
+                    warnings.push_back(strprintf("The toll to %s is %s %s and the outputs pay it %s: the network refuses the transaction",
+                                                 TollHolderToString(owed.first), FormatMoney(owed.second), CURRENCY_UNIT, FormatMoney(nPaid)));
+            }
+        }
+    }
+
     UniValue operations(UniValue::VARR);
     UniValue change(UniValue::VARR);
     UniValue walletOutputs(UniValue::VARR);
@@ -555,6 +594,8 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
             entry.pushKV("address", op.address);
         if (fBurn)
             entry.pushKV("burn", UniValue(true));
+        if (!out.scriptPubKey.IsAnyAssetScript() && mapTollOwed.count(std::string(out.scriptPubKey.begin(), out.scriptPubKey.end())))
+            entry.pushKV("toll", UniValue(true));
         entry.pushKVs(op.details);
         if (!strChange.empty())
             entry.pushKV("change", strChange);
@@ -664,6 +705,8 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     // Deprecated: the name in builds before the wording "token-controlled address"; goes in the release after the next
     summary.pushKV("vaults", vaults);
     summary.pushKV("outputs", operations);
+    if (!tolls.empty())
+        summary.pushKV("tolls", tolls);
     summary.pushKV("change", change);
 #ifdef ENABLE_WALLET
     if (pwallet) {
@@ -826,7 +869,9 @@ static UniValue decodepsbt(const JSONRPCRequest& request)
             "    \"restricted_assets\" : [ ... ], (array) Names of restricted assets that are moved or changed\n"
             "    \"token_controlled_inputs\" : [ { \"input\", \"address\", \"spends\", \"required\", \"names\", \"tokens\", \"authorised\" } ],  (array) Inputs from token-controlled (P2AH) addresses\n"
             "    \"vaults\" : [ ... ],            (array) Deprecated: the same as token_controlled_inputs, for one release\n"
-            "    \"outputs\" : [ { \"vout\", \"type\", \"asset\", \"asset_amount\", \"amount\", \"address\", \"burn\", \"change\", ... } ],\n"
+            "    \"outputs\" : [ { \"vout\", \"type\", \"asset\", \"asset_amount\", \"amount\", \"address\", \"burn\", \"toll\", \"change\", ... } ],\n"
+            "                                     (toll: true for a coin output to a holder that a transfer of this transaction owes a toll)\n"
+            "    \"tolls\" : [ { \"vout\", \"asset\", \"toll\", \"holder\" } ],  (array, if any) What each transfer output owes (tolls.md); a warning if short\n"
             "    \"change\" : [ n, ... ],         (array) Outputs that look like change; outputs[].change says why\n"
             "    \"wallet\" : { \"inputs\", \"outputs\", \"coins\", \"assets\" },  (json object) What the wallet gains or loses, if there is one\n"
             "    \"warnings\" : [ \"text\", ... ]   (array) What to look at before signing. Every owner token that a signature spends is there\n"
