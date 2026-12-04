@@ -296,6 +296,11 @@ bool CancelSnapshotRequest(const std::string& name, int nHeight, std::pair<int, 
     LOCK(cs_main);
     if (!CheckSnapshotDatabases(error))
         return false;
+    // Erasing a key that isn't there succeeds, so without this a request that never existed was "Removed"
+    if (!pSnapshotRequestDb->ContainsSnapshotRequest(name, nHeight)) {
+        error = std::make_pair(RPC_INVALID_REQUEST, std::string("Snapshot request not found"));
+        return false;
+    }
     if (!pSnapshotRequestDb->RemoveSnapshotRequest(name, nHeight)) {
         error = std::make_pair(RPC_MISC_ERROR, std::string("Failed to remove specified snapshot request"));
         return false;

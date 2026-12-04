@@ -623,6 +623,14 @@ class RewardsTest(RavenTestFramework):
         assert_equal(1, len(srl))
         assert_contains({'asset_name': asset_name2, 'block_height': block_height2}, srl)
 
+        # cancel one of them; a request that isn't there can't be cancelled
+        assert_equal({'request_status': 'Removed'}, n1.cancelsnapshotrequest(asset_name1, block_height2))
+        srl = n1.listsnapshotrequests(asset_name1)
+        assert_equal(1, len(srl))
+        assert_contains({'asset_name': asset_name1, 'block_height': block_height1}, srl)
+        assert_raises_rpc_error(-32600, "Snapshot request not found", n1.cancelsnapshotrequest, asset_name1, block_height2)
+        assert_raises_rpc_error(-32600, "Snapshot request not found", n1.cancelsnapshotrequest, "NOSUCHASSET", block_height1)
+
     def basic_test_asset_uneven_distribution(self):
         self.log.info("Running ASSET reward test (units = 0)!")
         n0, n1, n2 = self.nodes[0], self.nodes[1], self.nodes[2]
