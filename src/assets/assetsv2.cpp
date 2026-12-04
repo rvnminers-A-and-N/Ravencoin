@@ -340,6 +340,14 @@ bool IsStrictAssetScript(const CScript& script, std::string& strReject)
         if (!TransferAssetFromScript(script, transfer, strAddress, true))
             return false;
         transfer.ConstructTransaction(again);
+        if (script.IsPaddedAssetTransfer()) {
+            // EvrLight's form of the same transfer: the push one byte longer, starting with ASSET_TRANSFER_PAD
+            const size_t nPush = nBaseSize + 1;
+            if (again.size() <= nPush || again[nPush] + 1 >= OP_PUSHDATA1)
+                return false;
+            again[nPush] += 1;
+            again.insert(again.begin() + nPush + 1, ASSET_TRANSFER_PAD);
+        }
         break;
     }
     case RVN_O: {

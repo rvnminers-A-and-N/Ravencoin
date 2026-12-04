@@ -3063,7 +3063,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         setDirtyBlockIndex.insert(pindex);
     }
 
-    if (fAssetsV2 && nAssetsV2Height == pindex->nHeight && !passetsdb->WriteAssetsV2Start(block.GetHash()))
+    // Active from the genesis block (devnet), whose transactions are not connected: the first block with the rules is the next
+    if (fAssetsV2 && std::max(nAssetsV2Height, 1) == pindex->nHeight && !passetsdb->WriteAssetsV2Start(block.GetHash()))
         return AbortNode(state, "Failed to write the start of assets_v2");
 
     // assets_v2: also when the block was connected before. -reindex-chainstate starts with empty asset databases
@@ -4082,7 +4083,8 @@ bool ResetBlockFailureFlags(CBlockIndex *pindex) {
         if (!it->second->IsValid() && it->second->GetAncestor(nHeight) == pindex) {
             it->second->nStatus &= ~BLOCK_FAILED_MASK;
             setDirtyBlockIndex.insert(it->second);
-            if (it->second->IsValid(BLOCK_VALID_TRANSACTIONS) && it->second->nChainTx && setBlockIndexCandidates.value_comp()(chainActive.Tip(), it->second)) {
+            if (it->second->IsValid(BLOCK_VALID_TRANSACTIONS) && it->second->nChainTx &&
+                (chainActive.Tip() == nullptr || setBlockIndexCandidates.value_comp()(chainActive.Tip(), it->second))) {
                 setBlockIndexCandidates.insert(it->second);
             }
             if (it->second == pindexBestInvalid) {
@@ -6287,13 +6289,50 @@ bool AssetsV2BlocksConnectedWithRules()
 {
     LOCK(cs_main);
     const CBlockIndex* ptip = chainActive.Tip();
-    const int nHeight = GetAssetsV2Height(ptip);
+    int nHeight = GetAssetsV2Height(ptip);
+    if (nHeight == 0)
+        nHeight = 1; // active from the genesis block (devnet): see ConnectBlock
     if (nHeight < 0 || ptip->nHeight < nHeight)
         return true;
     // The first block was connected with the rules, and the chain state is where a release with them left it
     uint256 hash;
     return passetsdb && passetsdb->ReadAssetsV2Start(hash) && hash == chainActive[nHeight]->GetBlockHash() &&
            passetsdb->ReadAssetsV2Best(hash) && hash == ptip->GetBlockHash();
+}
+
+bool AssetsV2BlocksMarkedInvalid()
+{
+    LOCK(cs_main);
+    for (const auto& entry : mapBlockIndex) {
+        const CBlockIndex* pindex = entry.second;
+        if ((pindex->nStatus & BLOCK_FAILED_VALID) && pindex->pprev && IsAssetsV2ActiveAfter(pindex->pprev))
+            return true;
+    }
+    return false;
+}
+
+int ReconsiderAssetsV2BlocksMarkedInvalid()
+{
+    LOCK(cs_main);
+    // Only while no block was connected with the rules: then a mark on a block with assets_v2 may be from a release without
+    // them, which refused the first such block and stopped below the activation (19b item 7)
+    uint256 hash;
+    if (!passetsdb || passetsdb->ReadAssetsV2Start(hash))
+        return 0;
+    std::vector<CBlockIndex*> vMarked;
+    for (const auto& entry : mapBlockIndex) {
+        CBlockIndex* pindex = entry.second;
+        if ((pindex->nStatus & BLOCK_FAILED_VALID) && pindex->pprev && IsAssetsV2ActiveAfter(pindex->pprev))
+            vMarked.push_back(pindex);
+    }
+    for (CBlockIndex* pindex : vMarked) {
+        LogPrintf("Block %s at height %d has assets_v2 and is marked invalid, perhaps by a version without it: checking it again\n",
+                  pindex->GetBlockHash().ToString(), pindex->nHeight);
+        ResetBlockFailureFlags(pindex);
+        if (pindexBestHeader == nullptr || pindexBestHeader->nChainWork < pindex->nChainWork)
+            pindexBestHeader = pindex;
+    }
+    return vMarked.size();
 }
 
 bool IsDGWActive(unsigned int nBlockNumber) {

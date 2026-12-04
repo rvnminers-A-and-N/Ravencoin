@@ -66,6 +66,7 @@ EXTENDED_SCRIPTS = [
     'feature_mineable_upgrade.py',
     # Needs a binary of the base release too
     'feature_assets_v2_before.py',
+    'feature_assets_v2_refused.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 20m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_fee_estimation.py',
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 5m vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv

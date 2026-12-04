@@ -87,6 +87,15 @@ its sigops aren't counted, `SCRIPT_ASSET_P2SH_OLD_COIN`), an A-form asset is cre
 Q or R is nothing, a typed tag tags nobody. The P2SH branch decided by shape and by the tip instead. A block with such an
 output would have split an upgraded node from the others before activation, so this changed here.
 
+EvrLight's library writes transfers with a byte before the marker: `c0 <n+1> 13 "rvn" t ...` instead of `c0 <n> "rvn" t ...`.
+v4.8.0, like Evrmore 1.1.0, takes them through the branch of its parser that looks for the marker one byte later (meant for
+`OP_PUSHDATA1`). That form, on P2PKH or P2SH, with exactly `13` and the letter `t`, counts as the one encoding of its transfer
+(`IsPaddedAssetTransfer`), the same rule as on Evrmore: in blocks and in the mempool; on P2SH from activation, as any asset
+on P2SH here. Any other byte there, any other letter, any other base: `bad-asset-v2-envelope` as before. (approved by the
+owner 2026-12-04, as on Evrmore). Main net has no output of that form (4,653,863 blocks, 2026-12-04); it has four transfers
+on P2PKH with `1a` in that place, from one wallet. They are coins from before and read as v4.8.0 read them; a new output like
+them is refused from activation.
+
 ### From the scan of the main net
 
 4,653,023 blocks, 2026-12-03. No output of the P2AH form, so the P2AH rule covers every coin of that form from activation
@@ -115,7 +124,11 @@ v4.8.0's own undo data is used for blocks before activation only.
 
 The asset database remembers the first block that was connected with the rules, and the best block of each write. A node
 that was upgraded after the activation finds none, one that went back to an older release for a while finds another best
-block; both ask for `-reindex-chainstate` (the block files are fine; the chain state is rebuilt from them).
+block; both ask for `-reindex-chainstate` (the block files are fine; the chain state is rebuilt from them), or for `-reindex`
+if the older release refused a block with assets_v2: `-reindex-chainstate` keeps the block index and its marks of invalid
+blocks. A node of an older release that refused the first block with assets_v2 and stopped below the activation needs
+nothing: while no block was connected with the rules, the upgraded node clears the marks of blocks with assets_v2 at start,
+says so in its log, and checks them again.
 
 When the next block is the first with assets_v2, the mempool drops what was accepted by the old reading; on the way back it
 drops what needs the new one.
@@ -149,7 +162,7 @@ go: without them it is K only.
 
 **Everybody.** It is a hard fork: a node below this release stops at the first block with one of the new forms, and is
 disconnected by upgraded nodes. Upgrade before the end of LOCKED_IN, 30.8 days after lock-in; `getblockchaininfo` shows the
-state. Upgraded too late, or back from an older release: start once with `-reindex-chainstate`. Going back to an older release needs `-reindex` there, and it stays on
+state. Upgraded too late, or back from an older release: start once with the option the node names (`-reindex-chainstate`, or `-reindex`). Going back to an older release needs `-reindex` there, and it stays on
 the old chain. Disk formats change only for what uses the new forms.
 
 **Burns.** Sending asset units to 25 zero bytes or another made-up script in front of the asset data is refused from
