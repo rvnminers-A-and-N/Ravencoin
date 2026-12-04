@@ -901,6 +901,7 @@ struct AssetAuthTx {
     UniValue tokensMoved{UniValue::VARR};
     UniValue tokenDestinations{UniValue::VARR};
     CAmount nFee = 0;
+    CAmount nTolls = 0; // coin to toll holders (G3), in the outputs
 };
 
 /** What the caller wants from the vault */
@@ -1055,6 +1056,15 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             throw JSONRPCError(RPC_INVALID_PARAMETER, strDepositError);
     }
 
+    // ---- Tolls (G3): coin to the holders of tolled assets that leave the address; paid with the fee ----
+    CAmount nTolls = 0;
+    {
+        std::string strTollError;
+        if (!pwallet->AddTolls(mtx, nTolls, strTollError, &result.vPrevouts))
+            throw JSONRPCError(RPC_WALLET_ERROR, strTollError);
+        result.nTolls = nTolls;
+    }
+
     // ---- Coin: the outputs from the vault, the fee from the vault or the wallet ----
     CAmount nRvnOut = 0;
     for (const CTxOut& out : requested.vOuts)
@@ -1115,8 +1125,8 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
             result.vPrevouts.push_back(vWalletCoins[i].second);
             nWalletIn += vWalletCoins[i].second.nValue;
         }
-        const CAmount nVaultNeeded = (fOutsFromWallet ? 0 : nRvnOut) + (fFeeFromWallet ? 0 : nFee);
-        const CAmount nWalletNeeded = (fOutsFromWallet ? nRvnOut : 0) + (fFeeFromWallet ? nFee : 0);
+        const CAmount nVaultNeeded = (fOutsFromWallet ? 0 : nRvnOut) + (fFeeFromWallet ? 0 : nFee + nTolls);
+        const CAmount nWalletNeeded = (fOutsFromWallet ? nRvnOut : 0) + (fFeeFromWallet ? nFee + nTolls : 0);
         if (nVaultIn < nVaultNeeded) {
             if (nVaultCoins < vVaultCoins.size()) {
                 nVaultCoins++;
@@ -1310,6 +1320,7 @@ UniValue spendassetauth(const JSONRPCRequest& request)
             "  \"owner_assets_moved\": [...],       (array) The tokens used to authorize the spend\n"
             "  \"owner_asset_destinations\": [...], (array) Where each of them was sent\n"
             "  \"fee\": x.xxx                       (numeric) The transaction fee\n"
+            "  \"tolls\": x.xxx                     (numeric, if any) Coin paid to toll holders, in the outputs (tolls.md)\n"
             "}\n"
 
             "\nExamples:\n"
@@ -1347,6 +1358,8 @@ UniValue spendassetauth(const JSONRPCRequest& request)
     result.push_back(Pair("owner_assets_moved", tx.tokensMoved));
     result.push_back(Pair("owner_asset_destinations", tx.tokenDestinations));
     result.push_back(Pair("fee", ValueFromAmount(tx.nFee)));
+    if (tx.nTolls > 0)
+        result.push_back(Pair("tolls", ValueFromAmount(tx.nTolls)));
     return result;
 }
 
@@ -1384,6 +1397,7 @@ UniValue createassetauthtx(const JSONRPCRequest& request)
             "  \"preimages\": {\"address\":\"hex\"}  (object) The preimages of the P2AH inputs\n"
             "  \"required_tokens\": [...],    (array) The tokens whose holders must sign\n"
             "  \"fee\": x.xxx                 (numeric) The transaction fee\n"
+            "  \"tolls\": x.xxx               (numeric, if any) Coin paid to toll holders, in the outputs (tolls.md)\n"
             "}\n"
 
             "\nExamples:\n"
@@ -1441,6 +1455,8 @@ UniValue createassetauthtx(const JSONRPCRequest& request)
     result.push_back(Pair("preimages", preimages));
     result.push_back(Pair("required_tokens", tx.tokensMoved));
     result.push_back(Pair("fee", ValueFromAmount(tx.nFee)));
+    if (tx.nTolls > 0)
+        result.push_back(Pair("tolls", ValueFromAmount(tx.nTolls)));
     return result;
 }
 
