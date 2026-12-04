@@ -23,7 +23,7 @@
 using namespace AssetWidgets;
 
 AssetUpdatePage::AssetUpdatePage(const PlatformStyle* _platformStyle, QWidget* parent) :
-    AssetPage(_platformStyle, tr("Metadata, burning and reminting"), tr("Changes to an asset that the chain keeps for good. Nothing is fetched from IPFS."), parent),
+    AssetPage(_platformStyle, tr("Metadata, burning, reminting and tolls"), tr("Changes to an asset that the chain keeps for good. Nothing is fetched from IPFS."), parent),
     confirmDelay(SEND_CONFIRM_DELAY),
     backend(nullptr)
 {
@@ -48,6 +48,7 @@ AssetUpdatePage::AssetUpdatePage(const PlatformStyle* _platformStyle, QWidget* p
     addTab(createMetadata(), tr("Me&tadata"), true);
     addTab(createBurn(), tr("&Burn"), true);
     addTab(createRemint(), tr("Rem&int"), true);
+    addTab(createToll(), tr("T&oll"), true);
     tabs()->setObjectName("updateTabs");
 
     connect(nameBox, SIGNAL(currentIndexChanged(int)), this, SLOT(reload()));
@@ -140,6 +141,55 @@ QWidget* AssetUpdatePage::createRemint()
     return page;
 }
 
+QWidget* AssetUpdatePage::createToll()
+{
+    QWidget* page = new QWidget(this);
+    tollState = text("tollState", page);
+    tollAmount = line("tollAmount", tr("New toll per unit, in coins; not more than now. Empty: unchanged"), page);
+    tollAddress = line("tollAddress", tr("New toll address; empty: unchanged"), page);
+    fixTollAmount = new QCheckBox(tr("Fix the toll &amount for good"), page);
+    fixTollAmount->setObjectName("fixTollAmount");
+    fixTollAddress = new QCheckBox(tr("Fix the toll a&ddress for good"), page);
+    fixTollAddress->setObjectName("fixTollAddress");
+    QFormLayout* form = new QFormLayout();
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    addRow(form, tr("Toll per &unit:"), tollAmount);
+    addRow(form, tr("Toll add&ress:"), tollAddress);
+    form->addRow(QString(), fixTollAmount);
+    form->addRow(QString(), fixTollAddress);
+    QVBoxLayout* layout = new QVBoxLayout(page);
+    layout->addWidget(tollState);
+    layout->addLayout(form);
+    addFooter(TAB_TOLL, "toll", tr("Review and cha&nge..."), tr("Show the fee and ask before anything is sent"), page, layout);
+    connect(tollAmount, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
+    connect(tollAddress, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
+    connect(fixTollAmount, SIGNAL(toggled(bool)), this, SLOT(updateForms()));
+    connect(fixTollAddress, SIGNAL(toggled(bool)), this, SLOT(updateForms()));
+    return page;
+}
+
+int AssetUpdatePage::tabOf(AssetChange::Operation operation)
+{
+    switch (operation) {
+    case AssetChange::Burn: return TAB_BURN;
+    case AssetChange::Remint: return TAB_REMINT;
+    case AssetChange::Toll: return TAB_TOLL;
+    default: return TAB_METADATA;
+    }
+}
+
+QString AssetUpdatePage::tollText(const AssetRecord& record, const QString& amount)
+{
+    if (!record.fTollData)
+        return tr("No toll: transfers pay nothing to the issuer, and no toll can be added");
+    if (record.tollAmount == 0)
+        return tr("No toll any more: it was lowered to 0, for good");
+    QString text = tr("Every transfer pays %1 per unit to %2").arg(amount, record.tollAddress);
+    text += ". " + (record.fTollAmountMutable ? tr("The amount can still be lowered, never raised") : tr("The amount is fixed"));
+    text += ". " + (record.fTollAddressMutable ? tr("The address can still change") : tr("The address is fixed"));
+    return text;
+}
+
 void AssetUpdatePage::setBackend(AssetUpdateBackend* _backend)
 {
     if (backend)
@@ -215,9 +265,9 @@ void AssetUpdatePage::reload()
 
     const QString name = nameBox->currentText().trimmed();
     if (name != record.name) {
-        for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo})
+        for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress})
             field->clear();
-        for (QCheckBox* box : {fixMetadata, fixRemint, remintLast})
+        for (QCheckBox* box : {fixMetadata, fixRemint, remintLast, fixTollAmount, fixTollAddress})
             box->setChecked(false);
         for (QLabel* label : problemText)
             label->setProperty("result", QVariant());
@@ -237,7 +287,7 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
     problem.clear();
     warnings.clear();
     change.name = record.name;
-    change.operation = tab == TAB_BURN ? AssetChange::Burn : tab == TAB_REMINT ? AssetChange::Remint : AssetChange::Metadata;
+    change.operation = tab == TAB_BURN ? AssetChange::Burn : tab == TAB_REMINT ? AssetChange::Remint : tab == TAB_TOLL ? AssetChange::Toll : AssetChange::Metadata;
     if (!backend || !featureStatus().usable()) {
         problem = backend ? featureStatus().text : tr("Loading...");
         return change;
@@ -315,6 +365,45 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
         if (change.fFixRemint)
             warnings << tr("Burned units can never be minted again after this. This right can't be had back.");
         break;
+    case AssetChange::Toll:
+        if (!backend->tollsActive()) {
+            problem = tr("Tolls are not active yet.");
+            return change;
+        }
+        if (!record.hasToll()) {
+            problem = tollText(record, QString()) + ".";
+            return change;
+        }
+        if (!tollAmount->text().trimmed().isEmpty()) {
+            if (!AssetAmount::parse(tollAmount->text(), 8, change.tollAmount) || change.tollAmount < 0) {
+                problem = tr("This is not an amount of coins.");
+                return change;
+            }
+            if (change.tollAmount > record.tollAmount) {
+                problem = tr("A toll can only be lowered: it is %1 now.").arg(backend->formatCoins(record.tollAmount));
+                return change;
+            }
+        }
+        change.tollAddress = tollAddress->text().trimmed();
+        change.fFixTollAmount = fixTollAmount->isChecked();
+        change.fFixTollAddress = fixTollAddress->isChecked();
+        if (!change.tollAddress.isEmpty() && !backend->isValidAddress(change.tollAddress)) {
+            problem = tr("This is not an address.");
+            return change;
+        }
+        if (change.tollAmount < 0 && change.tollAddress.isEmpty() && !change.fFixTollAmount && !change.fFixTollAddress) {
+            problem = tr("Enter what is to change.");
+            return change;
+        }
+        if (change.tollAmount == 0)
+            warnings << tr("A toll of 0 is no toll, for good: it can never be set again.");
+        else if (change.tollAmount > 0)
+            warnings << tr("The toll can never be raised again above the new amount.");
+        if (change.fFixTollAmount)
+            warnings << tr("The toll amount can never be changed again. This right can't be had back.");
+        if (change.fFixTollAddress)
+            warnings << tr("The toll address can never be changed again. This right can't be had back.");
+        break;
     }
     AssetRecord after;
     if (!backend->check(change, after, problem) && problem.isEmpty())
@@ -390,7 +479,25 @@ void AssetUpdatePage::updateForms()
     for (QWidget* widget : {(QWidget*)remintAmount, (QWidget*)remintTo, (QWidget*)remintLast})
         widget->setEnabled(fRemint);
 
-    for (int tab : {TAB_METADATA, TAB_BURN, TAB_REMINT}) {
+    // Toll
+    lines.clear();
+    if (fKnown) {
+        lines << tollText(record, backend ? backend->formatCoins(record.tollAmount) : QString()) + ".";
+        if (record.hasToll())
+            lines << tr("A change burns %1.").arg(backend ? backend->formatCoins(backend->cost(AssetChange::Toll)) : QString());
+    }
+    tollState->setText(lines.join("\n"));
+    const bool fTollsActive = backend && backend->tollsActive();
+    const bool fToll = fKnown && record.fOwner && record.hasToll() && fTollsActive;
+    tollAmount->setEnabled(fToll && record.fTollAmountMutable);
+    tollAddress->setEnabled(fToll && record.fTollAddressMutable);
+    fixTollAmount->setVisible(fKnown && record.hasToll() && record.fTollAmountMutable);
+    fixTollAmount->setEnabled(fToll);
+    fixTollAddress->setVisible(fKnown && record.hasToll() && record.fTollAddressMutable);
+    fixTollAddress->setEnabled(fToll);
+    tabs()->setTabEnabled(TAB_TOLL, fTollsActive); // hidden until the rules are active
+
+    for (int tab : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL}) {
         QString problem;
         QStringList warnings;
         formChange(tab, problem, warnings);
@@ -410,7 +517,7 @@ void AssetUpdatePage::updateForms()
 void AssetUpdatePage::changeClicked()
 {
     int tab = TAB_METADATA;
-    for (int i : {TAB_METADATA, TAB_BURN, TAB_REMINT}) {
+    for (int i : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL}) {
         if (sender() == buttons[i])
             tab = i;
     }
@@ -429,7 +536,7 @@ void AssetUpdatePage::changeClicked()
 
 void AssetUpdatePage::prepared(const AssetChange& change, qint64 fee, const QString& error)
 {
-    const int tab = change.operation == AssetChange::Burn ? TAB_BURN : change.operation == AssetChange::Remint ? TAB_REMINT : TAB_METADATA;
+    const int tab = tabOf(change.operation);
     QString problem;
     QStringList warnings;
     AssetRecord after;
@@ -471,6 +578,12 @@ void AssetUpdatePage::prepared(const AssetChange& change, qint64 fee, const QStr
         rows << qMakePair(tr("Still burned afterwards:"), amountText(after.currentlyBurned));
         rows << qMakePair(tr("Reminting afterwards:"), remintText(after));
         break;
+    case AssetChange::Toll:
+        title = tr("Change the toll of this asset?");
+        name = "confirmToll";
+        rows << qMakePair(tr("Toll now:"), tollText(record, backend->formatCoins(record.tollAmount)));
+        rows << qMakePair(tr("Toll afterwards:"), tollText(after, backend->formatCoins(after.tollAmount)));
+        break;
     }
     const qint64 cost = backend->cost(change.operation);
     if (cost > 0)
@@ -490,15 +603,15 @@ void AssetUpdatePage::prepared(const AssetChange& change, qint64 fee, const QStr
 void AssetUpdatePage::sent(const AssetChange& change, const QString& txid, const QString& error)
 {
     unlocked.reset();
-    const int tab = change.operation == AssetChange::Burn ? TAB_BURN : change.operation == AssetChange::Remint ? TAB_REMINT : TAB_METADATA;
+    const int tab = tabOf(change.operation);
     if (!error.isEmpty()) {
         updateForms();
         QMessageBox::critical(this, tabs()->tabText(tab).remove('&'), tr("The transaction couldn't be sent: %1").arg(error), QMessageBox::Ok);
         return;
     }
-    for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo})
+    for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress})
         field->clear();
-    for (QCheckBox* box : {fixMetadata, fixRemint, remintLast})
+    for (QCheckBox* box : {fixMetadata, fixRemint, remintLast, fixTollAmount, fixTollAddress})
         box->setChecked(false);
     problemText[tab]->setProperty("result", tr("Sent: %1. It counts when it is in a block.").arg(txid));
     reload();

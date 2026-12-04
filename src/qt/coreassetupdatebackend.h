@@ -34,6 +34,7 @@ public:
     void setWalletModel(WalletModel* walletModel);
 
     AssetFeatureStatus status() const override;
+    bool tollsActive() const override;
     QStringList assets() const override;
     bool record(const QString& name, AssetRecord& record, QString& error) const override;
     bool check(const AssetChange& change, AssetRecord& after, QString& error) const override;

@@ -6,6 +6,8 @@
 #include "createassetdialog.h"
 #include "ui_createassetdialog.h"
 #include "assetrightsfields.h"
+#include "assettollfields.h"
+#include "assets/tolls.h"
 #include "platformstyle.h"
 #include "walletmodel.h"
 #include "addresstablemodel.h"
@@ -60,6 +62,10 @@ CreateAssetDialog::CreateAssetDialog(const PlatformStyle *_platformStyle, QWidge
     ui->verticalLayout_6->insertWidget(ui->verticalLayout_6->indexOf(ui->messageLabel), rights);
     rights->hide();
     connect(rights, SIGNAL(changed()), this, SLOT(rightsChanged()));
+    toll = new AssetTollFields(this);
+    ui->verticalLayout_6->insertWidget(ui->verticalLayout_6->indexOf(ui->messageLabel), toll);
+    toll->hide();
+    connect(toll, SIGNAL(changed()), this, SLOT(rightsChanged()));
     connect(ui->ipfsBox, SIGNAL(clicked()), this, SLOT(ipfsStateChanged()));
     connect(ui->openIpfsButton, SIGNAL(clicked()), this, SLOT(openIpfsBrowser()));
     connect(ui->availabilityButton, SIGNAL(clicked()), this, SLOT(checkAvailabilityClicked()));
@@ -281,6 +287,8 @@ void CreateAssetDialog::updateRights()
     const bool fSupply = type == IntFromAssetType(AssetType::ROOT) || type == IntFromAssetType(AssetType::SUB) || type == IntFromAssetType(AssetType::RESTRICTED);
     rights->setVisible(fAssetsV2Active && (fUnique || fSupply));
     rights->setNew(fSupply);
+    // Tolls: root, sub, unique and restricted assets, once the rules are active
+    toll->setVisible(fAssetsV2Active && (fUnique || fSupply) && AreTollsDeployed());
 }
 
 void CreateAssetDialog::rightsChanged()
@@ -642,6 +650,12 @@ void CreateAssetDialog::CheckFormState()
         return;
     }
 
+    const QString tollProblem = toll->problem([](const QString& address) { return !TollHolderFromString(address.toStdString()).empty(); });
+    if (!tollProblem.isEmpty()) {
+        showMessage(tollProblem);
+        return;
+    }
+
     if (checkedAvailablity) {
         showValidMessage(tr("Valid Asset"));
         enableCreateButton();
@@ -833,12 +847,24 @@ void CreateAssetDialog::onCreateAssetClicked()
 
     CNewAsset asset(name.toStdString(), quantity, units, reissuable ? 1 : 0, hasIPFS ? 1 : 0, ipfsDecoded);
 
-    if (rights->isOn()) {
+    if (rights->isOn() || toll->isOn()) {
         asset.nIssueVersion = 2;
         asset.nRecordVersion = 2;
-        asset.nMetadataMutable = rights->isMetadataMutable() ? 1 : 0;
-        asset.nRemintable = rights->isRemintable() ? 1 : 0;
-        asset.strPermanentIPFSHash = DecodeAssetHashText(rights->permanentHash().toStdString());
+        if (rights->isOn()) {
+            asset.nMetadataMutable = rights->isMetadataMutable() ? 1 : 0;
+            asset.nRemintable = rights->isRemintable() ? 1 : 0;
+            asset.strPermanentIPFSHash = DecodeAssetHashText(rights->permanentHash().toStdString());
+        } else {
+            // What the old form gives a reissuable asset, written down (M-2)
+            asset.nMetadataMutable = reissuable ? 1 : 0;
+            asset.nRemintable = reissuable && type != IntFromAssetType(AssetType::UNIQUE) ? 1 : 0;
+        }
+        if (toll->isOn()) {
+            asset.nTollAmount = toll->amount();
+            asset.strTollHolder = TollHolderFromString(toll->address().toStdString());
+            asset.nTollAmountMutable = toll->isAmountMutable() ? 1 : 0;
+            asset.nTollHolderMutable = toll->isAddressMutable() ? 1 : 0;
+        }
         CNewAsset decoded;
         std::string strReject;
         if (!DecodeIssueV2(EncodeIssueV2(asset), decoded, strReject)) {
@@ -945,6 +971,9 @@ void CreateAssetDialog::onCreateAssetClicked()
     questionString = questionString.arg(formatted.join("<br />"));
     for (const QString& line : rights->confirmLines())
         questionString.append("<hr />" + line);
+    const QStringList tollLines = toll->confirmLines(RavenUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), toll->amount()));
+    if (!tollLines.isEmpty())
+        questionString.append("<hr />" + tollLines.join("<br />"));
 
     SendConfirmationDialog confirmationDialog(tr("Confirm send assets"),
                                               questionString, SEND_CONFIRM_DELAY, this);
@@ -1548,6 +1577,7 @@ void CreateAssetDialog::clear()
 
     ui->reissuableBox->setDisabled(false);
     rights->clear();
+    toll->clear();
     updateRights();
     hideMessage();
     disableCreateButton();

@@ -36,6 +36,14 @@ struct AssetRecord
     bool fOwner = false;            //!< a key of this wallet holds the owner token
     QString ownerVault;             //!< the owner token is in this vault
     qint64 balance = 0;             //!< of this wallet
+    // Tolls: what every transfer pays, per unit, to the toll address
+    bool fTollData = false;         //!< issued with a toll (the amount may have gone down to 0 since)
+    qint64 tollAmount = 0;          //!< coins per unit; 0: no toll, for good
+    QString tollAddress;
+    bool fTollAmountMutable = false; //!< can still be lowered
+    bool fTollAddressMutable = false;
+
+    bool hasToll() const { return fTollData && tollAmount > 0; }
 
     qint64 remintedTotal() const { return burnedTotal - currentlyBurned; }
     qint64 circulating() const { return total - currentlyBurned; }
@@ -49,7 +57,8 @@ struct AssetChange
     enum Operation {
         Metadata,
         Burn,
-        Remint
+        Remint,
+        Toll
     };
 
     Operation operation = Metadata;
@@ -60,11 +69,17 @@ struct AssetChange
     bool fFixRemint = false;    //!< give up reminting
     qint64 amount = 0;
     QString to;                 //!< where reminted units go
+    qint64 tollAmount = -1;     //!< Toll: the new amount per unit, -1 unchanged
+    QString tollAddress;        //!< Toll: empty: unchanged
+    bool fFixTollAmount = false;
+    bool fFixTollAddress = false;
 
     bool operator==(const AssetChange& other) const
     {
         return operation == other.operation && name == other.name && hash == other.hash && permanentHash == other.permanentHash &&
-               fFixMetadata == other.fFixMetadata && fFixRemint == other.fFixRemint && amount == other.amount && to == other.to;
+               fFixMetadata == other.fFixMetadata && fFixRemint == other.fFixRemint && amount == other.amount && to == other.to &&
+               tollAmount == other.tollAmount && tollAddress == other.tollAddress && fFixTollAmount == other.fFixTollAmount &&
+               fFixTollAddress == other.fFixTollAddress;
     }
 };
 
@@ -77,6 +92,8 @@ public:
     explicit AssetUpdateBackend(QObject* parent = nullptr) : QObject(parent) {}
 
     virtual AssetFeatureStatus status() const = 0;
+    /** Are tolls active (for the next block)? */
+    virtual bool tollsActive() const { return false; }
     /** Assets that this wallet controls or holds */
     virtual QStringList assets() const = 0;
     virtual bool record(const QString& name, AssetRecord& record, QString& error) const = 0;

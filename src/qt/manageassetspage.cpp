@@ -41,7 +41,7 @@ void ManageAssetsPage::setActive(bool fActive)
     if (fActive == isActive())
         return;
     if (fActive) {
-        tabs->addTab(assetUpdatePage, tr("Metadata, burning and reminting"));
+        tabs->addTab(assetUpdatePage, tr("Metadata, burning, reminting and tolls"));
         tabs->addTab(assetMineablePage, tr("Mineable assets"));
     } else {
         tabs->setCurrentIndex(0);

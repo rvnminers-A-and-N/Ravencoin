@@ -11,6 +11,7 @@
 #include <QDialog>
 
 class AssetRightsFields;
+class AssetTollFields;
 class PlatformStyle;
 class WalletModel;
 class ClientModel;
@@ -72,6 +73,7 @@ private:
     bool checkedAvailablity = false;
 
     AssetRightsFields* rights;
+    AssetTollFields* toll;
     bool fAssetsV2Active = false;
     /** The rights fit the kind of asset that is chosen */
     void updateRights();
