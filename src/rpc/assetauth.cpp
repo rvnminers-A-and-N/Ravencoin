@@ -835,9 +835,10 @@ struct AssetAuthOptions {
 };
 
 static const std::string strAssetAuthOptionsHelp =
-    "       \"fee_from\": \"vault|wallet\"   (string, default vault) Where the fee comes from. If the vault can't pay it, the\n"
-    "                                  wallet does. Change always goes back to its source: coin of the wallet never goes\n"
-    "                                  to the vault\n"
+    "       \"fee_from\": \"address|wallet\" (string, default address) Where the fee comes from. If the token-controlled\n"
+    "                                  address can't pay it, the wallet does. Change always goes back to its source: coin\n"
+    "                                  of the wallet never goes to the token-controlled address. (\"vault\" is a deprecated\n"
+    "                                  name for \"address\")\n"
     "       \"root_change\": \"fresh|same\" or {\"NAME!\":\"address\"}  (string or object, default fresh) Where tokens held by\n"
     "                                  keys of this wallet go: a new address, or the address they came from\n"
     "       \"token_outputs\": {\"NAME!\":\"address\"}  (object) New holders for tokens that authorize this spend\n"
@@ -861,8 +862,9 @@ static AssetAuthOptions ParseAssetAuthOptions(const UniValue& value)
     for (const std::string& key : obj.getKeys()) {
         const UniValue& v = obj[key];
         if (key == "fee_from") {
-            if (v.get_str() != "vault" && v.get_str() != "wallet")
-                throw JSONRPCError(RPC_INVALID_PARAMETER, "fee_from must be \"vault\" or \"wallet\"");
+            // "vault": the name before token-controlled addresses were called so; still accepted
+            if (v.get_str() != "address" && v.get_str() != "vault" && v.get_str() != "wallet")
+                throw JSONRPCError(RPC_INVALID_PARAMETER, "fee_from must be \"address\" or \"wallet\"");
             options.fFeeFromWallet = v.get_str() == "wallet";
         } else if (key == "root_change" && v.isStr()) {
             if (v.get_str() != "fresh" && v.get_str() != "same")
@@ -1292,7 +1294,7 @@ UniValue spendassetauth(const JSONRPCRequest& request)
             "    }\n"
             "3. \"preimage\"         (string, optional) The hex preimage. Required if not stored in the wallet.\n"
             "                             A supplied preimage is stored in the wallet so future spends can use it\n"
-            "4. \"change_address\"   (string, optional) Where the vault's own RVN and asset change goes. Defaults to the P2AH\n"
+            "4. \"change_address\"   (string, optional) Where the token-controlled address's own RVN and asset change goes. Defaults to the P2AH\n"
             "                             address itself\n"
             "5. options            (object, optional)\n"
             "     {\n"
@@ -1371,7 +1373,7 @@ UniValue createassetauthtx(const JSONRPCRequest& request)
             "       \"roots\": {\"NAME!\":{\"txid\":\"id\",\"vout\":n}}  (object) Outputs of other holders that hold the tokens. They\n"
             "                                  return to the same address unless token_outputs says otherwise\n"
             "       \"preimage\": \"hex\"          (string) The preimage, if the wallet does not know it\n"
-            "       \"change_address\": \"address\" (string) Where the vault's own change goes. Defaults to the P2AH address\n"
+            "       \"change_address\": \"address\" (string) Where the token-controlled address's own change goes. Defaults to the P2AH address\n"
             "     }\n"
 
             "\nResult:\n"
@@ -1619,7 +1621,7 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
             script = GetScriptForNullAssetDataDestination(dest, true);
             data.ConstructTransaction(script);
             if (boost::get<CAssetAuthID>(&dest))
-                LogPrintf("%s: %s %s: this names the vault, not the people who hold its tokens; control of it can change without a new check\n", __func__, op, strAddress);
+                LogPrintf("%s: %s %s: this names the token-controlled address, not the people who hold its tokens; control of it can change without a new check\n", __func__, op, strAddress);
         }
         requested.vOuts.push_back(CTxOut(0, script));
         if (op == "tag")
