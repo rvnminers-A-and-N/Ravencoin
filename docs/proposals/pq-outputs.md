@@ -236,9 +236,24 @@ Changed, with the reason:
 | `getnewpqaddress`, `getnewpqassetaddress` | `getnewaddress` with `address_type` | plan section 8 names |
 | 302 files mixing security fixes, KAWPOW, PQ | PQ only, in reviewable commits | release plan; the other fixes are for the maintainers |
 
-## 12. Open decisions (recommended default first)
+## 12. Open decisions (each with the recommended default)
 
-See the list at the end of this file; each has a recommended default.
+| # | Question | Recommended default |
+|---|---|---|
+| D-1 | Main-net and testnet parameters of `pq_v2` | bit 15 on both chains; 90% (1814/2016); testnet first for at least six months (BIP9, not a flag day as #1330's testnet); main-net window one year; at least 30 days from lock-in to activation (plan 4.6) |
+| D-2 | Domain separation: FIPS 204/205 context `"PQSig/v1/" + genesis hex`, or the plan's hash wrapper `SHA256("PQSig/v1" \|\| genesis \|\| preimage)` | the context string (as here): the standard's own separator, the same for both schemes, and the form #1330 uses (#1330's prefix `RVN/ML-DSA-44/v1/` would name one scheme and one chain; ours names neither) |
+| D-3 | SLH-DSA implementation: slhdsa-c pinned at an unreleased commit | keep slhdsa-c (FIPS 205, ACVP-clean, the code liboqs ships) and move the pin to its first release before any testnet; the SPHINCS+ reference is round 3.1, not FIPS 205 |
+| D-4 | Unknown schemes (0x00, 0x03..0xff) | invalid, as here; a new scheme comes with a new witness version or a new program length. The alternative (unknown = success, as taproot's leaf versions) makes a mistyped scheme byte anyone-can-spend |
+| D-5 | Hashtypes | implicit ALL and explicit SINGLE\|ANYONECANPAY only (plan 4.2); explicit 0x01 refused so a signature has one encoding |
+| D-6 | Change of a PQ spend | a fresh PQ address once `pq_v2` is active (plan section 7); the prototype still sends change to a legacy key hash, which keeps the new output exposed to Shor the day it is spent from |
+| D-7 | Key derivation purpose | keep #1330's `m/25'/...` for ML-DSA (the same mnemonic gives the same key in both implementations) and `m/25'/coin'/1'/...` for SLH-DSA; the plan named 360' "if Bitcoin settles on it", which has not happened |
+| D-8 | Coin type: Evrmore and Ravencoin both use 175 on main net, so one mnemonic gives the same PQ programs on both chains | keep: signatures cannot cross (context), and the airdrop already ties the two key sets together; wallets should warn that one seed on both chains links the addresses |
+| D-9 | Wallet storage: leaf hashes only (as here) or #1330's encrypted full secret keys | leaf hashes only: nothing new to encrypt, smaller wallet; the cost is that signing needs the unlocked seed |
+| D-10 | Native asset form on v2 outputs | not in `pq_v2` and not in `assets_v2` (O-14); P2SH-wrapped until a later release defines it together with `pq_v2` already active |
+| D-11 | Service bit for PQ-aware peers (#1330: `NODE_PQ_HYBRID`) | none: witness relay already exists, and unupgraded nodes simply do not relay v2 spends |
+| D-12 | Address index type for PQ outputs (type 4 in the plan) | add with the native asset form; not needed for P2SH-wrapped holders (indexed as P2SH) |
+| D-13 | sigop cost of SLH-DSA (40) | keep 40 until measured on slower hardware; the measurement here is in section 10 |
+| D-14 | `getnewpqaddress` (#1330's name) as an alias | no alias; `getnewaddress` with `address_type` (plan section 8); add the alias only if wallets already call it |
 
 ## 13. Not done
 
