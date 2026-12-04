@@ -304,6 +304,7 @@ class FeeSplitTest(RavenTestFramework):
         assert_raises_rpc_error(-26, "bad-fund-cap", n0.executefundproposal, txid)  # the period's base is fixed
         self.mine_until(hp + CAP_PERIOD - 1)
         exec_txid = n0.executefundproposal(txid)
+        sync_mempools(self.live)  # -checkmempool: every node's mempool check counts the release as the transaction's input
         self.mine(1)
         self.exec_height = n0.getblockcount()
         assert_equal(self.status(txid), "executed")
