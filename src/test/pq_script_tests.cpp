@@ -515,6 +515,16 @@ BOOST_AUTO_TEST_CASE(spend_and_refusals)
     BOOST_CHECK_EQUAL(acp.vin[0].scriptWitness.stack[0].size(), mldsa::SIGNATURE_BYTES + 1);
     acp.vin.push_back(CTxIn(COutPoint(uint256S("01"), 3)));
     BOOST_CHECK_EQUAL(Verify(acp, spk, nValue, PQ_FLAGS), SCRIPT_ERR_OK);
+    // Where the SIGHASH_ALL rule applies (a P2AH input, P-6; a vote token output, VC-8) the PQ path obeys it as ECDSA
+    // does: SINGLE|ANYONECANPAY is refused with the ECDSA error, ALL (ML-DSA and SLH-DSA leaf) is accepted
+    BOOST_CHECK_EQUAL(Verify(acp, spk, nValue, PQ_FLAGS | SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL), SCRIPT_ERR_SIG_HASHTYPE);
+    BOOST_CHECK_EQUAL(Verify(acp, spk, nValue, STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL), SCRIPT_ERR_SIG_HASHTYPE);
+    BOOST_CHECK_EQUAL(Verify(tx, spk, nValue, PQ_FLAGS | SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(Verify(slh, spk, nValue, PQ_FLAGS | SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL), SCRIPT_ERR_OK);
+    // The flags are distinct bits: the ALL rule alone does not switch on PQ verification (before pq_v2 a v2 program
+    // stays anyone-can-spend), and pq_v2 alone does not refuse 0x83
+    BOOST_CHECK(!(SCRIPT_VERIFY_PQ_V2 & SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL));
+    BOOST_CHECK_EQUAL(Verify(junk, spk, nValue, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL), SCRIPT_ERR_OK);
     // Other hashtypes are not produced
     CMutableTransaction none = Spend(credit);
     SignatureData sd4;
@@ -555,6 +565,14 @@ BOOST_AUTO_TEST_CASE(p2sh_wrapped)
     UpdateTransaction(tx, 0, sigdata);
     BOOST_CHECK(tx.vin[0].scriptSig == CScript() << std::vector<unsigned char>(redeem.begin(), redeem.end()));
     BOOST_CHECK_EQUAL(Verify(tx, spk, nValue, PQ_FLAGS), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(Verify(tx, spk, nValue, PQ_FLAGS | SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL), SCRIPT_ERR_OK);
+    // A wrapped holder (an owner token authorizing a P2AH spend) signing SINGLE|ANYONECANPAY: refused under the ALL rule
+    CMutableTransaction acp = Spend(credit);
+    SignatureData sda;
+    BOOST_REQUIRE(ProduceSignature(MutableTransactionSignatureCreator(&keystore, &acp, 0, nValue, pq::HASHTYPE_SINGLE_ANYONECANPAY), spk, sda));
+    UpdateTransaction(acp, 0, sda);
+    BOOST_CHECK_EQUAL(Verify(acp, spk, nValue, PQ_FLAGS), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(Verify(acp, spk, nValue, PQ_FLAGS | SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL), SCRIPT_ERR_SIG_HASHTYPE);
     // The scriptSig must be exactly the push of the redeem script
     CMutableTransaction mal = tx;
     mal.vin[0].scriptSig = CScript() << OP_0 << std::vector<unsigned char>(redeem.begin(), redeem.end());

@@ -87,7 +87,10 @@ script error is in brackets:
 4. the signature has the scheme's exact size, meaning `SIGHASH_ALL`, or one
    more byte which must be `0x83` (`SIGHASH_SINGLE|SIGHASH_ANYONECANPAY`, for
    swap offers); an explicit `0x01` is refused so a signature has one encoding
-   (`PQ_HASHTYPE`, `PQ_SIG_SIZE`);
+   (`PQ_HASHTYPE`, `PQ_SIG_SIZE`). Where assets_v2's SIGHASH_ALL rule applies
+   (`SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL`: a transaction with a P2AH input, P-6,
+   or with a vote token output, VC-8), `0x83` is refused like any ECDSA
+   hashtype other than ALL (`SIG_HASHTYPE`);
 5. the leaf, with the sibling if present, hashes to the program (`PQ_PROGRAM_MISMATCH`);
 6. the signature verifies (`PQ_SIG`).
 
@@ -327,21 +330,21 @@ Changed, with the reason:
 | D-2 | Domain separation: FIPS 204/205 context `"PQSig/v1/" + genesis hex`, or the plan's hash wrapper `SHA256("PQSig/v1" \|\| genesis \|\| preimage)` | the context string (as here): the standard's own separator, the same for both schemes, and the form #1330 uses (#1330's prefix `RVN/ML-DSA-44/v1/` would name one scheme and one chain; ours names neither) | approved 2026-12-04 |
 | D-3 | SLH-DSA implementation: slhdsa-c pinned at an unreleased commit | keep slhdsa-c (FIPS 205, ACVP-clean, the code liboqs ships) and move the pin to its first release before any testnet; the SPHINCS+ reference is round 3.1, not FIPS 205. Checked 2026-12-04: still no release or tag, `main` is still dbfe42e6, so the pin is unchanged. `contrib/pq/check_slhdsa_release.py` flags a release (exit code 10) | approved 2026-12-04 |
 | D-4 | Unknown schemes (0x00, 0x03..0xff) | invalid, as here; a new scheme comes with a new witness version or a new program length. The alternative (unknown = success, as taproot's leaf versions) makes a mistyped scheme byte anyone-can-spend | approved 2026-12-04 |
-| D-5 | Hashtypes | implicit ALL and explicit SINGLE\|ANYONECANPAY only (plan 4.2); explicit 0x01 refused so a signature has one encoding | approved 2026-12-04 |
+| D-5 | Hashtypes | implicit ALL and explicit SINGLE\|ANYONECANPAY only (plan 4.2); explicit 0x01 refused so a signature has one encoding; 0x83 obeys the SIGHASH_ALL rule of assets_v2 like ECDSA (ruling 2026-12-04). Version 1 asset offers take key-hash makers only, so a PQ holder can't make an offer yet: 0x83 serves hand-built swaps until offers accept PQ makers | approved 2026-12-04 |
 | D-6 | Change of a PQ spend | a fresh PQ address once `pq_v2` is active (plan section 7). Implemented as the default in the wallet (`-pqchange`, default 1; wallet only, no consensus or policy change, so it is easy to revert) | approved 2026-12-04 |
 | D-7 | Key derivation purpose | keep #1330's `m/25'/...` for ML-DSA (the same mnemonic gives the same key in both implementations) and `m/25'/coin'/1'/...` for SLH-DSA; the plan named 360' "if Bitcoin settles on it", which has not happened | approved 2026-12-04 |
 | D-8 | Coin type: Evrmore and Ravencoin both use 175 on main net, so one mnemonic gives the same PQ programs on both chains | keep: signatures cannot cross (context), and the airdrop already ties the two key sets together; wallets should warn that one seed on both chains links the addresses | approved 2026-12-04 |
 | D-9 | Wallet storage: leaf hashes only (as here) or #1330's encrypted full secret keys | leaf hashes only: nothing new to encrypt, smaller wallet; the cost is that signing needs the unlocked seed | approved 2026-12-04 |
 | D-10 | Native asset form on v2 outputs | not in `pq_v2` and not in `assets_v2` (O-14); P2SH-wrapped until a later release defines it together with `pq_v2` already active | approved 2026-12-04 |
 | D-11 | Service bit for PQ-aware peers (#1330: `NODE_PQ_HYBRID`) | none: witness relay already exists, and unupgraded nodes simply do not relay v2 spends | approved 2026-12-04 |
-| D-12 | Address index type for PQ outputs (type 4 in the plan) | add with the native asset form; not needed for P2SH-wrapped holders (indexed as P2SH) | approved 2026-12-04 |
+| D-12 | Address index type for PQ outputs (type 4 in the plan) | type 4, key HASH160(program) (the index keys are 20 bytes), a stored map back to the program; P2SH-wrapped holders stay indexed as P2SH (type 2). Done 2026-12-04 | approved 2026-12-04 |
 | D-13 | sigop cost of SLH-DSA (40) | keep 40 until measured on slower hardware; the measurement here is in section 10 | approved 2026-12-04 |
 | D-14 | `getnewpqaddress` (#1330's name) as an alias | no alias; `getnewaddress` with `address_type` (plan section 8); add the alias only if wallets already call it | approved 2026-12-04 |
 
 ## 13. Not done
 
 - **Main net and testnet:** `pq_v2` is `NEVER_ACTIVE` there; parameters are D-1.
-- **Native asset form on v2 outputs and address-index type 4** (D-10, D-12).
+- **Native asset form on v2 outputs** (D-10).
   On Ravencoin, assets to P2SH-wrapped PQ holders also need `assets_v2`, because
   the current rules refuse assets on P2SH addresses; the functional test checks
   that and goes on. On Evrmore the P2SH-wrapped path runs end to end.
@@ -363,3 +366,5 @@ Changed, with the reason:
 | 2026-12-04 | D-6 implemented as the wallet default (`-pqchange`); fuzz targets; vector cross-check script; slhdsa-c checked, still no release (pin kept). |
 | 2026-12-04 | Independent cross-check: `contrib/pq/pq_vectors_crosscheck.py --openssl` with OpenSSL 4.1.1 (its own ML-DSA and SLH-DSA, built in a scratch directory, not linked into the node) derives every key from the vector seeds and reproduces every deterministic ML-DSA-44 and SLH-DSA-SHA2-128s signature under both chains' contexts; 143 checks pass on both chains' vectors (120 of them need no signature code). |
 | 2026-12-04 | The owner approved the recommended defaults D-1 to D-14 (section 12). Nothing is scheduled: `pq_v2` stays `NEVER_ACTIVE` on main net and testnet, and D-1 gives the parameters for when it is deployed. |
+| 2026-12-04 | D-3: `contrib/pq/check_slhdsa_release.py` flags a slhdsa-c release. D-12: address index type 4 (key HASH160(program); getaddress* RPCs and the spent index name the PQ address). |
+| 2026-12-04 | Merged feat/assets-v2. `SCRIPT_VERIFY_PQ_V2` moved from bit 16 (assets_v2's `SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL`) to bit 18. PQ signatures obey the SIGHASH_ALL rule (D-5 ruling): `0x83` is refused next to a P2AH input or a vote token output. |

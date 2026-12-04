@@ -1494,7 +1494,7 @@ bool TransactionSignatureChecker::CheckSequence(const CScriptNum &nSequence) con
  * with any asset data), which the signature commits to.
  */
 static bool VerifyPQWitness(const CScriptWitness &witness, const std::vector<unsigned char> &program, const CScript &scriptSpent,
-                            const BaseSignatureChecker &checker, ScriptError *serror)
+                            unsigned int flags, const BaseSignatureChecker &checker, ScriptError *serror)
 {
     if (witness.stack.size() != pq::WITNESS_ITEMS)
         return set_error(serror, SCRIPT_ERR_PQ_WITNESS_STACK);
@@ -1521,6 +1521,10 @@ static bool VerifyPQWitness(const CScriptWitness &witness, const std::vector<uns
         nHashType = sig.back();
         if (nHashType != pq::HASHTYPE_SINGLE_ANYONECANPAY)
             return set_error(serror, SCRIPT_ERR_PQ_HASHTYPE);
+        // Where every signature must commit to the whole transaction (a P2AH input, P-6; a vote token output, VC-8),
+        // SINGLE|ANYONECANPAY is refused with the same error as for ECDSA (decision D-5)
+        if (flags & SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL)
+            return set_error(serror, SCRIPT_ERR_SIG_HASHTYPE);
         sigBody.assign(sig.begin(), sig.end() - 1);
     } else {
         return set_error(serror, SCRIPT_ERR_PQ_SIG_SIZE);
@@ -1581,7 +1585,7 @@ static bool VerifyWitnessProgram(const CScriptWitness &witness, int witversion, 
     }
     else if (witversion == pq::WITNESS_VERSION && program.size() == pq::PROGRAM_SIZE && (flags & SCRIPT_VERIFY_PQ_V2))
     {
-        return VerifyPQWitness(witness, program, scriptSpent, checker, serror);
+        return VerifyPQWitness(witness, program, scriptSpent, flags, checker, serror);
     }
     else if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM)
     {

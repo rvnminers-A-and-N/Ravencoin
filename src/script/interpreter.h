@@ -111,8 +111,8 @@ enum
     //
             SCRIPT_VERIFY_WITNESS_PUBKEYTYPE = (1U << 15),
 
-    // All ECDSA signatures in the transaction must use exactly SIGHASH_ALL
-    // (no SIGHASH_NONE, SIGHASH_SINGLE or SIGHASH_ANYONECANPAY).
+    // All ECDSA and post-quantum (pq_v2) signatures in the transaction must use exactly SIGHASH_ALL
+    // (no SIGHASH_NONE, SIGHASH_SINGLE or SIGHASH_ANYONECANPAY; for pq_v2 no hashtype byte).
     //
     // Used for transactions spending pay-to-asset-hash (P2AH) inputs: P2AH inputs carry
     // no signature of their own, so the transaction's integrity comes entirely from the
