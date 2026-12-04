@@ -80,6 +80,11 @@ class PSBTP2AHTest(RavenTestFramework):
         psbt = self.build(two, {dest: 20}, roots)
         shown = n1.decodepsbt(psbt)
         controlled = shown["summary"]["token_controlled_inputs"]
+        # Ravencoin keeps the old name of the field, deprecated, for one release; Evrmore never had it
+        if "Ravencoin" in n1.getnetworkinfo()["subversion"]:
+            assert_equal(shown["summary"]["vaults"], controlled)
+        else:
+            assert "vaults" not in shown["summary"]
         assert_equal(len(controlled), 1)
         spend = controlled[0]
         assert_equal((spend["address"], spend["spends"].split()[0], spend["authorised"]), (two, "50.00", True))

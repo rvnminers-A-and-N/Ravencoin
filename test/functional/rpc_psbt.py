@@ -117,7 +117,7 @@ class PSBTTest(RavenTestFramework):
         self.sync_all()
         for _ in range(12):  # in pieces, for slow machines
             n0.generate(25)
-        assert not self.check_p2sh_asset_output("GOLD")  # the name needn't exist for createpsbt
+        self.check_p2sh_asset_output("GOLD")  # the name needn't exist for createpsbt
         for _ in range(6):
             n0.generate(25)
         self.sync_all()
@@ -349,9 +349,11 @@ class PSBTTest(RavenTestFramework):
         assert_raises_rpc_error(-22, "chain field", n0.decodepsbt, psbt.text())
 
     def check_p2sh_asset_output(self, name):
-        """An asset on a P2SH base: before assets_v2 a plain script to the network (no asset, a warning), after it an asset"""
+        """An asset on a P2SH base: on Ravencoin before assets_v2 a plain script to the network (no asset, a warning), after it
+        an asset. Evrmore has had assets on P2SH from the start, so there it is an asset in both readings."""
         n0 = self.nodes[0]
         active = n0.getblockchaininfo()["bip9_softforks"]["assets_v2"]["status"] == "active"
+        active = active or "Evrmore" in n0.getnetworkinfo()["subversion"]
         self.log.info("Asset output on a P2SH address, assets_v2 %s" % ("active" if active else "not active"))
         summary = n0.decodepsbt(n0.createpsbt([], [{n0.addmultisigaddress(1, [n0.getnewaddress()]): {"transfer": {name: 1}}}]))["summary"]
         assert_equal([a["name"] for a in summary["assets"]], [name] if active else [])
