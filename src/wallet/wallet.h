@@ -200,7 +200,7 @@ struct CAssetOutputEntry
     CAmount nAmount = 0;
     std::string message;
     int64_t expireTime = 0;
-    int vout;
+    int vout = 0;
 };
 /** RVN END */
 
@@ -1006,6 +1006,10 @@ public:
     CAmount GetWatchOnlyBalance() const;
     CAmount GetUnconfirmedWatchOnlyBalance() const;
     CAmount GetImmatureWatchOnlyBalance() const;
+    /** The part of the watch-only balances that is at P2AH addresses. Those are vaults: shown apart from the balance */
+    void GetAssetAuthBalances(CAmount& nTrusted, CAmount& nUnconfirmed, CAmount& nImmature) const;
+    /** Does it watch anything but P2AH addresses? It watches those of its tokens by itself */
+    bool HaveWatchOnlyBesidesAssetAuth() const;
     CAmount GetLegacyBalance(const isminefilter& filter, int minDepth, const std::string* account) const;
     CAmount GetAvailableBalance(const CCoinControl* coinControl = nullptr) const;
 
@@ -1015,6 +1019,16 @@ public:
      */
     bool FundTransaction(CMutableTransaction& tx, CAmount& nFeeRet, int& nChangePosInOut, std::string& strFailReason, bool lockUnspents, const std::set<int>& setSubtractFeeFromOutputs, CCoinControl);
     bool SignTransaction(CMutableTransaction& tx);
+
+    /** Coins and assets for walletcreatefundedpsbt, out of those that are given */
+    bool SelectCoinsForPSBT(const std::vector<COutput>& vAvailableCoins, const CAmount& nTargetValue, std::set<CInputCoin>& setCoinsRet, CAmount& nValueRet) const
+    {
+        return SelectCoins(vAvailableCoins, nTargetValue, setCoinsRet, nValueRet);
+    }
+    bool SelectAssetsForPSBT(const std::map<std::string, std::vector<COutput> >& mapAvailableAssets, const std::map<std::string, CAmount>& mapAssetTargetValue, std::set<CInputCoin>& setCoinsRet, std::map<std::string, CAmount>& mapValueRet) const
+    {
+        return SelectAssets(mapAvailableAssets, mapAssetTargetValue, setCoinsRet, mapValueRet);
+    }
 
     /** RVN START */
     bool CreateTransactionWithAssets(const std::vector<CRecipient>& vecSend, CWalletTx& wtxNew, CReserveKey& reservekey, CAmount& nFeeRet, int& nChangePosInOut,
