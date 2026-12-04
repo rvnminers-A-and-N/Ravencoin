@@ -2979,7 +2979,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         setDirtyBlockIndex.insert(pindex);
     }
 
-    if (fAssetsV2 && nAssetsV2Height == pindex->nHeight && !passetsdb->WriteAssetsV2Start(block.GetHash()))
+    // Active from the genesis block (devnet), whose transactions are not connected: the first block with the rules is the next
+    if (fAssetsV2 && std::max(nAssetsV2Height, 1) == pindex->nHeight && !passetsdb->WriteAssetsV2Start(block.GetHash()))
         return AbortNode(state, "Failed to write the start of assets_v2");
 
     // assets_v2: also when the block was connected before. -reindex-chainstate starts with empty asset databases
@@ -6190,7 +6191,9 @@ bool AssetsV2BlocksConnectedWithRules()
 {
     LOCK(cs_main);
     const CBlockIndex* ptip = chainActive.Tip();
-    const int nHeight = GetAssetsV2Height(ptip);
+    int nHeight = GetAssetsV2Height(ptip);
+    if (nHeight == 0)
+        nHeight = 1; // active from the genesis block (devnet): see ConnectBlock
     if (nHeight < 0 || ptip->nHeight < nHeight)
         return true;
     // The first block was connected with the rules, and the chain state is where a release with them left it
