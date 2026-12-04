@@ -21,7 +21,7 @@ Same rules, RPCs and Qt on both chains. The only difference is the suffix: `.RVN
 - **N-2** Input is case-insensitive and trimmed (`alice.rvn` → `ALICE.RVN`). Display is the canonical upper-case form.
 - **N-3** Any registered asset of that form is a name, also one issued before this proposal (no reserved parent, no registry).
   Existing `*.RVN` / `*.EVR` assets on main net become names the moment wallets understand them; their owner-token
-  holders decide where they point. The list of existing ones on both main nets is to be published with the release notes.
+  holders decide where they point. The list at height 4653395 (Ravencoin, 8 names) and 2137921 (Evrmore, 3) is in names-mainnet.md; contrib/names/list_name_assets.py makes it again.
 - **N-4** No reserved parent asset. Considered (e.g. names under `NAMES/...`) and refused: it makes one holder the gatekeeper
   of all names and costs a sub-asset per name anyway. Phase 2 can add a cheaper path without a gatekeeper (section 9).
 - **N-5a** Registering a sub-name spends the parent's owner token (asset rules). `registername` sends it back to the address
