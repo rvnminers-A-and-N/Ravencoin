@@ -158,7 +158,7 @@ static std::string AmountToString(const CTxOut& out)
 {
     std::string name;
     CAmount amount = 0;
-    if (out.scriptPubKey.IsAssetScript() && GetAssetInfoFromScript(out.scriptPubKey, name, amount))
+    if (out.scriptPubKey.IsAnyAssetScript() && GetAssetInfoFromScript(out.scriptPubKey, name, amount))
         return FormatMoney(amount) + " " + name;
     return FormatMoney(out.nValue) + " " + CURRENCY_UNIT;
 }
@@ -296,7 +296,7 @@ static OutputOperation GetOutputOperation(const CTxOut& out)
     int nType = 0;
     bool fIsOwner = false;
     std::string address;
-    if (script.IsAssetScript(nType, fIsOwner)) {
+    if (script.IsAnyAssetScript(nType, fIsOwner)) {
         op.type = "unreadable asset";
         CAssetTransfer transfer;
         CNewAsset asset;
