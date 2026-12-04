@@ -33,6 +33,7 @@
 #include "utilmoneystr.h"
 #include "wallet/fees.h"
 #include "wallet/bip39.h"
+#include "wallet/pqmigrate.h"
 
 #include <assert.h>
 
@@ -3475,6 +3476,9 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
 
             CTxOut change_prototype_txout(0, scriptChange);
             size_t change_prototype_size = GetSerializeSize(change_prototype_txout, SER_DISK, 0);
+            bool fPQChange = false;
+            const bool fPQChangeAllowed = boost::get<CNoDestination>(&coin_control.destChange) &&
+                                          gArgs.GetBoolArg("-pqchange", DEFAULT_PQ_CHANGE) && IsPQActiveForWallet();
 
             // Assets that -avoidpartialspends may sweep along (not when the caller picked the inputs)
             const bool fSweepExposed = gArgs.GetBoolArg("-avoidpartialspends", DEFAULT_AVOID_PARTIAL_SPENDS) &&
@@ -3575,6 +3579,26 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                     // Swept assets go to the asset change address.
                     if (fSweepExposed)
                         SweepSpentAddresses(vAvailableCoins, mapSweepAssets, setCoins, nValueIn, setAssets, mapAssetsIn);
+                }
+
+                // pq_v2 (D-6): change from a spend of PQ coins goes to a fresh PQ program, not to a key hash
+                // whose key the next spend reveals. Not with a change address from coin control. The program is
+                // only peeked: it counts as handed out once this wallet sees the transaction (MarkPQOutputUsed).
+                if (!fPQChange && fPQChangeAllowed) {
+                    bool fPQInputs = false;
+                    for (const CInputCoin& coin : setCoins)
+                        fPQInputs = fPQInputs || IsMinePQScript(coin.txout.scriptPubKey);
+                    uint256 program;
+                    std::string strPQError;
+                    if (fPQInputs) {
+                        if (PeekNewPQProgram(program, strPQError)) {
+                            scriptChange = GetScriptForDestination(WitnessV2PQDestination(program));
+                            change_prototype_size = GetSerializeSize(CTxOut(0, scriptChange), SER_DISK, 0);
+                            fPQChange = true;
+                        } else {
+                            LogPrintf("%s: change to a key hash, no post-quantum program: %s\n", __func__, strPQError);
+                        }
+                    }
                 }
 
                 const CAmount nChange = nValueIn - nValueToSelect;

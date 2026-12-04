@@ -175,24 +175,55 @@ bool CWallet::GetNewPQProgram(uint256& programOut, std::string& error)
     return false;
 }
 
-void CWallet::MarkPQOutputUsed(const CScript& scriptPubKey)
+bool CWallet::PQRootOfScript(const CScript& scriptPubKey, uint256& root) const
 {
     AssertLockHeld(cs_wallet);
-    if (mapPQKeys.empty())
-        return;
     int version;
     std::vector<unsigned char> program;
     CScript script = scriptPubKey;
     if (scriptPubKey.IsPayToScriptHash()) {
         CScript redeem;
         if (!GetCScript(CScriptID(uint160(std::vector<unsigned char>(scriptPubKey.begin() + 2, scriptPubKey.begin() + 22))), redeem))
-            return;
+            return false;
         script = redeem;
     }
     if (!script.IsWitnessProgram(version, program) || version != pq::WITNESS_VERSION || program.size() != pq::PROGRAM_SIZE)
+        return false;
+    memcpy(root.begin(), program.data(), 32);
+    return true;
+}
+
+bool CWallet::IsMinePQScript(const CScript& scriptPubKey) const
+{
+    AssertLockHeld(cs_wallet);
+    uint256 root;
+    return !mapPQKeys.empty() && PQRootOfScript(scriptPubKey, root) && mapPQKeys.count(root);
+}
+
+bool CWallet::PeekNewPQProgram(uint256& programOut, std::string& error)
+{
+    AssertLockHeld(cs_wallet);
+    const uint32_t nNext = PQKeysUsed();
+    if (DerivePQKeys(nNext + 1 + PQ_LOOKAHEAD, error) < 0)
+        return false;
+    for (const auto& item : mapPQKeys) {
+        if (item.second.nIndex == nNext) {
+            programOut = item.first;
+            return true;
+        }
+    }
+    error = "Post-quantum key not found";
+    return false;
+}
+
+void CWallet::MarkPQOutputUsed(const CScript& scriptPubKey)
+{
+    AssertLockHeld(cs_wallet);
+    if (mapPQKeys.empty())
         return;
     uint256 root;
-    memcpy(root.begin(), program.data(), 32);
+    if (!PQRootOfScript(scriptPubKey, root))
+        return;
     auto it = mapPQKeys.find(root);
     if (it == mapPQKeys.end() || it->second.fUsed)
         return;

@@ -194,7 +194,7 @@ class PQOutputsTest(RavenTestFramework):
         assert_equal(u[0]["spendable"], True)
         assert_equal(n1.getrawtransaction(txid, 1)["vout"][u[0]["vout"]]["scriptPubKey"]["type"], "witness_v2_pq_keyhash")
 
-        self.log.info("Spend from it: ML-DSA-44 witness, change to a legacy address")
+        self.log.info("Spend from it: ML-DSA-44 witness, change to a fresh PQ address (D-6)")
         dest = n0.getnewaddress()
         txid = n1.sendtoaddress(dest, 3)
         tx = n1.getrawtransaction(txid, 1)
@@ -209,6 +209,34 @@ class PQOutputsTest(RavenTestFramework):
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
         assert_equal(n0.getrawtransaction(txid, 1)["confirmations"], 1)
+        change = [o for o in tx["vout"] if o["scriptPubKey"]["addresses"][0] != dest]
+        assert_equal(len(change), 1)
+        assert_equal(change[0]["scriptPubKey"]["type"], "witness_v2_pq_keyhash")
+        change_addr = change[0]["scriptPubKey"]["addresses"][0]
+        assert_equal(n1.getpqaddressinfo(change_addr)["ismine"], True)
+        assert_equal(n1.getpqaddressinfo(change_addr)["index"], 1)
+
+        self.log.info("PQ change: funded but unsent transactions leave no gap; coin control and -pqchange=0 keep a key hash")
+        # The change program is only peeked: the same one twice, and the next handed-out address is it
+        raw = n1.createrawtransaction([], {n0.getnewaddress(): 1})
+        f1 = n1.decoderawtransaction(n1.fundrawtransaction(raw)["hex"])
+        f2 = n1.decoderawtransaction(n1.fundrawtransaction(raw)["hex"])
+        c1 = [o["scriptPubKey"] for o in f1["vout"] if o["value"] != 1]
+        c2 = [o["scriptPubKey"] for o in f2["vout"] if o["value"] != 1]
+        assert_equal(c1[0]["type"], "witness_v2_pq_keyhash")
+        assert_equal(c1[0]["addresses"], c2[0]["addresses"])
+        assert_equal(n1.getnewaddress("", "pq"), c1[0]["addresses"][0])
+        # A change address from coin control wins
+        legacy_change = n1.getnewaddress()
+        f3 = n1.decoderawtransaction(n1.fundrawtransaction(raw, {"changeAddress": legacy_change})["hex"])
+        assert_equal(sorted(a for o in f3["vout"] for a in o["scriptPubKey"]["addresses"] if o["value"] != 1), [legacy_change])
+        # -pqchange=0 goes back to a key hash
+        self.restart_node(1, ["-mnemonic=" + MNEMONIC, "-pqchange=0"])
+        connect_nodes_bi(self.nodes, 0, 1)
+        f4 = n1.decoderawtransaction(n1.fundrawtransaction(raw)["hex"])
+        assert_equal([o["scriptPubKey"]["type"] for o in f4["vout"] if o["value"] != 1], ["pubkeyhash"])
+        self.restart_node(1, ["-mnemonic=" + MNEMONIC])
+        connect_nodes_bi(self.nodes, 0, 1)
 
         self.log.info("Mixed ECDSA and PQ inputs in one transaction")
         a2 = n1.getnewaddress("", "pq")

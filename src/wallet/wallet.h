@@ -73,6 +73,8 @@ static const bool DEFAULT_AVOID_PARTIAL_SPENDS = true;
 static const size_t AVOID_PARTIAL_SPENDS_MAX_GROUP = 10;
 //! pq_v2: unused PQ programs the wallet keeps derived ahead, so a restored wallet finds its outputs on rescan
 static const uint32_t PQ_LOOKAHEAD = 20;
+//! pq_v2 (open decision D-6): change from a spend of PQ coins goes to a fresh PQ program
+static const bool DEFAULT_PQ_CHANGE = true;
 //! -txconfirmtarget default
 static const unsigned int DEFAULT_TX_CONFIRM_TARGET = 6;
 //! -walletrbf default
@@ -990,6 +992,13 @@ public:
     int DerivePQKeys(uint32_t nUpTo, std::string& error);
     //! Hand out a fresh PQ program, deriving more when needed (keeps PQ_LOOKAHEAD unused ones ahead)
     bool GetNewPQProgram(uint256& programOut, std::string& error);
+    //! The program GetNewPQProgram would hand out next, without marking it used (it counts as used once a
+    //! transaction of this wallet pays to it, see MarkPQOutputUsed), so abandoned transactions leave no gaps
+    bool PeekNewPQProgram(uint256& programOut, std::string& error);
+    //! True if scriptPubKey pays to one of this wallet's PQ programs, natively or P2SH-wrapped
+    bool IsMinePQScript(const CScript& scriptPubKey) const;
+    //! The program of a v2 PQ output, natively or P2SH-wrapped (the redeem script must be known)
+    bool PQRootOfScript(const CScript& scriptPubKey, uint256& root) const;
     //! The redeem script that wraps a program in P2SH (OP_2 <root>)
     static CScript PQRedeemScript(const uint256& program);
     //! Mark the PQ program paid by this output as used (rescans, restored wallets)
