@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "receivecoinsdialog.h"
+#include "addressreuse.h"
 #include "ui_receivecoinsdialog.h"
 
 #include "addressbookpage.h"
@@ -181,6 +182,7 @@ void ReceiveCoinsDialog::setupRequestFrame(const PlatformStyle *platformStyle)
     ui->label_7->setFont(GUIUtil::getSubLabelFont());
 
     ui->reuseAddress->setStyleSheet(QString(".QCheckBox{ %1; }").arg(STRING_LABEL_COLOR));
+    ui->reuseAddress->setToolTip(AddressReuse::reuseTip());
     ui->reqLabel->setFont(GUIUtil::getSubLabelFont());
     ui->reqAmount->setFont(GUIUtil::getSubLabelFont());
     ui->reqMessage->setFont(GUIUtil::getSubLabelFont());

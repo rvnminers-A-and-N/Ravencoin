@@ -311,6 +311,7 @@ RAVEN_QT_H = \
   qt/votingbackend.h \
   qt/corevotingbackend.h \
   qt/voteproposalmodel.h \
+  qt/addressreuse.h \
   qt/labelsdialog.h \
   qt/cpfpdialog.h \
   qt/watchonlydialog.h \
@@ -560,6 +561,7 @@ RAVEN_QT_WALLET_CPP = \
   qt/corevotingbackend.cpp \
   qt/voteproposalmodel.cpp \
   qt/votingpage.cpp \
+  qt/addressreuse.cpp \
   qt/labelsdialog.cpp \
   qt/cpfpdialog.cpp \
   qt/watchonlydialog.cpp \

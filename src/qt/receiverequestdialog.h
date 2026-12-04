@@ -54,6 +54,8 @@ public:
 
     void setModel(WalletModel *model);
     void setInfo(const SendCoinsRecipient &info);
+    /** How often the address was paid before; -1 (the default) counts it in the wallet */
+    void setPaymentsSeen(int payments);
 
 private Q_SLOTS:
     void on_btnCopyURI_clicked();
@@ -65,6 +67,9 @@ private:
     Ui::ReceiveRequestDialog *ui;
     WalletModel *model;
     SendCoinsRecipient info;
+    QLabel *reuseWarning;
+    int paymentsSeen = -1;
+    void updateReuseWarning();
 };
 
 #endif // RAVEN_QT_RECEIVEREQUESTDIALOG_H

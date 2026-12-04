@@ -51,6 +51,8 @@ private Q_SLOTS:
     void bip329Test();
     void labelsDialogTest();
     void labelsScreenshots();
+    // Address reuse
+    void addressReuseTest();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

@@ -4,6 +4,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "receiverequestdialog.h"
+#include "addressreuse.h"
+#include "assetwidgets.h"
 #include "ui_receiverequestdialog.h"
 
 #include "ravenunits.h"
@@ -108,6 +110,10 @@ ReceiveRequestDialog::ReceiveRequestDialog(QWidget *parent) :
     ui->btnCopyAddress->setFont(GUIUtil::getSubLabelFont());
     ui->btnSaveAs->setFont(GUIUtil::getSubLabelFont());
     ui->buttonBox->setFont(GUIUtil::getSubLabelFont());
+
+    ui->outUri->setAccessibleName(tr("Payment information"));
+    reuseWarning = AssetWidgets::warning("reuseWarning", this);
+    ui->verticalLayout_3->insertWidget(ui->verticalLayout_3->indexOf(ui->outUri) + 1, reuseWarning);
 }
 
 ReceiveRequestDialog::~ReceiveRequestDialog()
@@ -132,8 +138,21 @@ void ReceiveRequestDialog::setInfo(const SendCoinsRecipient &_info)
     update();
 }
 
+void ReceiveRequestDialog::setPaymentsSeen(int payments)
+{
+    paymentsSeen = payments;
+    updateReuseWarning();
+}
+
+void ReceiveRequestDialog::updateReuseWarning()
+{
+    const int payments = paymentsSeen >= 0 ? paymentsSeen : (model ? AddressReuse::paymentsTo(model->getWallet(), info.address) : 0);
+    AssetWidgets::setWarning(reuseWarning, AddressReuse::requestWarning(payments));
+}
+
 void ReceiveRequestDialog::update()
 {
+    updateReuseWarning();
     if(!model)
         return;
     QString target = info.label;

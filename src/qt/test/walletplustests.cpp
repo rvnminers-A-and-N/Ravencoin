@@ -7,6 +7,7 @@
 #include "assettesthelpers.h"
 
 #include "qt/addresslistdialog.h"
+#include "qt/addressreuse.h"
 #include "qt/receiverequestdialog.h"
 #include "qt/corepsbtbackend.h"
 #include "qt/corewalletinfo.h"
@@ -1602,6 +1603,28 @@ void WalletPlusTests::labelsScreenshots()
     });
 }
 
+void WalletPlusTests::addressReuseTest()
+{
+    QVERIFY(AddressReuse::requestWarning(0).isEmpty());
+    QVERIFY(AddressReuse::requestWarning(1).startsWith("This address has been paid once already."));
+    QVERIFY(AddressReuse::requestWarning(3).startsWith("This address has been paid 3 times already."));
+    QCOMPARE(AddressReuse::paymentsTo(nullptr, "Rx"), 0);
+
+    // The request window says it when the address was paid before
+    ReceiveRequestDialog dialog;
+    dialog.setInfo(SendCoinsRecipient("RusedAddress", "Shop", UNIT, ""));
+    Widgets w(&dialog);
+    dialog.setPaymentsSeen(0);
+    QVERIFY(!w.label("reuseWarning")->isVisibleTo(&dialog));
+    dialog.setPaymentsSeen(2);
+    QVERIFY(w.label("reuseWarning")->isVisibleTo(&dialog));
+    QVERIFY(w.label("reuseWarning")->text().contains("2 times"));
+    checkLooks([]() {
+        ReceiveRequestDialog* other = new ReceiveRequestDialog();
+        other->setPaymentsSeen(2);
+        return other;
+    });
+}
 
 
 
