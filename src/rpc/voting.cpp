@@ -1130,9 +1130,9 @@ UniValue signvoteballot(const JSONRPCRequest& request)
         CScript redeemScript;
         if (!pwallet->GetCScript(CScriptID(holder.hash), redeemScript))
             throw JSONRPCError(RPC_WALLET_ERROR, "The wallet does not know the redeem script of this address, see addmultisigaddress");
-        txnouttype type;
+        txnouttype type, scriptType;
         std::vector<std::vector<unsigned char> > vSolutions;
-        if (!Solver(redeemScript, type, vSolutions) || type != TX_MULTISIG)
+        if (!Solver(redeemScript, type, scriptType, vSolutions) || type != TX_MULTISIG)
             throw JSONRPCError(RPC_WALLET_ERROR, "The redeem script is not a standard multisig script");
         for (size_t i = 1; i + 1 < vSolutions.size(); i++)
             signers.push_back(CPubKey(vSolutions[i]).GetID());
