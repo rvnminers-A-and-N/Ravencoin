@@ -4745,12 +4745,6 @@ They are not recoverable !!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
-        <location line="+2"/>
-        <source>Can Reisssue</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location line="+7"/>
         <location line="+7"/>
         <location line="+97"/>
