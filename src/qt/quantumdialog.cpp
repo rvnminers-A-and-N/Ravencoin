@@ -6,7 +6,11 @@
 
 #include "ravenunits.h"
 
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
 #include <QHBoxLayout>
+#include <QLineEdit>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMessageBox>
@@ -74,6 +78,50 @@ QuantumDialog::QuantumDialog(QuantumBackend* _backend, QWidget* parent) :
     v->addLayout(h);
     tabs->addTab(page, tr("&Exposed addresses"));
 
+    // Post-quantum outputs (pq_v2): built now, added as a tab only while active (regtest and devnet)
+    pqPage = new QWidget(this);
+    QVBoxLayout* pv = new QVBoxLayout(pqPage);
+    pqExplain = new QLabel(pqPage);
+    pqExplain->setWordWrap(true);
+    pqExplain->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    pv->addWidget(pqExplain);
+    QHBoxLayout* ph = new QHBoxLayout();
+    pqWrapped = new QCheckBox(tr("For &assets (P2SH-wrapped)"), pqPage);
+    pqWrapped->setToolTip(tr("Assets can only be sent to the P2SH-wrapped form; coin can go to either."));
+    btnNewPQ = new QPushButton(tr("&New post-quantum address"), pqPage);
+    btnNewPQ->setAccessibleName(tr("Create a new post-quantum receiving address"));
+    ph->addWidget(pqWrapped);
+    ph->addStretch(1);
+    ph->addWidget(btnNewPQ);
+    pv->addLayout(ph);
+    QHBoxLayout* pa = new QHBoxLayout();
+    pqAddress = new QLineEdit(pqPage);
+    pqAddress->setReadOnly(true);
+    pqAddress->setAccessibleName(tr("New post-quantum address"));
+    pqAddress->setPlaceholderText(tr("A new address appears here; give it to the sender."));
+    btnCopyPQ = new QPushButton(tr("Cop&y"), pqPage);
+    btnCopyPQ->setAccessibleName(tr("Copy the post-quantum address"));
+    btnCopyPQ->setEnabled(false);
+    pa->addWidget(pqAddress, 1);
+    pa->addWidget(btnCopyPQ);
+    pv->addLayout(pa);
+    pv->addStretch(1);
+    QLabel* migrateText = new QLabel(tr("The migration helper moves everything on exposed addresses: each asset to its own new "
+                                        "P2SH-wrapped post-quantum address (ownership tokens first), then all coin to one new "
+                                        "post-quantum address. It shows the exact size and fee before anything is sent."), pqPage);
+    migrateText->setWordWrap(true);
+    pv->addWidget(migrateText);
+    QHBoxLayout* pm = new QHBoxLayout();
+    btnMigrate = new QPushButton(tr("Mi&grate exposed coins and assets..."), pqPage);
+    btnMigrate->setAccessibleName(tr("Move everything on exposed addresses to new post-quantum addresses"));
+    pm->addStretch(1);
+    pm->addWidget(btnMigrate);
+    pv->addLayout(pm);
+    pqPage->hide();
+    connect(btnNewPQ, SIGNAL(clicked()), this, SLOT(newPQClicked()));
+    connect(btnMigrate, SIGNAL(clicked()), this, SLOT(migrateClicked()));
+    connect(btnCopyPQ, &QPushButton::clicked, this, [this]() { QApplication::clipboard()->setText(pqAddress->text()); });
+
     QVBoxLayout* top = new QVBoxLayout(this);
     top->addWidget(tabs);
     QPushButton* close = new QPushButton(tr("&Close"), this);
@@ -99,8 +147,36 @@ QString QuantumDialog::formatAmount(qint64 amount) const
     return RavenUnits::formatWithUnit(unit, amount);
 }
 
+void QuantumDialog::updatePQ()
+{
+    const QuantumBackend::PQState st = backend->pqState();
+    if (!st.active) {
+        // Hidden until active: nothing about post-quantum outputs shows on main net, testnet, or before activation
+        if (pqTabIndex >= 0) {
+            tabs->removeTab(pqTabIndex);
+            pqTabIndex = -1;
+            pqPage->hide();
+        }
+        return;
+    }
+    if (pqTabIndex < 0)
+        pqTabIndex = tabs->addTab(pqPage, tr("&Post-quantum"));
+    QString text = tr("Post-quantum addresses are locked by ML-DSA-44 keys, with an SLH-DSA key as a backup, derived from this "
+                      "wallet's seed: a backup of the seed (or of this wallet) restores them, and a rescan finds their coins.");
+    text += "<br><br>" + tr("<b>Size and fees.</b> Paying to one costs about the same as paying to any address (an output of %1 bytes). "
+                            "Spending from one is what costs more: the signature and key take %2 bytes of witness, about %3 virtual "
+                            "bytes per input, where a normal address needs about %4. At the same fee rate, spending a post-quantum "
+                            "coin costs about %5 times as much. With the backup key the witness is %6 bytes.")
+                            .arg(st.outputBytes).arg(st.spendWitness).arg(st.spendVBytes).arg(st.legacySpendVBytes)
+                            .arg(st.legacySpendVBytes ? QString::number(double(st.spendVBytes) / st.legacySpendVBytes, 'f', 1) : QString("?"))
+                            .arg(st.spendWitnessBackup);
+    text += "<br><br>" + tr("Fewer, larger coins keep the cost down. %n post-quantum address(es) handed out so far.", "", st.handedOut);
+    pqExplain->setText(text);
+}
+
 void QuantumDialog::refresh()
 {
+    updatePQ();
     QList<QuantumBackend::ExposedAddress> rows;
     if (!backend->exposedAddresses(rows)) {
         // The node is busy (for example connecting a block); try again shortly
@@ -166,5 +242,62 @@ void QuantumDialog::moveClicked()
         inform(tr("Move to a fresh address"), tr("Nothing was sent: %1").arg(done.error), true);
     else
         inform(tr("Move to a fresh address"), tr("Sent %1 to %2.<br>Transaction: %3").arg(formatAmount(done.amount - done.fee), done.to, done.txid), false);
+    refresh();
+}
+
+void QuantumDialog::newPQClicked()
+{
+    QString error;
+    QString address = backend->newPQAddress(pqWrapped->isChecked(), error);
+    if (address.isEmpty()) {
+        inform(tr("New post-quantum address"), error, true);
+        return;
+    }
+    pqAddress->setText(address);
+    btnCopyPQ->setEnabled(true);
+    updatePQ();
+}
+
+QString QuantumDialog::migrationConfirmationText(const QuantumBackend::Migration& plan, const QuantumBackend::PQState& st) const
+{
+    QString text = tr("Move everything on exposed addresses to new post-quantum addresses of this wallet?");
+    if (!plan.assets.isEmpty())
+        text += "<br><br>" + tr("Assets, one transaction each, to their own P2SH-wrapped post-quantum address: %1. Each pays its own "
+                                "fee from the wallet's coin.").arg(plan.assets.join(", "));
+    if (plan.coin.utxos > 0)
+        text += "<br><br>" + tr("Coin: %1 from %n output(s) in one transaction of %2 bytes (%3 virtual bytes). Fee: %4, taken from the "
+                                "amount, so %5 arrives at one post-quantum address.", "", plan.coin.utxos)
+                                 .arg(formatAmount(plan.coin.amount)).arg(plan.coin.bytes).arg(plan.coin.vbytes)
+                                 .arg(formatAmount(plan.coin.fee)).arg(formatAmount(plan.coin.amount - plan.coin.fee));
+    text += "<br><br>" + tr("Later, spending from a post-quantum address takes about %1 virtual bytes per input instead of about %2, "
+                            "so fees for those spends are higher.").arg(st.spendVBytes).arg(st.legacySpendVBytes);
+    text += "<br><br>" + tr("The transactions link these addresses to each other: anyone can see they belong to one wallet.");
+    return text;
+}
+
+void QuantumDialog::migrateClicked()
+{
+    const QString title = tr("Migrate to post-quantum addresses");
+    QuantumBackend::Migration plan = backend->planMigration();
+    if (!plan.ok) {
+        inform(title, plan.error.isEmpty() ? tr("Nothing to move.") : plan.error, true);
+        return;
+    }
+    if (plan.assets.isEmpty() && plan.coin.utxos == 0) {
+        inform(title, tr("Nothing sits on exposed addresses."), false);
+        return;
+    }
+    if (!confirm(title, migrationConfirmationText(plan, backend->pqState())))
+        return;
+    QuantumBackend::Migration done = backend->migrate();
+    QStringList lines;
+    for (int i = 0; i < done.assets.size(); i++)
+        lines << tr("%1: %2").arg(done.assets[i], i < done.assetResults.size() ? done.assetResults[i] : QString());
+    if (done.coin.utxos > 0)
+        lines << (done.coin.txid.isEmpty() ? tr("Coin: not sent: %1").arg(done.error.isEmpty() ? done.coin.error : done.error)
+                                           : tr("Coin: %1 to %2, transaction %3").arg(formatAmount(done.coin.amount - done.coin.fee), done.coin.to, done.coin.txid));
+    if (lines.isEmpty())
+        lines << (done.error.isEmpty() ? tr("Nothing was sent.") : tr("Nothing was sent: %1").arg(done.error));
+    inform(title, lines.join("<br>"), !done.ok);
     refresh();
 }

@@ -18,6 +18,9 @@ private Q_SLOTS:
     void emptyAndBusyTest();
     void moveFlowTest();
     void accessibilityTest();
+    void pqHiddenUntilActiveTest();
+    void pqNewAddressTest();
+    void pqMigrationTest();
     void screenshots();
 };
 

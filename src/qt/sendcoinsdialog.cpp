@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "sendcoinsdialog.h"
+#include "wallet/pqmigrate.h"
 #include "ui_sendcoinsdialog.h"
 
 #include "addresstablemodel.h"
@@ -424,6 +425,14 @@ void SendCoinsDialog::on_sendButton_clicked()
 
     QString questionString = tr("Are you sure you want to send?");
     questionString.append("<br /><br />%1");
+    for (const SendCoinsRecipient &rcp : currentTransaction.getRecipients()) {
+        if (!rcp.paymentRequest.IsInitialized() && model->isPQAddress(rcp.address)) {
+            questionString.append("<br /><br />" + tr("%1 is a post-quantum address. Paying to it costs no more than to any address; "
+                "spending from it later takes about %2 virtual bytes per input instead of about 148, so the receiver pays more "
+                "to spend it.").arg("<span style='font-family: monospace;'>" + rcp.address + "</span>").arg(GetPQSizes().nSpendVBytes));
+            break;
+        }
+    }
 
     if(txFee > 0)
     {

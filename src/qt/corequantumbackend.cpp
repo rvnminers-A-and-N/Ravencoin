@@ -10,6 +10,7 @@
 #include "net.h"
 #include "utilmoneystr.h"
 #include "validation.h"
+#include "wallet/pqmigrate.h"
 #include "wallet/wallet.h"
 
 bool CoreQuantumBackend::exposedAddresses(QList<ExposedAddress>& out)
@@ -113,4 +114,107 @@ QuantumBackend::MovePlan CoreQuantumBackend::move()
         return plan;
     }
     return run(false);
+}
+
+QuantumBackend::PQState CoreQuantumBackend::pqState()
+{
+    PQState st;
+    st.defined = IsPQDeploymentDefined();
+    if (!st.defined)
+        return st;
+    TRY_LOCK(cs_main, lockMain);
+    if (!lockMain)
+        return st; // busy: stays hidden until the next refresh
+    st.active = IsPQActiveForWallet();
+    const PQSizes sizes = GetPQSizes();
+    st.outputBytes = sizes.nOutputBytes;
+    st.spendWitness = sizes.nSpendWitness;
+    st.spendVBytes = sizes.nSpendVBytes;
+    st.spendWitnessBackup = sizes.nSpendWitnessSlh;
+    CWallet* pwallet = model ? model->getWallet() : nullptr;
+    if (pwallet) {
+        TRY_LOCK(pwallet->cs_wallet, lockWallet);
+        if (lockWallet)
+            st.handedOut = pwallet->PQKeysUsed();
+    }
+    return st;
+}
+
+QString CoreQuantumBackend::newPQAddress(bool wrapped, QString& error)
+{
+    CWallet* pwallet = model ? model->getWallet() : nullptr;
+    if (!pwallet) {
+        error = QObject::tr("No wallet");
+        return QString();
+    }
+    // Keys derive from the HD seed: an encrypted wallet must be unlocked
+    WalletModel::UnlockContext ctx(model->requestUnlock());
+    if (!ctx.isValid()) {
+        error = QObject::tr("The wallet was not unlocked");
+        return QString();
+    }
+    LOCK2(cs_main, pwallet->cs_wallet);
+    CTxDestination dest;
+    std::string err;
+    if (!NewPQDestination(pwallet, wrapped, "", dest, err)) {
+        error = QString::fromStdString(err);
+        return QString();
+    }
+    return QString::fromStdString(EncodeDestination(dest));
+}
+
+bool CoreQuantumBackend::isPQAddress(const QString& address)
+{
+    CTxDestination dest = DecodeDestination(address.toStdString());
+    return boost::get<WitnessV2PQDestination>(&dest) != nullptr;
+}
+
+QuantumBackend::Migration CoreQuantumBackend::runMigration(bool fDryRun)
+{
+    Migration m;
+    CWallet* pwallet = model ? model->getWallet() : nullptr;
+    if (!pwallet) {
+        m.error = QObject::tr("No wallet");
+        return m;
+    }
+    LOCK2(cs_main, pwallet->cs_wallet);
+    CPQMigration result;
+    std::string error;
+    m.ok = MigrateExposedToPQ(pwallet, fDryRun, result, g_connman.get(), error);
+    m.error = QString::fromStdString(error);
+    for (const CPQMigration::Asset& a : result.vAssets) {
+        m.assets << QString::fromStdString(a.strName + " " + FormatMoney(a.nAmount));
+        if (!fDryRun)
+            m.assetResults << (a.strTxid.empty() ? QObject::tr("not sent: %1").arg(QString::fromStdString(a.strError))
+                                                 : QString::fromStdString(a.strTxid));
+    }
+    m.coin.ok = result.coin.nUtxos > 0 && (fDryRun || !result.coin.txid.IsNull());
+    m.coin.error = QString::fromStdString(result.coin.strError);
+    m.coin.amount = result.coin.nAmount;
+    m.coin.utxos = result.coin.nUtxos;
+    m.coin.assetUtxos = result.coin.nAssetUtxos;
+    m.coin.fee = result.coin.nFee;
+    m.coin.bytes = result.coin.nBytes;
+    m.coin.vbytes = result.coin.nVirtualBytes;
+    if (!result.coin.txid.IsNull()) {
+        m.coin.to = QString::fromStdString(result.coin.strTo);
+        m.coin.txid = QString::fromStdString(result.coin.txid.GetHex());
+    }
+    return m;
+}
+
+QuantumBackend::Migration CoreQuantumBackend::planMigration()
+{
+    return runMigration(true);
+}
+
+QuantumBackend::Migration CoreQuantumBackend::migrate()
+{
+    WalletModel::UnlockContext ctx(model->requestUnlock());
+    if (!ctx.isValid()) {
+        Migration m;
+        m.error = QObject::tr("The wallet was not unlocked; nothing was sent");
+        return m;
+    }
+    return runMigration(false);
 }

@@ -59,7 +59,9 @@ QValidator::State RavenAddressEntryValidator::validate(QString &input, int &pos)
             ++idx;
     }
 
-    // Validation
+    // Validation. Bech32m addresses (post-quantum, pq_v2) are all lower case (or all upper case) with a '1'
+    // separator and may contain '0' and 'l', which base58 lacks.
+    const bool fBech32 = input.contains('1') && (input == input.toLower() || input == input.toUpper());
     QValidator::State state = QValidator::Acceptable;
     for (int idx = 0; idx < input.size(); ++idx)
     {
@@ -68,7 +70,7 @@ QValidator::State RavenAddressEntryValidator::validate(QString &input, int &pos)
         if (((ch >= '0' && ch<='9') ||
             (ch >= 'a' && ch<='z') ||
             (ch >= 'A' && ch<='Z')) &&
-            ch != 'l' && ch != 'I' && ch != '0' && ch != 'O')
+            (fBech32 || (ch != 'l' && ch != 'I' && ch != '0' && ch != 'O')))
         {
             // Alphanumeric and not a 'forbidden' character
         }

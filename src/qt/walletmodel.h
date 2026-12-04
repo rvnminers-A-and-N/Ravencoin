@@ -210,6 +210,8 @@ public:
 
     // Check address for validity
     bool validateAddress(const QString &address);
+    // Whether an address is a native post-quantum (pq_v2) one
+    bool isPQAddress(const QString &address);
 
     // Return status record for SendCoins, contains error id + information
     struct SendCoinsReturn

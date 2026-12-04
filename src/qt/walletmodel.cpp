@@ -30,6 +30,7 @@
 #include "wallet/coincontrol.h"
 #include "wallet/feebumper.h"
 #include "wallet/wallet.h"
+#include "wallet/pqmigrate.h"
 #include "wallet/walletdb.h" // for BackupWallet
 
 #include <stdint.h>
@@ -199,7 +200,19 @@ void WalletModel::updateWatchOnlyFlag(bool fHaveWatchonly)
 
 bool WalletModel::validateAddress(const QString &address)
 {
-    return IsValidDestinationString(address.toStdString());
+    CTxDestination dest = DecodeDestination(address.toStdString());
+    if (!IsValidDestination(dest))
+        return false;
+    // pq_v2: until it is active an output to a post-quantum address could be spent by anyone; the node refuses it too
+    if (boost::get<WitnessV2PQDestination>(&dest) && !IsPQActiveForWallet())
+        return false;
+    return true;
+}
+
+bool WalletModel::isPQAddress(const QString &address)
+{
+    CTxDestination dest = DecodeDestination(address.toStdString());
+    return boost::get<WitnessV2PQDestination>(&dest) != nullptr;
 }
 
 WalletModel::SendCoinsReturn WalletModel::prepareTransaction(WalletModelTransaction &transaction, const CCoinControl& coinControl)

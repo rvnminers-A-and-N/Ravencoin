@@ -8,6 +8,8 @@
 #include "qt/quantumdialog.h"
 
 #include <QAbstractButton>
+#include <QCheckBox>
+#include <QLineEdit>
 #include <QDir>
 #include <QLabel>
 #include <QPushButton>
@@ -44,6 +46,21 @@ static void Fill(FakeQuantumBackend& b)
     b.plan.fee = 52000;
     b.plan.bytes = 520;
     b.plan.vbytes = 520;
+}
+
+static void ActivePQ(FakeQuantumBackend& b)
+{
+    b.pq.defined = true;
+    b.pq.active = true;
+    b.pq.outputBytes = 43;
+    b.pq.spendWitness = 3773;
+    b.pq.spendVBytes = 985;
+    b.pq.spendWitnessBackup = 7927;
+    b.migrationPlan.ok = true;
+    b.migrationPlan.assets << "GOLD 25.00000000" << "GOLD! 1.00000000";
+    b.migrationPlan.coin = b.plan;
+    b.migrationPlan.coin.bytes = 485;
+    b.migrationPlan.coin.vbytes = 485;
 }
 
 void QuantumTests::exposedTableTest()
@@ -134,6 +151,7 @@ void QuantumTests::accessibilityTest()
 {
     FakeQuantumBackend b;
     Fill(b);
+    ActivePQ(b);
     QuantumDialog d(&b);
     QVERIFY(!d.exposedTable()->accessibleName().isEmpty());
     QSet<QChar> keys;
@@ -155,6 +173,93 @@ void QuantumTests::accessibilityTest()
     }
 }
 
+void QuantumTests::pqHiddenUntilActiveTest()
+{
+    FakeQuantumBackend b;
+    Fill(b);
+    QuantumDialog d(&b);
+    // Main net and testnet: not defined; regtest before activation: defined, not active. Both hide the tab.
+    QCOMPARE(d.tabWidget()->count(), 1);
+    QVERIFY(d.pqTab() == nullptr);
+    b.pq.defined = true;
+    d.refresh();
+    QCOMPARE(d.tabWidget()->count(), 1);
+    ActivePQ(b);
+    d.refresh();
+    QCOMPARE(d.tabWidget()->count(), 2);
+    QVERIFY(d.pqTab() != nullptr);
+    QCOMPARE(d.tabWidget()->tabText(1), QString("&Post-quantum"));
+    bool explains = false;
+    for (QLabel* l : d.pqTab()->findChildren<QLabel*>())
+        explains |= l->text().contains("985 virtual bytes") && l->text().contains("3773 bytes") && l->text().contains("6.7 times");
+    QVERIFY(explains);
+    // A reorg back below activation hides it again
+    b.pq.active = false;
+    d.refresh();
+    QCOMPARE(d.tabWidget()->count(), 1);
+    QVERIFY(d.pqTab() == nullptr);
+}
+
+void QuantumTests::pqNewAddressTest()
+{
+    FakeQuantumBackend b;
+    ActivePQ(b);
+    QuantumDialog d(&b);
+    QString told;
+    d.inform = [&](const QString&, const QString& text, bool) { told = text; };
+    d.newPQButton()->click();
+    QVERIFY(d.pqAddressField()->text().startsWith("rcrt1z"));
+    QVERIFY(!b.lastWrapped);
+    d.pqWrappedBox()->setChecked(true);
+    d.newPQButton()->click();
+    QVERIFY(b.lastWrapped);
+    QVERIFY(d.pqAddressField()->text().startsWith("2"));
+    QCOMPARE(b.pq.handedOut, 2);
+    b.pq.active = false;
+    d.newPQClicked();
+    QCOMPARE(told, QString("not active"));
+}
+
+void QuantumTests::pqMigrationTest()
+{
+    FakeQuantumBackend b;
+    Fill(b);
+    ActivePQ(b);
+    QuantumDialog d(&b);
+    QString asked, told;
+    bool answer = false, toldError = false;
+    d.confirm = [&](const QString&, const QString& text) { asked = text; return answer; };
+    d.inform = [&](const QString&, const QString& text, bool error) { told = text; toldError = error; };
+    d.migrateButton()->click();
+    QCOMPARE(b.migrateCalls, 0);
+    QVERIFY(asked.contains("GOLD 25.00000000, GOLD! 1.00000000"));
+    QVERIFY(asked.contains("485 bytes"));
+    QVERIFY(asked.contains("about 985 virtual bytes per input instead of about 148"));
+    answer = true;
+    b.migrationDone = b.migrationPlan;
+    b.migrationDone.assetResults << "aa11" << "not sent: insufficient funds";
+    b.migrationDone.coin.txid = "cc33";
+    b.migrationDone.coin.to = "rcrt1zxyz";
+    d.migrateClicked();
+    QCOMPARE(b.migrateCalls, 1);
+    QVERIFY(told.contains("GOLD 25.00000000: aa11"));
+    QVERIFY(told.contains("not sent: insufficient funds"));
+    QVERIFY(told.contains("cc33"));
+    QVERIFY(!toldError);
+    // Nothing exposed: no question
+    asked.clear();
+    b.migrationPlan.assets.clear();
+    b.migrationPlan.coin = FakeQuantumBackend::MovePlan();
+    d.migrateClicked();
+    QVERIFY(asked.isEmpty());
+    // Not active: the backend says why
+    b.migrationPlan = FakeQuantumBackend::Migration();
+    b.migrationPlan.error = "not active";
+    d.migrateClicked();
+    QVERIFY(toldError);
+    QCOMPARE(told, QString("not active"));
+}
+
 void QuantumTests::screenshots()
 {
     QString dir = qgetenv("QUANTUM_SCREENSHOTS");
@@ -163,15 +268,17 @@ void QuantumTests::screenshots()
     QDir().mkpath(dir);
     FakeQuantumBackend b;
     Fill(b);
+    ActivePQ(b);
     QuantumDialog d(&b);
     d.show();
     QTest::qWait(200);
     QVERIFY(d.grab().save(dir + "/exposed-addresses.png"));
+    d.newPQClicked();
     QString text = d.moveConfirmationText(b.plan);
     QVERIFY(!text.isEmpty());
     for (int i = 1; i < d.tabWidget()->count(); i++) {
         d.tabWidget()->setCurrentIndex(i);
         QTest::qWait(200);
-        QVERIFY(d.grab().save(dir + QString("/tab-%1.png").arg(i)));
+        QVERIFY(d.grab().save(dir + QString("/post-quantum-tab.png")));
     }
 }

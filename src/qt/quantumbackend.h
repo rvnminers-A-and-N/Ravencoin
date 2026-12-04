@@ -43,7 +43,38 @@ public:
         QString txid;               //!< after the move
     };
 
+    /** pq_v2 (post-quantum outputs; regtest and devnet only): the GUI part stays hidden until it is active */
+    struct PQState {
+        bool defined = false;       //!< this chain has the deployment at all
+        bool active = false;        //!< applies to the next block
+        int handedOut = 0;          //!< post-quantum addresses handed out so far
+        int outputBytes = 43;       //!< a native post-quantum output
+        int spendWitness = 0;       //!< witness bytes to spend one (ML-DSA-44 leaf)
+        int spendVBytes = 0;        //!< virtual bytes of such an input
+        int spendWitnessBackup = 0; //!< witness bytes with the SLH-DSA backup leaf
+        int legacySpendVBytes = 148;//!< a pay-to-pubkey-hash input, for comparison
+    };
+
+    /** Moving everything on exposed addresses to new post-quantum addresses */
+    struct Migration {
+        bool ok = false;
+        QString error;
+        QStringList assets;         //!< "NAME amount" per asset, each to its own P2SH-wrapped post-quantum address
+        QStringList assetResults;   //!< after the move: txid or error per asset
+        MovePlan coin;              //!< all coin to one native post-quantum address
+    };
+
     virtual ~QuantumBackend() {}
+
+    virtual PQState pqState() { return PQState(); }
+    //! A fresh post-quantum address; wrapped: P2SH-wrapped (the form assets can be sent to). Empty with error on failure.
+    virtual QString newPQAddress(bool wrapped, QString& error) { Q_UNUSED(wrapped); error = "not available"; return QString(); }
+    //! Whether an address is a post-quantum one (native)
+    virtual bool isPQAddress(const QString& address) { Q_UNUSED(address); return false; }
+    //! Dry run of the migration (exact size and fee of the coin transaction)
+    virtual Migration planMigration() { return Migration(); }
+    //! Run it (asks for the passphrase)
+    virtual Migration migrate() { return Migration(); }
 
     //! Exposed addresses that still hold something. Returns false when the wallet is busy; ask again later.
     virtual bool exposedAddresses(QList<ExposedAddress>& out) = 0;

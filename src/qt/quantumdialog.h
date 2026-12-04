@@ -11,7 +11,9 @@
 
 #include <QDialog>
 
+class QCheckBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTableWidget;
 class QTabWidget;
@@ -39,12 +41,22 @@ public:
 
     //! Text of the confirmation for a planned move (also used by tests)
     QString moveConfirmationText(const QuantumBackend::MovePlan& plan) const;
+    //! Text of the confirmation for a planned migration to post-quantum addresses
+    QString migrationConfirmationText(const QuantumBackend::Migration& plan, const QuantumBackend::PQState& st) const;
+    //! The post-quantum tab, or null while pq_v2 is not active
+    QWidget* pqTab() const { return pqTabIndex >= 0 ? pqPage : nullptr; }
+    QLineEdit* pqAddressField() const { return pqAddress; }
+    QPushButton* newPQButton() const { return btnNewPQ; }
+    QPushButton* migrateButton() const { return btnMigrate; }
+    QCheckBox* pqWrappedBox() const { return pqWrapped; }
 
 public Q_SLOTS:
     //! Unit for amounts (RavenUnits)
     void setDisplayUnit(int unit);
     void refresh();
     void moveClicked();
+    void newPQClicked();
+    void migrateClicked();
 
 protected:
     QuantumBackend* backend;
@@ -58,6 +70,16 @@ private:
     QLabel* emptyText;
     QPushButton* btnRefresh;
     QPushButton* btnMove;
+    // pq_v2 tab, shown only while active
+    QWidget* pqPage;
+    int pqTabIndex = -1;
+    QLabel* pqExplain;
+    QCheckBox* pqWrapped;
+    QLineEdit* pqAddress;
+    QPushButton* btnNewPQ;
+    QPushButton* btnCopyPQ;
+    QPushButton* btnMigrate;
+    void updatePQ();
 };
 
 #endif // RAVEN_QT_QUANTUMDIALOG_H

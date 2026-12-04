@@ -19,10 +19,16 @@ public:
     int addressUse(const QString& address, bool& exposed) override;
     MovePlan planMove() override;
     MovePlan move() override;
+    PQState pqState() override;
+    QString newPQAddress(bool wrapped, QString& error) override;
+    bool isPQAddress(const QString& address) override;
+    Migration planMigration() override;
+    Migration migrate() override;
 
 private:
     WalletModel* model;
     MovePlan run(bool fDryRun);
+    Migration runMigration(bool fDryRun);
 };
 
 #endif // RAVEN_QT_COREQUANTUMBACKEND_H
