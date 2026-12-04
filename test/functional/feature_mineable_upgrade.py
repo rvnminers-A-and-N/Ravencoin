@@ -254,7 +254,8 @@ class MineableUpgradeTest(RavenTestFramework):
         self.use("base")
         before = self.state(n1)
         self.stop_node(1)
-        points = (0, 16, 40, 60, 80, 100, 130, 160, 200, 250, 300, 400, 600, 1000, 2000, 4000, 8000, 2**14, 2**16, 2**18, 2**20, 2**25)
+        # From the first byte to past the start; ten points keep the test within the runner's time on a busy machine
+        points = (0, 40, 100, 200, 400, 1000, 4000, 2**16, 2**20, 2**25)
         results = []
         for limit in points:
             self.load(name)

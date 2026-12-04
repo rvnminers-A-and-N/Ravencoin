@@ -355,7 +355,7 @@ Checked with real 4.8.0 nodes (test/functional/feature_mineable_upgrade.py):
 - **Upgrading before activation** needs nothing. Every asset record, balance,
   tag, freeze, verifier, message, snapshot, index entry and the coins digest
   is the same before and after, also when the first start is cut short (tried at
-  22 points), and a 4.8.0 node reads the directory again afterwards.
+  10 points, from the first byte written to the end of the start), and a 4.8.0 node reads the directory again afterwards.
 - **Upgrading after activation, before any registration** needs nothing.
 - **Upgrading after registrations** were connected by 4.8.0: the node says
   "The mineable asset data does not match the block chain" and asks for
