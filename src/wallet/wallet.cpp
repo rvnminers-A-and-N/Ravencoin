@@ -3230,6 +3230,60 @@ bool CWallet::FundTransaction(CMutableTransaction& tx, CAmount& nFeeRet, int& nC
     return true;
 }
 
+void CWallet::SweepSpentAddresses(const std::vector<COutput>& vAvailableCoins,
+                                  const std::map<std::string, std::vector<COutput> >& mapAvailableAssets,
+                                  std::set<CInputCoin>& setCoins, CAmount& nValueIn,
+                                  std::set<CInputCoin>& setAssets, std::map<std::string, CAmount>& mapAssetsIn) const
+{
+    // Count the spendable coins (RVN and assets) of each address; crowded addresses are left alone
+    std::map<CTxDestination, size_t> mapCount;
+    auto count = [&](const COutput& out) {
+        CTxDestination dest;
+        if (out.fSpendable && out.fSafe && ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest))
+            mapCount[dest]++;
+    };
+    for (const COutput& out : vAvailableCoins)
+        count(out);
+    for (const auto& item : mapAvailableAssets)
+        for (const COutput& out : item.second)
+            count(out);
+
+    std::set<CTxDestination> setSpent;
+    auto note = [&](const CInputCoin& coin) {
+        CTxDestination dest;
+        if (ExtractDestination(coin.txout.scriptPubKey, dest) && mapCount.count(dest) && mapCount[dest] <= AVOID_PARTIAL_SPENDS_MAX_GROUP)
+            setSpent.insert(dest);
+    };
+    for (const CInputCoin& coin : setCoins)
+        note(coin);
+    for (const CInputCoin& coin : setAssets)
+        note(coin);
+    if (setSpent.empty())
+        return;
+
+    for (const auto& item : mapAvailableAssets) {
+        for (const COutput& out : item.second) {
+            const CTxOut& txout = out.tx->tx->vout[out.i];
+            CTxDestination dest;
+            CAssetOutputEntry data;
+            if (!out.fSpendable || !out.fSafe || !ExtractDestination(txout.scriptPubKey, dest) || !setSpent.count(dest))
+                continue;
+            if (!GetAssetData(txout.scriptPubKey, data) || data.nAmount <= 0)
+                continue;
+            if (setAssets.insert(CInputCoin(out.tx, out.i)).second)
+                mapAssetsIn[data.assetName] += data.nAmount;
+        }
+    }
+    for (const COutput& out : vAvailableCoins) {
+        const CTxOut& txout = out.tx->tx->vout[out.i];
+        CTxDestination dest;
+        if (!out.fSpendable || !out.fSafe || !ExtractDestination(txout.scriptPubKey, dest) || !setSpent.count(dest))
+            continue;
+        if (setCoins.insert(CInputCoin(out.tx, out.i)).second)
+            nValueIn += txout.nValue;
+    }
+}
+
 bool CWallet::CreateTransactionWithAssets(const std::vector<CRecipient>& vecSend, CWalletTx& wtxNew, CReserveKey& reservekey, CAmount& nFeeRet, int& nChangePosInOut,
                                std::string& strFailReason, const CCoinControl& coin_control, const std::vector<CNewAsset> assets, const CTxDestination destination, const AssetType& type, bool sign)
 {
@@ -3422,6 +3476,15 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
             CTxOut change_prototype_txout(0, scriptChange);
             size_t change_prototype_size = GetSerializeSize(change_prototype_txout, SER_DISK, 0);
 
+            // Assets that -avoidpartialspends may sweep along (not when the caller picked the inputs)
+            const bool fSweepExposed = gArgs.GetBoolArg("-avoidpartialspends", DEFAULT_AVOID_PARTIAL_SPENDS) &&
+                                       AreAssetsDeployed() && !coin_control.HasSelected();
+            std::map<std::string, std::vector<COutput> > mapSweepAssets;
+            if (fSweepExposed) {
+                std::vector<COutput> vUnused;
+                AvailableCoinsAll(vUnused, mapSweepAssets, false, true, true, &coin_control);
+            }
+
             CFeeRate discard_rate = GetDiscardRate(::feeEstimator);
             nFeeRet = 0;
             bool pick_new_inputs = true;
@@ -3506,6 +3569,12 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                         }
                     }
                     /** RVN END */
+
+                    // -avoidpartialspends: the inputs reveal the public keys of their addresses, so also
+                    // spend the asset coins (and the coins of addresses spent only for an asset) left there.
+                    // Swept assets go to the asset change address.
+                    if (fSweepExposed)
+                        SweepSpentAddresses(vAvailableCoins, mapSweepAssets, setCoins, nValueIn, setAssets, mapAssetsIn);
                 }
 
                 const CAmount nChange = nValueIn - nValueToSelect;
@@ -3514,10 +3583,10 @@ bool CWallet::CreateTransactionAll(const std::vector<CRecipient>& vecSend, CWall
                 if (AreAssetsDeployed()) {
                     // Add the change for the assets
                     std::map<std::string, CAmount> mapAssetChange;
-                    for (auto asset : mapAssetValue) {
-                        if (mapAssetsIn.count(asset.first))
-                            mapAssetChange.insert(
-                                    std::make_pair(asset.first, (mapAssetsIn.at(asset.first) - asset.second)));
+                    for (auto assetIn : mapAssetsIn) {
+                        // Assets selected for the recipients, and assets swept along by -avoidpartialspends
+                        CAmount nSent = mapAssetValue.count(assetIn.first) ? mapAssetValue.at(assetIn.first) : 0;
+                        mapAssetChange.insert(std::make_pair(assetIn.first, assetIn.second - nSent));
                     }
 
                     for (auto assetChange : mapAssetChange) {
@@ -4322,7 +4391,69 @@ std::map<CTxDestination, CAmount> CWallet::GetAddressBalances()
     return balances;
 }
 
+bool CWallet::AddExposedHash(const uint160& hash)
+{
+    AssertLockHeld(cs_wallet);
+    if (!setImportedExposedHashes.insert(hash).second)
+        return false;
+    CWalletDB(*dbw).WriteExposedHash(hash, GetTime());
+    return true;
+}
+
+void CWallet::MarkSignedMessageKey(const CKeyID& keyID)
+{
+    AssertLockHeld(cs_wallet);
+    if (setSignedMessageKeys.insert(keyID).second)
+        CWalletDB(*dbw).WriteSignedMessageKey(keyID, GetTime());
+}
+
 std::set<CTxDestination> CWallet::GetExposedDestinations() const
+{
+    AssertLockHeld(cs_wallet);
+    std::set<CTxDestination> setExposed = GetOnChainExposedDestinations();
+
+    // Keys revealed by signmessage
+    for (const CKeyID& keyID : setSignedMessageKeys)
+        setExposed.insert(keyID);
+
+    // Key hashes exposed on the sister chain: Ravencoin and Evrmore addresses with the same hash160
+    // belong to the same key or script
+    for (const uint160& hash : setImportedExposedHashes) {
+        if (HaveKey(CKeyID(hash)) || HaveWatchOnly(GetScriptForDestination(CKeyID(hash))))
+            setExposed.insert(CKeyID(hash));
+        if (HaveCScript(CScriptID(hash)))
+            setExposed.insert(CScriptID(hash));
+    }
+    return setExposed;
+}
+
+void CWallet::GetExposedSummary(CAmount& nAmount, int& nUtxos) const
+{
+    AssertLockHeld(cs_wallet);
+    nAmount = 0;
+    nUtxos = 0;
+    const std::set<CTxDestination> setExposed = GetExposedDestinations();
+    if (setExposed.empty())
+        return;
+    std::vector<COutput> vCoins;
+    std::map<std::string, std::vector<COutput> > mapAssetCoins;
+    AvailableCoinsAll(vCoins, mapAssetCoins, true, true, false, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0, 9999999);
+    for (const COutput& out : vCoins) {
+        CTxDestination dest;
+        if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest)) {
+            nAmount += out.tx->tx->vout[out.i].nValue;
+            nUtxos++;
+        }
+    }
+    for (const auto& item : mapAssetCoins)
+        for (const COutput& out : item.second) {
+            CTxDestination dest;
+            if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest))
+                nUtxos++;
+        }
+}
+
+std::set<CTxDestination> CWallet::GetOnChainExposedDestinations() const
 {
     AssertLockHeld(cs_wallet);
     std::set<CTxDestination> setExposed;

@@ -292,6 +292,10 @@ public:
 
     //! pq_v2: a post-quantum output of the wallet, by its program (root)
     bool WritePQKey(const uint256& program, const CPQKeyMetadata& meta);
+    //! Quantum readiness: a hash160 reported as exposed on the sister chain (importexposedhashes)
+    bool WriteExposedHash(const uint160& hash, int64_t nTime);
+    //! Quantum readiness: a key whose public key was revealed by signing a message
+    bool WriteSignedMessageKey(const CKeyID& keyID, int64_t nTime);
 
     //! Begin a new transaction
     bool TxnBegin();

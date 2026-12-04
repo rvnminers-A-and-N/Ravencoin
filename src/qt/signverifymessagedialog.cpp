@@ -10,6 +10,8 @@
 #include "guiutil.h"
 #include "platformstyle.h"
 #include "walletmodel.h"
+#include "optionsmodel.h"
+#include "ravenunits.h"
 
 #include "base58.h"
 #include "init.h"
@@ -20,6 +22,7 @@
 #include <vector>
 
 #include <QClipboard>
+#include <QMessageBox>
 
 SignVerifyMessageDialog::SignVerifyMessageDialog(const PlatformStyle *_platformStyle, QWidget *parent) :
     QDialog(parent),
@@ -132,6 +135,41 @@ void SignVerifyMessageDialog::on_signMessageButton_SM_clicked()
         return;
     }
 
+    // Quantum readiness: the signature lets anyone recover the public key of the address
+    {
+        CAmount nHeld = 0;
+        int nOutputs = 0;
+        bool fExposed = false;
+        CWallet* pwallet = model->getWallet();
+        if (pwallet) {
+            LOCK2(cs_main, pwallet->cs_wallet);
+            std::vector<COutput> vCoins;
+            pwallet->AvailableCoins(vCoins, false);
+            for (const COutput& out : vCoins) {
+                CTxDestination dest;
+                if (ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && dest == destination) {
+                    nHeld += out.tx->tx->vout[out.i].nValue;
+                    nOutputs++;
+                }
+            }
+            fExposed = pwallet->GetExposedDestinations().count(destination) > 0;
+        }
+        QString text = tr("A signed message lets anyone recover the public key of this address, the same way spending from it does. "
+                          "Anyone who can derive a private key from a public key (for example with a large enough quantum computer) "
+                          "could then spend what the address holds.");
+        if (nOutputs > 0)
+            text += "<br><br>" + tr("This address holds %1 in %n output(s).", "", nOutputs).arg(
+                RavenUnits::formatWithUnit(model->getOptionsModel()->getDisplayUnit(), nHeld));
+        if (fExposed)
+            text += "<br><br>" + tr("Its public key is already on chain.");
+        text += "<br><br>" + tr("Prefer signing with an address that holds nothing. Sign anyway?");
+        if (QMessageBox::warning(this, tr("Sign message"), text, QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
+            ui->statusLabel_SM->setStyleSheet("QLabel { color: red; }");
+            ui->statusLabel_SM->setText(tr("Signing was cancelled."));
+            return;
+        }
+    }
+
     WalletModel::UnlockContext ctx(model->requestUnlock());
     if (!ctx.isValid())
     {
@@ -158,6 +196,12 @@ void SignVerifyMessageDialog::on_signMessageButton_SM_clicked()
         ui->statusLabel_SM->setStyleSheet("QLabel { color: red; }");
         ui->statusLabel_SM->setText(QString("<nobr>") + tr("Message signing failed.") + QString("</nobr>"));
         return;
+    }
+
+    // Remember that this key is now exposed (listexposedaddresses, the overview warning)
+    if (CWallet* pwallet = model->getWallet()) {
+        LOCK(pwallet->cs_wallet);
+        pwallet->MarkSignedMessageKey(*keyID);
     }
 
     ui->statusLabel_SM->setStyleSheet("QLabel { color: green; }");
