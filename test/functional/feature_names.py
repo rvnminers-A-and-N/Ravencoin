@@ -29,7 +29,9 @@ class NamesTest(RavenTestFramework):
         self.sync_all()
         n0.generate(431)
         self.sync_all()
-        assert_equal("active", n0.getblockchaininfo()['bip9_softforks']['assets']['status'])
+        forks = n0.getblockchaininfo().get('bip9_softforks', {})
+        if 'assets' in forks:   # Evrmore has assets from the start
+            assert_equal("active", forks['assets']['status'])
         self.nodes[1].generate(101)
         self.sync_all()
 
