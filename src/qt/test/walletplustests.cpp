@@ -2762,8 +2762,8 @@ void WalletPlusTests::uniqueBatchTest()
 
     // The names and burn come from the chain's rules
     BasicTestingSetup setup(CBaseChainParams::REGTEST);
-    const CoreCaller caller = [](const std::string& method, const UniValue&, UniValue& out, QString&) {
-        return method == "listmyassets" && out.read("{\"GOLD!\":1,\"GOLD/SUB!\":1,\"GOLD\":100,\"#KYC\":1,\"$LIMIT!\":1}");
+    const CoreCaller caller = [](const std::string& method, const UniValue& params, UniValue& out, QString&) {
+        return method == "listmyassets" && params.write() == "[\"*\"]" && out.read("{\"GOLD!\":1,\"GOLD/SUB!\":1,\"GOLD\":100,\"#KYC\":1,\"$LIMIT!\":1}");
     };
     CoreUniqueBatchBackend backend(caller);
     QStringList roots;

@@ -36,7 +36,7 @@ CoreUniqueBatchBackend::CoreUniqueBatchBackend(const CoreCaller& caller) : call(
 bool CoreUniqueBatchBackend::ownedRoots(QStringList& roots, QString& error)
 {
     UniValue params(UniValue::VARR), reply;
-    params.push_back("*!");
+    params.push_back("*");     // a filter matches by prefix only; the owner tokens are picked below
     if (!call("listmyassets", params, reply, error))
         return false;
     roots.clear();
@@ -233,7 +233,7 @@ void UniqueBatchDialog::inputChanged()
     if (!fValid) {
         summary->setText(error);
         summary->setStyleSheet(STRING_LABEL_COLOR_WARNING);
-    } else if (tags.isEmpty() || !backend) {
+    } else if (tags.isEmpty() || !backend || root->currentText().isEmpty()) {
         summary->clear();
         summary->setStyleSheet(QString());
     } else {
