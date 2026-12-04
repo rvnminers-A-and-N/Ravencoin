@@ -50,6 +50,7 @@
 #include "assets/snapshotrequestdb.h"
 #ifdef ENABLE_WALLET
 #include "wallet/init.h"
+#include "wallet/payjoinwallet.h"
 #include <wallet/wallet.h>
 #endif
 #include "warnings.h"
@@ -197,6 +198,9 @@ void PrepareShutdown()
     RenameThread("raven-shutoff");
     mempool.AddTransactionsUpdated(1);
 
+#ifdef ENABLE_WALLET
+    StopPayjoinReceiver();
+#endif
     StopHTTPRPC();
     StopREST();
     StopRPC();
@@ -844,6 +848,12 @@ bool AppInitServers(boost::thread_group& threadGroup)
 // Parameter interaction based on rules
 void InitParameterInteraction()
 {
+    // the PayJoin endpoint runs in the HTTP server thread
+    if (gArgs.GetArg("-payjoinport", 0) > 0) {
+        if (gArgs.SoftSetBoolArg("-server", true))
+            LogPrintf("%s: parameter interaction: -payjoinport set -> setting -server=1\n", __func__);
+    }
+
     // when specifying an explicit binding address, you want to listen on it
     // even when -connect or -proxy is specified
     if (gArgs.IsArgSet("-bind")) {
@@ -1964,6 +1974,7 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
 
 #ifdef ENABLE_WALLET
     StartWallets(scheduler);
+    StartPayjoinReceiver(scheduler);
 
 
     // ********************************************************* Step 12: Init Msg Channel list
