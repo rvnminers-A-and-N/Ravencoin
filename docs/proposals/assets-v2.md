@@ -101,7 +101,7 @@ have `c0` at byte 25 by chance and no marker, and aren't touched.
 | Mineable, P2AH, P2SH | Claims go to K, S or A bases. The fund share goes to the base that holds the fund token before the block, whatever it is. `getblocktemplate` has `"bases": ["pubkeyhash", "scripthash", "assetauth"]` |
 | Mineable, metadata | An update of the root moves its owner token, and the fund share with it. The mineable asset's own record is fixed (C-10) |
 | P2AH, uniques with metadata | An update neither moves nor copies the unique, and its output is no key (F-6). A unique issued with Q is a key |
-| P2AH, burn and remint | Burns and remints with units or tokens in a vault. Remint needs a transaction from `createrawtransaction` ("update") |
+| P2AH, burn and remint | Burns and remints with units or tokens at a token-controlled address. Remint needs a transaction from `createrawtransaction` ("update") |
 | Restricted, P2AH, P2SH | Holders are told apart by their base: a tag or freeze of one says nothing about the others with the same 20 bytes |
 | Burn-mint holder | A K script. The same bytes on S or A are other holders and don't count |
 
@@ -114,7 +114,7 @@ from the transaction, and both are kept for good, so that `-checklevel=4` and `i
 v4.8.0's own undo data is used for blocks before activation only.
 
 The asset database remembers the first block that was connected with the rules. A node that was upgraded after the
-activation finds none and asks for `-reindex`.
+activation finds none and asks for `-reindex-chainstate` (the block files are fine; the chain state is rebuilt from them).
 
 When the next block is the first with assets_v2, the mempool drops what was accepted by the old reading; on the way back it
 drops what needs the new one.
@@ -148,14 +148,14 @@ go: without them it is K only.
 
 **Everybody.** It is a hard fork: a node below this release stops at the first block with one of the new forms, and is
 disconnected by upgraded nodes. Upgrade before the end of LOCKED_IN, 30.8 days after lock-in; `getblockchaininfo` shows the
-state. Upgraded too late: start once with `-reindex`. Going back to an older release needs `-reindex` there, and it stays on
+state. Upgraded too late: start once with `-reindex-chainstate`. Going back to an older release needs `-reindex` there, and it stays on
 the old chain. Disk formats change only for what uses the new forms.
 
 **Burns.** Sending asset units to 25 zero bytes or another made-up script in front of the asset data is refused from
 activation (S-5). Use the global burn address, or the burn-mint address for units that may be reminted.
 
 **Users.** Old assets keep their terms: nothing that was sold as fixed becomes changeable. Addresses that start with `r` can
-hold assets, those that start with `H` (test: `J`) are vaults opened by a token; a lost token is a lost vault. Back up the
+hold assets, those that start with `H` (test: `J`) are token-controlled addresses, spent by moving a token; a lost token is a lost address. Back up the
 preimages that `listassetauthaddresses` shows. Don't sign other people's transactions that move an owner or unique token with
 old software.
 

@@ -416,21 +416,21 @@ class AssetAuthStressTest(RavenTestFramework):
         gate_a = self.unique_tag("GA") + "!"
         gate_b = self.unique_tag("GB") + "!"
         gate_c = self.unique_tag("GC") + "!"
-        vault_a = self.unique_tag("VA") + "!"
-        vault_b = self.unique_tag("VB") + "!"
-        vault_c = self.unique_tag("VC") + "!"
+        tca_a = self.unique_tag("VA") + "!"
+        tca_b = self.unique_tag("VB") + "!"
+        tca_c = self.unique_tag("VC") + "!"
         heavy_asset = self.unique_tag("HVY")
 
-        for name in (gate_a, gate_b, gate_c, vault_a, vault_b, vault_c):
+        for name in (gate_a, gate_b, gate_c, tca_a, tca_b, tca_c):
             n0.issue(name.replace("!", ""), 100)
         n0.issue(heavy_asset, 10000)
         n0.generate(1)
         self.sync_all()
 
         p2ah_outer = n0.addassetauthaddress(2, [gate_a, gate_b, gate_c])
-        p2ah_inner = n0.addassetauthaddress(1, [vault_a, vault_b, vault_c])
+        p2ah_inner = n0.addassetauthaddress(1, [tca_a, tca_b, tca_c])
 
-        n0.transfer(vault_a, 1, p2ah_outer['address'])
+        n0.transfer(tca_a, 1, p2ah_outer['address'])
         n0.generate(1)
         self.sync_all()
 
@@ -452,7 +452,7 @@ class AssetAuthStressTest(RavenTestFramework):
             {dest_rvn: 5.0, dest_asset: {'transfer': {heavy_asset: 400}}},
         )
         assert_equal(len(spend['owner_assets_moved']), 3)
-        assert vault_a in spend['owner_assets_moved']
+        assert tca_a in spend['owner_assets_moved']
         assert len([g for g in (gate_a, gate_b, gate_c) if g in spend['owner_assets_moved']]) == 2
 
         verify = n0.verifyassetauth(n0.getrawtransaction(spend['txid']))
@@ -649,16 +649,16 @@ class AssetAuthStressTest(RavenTestFramework):
         self.sync_all()
 
         p2ah_source = n0.addassetauthaddress(1, [hub])
-        vault_a = n0.addassetauthaddress(2, [va, vb, vc])
-        vault_b = n0.addassetauthaddress(2, [wa, wb, wc])
+        tca_a = n0.addassetauthaddress(2, [va, vb, vc])
+        tca_b = n0.addassetauthaddress(2, [wa, wb, wc])
 
         self.ensure_p2ah_hop_funded(n0, p2ah_source['address'], min_rvn=50.0, chunk=60.0)
-        self.register_p2ah_hop(vault_a['address'])
-        self.register_p2ah_hop(vault_b['address'])
+        self.register_p2ah_hop(tca_a['address'])
+        self.register_p2ah_hop(tca_b['address'])
 
         spend = n0.spendassetauth(
             p2ah_source['address'],
-            {vault_a['address']: 20.0, vault_b['address']: 20.0},
+            {tca_a['address']: 20.0, tca_b['address']: 20.0},
         )
         assert_equal(spend['owner_assets_moved'], [hub])
         verify = n0.verifyassetauth(n0.getrawtransaction(spend['txid']))
@@ -667,11 +667,11 @@ class AssetAuthStressTest(RavenTestFramework):
         n0.generate(1)
         self.sync_all()
 
-        self.ensure_p2ah_hop_funded(n0, vault_a['address'], min_rvn=25.0, chunk=40.0)
-        self.ensure_p2ah_hop_funded(n0, vault_b['address'], min_rvn=25.0, chunk=40.0)
+        self.ensure_p2ah_hop_funded(n0, tca_a['address'], min_rvn=25.0, chunk=40.0)
+        self.ensure_p2ah_hop_funded(n0, tca_b['address'], min_rvn=25.0, chunk=40.0)
 
-        utxos_a = n0.listassetauthutxos(vault_a['address'])
-        utxos_b = n0.listassetauthutxos(vault_b['address'])
+        utxos_a = n0.listassetauthutxos(tca_a['address'])
+        utxos_b = n0.listassetauthutxos(tca_b['address'])
         assert len(utxos_a) >= 1
         assert len(utxos_b) >= 1
         rvn_a = sum(float(u['amount']) for u in utxos_a if 'asset' not in u)
@@ -679,11 +679,11 @@ class AssetAuthStressTest(RavenTestFramework):
         assert rvn_a >= 20.0
         assert rvn_b >= 20.0
 
-        # Each vault can spend independently with its own 2-of-3 policy.
+        # Each token-controlled address can spend independently with its own 2-of-3 policy.
         dest_a = n1.getnewaddress()
         dest_b = n1.getnewaddress()
-        spend_a = n0.spendassetauth(vault_a['address'], {dest_a: 5.0})
-        spend_b = n0.spendassetauth(vault_b['address'], {dest_b: 5.0})
+        spend_a = n0.spendassetauth(tca_a['address'], {dest_a: 5.0})
+        spend_b = n0.spendassetauth(tca_b['address'], {dest_b: 5.0})
         assert spend_a['txid'] != spend_b['txid']
         assert len(spend_a['owner_assets_moved']) == 2
         assert len(spend_b['owner_assets_moved']) == 2
@@ -694,7 +694,7 @@ class AssetAuthStressTest(RavenTestFramework):
         assert float(n1.getreceivedbyaddress(dest_b)) >= 5.0
 
     def stress_one_asset_two_multisig_same_block(self):
-        """One hub owner asset chains to two 2-of-3 vaults; spend both in the same block."""
+        """One hub owner asset chains to two 2-of-3 token-controlled addresses; spend both in the same block."""
         n0, n1 = self.nodes[0], self.nodes[1]
         hub = self.unique_tag("SG") + "!"
         va, vb, vc = self.unique_tag("GA") + "!", self.unique_tag("GB") + "!", self.unique_tag("GC") + "!"
@@ -706,8 +706,8 @@ class AssetAuthStressTest(RavenTestFramework):
         self.sync_all()
 
         p2ah_hub = n0.addassetauthaddress(1, [hub])
-        vault_a = n0.addassetauthaddress(2, [va, vb, vc])
-        vault_b = n0.addassetauthaddress(2, [wa, wb, wc])
+        tca_a = n0.addassetauthaddress(2, [va, vb, vc])
+        tca_b = n0.addassetauthaddress(2, [wa, wb, wc])
 
         # Leave only one co-signer in the wallet so the gate key at the hub must be used.
         n1_addr = n1.getnewaddress()
@@ -715,16 +715,16 @@ class AssetAuthStressTest(RavenTestFramework):
         n0.transfer(wc, 1, n1_addr)
         n0.transfer(va, 1, p2ah_hub['address'])
         n0.transfer(wa, 1, p2ah_hub['address'])
-        self.ensure_p2ah_hop_funded(n0, vault_a['address'], min_rvn=40.0, chunk=50.0)
-        self.ensure_p2ah_hop_funded(n0, vault_b['address'], min_rvn=40.0, chunk=50.0)
+        self.ensure_p2ah_hop_funded(n0, tca_a['address'], min_rvn=40.0, chunk=50.0)
+        self.ensure_p2ah_hop_funded(n0, tca_b['address'], min_rvn=40.0, chunk=50.0)
 
         dest_a = n1.getnewaddress()
         dest_b = n1.getnewaddress()
         same_block = True
-        spend_a = n0.spendassetauth(vault_a['address'], {dest_a: 5.0})
+        spend_a = n0.spendassetauth(tca_a['address'], {dest_a: 5.0})
         assert hub in spend_a['owner_assets_moved']
         try:
-            spend_b = n0.spendassetauth(vault_b['address'], {dest_b: 5.0})
+            spend_b = n0.spendassetauth(tca_b['address'], {dest_b: 5.0})
         except Exception as e:
             same_block = False
             self.log.info("Second chained multisig spend same-block rejected: %s" % e)
@@ -733,8 +733,8 @@ class AssetAuthStressTest(RavenTestFramework):
         if spend_b is None:
             n0.generate(1)
             self.sync_all()
-            self.ensure_p2ah_hop_funded(n0, vault_b['address'], min_rvn=25.0, chunk=50.0)
-            spend_b = n0.spendassetauth(vault_b['address'], {dest_b: 5.0})
+            self.ensure_p2ah_hop_funded(n0, tca_b['address'], min_rvn=25.0, chunk=50.0)
+            spend_b = n0.spendassetauth(tca_b['address'], {dest_b: 5.0})
 
         assert len(spend_a['owner_assets_moved']) >= 2
         assert len(spend_b['owner_assets_moved']) >= 2
@@ -747,9 +747,9 @@ class AssetAuthStressTest(RavenTestFramework):
 
         if same_block:
             assert spend_a['txid'] != spend_b['txid']
-            self.log.info("One hub asset authorized two 2-of-3 vault spends in the same block")
+            self.log.info("One hub asset authorized two 2-of-3 token-controlled address spends in the same block")
         else:
-            self.log.info("Hub asset authorized both vaults (sequential fallback for second spend)")
+            self.log.info("Hub asset authorized both token-controlled addresses (sequential fallback for second spend)")
 
     def stress_subpoena_recovery_seizure_chain(self):
         """Nested 2-of-3 chains: subpoenaed recovery keys seize treasury + admin owner token.
@@ -760,7 +760,7 @@ class AssetAuthStressTest(RavenTestFramework):
                 |
           custody_p2ah  --holds gate-->  VAULT_A!
                 |
-          vault_p2ah    --holds-->       TREASURY asset + TREASURY! (admin owner token)
+          tca_p2ah      --holds-->       TREASURY asset + TREASURY! (admin owner token)
 
         Authority wallet retains only the subpoenaed/compelled keys; user-held keys are
         transferred away so spends must walk the full chain.
@@ -774,14 +774,14 @@ class AssetAuthStressTest(RavenTestFramework):
         cust_a = self.unique_tag("CS") + "!"
         cust_b = self.unique_tag("CT") + "!"
         cust_c = self.unique_tag("CU") + "!"
-        # Vault layer — holds the asset under admin control
-        vault_a = self.unique_tag("VL") + "!"
-        vault_b = self.unique_tag("VM") + "!"
-        vault_c = self.unique_tag("VN") + "!"
+        # Token-controlled address layer — holds the asset under admin control
+        tca_a = self.unique_tag("VL") + "!"
+        tca_b = self.unique_tag("VM") + "!"
+        tca_c = self.unique_tag("VN") + "!"
         treasury = self.unique_tag("TRS")
         admin = treasury + "!"
 
-        for name in (rec_a, rec_b, rec_c, cust_a, cust_b, cust_c, vault_a, vault_b, vault_c):
+        for name in (rec_a, rec_b, rec_c, cust_a, cust_b, cust_c, tca_a, tca_b, tca_c):
             n0.issue(name.replace("!", ""), 100)
         n0.issue(treasury, 50000)
         n0.generate(1)
@@ -789,14 +789,14 @@ class AssetAuthStressTest(RavenTestFramework):
 
         recovery_p2ah = n0.addassetauthaddress(2, [rec_a, rec_b, rec_c])
         custody_p2ah = n0.addassetauthaddress(2, [cust_a, cust_b, cust_c])
-        vault_p2ah = n0.addassetauthaddress(2, [vault_a, vault_b, vault_c])
+        tca_p2ah = n0.addassetauthaddress(2, [tca_a, tca_b, tca_c])
 
-        # Gate keys sit at the parent layer (recovery holds custody gate, custody holds vault gate).
+        # Gate keys sit at the parent layer (recovery holds custody gate, custody holds token-controlled address gate).
         n0.transfer(cust_a, 1, recovery_p2ah['address'])
-        n0.transfer(vault_a, 1, custody_p2ah['address'])
-        n0.transfer(treasury, 40000, vault_p2ah['address'])
-        n0.transfer(admin, 1, vault_p2ah['address'])
-        n0.sendtoaddress(vault_p2ah['address'], 2.0)
+        n0.transfer(tca_a, 1, custody_p2ah['address'])
+        n0.transfer(treasury, 40000, tca_p2ah['address'])
+        n0.transfer(admin, 1, tca_p2ah['address'])
+        n0.sendtoaddress(tca_p2ah['address'], 2.0)
         n0.generate(1)
         self.sync_all()
 
@@ -804,7 +804,7 @@ class AssetAuthStressTest(RavenTestFramework):
         user_sink = n1.getnewaddress()
         n0.transfer(rec_c, 1, user_sink)
         n0.transfer(cust_c, 1, user_sink)
-        n0.transfer(vault_c, 1, user_sink)
+        n0.transfer(tca_c, 1, user_sink)
         n0.generate(1)
         self.sync_all()
 
@@ -813,7 +813,7 @@ class AssetAuthStressTest(RavenTestFramework):
 
         # Phase 1: seize treasury tokens + move admin owner token to recovery custody.
         seize1 = n0.spendassetauth(
-            vault_p2ah['address'],
+            tca_p2ah['address'],
             {
                 seizure_asset_dest: {'transfer': {treasury: 25000}},
                 seizure_admin_dest: {'transfer': {admin: 1}},
@@ -823,7 +823,7 @@ class AssetAuthStressTest(RavenTestFramework):
         assert len(moved) >= 5
         assert len([k for k in (rec_a, rec_b) if k in moved]) == 2
         assert len([k for k in (cust_a, cust_b) if k in moved]) >= 1
-        assert len([k for k in (vault_a, vault_b) if k in moved]) >= 1
+        assert len([k for k in (tca_a, tca_b) if k in moved]) >= 1
 
         n0.generate(1)
         self.sync_all()
@@ -836,10 +836,10 @@ class AssetAuthStressTest(RavenTestFramework):
         assert len(admin_on_recovery) >= 1
         self.log.info("Seized %s admin token to recovery P2AH" % admin)
 
-        # Phase 2: using the same subpoenaed chain, drain remaining treasury from vault.
+        # Phase 2: using the same subpoenaed chain, drain remaining treasury from token-controlled address.
         seizure_asset_dest2 = n1.getnewaddress()
         seize2 = n0.spendassetauth(
-            vault_p2ah['address'],
+            tca_p2ah['address'],
             {seizure_asset_dest2: {'transfer': {treasury: 10000}}},
         )
         assert len(seize2['owner_assets_moved']) >= 4
