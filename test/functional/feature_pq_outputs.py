@@ -124,7 +124,7 @@ class PQOutputsTest(RavenTestFramework):
         """Spend a v2 output with a witness of the right shape and no valid signature"""
         tx = CTransaction()
         tx.vin.append(CTxIn(COutPoint(int(txid_hex, 16), vout), b"", 0xffffffff))
-        tx.vout.append(CTxOut(value_sat - 100000, CScript([OP_TRUE])))
+        tx.vout.append(CTxOut(value_sat - 2000000, CScript([OP_TRUE])))  # 0.02: above the minimum relay fee for ~1 kvB
         tx.wit.vtxinwit = [CTxInWitness()]
         tx.wit.vtxinwit[0].scriptWitness.stack = [b"\x01" * 2420, b"\x02" * 1312, b"\x01" + b"\x00" * 32]
         tx.rehash()
@@ -224,6 +224,7 @@ class PQOutputsTest(RavenTestFramework):
         tx = n1.getrawtransaction(txid, 1)
         kinds = sorted("pq" if v.get("txinwitness") else "ecdsa" for v in tx["vin"])
         assert "pq" in kinds and "ecdsa" in kinds, kinds
+        self.log.info("mixed inputs %s, %d outputs: size %d, vsize %d" % (",".join(kinds), len(tx["vout"]), tx["size"], tx["vsize"]))
         sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
@@ -243,6 +244,8 @@ class PQOutputsTest(RavenTestFramework):
         wit = n1.getrawtransaction(txid, 1)["vin"][0]["txinwitness"]
         assert_equal([len(w) // 2 for w in wit], [7856, 32, 33])
         assert_equal(wit[2][:2], "02")
+        stx = n1.getrawtransaction(txid, 1)
+        self.log.info("one SLH-DSA input, %d outputs: size %d, vsize %d" % (len(stx["vout"]), stx["size"], stx["vsize"]))
         sync_mempools(self.nodes[:2])
         n0.generate(1)
         self.sync_all([self.nodes[:2]])
@@ -260,11 +263,11 @@ class PQOutputsTest(RavenTestFramework):
         bad = self.junk_spend(fund_txid, fv["n"], int(fv["value"] * 100000000))
         assert_raises_rpc_error(-26, "script-verify-flag", n0.sendrawtransaction, bad.serialize_with_witness().hex())
         res = self.submit_block(n0, [bad], False)
-        assert res is not None and "script-verify" in res or res == "invalid", res
+        assert res in ("invalid", "block-validation-failed") or (res is not None and "script-verify" in res), res  # the tip stays (submit_block)
         # A good spend with its witness changed (one signature byte) is refused; the txid is the same
         others = [{"txid": x["txid"], "vout": x["vout"]} for x in n1.listunspent() if x["address"] != a4]
         n1.lockunspent(False, others)
-        signed = n1.signrawtransaction(n1.createrawtransaction([{"txid": fund_txid, "vout": fv["n"]}], {n0.getnewaddress(): 2.99}))
+        signed = n1.signrawtransaction(n1.createrawtransaction([{"txid": fund_txid, "vout": fv["n"]}], {n0.getnewaddress(): 2.97}))
         n1.lockunspent(True, others)
         assert signed["complete"], signed
         good = self.tx_from_hex(signed["hex"])
@@ -307,7 +310,7 @@ class PQOutputsTest(RavenTestFramework):
         self.restart_node(1, ["-mnemonic=" + MNEMONIC])
         assert_equal(n1.getbalance(), balance)
         self.restart_node(1, ["-mnemonic=" + MNEMONIC, "-reindex"])
-        wait_until(lambda: n1.getbestblockhash() == tip, timeout=120)
+        wait_until(lambda: n1.getbestblockhash() == tip, timeout=120, err_msg="reindex did not reach the tip")
         assert_equal(n1.getbalance(), balance)
         assert_equal(n1.gettxoutsetinfo()["hash_serialized_2"], utxos["hash_serialized_2"])
         connect_nodes_bi(self.nodes, 0, 1)
@@ -387,7 +390,13 @@ class PQOutputsTest(RavenTestFramework):
         for a in res["assets"]:
             assert ("txid" in a) == p2sh_assets or "txid" in a, a
         n0.generate(1)
-        left = [e for e in n0.listexposedaddresses() if e["amount"] > 0]
+        # generate pays every coinbase to one reused address, so the coinbase that matured with
+        # this block is new exposed coin; everything that was spendable before has moved
+        fresh = {u["address"]: 0 for u in n0.listunspent()}
+        for u in n0.listunspent():
+            if u["confirmations"] in (100, 101) and n0.gettransaction(u["txid"]).get("generated"):
+                fresh[u["address"]] += u["amount"]
+        left = [e for e in n0.listexposedaddresses() if e["amount"] > fresh.get(e["address"], 0)]
         assert_equal(left, [])
         assert_equal(n0.getpqaddressinfo(res["coin"]["to"])["ismine"], True)
 
