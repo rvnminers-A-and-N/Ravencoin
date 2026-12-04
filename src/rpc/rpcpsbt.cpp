@@ -163,7 +163,7 @@ static std::string AmountToString(const CTxOut& out)
     return FormatMoney(out.nValue) + " " + CURRENCY_UNIT;
 }
 
-/** The vaults (P2AH outputs) that the inputs spend, and whether the tokens for them are there */
+/** The token-controlled addresses (P2AH outputs) that the inputs spend, and whether the tokens for them are there */
 static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& warnings)
 {
     // As a transaction in which all known preimages are revealed
@@ -207,7 +207,7 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
             vault.pushKV("required", (int)preimage.nRequired);
             vault.pushKV("names", names);
         } else {
-            warnings.push_back(strprintf("Input %u spends a vault whose names are not known here", i));
+            warnings.push_back(strprintf("Input %u spends from a token-controlled address whose names are not known here", i));
         }
         bool fInput = fAuthorised;
         UniValue tokens(UniValue::VARR);
@@ -221,15 +221,15 @@ static UniValue VaultsToUniv(const PartiallySignedTransaction& psbt, UniValue& w
         vault.pushKV("tokens", tokens);
         vault.pushKV("authorised", UniValue(fInput && nAssetsV2Height >= 0));
         vaults.push_back(vault);
-        warnings.push_back(strprintf("Input %u spends a vault without a signature of its own: %s", i, AmountToString(coin.out)));
+        warnings.push_back(strprintf("Input %u spends from a token-controlled address, which has no signature of its own: %s", i, AmountToString(coin.out)));
     }
     return vaults;
 }
 
 void CheckPSBTAssetAuthConsent(const PartiallySignedTransaction& psbt, const std::set<unsigned int>& setSigned)
 {
-    std::set<std::string> setNamed; // tokens that the spent vaults name
-    bool fUnknown = false;          // a vault without its preimage, or an input without its transaction
+    std::set<std::string> setNamed; // tokens that the spent token-controlled addresses name
+    bool fUnknown = false;          // a token-controlled address without its preimage, or an input without its transaction
     std::string strVaults;
     for (unsigned int i = 0; i < psbt.inputs.size(); ++i) {
         const PSBTInput& input = psbt.inputs[i];
@@ -651,7 +651,7 @@ UniValue PSBTSummaryToUniv(const PartiallySignedTransaction& psbt, const CWallet
     summary.pushKV("assets", assets);
     summary.pushKV("owner_tokens", owners);
     summary.pushKV("restricted_assets", restricted);
-    summary.pushKV("vaults", vaults);
+    summary.pushKV("token_controlled_inputs", vaults);
     summary.pushKV("outputs", operations);
     summary.pushKV("change", change);
 #ifdef ENABLE_WALLET
@@ -737,7 +737,7 @@ static UniValue converttopsbt(const JSONRPCRequest& request)
 
     // Remove all scriptSigs and scriptWitnesses from inputs
     const bool fPermitSigData = !request.params[1].isNull() && request.params[1].get_bool();
-    // A preimage of a vault is kept, it is no signature
+    // A preimage of a token-controlled address is kept, it is no signature
     std::map<unsigned int, PSBTBytes> mapPreimages;
     for (CTxIn& input : tx.vin) {
         CAssetAuthPreimage preimage;
@@ -813,7 +813,7 @@ static UniValue decodepsbt(const JSONRPCRequest& request)
             "    \"assets\" : [ { \"name\", \"type\", \"in\", \"out\", \"issued\", \"from\" : [addresses], \"to\" : [ { \"vout\", \"address\", \"amount\", \"change\" } ] } ],\n"
             "    \"owner_tokens\" : [ ... ],      (array) Like assets\n"
             "    \"restricted_assets\" : [ ... ], (array) Names of restricted assets that are moved or changed\n"
-            "    \"vaults\" : [ { \"input\", \"address\", \"spends\", \"required\", \"names\", \"tokens\", \"authorised\" } ],  (array) P2AH (pay-to-asset-hash) inputs\n"
+            "    \"token_controlled_inputs\" : [ { \"input\", \"address\", \"spends\", \"required\", \"names\", \"tokens\", \"authorised\" } ],  (array) Inputs from token-controlled (P2AH) addresses\n"
             "    \"outputs\" : [ { \"vout\", \"type\", \"asset\", \"asset_amount\", \"amount\", \"address\", \"burn\", \"change\", ... } ],\n"
             "    \"change\" : [ n, ... ],         (array) Outputs that look like change; outputs[].change says why\n"
             "    \"wallet\" : { \"inputs\", \"outputs\", \"coins\", \"assets\" },  (json object) What the wallet gains or loses, if there is one\n"
@@ -1172,7 +1172,7 @@ static UniValue analyzepsbt(const JSONRPCRequest& request)
         }
         result.pushKV("fee", ValueFromAmount(nFee));
 
-        // Preimages of vaults belong to the asset rules
+        // Preimages of token-controlled addresses belong to the asset rules
         CMutableTransaction mtxRules(*psbt.tx);
         for (unsigned int i = 0; i < psbt.inputs.size(); ++i) {
             CTxOut utxo;

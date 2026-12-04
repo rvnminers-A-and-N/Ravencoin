@@ -3,7 +3,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """
-Partially signed transactions that spend P2AH (pay-to-asset-hash) vaults whose tokens different wallets hold.
+Partially signed transactions that spend token-controlled (P2AH) addresses whose tokens different wallets hold.
 docs/proposals/psbt.md
 
 Nodes: three holders with a token each. node 3 has none, it only passes on what it gets.
@@ -15,7 +15,7 @@ from rpc_psbt import PSBT
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import assert_equal, assert_raises_rpc_error
 
-NAMES = ["VAULTA!", "VAULTB!", "VAULTC!"]
+NAMES = ["TOKENA!", "TOKENB!", "TOKENC!"]
 
 
 class PSBTP2AHTest(RavenTestFramework):
@@ -42,26 +42,26 @@ class PSBTP2AHTest(RavenTestFramework):
         self.mine()
         return txid
 
-    def build(self, vault, outputs, roots, options=None):
-        tx = self.nodes[0].createassetauthtx(vault, outputs, dict(options or {}, roots=roots))
+    def build(self, address, outputs, roots, options=None):
+        tx = self.nodes[0].createassetauthtx(address, outputs, dict(options or {}, roots=roots))
         psbt = self.nodes[3].converttopsbt(tx["hex"], True)
         psbt = self.nodes[3].utxoupdatepsbt(psbt)
-        assert_equal(self.nodes[3].decodepsbt(psbt)["summary"]["vaults"][0]["authorised"], False)  # names not known yet
+        assert_equal(self.nodes[3].decodepsbt(psbt)["summary"]["token_controlled_inputs"][0]["authorised"], False)  # names not known yet
         return self.nodes[0].walletprocesspsbt(psbt, False, "ALL", True, False)["psbt"]
 
     def run_test(self):
         n0, n1, n2, n3 = self.nodes
-        self.log.info("Activation, tokens and vaults")
+        self.log.info("Activation, tokens and token-controlled addresses")
         n0.generate(1)
         self.sync_all()
         for _ in range(23):  # in pieces, for slow machines
             n0.generate(25)
         self.sync_all()
         assert_equal(n0.getblockchaininfo()["bip9_softforks"]["assets_v2"]["status"], "active")
-        for name in ("VAULTA", "VAULTB", "VAULTC", "GOLD"):
+        for name in ("TOKENA", "TOKENB", "TOKENC", "GOLD"):
             n0.issue(name, 1000)
         self.mine()
-        addresses = {"VAULTB!": n1.getnewaddress(), "VAULTC!": n2.getnewaddress()}
+        addresses = {"TOKENB!": n1.getnewaddress(), "TOKENC!": n2.getnewaddress()}
         for name, address in addresses.items():
             n0.transfer(name, 1, address)
         for node in (n1, n2):
@@ -73,18 +73,18 @@ class PSBTP2AHTest(RavenTestFramework):
         n0.sendtoaddress(three, 70)
         n0.transfer("GOLD", 500, two)
         self.mine()
-        roots = {"VAULTB!": self.token(n1, "VAULTB!")}
+        roots = {"TOKENB!": self.token(n1, "TOKENB!")}
         dest = n2.getnewaddress()
 
         self.log.info("2 of 3: the holders of two tokens sign")
         psbt = self.build(two, {dest: 20}, roots)
         shown = n1.decodepsbt(psbt)
-        vaults = shown["summary"]["vaults"]
-        assert_equal(len(vaults), 1)
-        vault = vaults[0]
-        assert_equal((vault["address"], vault["spends"].split()[0], vault["authorised"]), (two, "50.00", True))
-        assert_equal((vault["required"], vault["names"], sorted(vault["tokens"])), (2, NAMES, ["VAULTA!", "VAULTB!"]))
-        assert any("spends a vault without a signature" in w for w in shown["summary"]["warnings"])
+        controlled = shown["summary"]["token_controlled_inputs"]
+        assert_equal(len(controlled), 1)
+        spend = controlled[0]
+        assert_equal((spend["address"], spend["spends"].split()[0], spend["authorised"]), (two, "50.00", True))
+        assert_equal((spend["required"], spend["names"], sorted(spend["tokens"])), (2, NAMES, ["TOKENA!", "TOKENB!"]))
+        assert any("spends from a token-controlled address, which has no signature" in w for w in shown["summary"]["warnings"])
         # The preimage of the change output is there for whoever has it
         filled = n0.walletprocesspsbt(psbt, False, "ALL", True, False)["psbt"]
         outputs = [PSBT(filled).maps[i] for i in range(len(shown["inputs"]), len(PSBT(filled).maps))]
@@ -92,8 +92,8 @@ class PSBTP2AHTest(RavenTestFramework):
         assert_equal(preimages, ["0203" + "".join("07" + name.encode().hex() for name in NAMES)])
 
         # No consent, no signature
-        assert_raises_rpc_error(-8, "VAULTA! authorises this transaction to spend: 50.00", n0.walletprocesspsbt, psbt)
-        assert_raises_rpc_error(-8, "VAULTB! authorises this transaction to spend: 50.00", n1.walletprocesspsbt, psbt)
+        assert_raises_rpc_error(-8, "TOKENA! authorises this transaction to spend: 50.00", n0.walletprocesspsbt, psbt)
+        assert_raises_rpc_error(-8, "TOKENB! authorises this transaction to spend: 50.00", n1.walletprocesspsbt, psbt)
         assert_raises_rpc_error(-8, two, n1.walletprocesspsbt, psbt)
         # Updating without signing is fine
         assert_equal(n1.walletprocesspsbt(psbt, False)["complete"], False)
@@ -122,29 +122,29 @@ class PSBTP2AHTest(RavenTestFramework):
         changed.set_tx(tx)
         assert_raises_rpc_error(-8, "altered after signing", n2.walletprocesspsbt, changed.text())
         assert_raises_rpc_error(-8, "altered after signing", n3.finalizepsbt, changed.text())
-        # The vault input without its preimage: still refused, from a wallet that doesn't know the vault
-        vault_index = vault["input"]
+        # The input without its preimage: still refused, from a wallet that doesn't know the address
+        tca_index = spend["input"]
         bare = PSBT(psbt)
-        bare.maps[vault_index] = [r for r in bare.maps[vault_index] if r[0][:1] != b"\x0c"]
-        assert_equal(n3.analyzepsbt(bare.text())["inputs"][vault_index]["missing"]["preimage"], n0.getassetauthinfo(two)["hash"])
-        assert_raises_rpc_error(-8, "Signing for VAULTB!", n1.walletprocesspsbt, bare.text())
+        bare.maps[tca_index] = [r for r in bare.maps[tca_index] if r[0][:1] != b"\x0c"]
+        assert_equal(n3.analyzepsbt(bare.text())["inputs"][tca_index]["missing"]["preimage"], n0.getassetauthinfo(two)["hash"])
+        assert_raises_rpc_error(-8, "Signing for TOKENB!", n1.walletprocesspsbt, bare.text())
         # ... without its transaction
-        bare.maps[vault_index] = []
-        assert_raises_rpc_error(-8, "Signing for VAULTB!", n1.walletprocesspsbt, bare.text())
+        bare.maps[tca_index] = []
+        assert_raises_rpc_error(-8, "Signing for TOKENB!", n1.walletprocesspsbt, bare.text())
         # ... or with a claim that it is something else
         script = bytes.fromhex(n1.validateaddress(dest)["scriptPubKey"])
-        bare.maps[vault_index] = [(b"\x01", (5000000000).to_bytes(8, "little") + bytes([len(script)]) + script)]
+        bare.maps[tca_index] = [(b"\x01", (5000000000).to_bytes(8, "little") + bytes([len(script)]) + script)]
         assert_raises_rpc_error(-8, "claims an output", n1.walletprocesspsbt, bare.text())
         # A preimage that isn't the one
         wrong = PSBT(psbt)
-        wrong.maps[vault_index] = [(k, v[:-1] + b"?" if k[:1] == b"\x0c" else v) for k, v in wrong.maps[vault_index]]
+        wrong.maps[tca_index] = [(k, v[:-1] + b"?" if k[:1] == b"\x0c" else v) for k, v in wrong.maps[tca_index]]
         assert_raises_rpc_error(-22, "does not have the hash", n1.walletprocesspsbt, wrong.text())
         wrong = PSBT(filled)
         wrong.maps[0 + len(shown["inputs"])].append((b"\xfc\x06ASSETS\x00", b"\x01\x01\x02A!"))
         assert_raises_rpc_error(-22, "P2AH preimage", n1.decodepsbt, wrong.text())
 
-        # A signature of another type, made where the vault wasn't visible, doesn't get through
-        hidden = PSBT(n3.utxoupdatepsbt(n3.createpsbt([self.token(n1, "VAULTB!")], [{n1.getnewaddress(): {"transfer": {"VAULTB!": 1}}}])))
+        # A signature of another type, made where the token-controlled input wasn't visible, doesn't get through
+        hidden = PSBT(n3.utxoupdatepsbt(n3.createpsbt([self.token(n1, "TOKENB!")], [{n1.getnewaddress(): {"transfer": {"TOKENB!": 1}}}])))
         offer = n1.walletprocesspsbt(hidden.text(), True, "SINGLE|ANYONECANPAY", True, False)["psbt"]
         coin = [u for u in n0.listassetauthutxos(two) if u["amount"] == 50][0]
         stolen = n3.utxoupdatepsbt(n3.joinpsbts([offer, n3.createpsbt([{"txid": coin["txid"], "vout": coin["vout"]}], [{n3.getnewaddress(): 49}])]))
@@ -158,8 +158,12 @@ class PSBTP2AHTest(RavenTestFramework):
         # Replayed
         assert any("spent or unknown" in w for w in n1.walletprocesspsbt(psbt, *consent)["warnings"])
 
-        self.log.info("Assets of a vault, fee from the wallet of a holder")
-        roots = {"VAULTB!": self.token(n1, "VAULTB!")}
+        self.log.info("Assets of a token-controlled address, fee from the wallet of a holder")
+        roots = {"TOKENB!": self.token(n1, "TOKENB!")}
+        for value in ("address", "vault"):  # "vault" is the old name, still accepted
+            assert "hex" in n0.createassetauthtx(two, {dest: 1}, {"roots": roots, "fee_from": value})
+        assert_raises_rpc_error(-8, 'fee_from must be "address" or "wallet"', n0.createassetauthtx, two, {dest: 1}, {"roots": roots, "fee_from": "miner"})
+        assert 'fee_from": "address|wallet"' in n0.help("createassetauthtx")
         psbt = self.build(two, {dest: {"transfer": {"GOLD": 40}}}, roots, {"fee_from": "wallet"})
         shown = n1.decodepsbt(psbt)["summary"]
         assert_equal({t["address"]: t["amount"] for a in shown["assets"] if a["name"] == "GOLD" for t in a["to"]}, {dest: 40, two: 460})
@@ -168,7 +172,7 @@ class PSBTP2AHTest(RavenTestFramework):
         assert_equal(n2.listmyassets("GOLD")["GOLD"], 40)
 
         self.log.info("3 of 3: all holders, in two orders")
-        roots = {"VAULTB!": self.token(n1, "VAULTB!"), "VAULTC!": self.token(n2, "VAULTC!")}
+        roots = {"TOKENB!": self.token(n1, "TOKENB!"), "TOKENC!": self.token(n2, "TOKENC!")}
         psbt = self.build(three, {dest: 30}, roots)
         parts = {n: n.walletprocesspsbt(psbt, *consent)["psbt"] for n in (n0, n1, n2)}
         for pair in ((n0, n1), (n1, n2), (n0, n2)):
@@ -179,31 +183,31 @@ class PSBTP2AHTest(RavenTestFramework):
         self.send(a)
 
         self.log.info("Too few tokens: shown, and refused by the rules")
-        psbt = n3.utxoupdatepsbt(n3.createpsbt([self.token(n1, "VAULTB!"), {"txid": txid, "vout": self.vault_out(txid, two)}],
-                                               [{n1.getnewaddress(): {"transfer": {"VAULTB!": 1}}}, {dest: 1}]))
+        psbt = n3.utxoupdatepsbt(n3.createpsbt([self.token(n1, "TOKENB!"), {"txid": txid, "vout": self.tca_out(txid, two)}],
+                                               [{n1.getnewaddress(): {"transfer": {"TOKENB!": 1}}}, {dest: 1}]))
         psbt = n0.walletprocesspsbt(psbt, False, "ALL", True, False)["psbt"]
-        assert_equal(n3.decodepsbt(psbt)["summary"]["vaults"][0]["authorised"], False)
+        assert_equal(n3.decodepsbt(psbt)["summary"]["token_controlled_inputs"][0]["authorised"], False)
         rules = n3.analyzepsbt(psbt)["rules"]
         assert_equal((rules["valid"], rules["reject-reason"]), (False, "bad-txns-assetauth-insufficient-owner-movement"))
 
-        self.log.info("Funding leaves vaults alone")
-        assert_raises_rpc_error(-4, "createassetauthtx", n0.walletcreatefundedpsbt, [{"txid": txid, "vout": self.vault_out(txid, two)}], {dest: 1})
+        self.log.info("Funding leaves token-controlled addresses alone")
+        assert_raises_rpc_error(-4, "createassetauthtx", n0.walletcreatefundedpsbt, [{"txid": txid, "vout": self.tca_out(txid, two)}], {dest: 1})
         balance = n0.getbalance()
         assert_raises_rpc_error(-4, "Insufficient funds", n0.walletcreatefundedpsbt, [], {dest: balance + 50}, 0, {"includeWatching": True})
         deposit = n0.walletcreatefundedpsbt([], {two: 5})
         assert_equal([o["address"] for o in n0.decodepsbt(deposit["psbt"])["summary"]["outputs"] if o["amount"] == 5], [two])
-        # A vault that names an asset nobody has issued
+        # A token-controlled address that names an asset nobody has issued
         nowhere = n0.addassetauthaddress(1, ["NOBODY!"])["address"]
         assert_raises_rpc_error(-4, "has not been issued", n0.walletcreatefundedpsbt, [], {nowhere: 5})
-        # A token that no vault in the transaction names needs no consent
-        moved = n0.walletcreatefundedpsbt([], [{n0.getnewaddress(): {"transfer": {"VAULTA!": 1}}}])
+        # A token that no token-controlled input of the transaction names needs no consent
+        moved = n0.walletcreatefundedpsbt([], [{n0.getnewaddress(): {"transfer": {"TOKENA!": 1}}}])
         assert_equal(n0.walletprocesspsbt(moved["psbt"])["complete"], True)
 
-    def vault_out(self, txid, address):
+    def tca_out(self, txid, address):
         for out in self.nodes[0].getrawtransaction(txid, 1)["vout"]:
             if address in out["scriptPubKey"].get("addresses", []) and out["value"] > 0:
                 return out["n"]
-        raise AssertionError("no output to the vault")
+        raise AssertionError("no output to the token-controlled address")
 
 
 if __name__ == "__main__":
