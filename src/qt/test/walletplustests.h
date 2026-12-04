@@ -83,6 +83,8 @@ private Q_SLOTS:
     void uniqueBatchTest();
     void uniqueBatchDialogTest();
     void uniqueBatchScreenshots();
+    // Options: the asset index
+    void assetIndexOptionTest();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

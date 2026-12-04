@@ -55,6 +55,7 @@ public:
         FetchPrice,             // bool
         CheckUpdates,           // bool
         PriceKey,               // QString
+        AssetIndex,             // bool (-assetindex; a change needs a reindex)
         OptionIDRowCount,
     };
 

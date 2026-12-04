@@ -132,6 +132,16 @@ void OptionsModel::Init(bool resetSettings)
     if (!gArgs.SoftSetArg("-par", settings.value("nThreadsScriptVerif").toString().toStdString()))
         addOverriddenOption("-par");
 
+    // The asset index (snapshots, rewards, the holders of an asset). Changing it rebuilds the block index once, at the next start
+    if (!settings.contains("fAssetIndex"))
+        settings.setValue("fAssetIndex", DEFAULT_ASSETINDEX);
+    if (!gArgs.SoftSetBoolArg("-assetindex", settings.value("fAssetIndex").toBool()))
+        addOverriddenOption("-assetindex");
+    if (settings.value("fReindexForAssetIndex", false).toBool()) {
+        settings.remove("fReindexForAssetIndex");
+        gArgs.SoftSetBoolArg("-reindex", true);
+    }
+
     if (!settings.contains("strDataDir"))
         settings.setValue("strDataDir", Intro::getDefaultDataDirectory());
 
@@ -303,6 +313,8 @@ QVariant OptionsModel::data(const QModelIndex & index, int role) const
             return fCoinControlFeatures;
         case DatabaseCache:
             return settings.value("nDatabaseCache");
+        case AssetIndex:
+            return settings.value("fAssetIndex");
         case ThreadsScriptVerif:
             return settings.value("nThreadsScriptVerif");
         case Listen:
@@ -486,6 +498,17 @@ bool OptionsModel::setData(const QModelIndex & index, const QVariant & value, in
             fCoinControlFeatures = value.toBool();
             settings.setValue("fCoinControlFeatures", fCoinControlFeatures);
             Q_EMIT coinControlFeaturesChanged(fCoinControlFeatures);
+            break;
+        case AssetIndex:
+            if (settings.value("fAssetIndex").toBool() != value.toBool()) {
+                settings.setValue("fAssetIndex", value.toBool());
+                // The block index is only rebuilt when the index is to change from what the node runs with
+                if (value.toBool() != fAssetIndex)
+                    settings.setValue("fReindexForAssetIndex", true);
+                else
+                    settings.remove("fReindexForAssetIndex");
+                setRestartRequired(true);
+            }
             break;
         case DatabaseCache:
             if (settings.value("nDatabaseCache") != value) {

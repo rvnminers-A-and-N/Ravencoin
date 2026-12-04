@@ -20,7 +20,9 @@
 #include "netbase.h"
 #include "txdb.h" // for -dbcache defaults
 
+#include <QCheckBox>
 #include <QDataWidgetMapper>
+#include <QLabel>
 #include <QDesktopServices>
 #include <QDir>
 #include <QIntValidator>
@@ -69,6 +71,24 @@ OptionsDialog::OptionsDialog(QWidget *parent, bool enableWallet) :
     /* remove Window tab on Mac */
     ui->tabWidget->removeTab(ui->tabWidget->indexOf(ui->tabWindow));
 #endif
+
+    /* The asset index: a check box under the database settings */
+    assetIndex = new QCheckBox(tr("Keep an inde&x of assets (for snapshots, rewards and the holders of an asset)"), ui->tabMain);
+    assetIndex->setObjectName("assetIndex");
+    assetIndex->setToolTip(tr("Same as -assetindex. Changing it makes the node read all blocks again at the next start (-reindex)."));
+    assetIndexNote = new QLabel(ui->tabMain);
+    assetIndexNote->setObjectName("assetIndexNote");
+    assetIndexNote->setWordWrap(true);
+    assetIndexNote->setText(tr("Changing this makes the node read all blocks again at the next start, which takes hours, and the "
+                               "index needs disk space. The node is running %1 the index now.").arg(fAssetIndex ? tr("with") : tr("without")));
+    if (fPruneMode) {
+        assetIndex->setEnabled(false);
+        assetIndexNote->setText(tr("The asset index can't be built while the node prunes old blocks."));
+    }
+    // Above the spacer at the end of the tab
+    const int nAt = ui->verticalLayout_Main->count() - 1;
+    ui->verticalLayout_Main->insertWidget(nAt, assetIndex);
+    ui->verticalLayout_Main->insertWidget(nAt + 1, assetIndexNote);
 
     /* remove Wallet tab in case of -disablewallet */
     if (!enableWallet) {
@@ -184,6 +204,7 @@ void OptionsDialog::setModel(OptionsModel *_model)
 
     /* Main */
     connect(ui->databaseCache, SIGNAL(valueChanged(int)), this, SLOT(showRestartWarning()));
+    connect(assetIndex, SIGNAL(clicked(bool)), this, SLOT(showRestartWarning()));
     connect(ui->threadsScriptVerif, SIGNAL(valueChanged(int)), this, SLOT(showRestartWarning()));
     /* Wallet */
     connect(ui->spendZeroConfChange, SIGNAL(clicked(bool)), this, SLOT(showRestartWarning()));
@@ -204,6 +225,7 @@ void OptionsDialog::setMapper()
     mapper->addMapping(ui->ravenAtStartup, OptionsModel::StartAtStartup);
     mapper->addMapping(ui->threadsScriptVerif, OptionsModel::ThreadsScriptVerif);
     mapper->addMapping(ui->databaseCache, OptionsModel::DatabaseCache);
+    mapper->addMapping(assetIndex, OptionsModel::AssetIndex);
 
     /* Wallet */
     mapper->addMapping(ui->spendZeroConfChange, OptionsModel::SpendZeroConfChange);

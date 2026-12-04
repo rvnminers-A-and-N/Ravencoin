@@ -18,6 +18,8 @@
 #include "qt/hardwarewalletdialog.h"
 #include "qt/invoicesdialog.h"
 #include "qt/multisigdialog.h"
+#include "qt/optionsdialog.h"
+#include "qt/optionsmodel.h"
 #include "qt/labelsdialog.h"
 #include "qt/receivecoinsdialog.h"
 #include "qt/recentrequeststablemodel.h"
@@ -27,6 +29,8 @@
 #include "key.h"
 #include "pubkey.h"
 #include "utilstrencodings.h"
+#include "util.h"
+#include "validation.h"
 #include "streams.h"
 #include "test/test_raven.h"
 #include "qt/psbtdialog.h"
@@ -46,6 +50,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QSpinBox>
+#include <QSettings>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QDoubleSpinBox>
@@ -2540,6 +2545,42 @@ void WalletPlusTests::consolidateScreenshots()
         dialog.show();
         shot(&dialog, prefix + "1");
     });
+}
+
+void WalletPlusTests::assetIndexOptionTest()
+{
+    QSettings().clear();
+    const bool fBefore = fAssetIndex;
+    fAssetIndex = false;
+    {
+        OptionsModel model;
+        const QModelIndex index = model.index(OptionsModel::AssetIndex, 0);
+        QCOMPARE(model.data(index, Qt::EditRole).toBool(), false);
+        QVERIFY(model.setData(index, true));
+        QVERIFY(model.isRestartRequired());
+        QVERIFY(QSettings().value("fReindexForAssetIndex").toBool());
+        // Back to what the node runs with: no reindex
+        QVERIFY(model.setData(index, false));
+        QVERIFY(!QSettings().contains("fReindexForAssetIndex"));
+        QVERIFY(model.setData(index, true));
+    }
+    // The next start reindexes once
+    gArgs.ForceSetArg("-reindex", "0");
+    {
+        OptionsModel model;
+        QVERIFY(model.data(model.index(OptionsModel::AssetIndex, 0), Qt::EditRole).toBool());
+        QVERIFY(!QSettings().contains("fReindexForAssetIndex"));
+    }
+
+    OptionsDialog dialog(nullptr, true);
+    Widgets w(&dialog);
+    QCheckBox* box = w.box("assetIndex");
+    QVERIFY(box->text().contains("&"));
+    QVERIFY(!box->toolTip().isEmpty());
+    QVERIFY(w.label("assetIndexNote")->text().contains("without the index now"));
+    QCOMPARE(box->isEnabled(), !fPruneMode);
+    fAssetIndex = fBefore;
+    QSettings().clear();
 }
 
 void WalletPlusTests::uniqueBatchTest()

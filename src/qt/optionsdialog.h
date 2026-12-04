@@ -18,6 +18,8 @@ class OptionsModel;
 class QValidatedLineEdit;
 
 QT_BEGIN_NAMESPACE
+class QCheckBox;
+class QLabel;
 class QDataWidgetMapper;
 QT_END_NAMESPACE
 
@@ -78,6 +80,8 @@ private:
     bool checkPriceFeed();
 
     Ui::OptionsDialog *ui;
+    QCheckBox *assetIndex;
+    QLabel *assetIndexNote;
     OptionsModel *model;
     QDataWidgetMapper *mapper;
 };
