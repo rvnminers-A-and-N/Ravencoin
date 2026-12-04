@@ -93,6 +93,7 @@ SWAPS_FIXTURES = \
   qt/test/data/buyerd/events.sse \
   qt/test/data/buyerd/info.json \
   qt/test/data/buyerd/offers.json \
+  qt/test/data/buyerd/offers-coin.json \
   qt/test/data/buyerd/quote.json \
   qt/test/data/buyerd/quote-unknown-offer.json \
   qt/test/data/buyerd/swap.json \
@@ -110,6 +111,7 @@ SWAPS_FIXTURES = \
   qt/test/data/buyerd/swap-not-found.json \
   qt/test/data/buyerd/swap-price-moved.json \
   qt/test/data/buyerd/swaps.json \
+  qt/test/data/buyerd/swaps-active.json \
   qt/test/data/buyerd/unauthorized.json
 
 SWAPS_FIXTURES_H = $(SWAPS_FIXTURES:=.h)

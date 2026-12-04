@@ -56,6 +56,7 @@ private Q_SLOTS:
     void pageReceiveTest();
     void pageDevnetTest();
     void httpTollFixturesTest();
+    void httpCoinActiveFixturesTest();
     void pageHttpTollTest();
 };
 

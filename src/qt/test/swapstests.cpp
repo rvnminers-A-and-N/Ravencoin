@@ -26,6 +26,7 @@
 #include "data/buyerd/swap-toll-mismatch-refused.json.h"
 #include "data/buyerd/swap-tolled-created.json.h"
 #include "data/buyerd/swap-tolled.json.h"
+#include "data/buyerd/offers-coin.json.h"
 #include "data/buyerd/offers.json.h"
 #include "data/buyerd/quote-unknown-offer.json.h"
 #include "data/buyerd/quote.json.h"
@@ -36,6 +37,7 @@
 #include "data/buyerd/swap-price-moved.json.h"
 #include "data/buyerd/swap.json.h"
 #include "data/buyerd/swaps.json.h"
+#include "data/buyerd/swaps-active.json.h"
 #include "data/buyerd/unauthorized.json.h"
 
 #include <univalue.h>
@@ -1834,7 +1836,8 @@ void SwapsTests::daemonProcessTest()
     // The script writes nothing any more: it has gone
     QTest::qWait(600);
     QVERIFY(!QFile::exists(fake.state + "/.cookie"));
-    QVERIFY(FakeNode::read(fake.state + "/buyerd.log").count("listening; token in") >= 3);
+    const QByteArray log = FakeNode::read(fake.state + "/buyerd.log");
+    QVERIFY2(log.count("listening; token in") >= 3, log.constData());
 #endif
 }
 
@@ -2746,6 +2749,38 @@ void SwapsTests::httpTollFixturesTest()
     const SwapInfo info = HttpSwapsBackend::infoFrom(QJsonDocument::fromJson(FIXTURE(buyerd_info_devnet_json)).object()["response"].toObject());
     QCOMPARE(info.chains.size(), 2);
     QCOMPARE(info.chains[1].network, QString("devnet"));
+}
+
+void SwapsTests::httpCoinActiveFixturesTest()
+{
+    // Coin offers only (asset= empty): the offer is the coin, without a toll
+    const QJsonObject offers = QJsonDocument::fromJson(FIXTURE(buyerd_offers_coin_json)).object();
+    QVERIFY(offers["request"].toObject()["path"].toString().endsWith("&asset="));
+    const QJsonArray list = offers["response"].toObject()["offers"].toArray();
+    QCOMPARE(list.size(), 1);
+    const SwapOffer coin = HttpSwapsBackend::offerFrom(list[0].toObject());
+    QVERIFY(coin.asset.isEmpty());
+    QVERIFY(!coin.fToll);
+    QCOMPARE(coin.min, 10.0);
+    QCOMPARE(coin.max, 200.0);
+    QCOMPARE(coin.ratePerBtc, 400000.0);
+    QCOMPARE(coin.bundle, 0.0);
+    QCOMPARE(coin.feeType, QString("percentage"));
+
+    // The active swaps (?active=1): a swap waiting for its invoice to be paid, paid from outside
+    const QJsonObject active = QJsonDocument::fromJson(FIXTURE(buyerd_swaps_active_json)).object();
+    QVERIFY(active["request"].toObject()["path"].toString().endsWith("?active=1"));
+    const QJsonArray swaps = active["response"].toObject()["swaps"].toArray();
+    QCOMPARE(swaps.size(), 1);
+    const SwapRecord swap = HttpSwapsBackend::swapFrom(swaps[0].toObject());
+    QCOMPARE(swap.state, QString("invoice"));
+    QVERIFY(!swap.isTerminal());
+    QCOMPARE(swap.pay, QString("external"));
+    QCOMPARE(swap.amount, 10.0);
+    QCOMPARE(swap.totalSats, qint64(2526));
+    QCOMPARE(swap.receiveAddress, FIXTURE_ADDRESS);
+    QCOMPARE(swap.bolt11, QString("lnbcrt25260n1fixture"));
+    QCOMPARE(swap.invoiceExpiresAt, qint64(1796380300000));
 }
 
 void SwapsTests::pageHttpTollTest()
