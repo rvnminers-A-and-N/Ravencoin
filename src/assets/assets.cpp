@@ -5143,8 +5143,12 @@ bool ParseAssetScript(CScript scriptPubKey, uint160 &hashBytes, int& nScriptType
     if (isAsset) {
         if (nScriptType == TX_SCRIPTHASH) {
             hashBytes = uint160(std::vector <unsigned char>(scriptPubKey.begin()+2, scriptPubKey.begin()+22));
-        } else if (nScriptType == TX_PUBKEYHASH || (nScriptType == TX_ASSET_AUTH && fAssetsV2)) {
+        } else if (nScriptType == TX_PUBKEYHASH || nScriptType == TX_ASSET_AUTH) {
             hashBytes = uint160(std::vector <unsigned char>(scriptPubKey.begin()+3, scriptPubKey.begin()+23));
+            // Before assets_v2 the OP_EQUAL OP_NIP base is read as the key hash of the same bytes (ExtractDestination,
+            // the asset database, the vote token credit), so the address index files it there too
+            if (nScriptType == TX_ASSET_AUTH && !fAssetsV2)
+                nScriptType = TX_PUBKEYHASH;
         } else {
             return false;
         }

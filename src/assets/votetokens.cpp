@@ -37,7 +37,7 @@ CVoteRegistry voteRegistry;
 
 //! Asset DB keys: records, rights rows, live coin index, per-block undo, the last block applied
 static const char VOTE_RECORD_FLAG = 'v';
-static const char VOTE_RIGHT_FLAG = 'k';
+static const char VOTE_RIGHT_FLAG = 'r'; // 'k' is the vault assets' undo flag (integration finding)
 static const char VOTE_COIN_FLAG = 'y';
 static const char VOTE_UNDO_FLAG = 'u';
 static const char VOTE_BEST_BLOCK_FLAG = 'j';
@@ -789,7 +789,7 @@ std::vector<std::string> VoteTokenDigestLines(const CVoteRegistry& registry)
         std::string tallies;
         for (size_t i = 0; i < r.vTally.size(); i++)
             tallies += (i ? "," : "") + std::to_string(r.vTally[i]);
-        lines.push_back(strprintf("W|%s|%s|%d|%d|%d|%u|%u|%d|%d|%d|%s|%s|%d|%d|%d|%d|%s|%u|%d", item.first, r.reg.strSource, r.nSnapshotHeight,
+        lines.push_back(strprintf("U|%s|%s|%d|%d|%d|%u|%u|%d|%d|%d|%s|%s|%d|%d|%d|%d|%s|%u|%d", item.first, r.reg.strSource, r.nSnapshotHeight,
                                   r.End(), (int)r.reg.nUnits, r.reg.nRatioNum, r.reg.nRatioDen, (int)r.reg.nOptions, (int)r.reg.nQuorum,
                                   (int)r.reg.nThreshold, HexStr(EncodeAssetHashField(r.reg.strHash)),
                                   r.reg.proposal.IsNull() ? "" : r.reg.proposal.GetHex(), r.nRegHeight, r.nMinted, r.nCredited,

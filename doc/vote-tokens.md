@@ -50,7 +50,8 @@ token-based (this document); wallets and Qt offer both and say which is which (s
 - **VA-2** Before that, a block is valid if and only if it is valid without this document: a registration payload is an `OP_RETURN`
   without meaning, and every transfer of a `^` name fails as it fails today (no such asset). A coin from before activation never
   becomes a vote token or a claim right of a vote registered later only because of its form; rights come from section 6 only.
-- **VA-3** The deployment is independent of assets_v2: it may lock in earlier, but its rules start only with both (VA-1). Bit 17 is free
+- **VA-3** The deployment is independent of assets_v2: it may lock in earlier, but its rules start only with both (VA-1). On main
+  and test it stays LOCKED_IN for 22 periods like assets_v2 (about a month to upgrade); regtest 1. Bit 17 is free
   on both chains (Ravencoin 6-11 spent, 12-13 claimed by open proposals, 14 assets_v2; Evrmore 6 spent); 15 (pq_v2), 16 (tolls) and 18
   (vault assets) are proposed by the other drafts.
 - **VA-4** No P2P version gate of its own (open decision D-10). A node without the deployment stops at the first block with a claim
@@ -247,7 +248,7 @@ Rights rows `(V, holder script) -> (credited, claimed)`. Live coin index `(V, ou
 - **VS-3** `getassetstatedigest` (U-6) adds, once a vote exists:
 
 ```
-W|name|source|S|E|units|num|den|options|quorum|threshold|hash|link|P|minted|credited|claimed|tally0,tally1,...|coins|pruned
+U|name|source|S|E|units|num|den|options|quorum|threshold|hash|link|P|minted|credited|claimed|tally0,tally1,...|coins|pruned
 X|name|holder hex|credited|claimed
 ```
 
@@ -314,8 +315,8 @@ against the state before the block). All failures are `REJECT_INVALID`, DoS 100.
 | `listvotetokens` | ( source include_expired=true ) | array of the same |
 | `getvotetokentally` | vote_name ( with_snapshot=false ) | per option: address, amount, share; minted, cast, not_cast; final (tip >= E + 60); with_snapshot: eligible from the phase-1 snapshot code, quorum met, passed; winner; tally text and `tally_hash` |
 | `getvotetokenrights` | vote_name address | credited, claimed, available now; `unspent_snapshot` (the address's coins created at or before S, from the chain state) and `claimable` |
-| `claimvotetokens` | vote_name ( to_address amount addresses ) | `txid minted`: spends the wallet's snapshot coins (sending them back to the same holder), mints all available rights (or `amount`), to `to_address` or a new wallet address |
-| `castvotetoken` | vote_name option ( amount claim=true ) | `txid minted tally_address`: sends held vote tokens (and, with claim, newly claimed ones in the same transaction) to tally(V, option) |
+| `claimvotetokens` | vote_name ( to_address amount addresses options ) | `txid minted`: spends the wallet's snapshot coins (sending them back to the same holder), mints all available rights (or `amount`), to `to_address` or a new wallet address. With `options.from_address` (a token-controlled address): `psbt complete required_tokens fee minted (txid)` |
+| `castvotetoken` | vote_name option ( amount claim=true options ) | `txid minted tally_address`: sends held vote tokens (and, with claim, newly claimed ones in the same transaction) to tally(V, option) |
 | `listvotetokenbalances` | ( vote_name ) | the wallet's vote tokens per vote with rights and window state |
 
 Delegation is the existing `transfer`/`transferfromaddress`. Errors: -8 parameter, -5 unknown vote/address, -6 funds, -4 wallet,
@@ -339,6 +340,13 @@ Vote token burn addresses (assets_v2 AD-4, text padded with X):
 
 - Wallet: claims spend the wallet's snapshot coins back to the same script; vote token coins of an expired vote are never selected and
   are shown as expired; casting asks for the option and amount; delegation is a transfer with a warning that it can't be taken back.
+- A token-controlled address (P2AH) as holder: `claimvotetokens` and `castvotetoken` take `options` `{from_address, roots, preimage,
+  root_change, token_outputs, fee_from=address|wallet, broadcast}`. The transaction is a spend of the address (as `createassetauthtx`
+  builds it): a claim sends the address's snapshot coins back to it (or spends one of its coins, for credited rights only); a cast
+  moves its tokens to the tally address; with claim, both in one transaction. It is checked against the vote token rules of the next
+  block and returned as a PSBT signed for this wallet's tokens; the other holders sign in turn (`walletprocesspsbt` with
+  `allow_assetauth`), then `finalizepsbt` and `sendrawtransaction`. If this wallet's tokens are enough it is sent at once. Without
+  `from_address` the wallet leaves such addresses alone and says so (feature_vote_tokens_p2ah.py).
 - Qt (extends the voting page of feat/qt-voting): "New proposal" asks for the kind: **Ballots (no fork)**, phase 1, or **Vote tokens
   (consensus)**, with a short explanation of each (ballots: free to start, weight from the snapshot, votes can be changed; tokens: the
   owner pays 100 coins, holders claim tokens and may pass them on, a cast vote is final, the node counts). Proposal list shows both kinds
@@ -426,6 +434,10 @@ kind choice and the token page; real-window screenshots under screenshots/vote-t
 - The address index (`-addressindex`) follows the pruning: a pruned coin leaves `getaddressutxos`, and the history gets a
   spending entry at the pruning block (the coin's own outpoint, after the block's last transaction), so `getaddressbalance`
   drops to 0; disconnecting the block puts both back. The wallet marks expired tokens; `listmyassets` leaves them out.
+- An asset coin from before assets_v2 on the base `OP_DUP OP_HASH160 <20> OP_EQUAL OP_NIP` is credited to the key hash of the
+  same 20 bytes (VoteTokenHolder), as ExtractDestination and the asset database read it. The address index files it there too
+  (type 1, P2PKH): `getaddressbalance`/`getaddressutxos` of that address show it, with its spend and the undo
+  (feature_vote_tokens_oldshape.py). After assets_v2 the base is a token-controlled address (type 3).
 - The wallet's `claimvotetokens` signs with every holder it controls; a holder that only has credited rights (its snapshot coin
   spent, no coin left) first gets 0.01 coin from the wallet, in a separate transaction, so it has an input to sign with.
 - The Qt page shows the activation box (BIP9 state of vote_tokens, plus assets_v2) instead of the votes until both are active.

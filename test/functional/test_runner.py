@@ -87,6 +87,8 @@ BASE_SCRIPTS= [
     'feature_asset_voting.py',
     'feature_vote_tokens.py',
     'feature_vote_tokens_base_node.py',
+    'feature_vote_tokens_oldshape.py',
+    'feature_vote_tokens_p2ah.py',
     'wallet_basic.py',
     'mempool_limit.py',
     'feature_assets.py',
@@ -118,6 +120,8 @@ BASE_SCRIPTS= [
     'feature_maxreorgdepth.py 4 --height=60 --tip_age=43400 --should_reorg=1',  # Reorg (not caught up)
     'feature_maxreorgdepth.py 4 --height=59 --tip_age=0 --should_reorg=1',      # Reorg (<60)
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 15s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
+    'rpc_psbt.py',
+    'rpc_psbt_p2ah.py',
     'rpc_rawtransaction.py',
     'rpc_addressindex.py',
     'wallet_dump.py',

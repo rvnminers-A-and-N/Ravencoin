@@ -310,6 +310,10 @@ BOOST_AUTO_TEST_CASE(pruning)
     reg.mapVotes["AAA^X"].nLiveCoins = 700;
     reg.mapVotes["BBB^X"].nLiveCoins = 700;
     const std::vector<std::string> digest0 = VoteTokenDigestLines(reg);
+    // Digest prefixes: U (votes) and X (rights) only; W and H are the vault assets' lines (impact matrix G8)
+    BOOST_CHECK(!digest0.empty());
+    for (const std::string& line : digest0)
+        BOOST_CHECK_MESSAGE(line.compare(0, 2, "U|") == 0 || line.compare(0, 2, "X|") == 0, line);
 
     CVoteBlockUndo undo;
     reg.BeginUndo();
