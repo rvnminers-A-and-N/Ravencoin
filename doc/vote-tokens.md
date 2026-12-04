@@ -417,8 +417,9 @@ kind choice and the token page; real-window screenshots under screenshots/vote-t
 
 ## 20. Known limits of the implementation
 
-- The address index (`-addressindex`) isn't told about pruned vote token coins: `getaddressutxos` may still list them after E + 61
-  until a reindex. Balances shown by the wallet mark them expired; `listmyassets` leaves them out.
+- The address index (`-addressindex`) follows the pruning: a pruned coin leaves `getaddressutxos`, and the history gets a
+  spending entry at the pruning block (the coin's own outpoint, after the block's last transaction), so `getaddressbalance`
+  drops to 0; disconnecting the block puts both back. The wallet marks expired tokens; `listmyassets` leaves them out.
 - The wallet's `claimvotetokens` signs with every holder it controls; a holder that only has credited rights (its snapshot coin
   spent, no coin left) first gets 0.01 coin from the wallet, in a separate transaction, so it has an input to sign with.
 - The Qt page shows the activation box (BIP9 state of vote_tokens, plus assets_v2) instead of the votes until both are active.

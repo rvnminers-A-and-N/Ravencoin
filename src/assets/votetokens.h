@@ -331,6 +331,8 @@ public:
     bool CheckTx(const CTransaction& tx, const CCoinsViewCache& view, CAssetsCache* assetsCache, std::string& strError);
     void End(CCoinsViewCache& view);
     bool IsActive() const { return fActive; }
+    /** The coins End removed (for the address index) */
+    std::vector<CVoteBlockUndo::PrunedCoin> PrunedThisBlock() const;
     /** Undo of the work, to leave voteRegistry as it was */
     ~CVoteBlockValidator();
 private:
@@ -339,13 +341,14 @@ private:
     CVoteRegistry copy;
     CVoteRegistry* registry = nullptr;
     CVoteBlockUndo undo;
+    size_t nPrunedBefore = 0;
     int nHeight = 0;
     int nAssetsV2Height = -1;
     uint256 hashBlock;
 };
 
 /** DisconnectBlock: put back the coins the block's pruning removed */
-bool VoteTokenRestorePrunedCoins(const CBlockIndex* pindex, CCoinsViewCache& view);
+bool VoteTokenRestorePrunedCoins(const CBlockIndex* pindex, CCoinsViewCache& view, std::vector<CVoteBlockUndo::PrunedCoin>* pRestored = nullptr);
 
 /** Registry persistence (asset DB). Call with cs_main held. */
 bool VoteTokenConnectBlock(const CBlock& block, const CBlockIndex* pindex);

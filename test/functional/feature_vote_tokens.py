@@ -37,7 +37,7 @@ class VoteTokensTest(RavenTestFramework):
         self.num_nodes = 3
         self.start = int(time.time()) + 3600
         common = ["-maxreorg=100000", "-bypassdownload"]
-        self.extra_args = [common + ["-assetindex", "-vbparams=vote_tokens:%d:999999999999" % self.start],
+        self.extra_args = [common + ["-assetindex", "-addressindex", "-vbparams=vote_tokens:%d:999999999999" % self.start],
                            common + ["-vbparams=vote_tokens:%d:999999999999" % self.start],
                            common + ["-vbparams=vote_tokens:%d:%d" % (NEVER, NEVER + 1)]]
 
@@ -354,6 +354,14 @@ class VoteTokensTest(RavenTestFramework):
         n0.sendrawtransaction(raw)
         self.mine()
 
+    def address_index(self, name, address):
+        """node0's address index for one asset and address: unspent outpoints, balance, deltas"""
+        n0 = self.nodes[0]
+        utxos = n0.getaddressutxos({"addresses": [address], "assetName": name})
+        balance = [b["balance"] for b in n0.getaddressbalance({"addresses": [address]}, True) if b["assetName"] == name]
+        deltas = [d for d in n0.getaddressdeltas({"addresses": [address], "assetName": name})]
+        return set((u["txid"], u["outputIndex"]) for u in utxos), (balance[0] if balance else 0), deltas
+
     def mocktime_args(self):
         # The clocks were moved forward for the activation: a node on real time would find the blocks too new
         return ["-mocktime=%d" % (self.nodes[0].getblockheader(self.nodes[0].getbestblockhash())["time"] + 60)]
@@ -454,9 +462,17 @@ class VoteTokensTest(RavenTestFramework):
         self.mine(60)  # up to E + 60
         coin = coins[0]
         assert n1.gettxout(coin["txid"], coin["vout"]) is not None
+        holder = n1.gettxout(coin["txid"], coin["vout"])["scriptPubKey"]["addresses"][0]
+        held = self.address_index("ACME^SHORT", holder)
+        assert (coin["txid"], coin["vout"]) in held[0], held
         before_prune = self.same_state()
         prune_block = self.mine()[0]  # E + 61
         assert_equal(n1.gettxout(coin["txid"], coin["vout"]), None)
+        # node0's address index: the pruned coins are no longer unspent, the balance is 0, the history says when
+        pruned = self.address_index("ACME^SHORT", holder)
+        assert_equal((pruned[0], pruned[1]), (set(), 0))
+        prune_height = n0.getblockcount()
+        assert any(d["height"] == prune_height and d["satoshis"] < 0 for d in pruned[2]), pruned[2]
         v = self.vote("ACME^SHORT")
         assert_equal((v["state"], v["pruned"], v["live_coins"]), ("pruned", True, 0))
         assert_equal(self.tallies("ACME^SHORT"), tally_before)
@@ -465,9 +481,11 @@ class VoteTokensTest(RavenTestFramework):
         n0.invalidateblock(prune_block)
         assert_equal(self.digest(0), before_prune)
         assert n0.gettxout(coin["txid"], coin["vout"]) is not None
+        assert_equal(self.address_index("ACME^SHORT", holder), held)
         n0.reconsiderblock(prune_block)
         assert_equal(self.digest(0), after_prune)
         assert_equal(n0.gettxout(coin["txid"], coin["vout"]), None)
+        assert_equal(self.address_index("ACME^SHORT", holder), pruned)
         self.prune_height = n0.getblockcount()
 
     def test_restart_and_reindex(self):
