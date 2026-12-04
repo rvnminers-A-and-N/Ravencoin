@@ -182,11 +182,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
         // pq_v2, post-quantum outputs (docs/proposals/pq-outputs.md), bit 15 on both chains; main net: not scheduled (prototype)
+        // pq_v2: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].bit = 15;
-        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
-        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nTimeout = Consensus::BIP9Deployment::NEVER_ACTIVE;
-        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideRuleChangeActivationThreshold = 1814;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideRuleChangeActivationThreshold = 1814; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
 
 
         // The best chain should have at least this much work
@@ -378,11 +380,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nLockedInPeriods = 22; // 44,352 blocks, 30.8 days
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 2016;
         // pq_v2, post-quantum outputs (docs/proposals/pq-outputs.md), bit 15 on both chains; testnet: not scheduled (prototype)
+        // pq_v2: doc/deployments.md. Set the start, not the timeout
         consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].bit = 15;
-        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
-        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nTimeout = Consensus::BIP9Deployment::NEVER_ACTIVE;
-        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideRuleChangeActivationThreshold = 1512;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime = Consensus::DEPLOYMENT_START_TBD;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nTimeout = consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime + Consensus::DEPLOYMENT_WINDOW;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideRuleChangeActivationThreshold = 1814; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nOverrideMinerConfirmationWindow = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_PQ_V2].nLockedInPeriods = Consensus::DEPLOYMENT_LOCKED_IN_PERIODS;
 
         // The best chain should have at least this much work.
         consensus.nMinimumChainWork = uint256S("0x000000000000000000000000000000000000000000000000000168050db560b4");

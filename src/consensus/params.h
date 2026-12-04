@@ -71,6 +71,17 @@ struct BIP9Deployment {
 };
 
 /**
+ * Fork deployments (doc/deployments.md) are configured on main net and testnet but not started: their start is
+ * DEPLOYMENT_START_TBD until a release sets a date, the one value to change per deployment and network. Testnet's date is
+ * meant to precede main net's by at least six months.
+ */
+static const int64_t DEPLOYMENT_START_TBD = 4102444800LL; // 2100-01-01 00:00:00 UTC: not scheduled
+//! Signalling window on main net and testnet: one year from the start
+static const int64_t DEPLOYMENT_WINDOW = 365LL * 24 * 60 * 60;
+//! Windows in LOCKED_IN: 22 x 2016 blocks of one minute are 30.8 days, at least 30 days between lock-in and activation
+static const uint32_t DEPLOYMENT_LOCKED_IN_PERIODS = 22;
+
+/**
  * Parameters that influence chain consensus.
  */
 struct Params {

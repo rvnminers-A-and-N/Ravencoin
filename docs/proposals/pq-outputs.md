@@ -156,18 +156,20 @@ fees from a size-only witness of an ML-DSA spend.
 | | Ravencoin | Evrmore |
 |---|---|---|
 | Deployment | `pq_v2`, bit 15 | `pq_v2`, bit 15 |
-| Main net, testnet | `NEVER_ACTIVE` (not scheduled) | `NEVER_ACTIVE` |
+| Main net, testnet | configured, start `DEPLOYMENT_START_TBD` (2100-01-01) until a release sets the date; 1814/2016, one-year timeout, 22 windows locked in (30.8 days) | same |
 | Regtest | start 0, window 144, threshold 108 (active at height 432) | same |
 | Devnet | active from genesis (`ALWAYS_ACTIVE`, like every deployment on devnet) | same |
 
 The state comes from the parent block (`IsPQV2Active(pindex->pprev)`), never
 from the tip, so script flags of a block, of the mempool and of a reorg all
-follow the chain they are on. `NEVER_ACTIVE` is a new start-time value (the
-deployment reads `failed` at once).
+follow the chain they are on. Every deployment is configured the same way on
+main net and testnet (doc/deployments.md): only the start time is left to the
+release, testnet's at least six months before main net's.
 
-The main-net values are decision D-1 (approved 2026-12-04; nothing is scheduled): 90% (1814/2016), a one-year
+The main-net values are decision D-1 (approved 2026-12-04): 90% (1814/2016), a one-year
 window after at least six months on testnet, at least 30 days from lock-in to
-activation.
+activation (22 windows of 2016 blocks). Until a release sets the start, it is the
+far-future placeholder `DEPLOYMENT_START_TBD`.
 
 ## 7. Wallet
 
@@ -326,7 +328,7 @@ Changed, with the reason:
 
 | # | Question | Decision (the recommended default) | Status |
 |---|---|---|---|
-| D-1 | Main-net and testnet parameters of `pq_v2` | bit 15 on both chains; 90% (1814/2016); testnet first for at least six months (BIP9, not a flag day as #1330's testnet); main-net window one year; at least 30 days from lock-in to activation (plan 4.6). This is the schedule for when pq_v2 is deployed; until then it stays `NEVER_ACTIVE` on main net and testnet | approved 2026-12-04 |
+| D-1 | Main-net and testnet parameters of `pq_v2` | bit 15 on both chains; 90% (1814/2016); testnet first for at least six months (BIP9, not a flag day as #1330's testnet); main-net window one year; at least 30 days from lock-in to activation (plan 4.6). Configured on main net and testnet with the start `DEPLOYMENT_START_TBD` until a release sets it (owner, 2026-12-04) | approved 2026-12-04 |
 | D-2 | Domain separation: FIPS 204/205 context `"PQSig/v1/" + genesis hex`, or the plan's hash wrapper `SHA256("PQSig/v1" \|\| genesis \|\| preimage)` | the context string (as here): the standard's own separator, the same for both schemes, and the form #1330 uses (#1330's prefix `RVN/ML-DSA-44/v1/` would name one scheme and one chain; ours names neither) | approved 2026-12-04 |
 | D-3 | SLH-DSA implementation: slhdsa-c pinned at an unreleased commit | keep slhdsa-c (FIPS 205, ACVP-clean, the code liboqs ships) and move the pin to its first release before any testnet; the SPHINCS+ reference is round 3.1, not FIPS 205. Checked 2026-12-04: still no release or tag, `main` is still dbfe42e6, so the pin is unchanged. `contrib/pq/check_slhdsa_release.py` flags a release (exit code 10) | approved 2026-12-04 |
 | D-4 | Unknown schemes (0x00, 0x03..0xff) | invalid, as here; a new scheme comes with a new witness version or a new program length. The alternative (unknown = success, as taproot's leaf versions) makes a mistyped scheme byte anyone-can-spend | approved 2026-12-04 |
@@ -343,7 +345,7 @@ Changed, with the reason:
 
 ## 13. Not done
 
-- **Main net and testnet:** `pq_v2` is `NEVER_ACTIVE` there; parameters are D-1.
+- **Main net and testnet dates:** `pq_v2` is configured (D-1) with the placeholder start; a release sets the dates.
 - **Native asset form on v2 outputs** (D-10).
   On Ravencoin, assets to P2SH-wrapped PQ holders also need `assets_v2`, because
   the current rules refuse assets on P2SH addresses; the functional test checks
@@ -366,5 +368,6 @@ Changed, with the reason:
 | 2026-12-04 | D-6 implemented as the wallet default (`-pqchange`); fuzz targets; vector cross-check script; slhdsa-c checked, still no release (pin kept). |
 | 2026-12-04 | Independent cross-check: `contrib/pq/pq_vectors_crosscheck.py --openssl` with OpenSSL 4.1.1 (its own ML-DSA and SLH-DSA, built in a scratch directory, not linked into the node) derives every key from the vector seeds and reproduces every deterministic ML-DSA-44 and SLH-DSA-SHA2-128s signature under both chains' contexts; 143 checks pass on both chains' vectors (120 of them need no signature code). |
 | 2026-12-04 | The owner approved the recommended defaults D-1 to D-14 (section 12). Nothing is scheduled: `pq_v2` stays `NEVER_ACTIVE` on main net and testnet, and D-1 gives the parameters for when it is deployed. |
+| 2026-12-04 | Activation configured on main net and testnet as every deployment (owner's ruling): start `DEPLOYMENT_START_TBD` (2100-01-01) until a release sets it, D-1 values, from the deployments branch; regtest and devnet unchanged. |
 | 2026-12-04 | D-3: `contrib/pq/check_slhdsa_release.py` flags a slhdsa-c release. D-12: address index type 4 (key HASH160(program); getaddress* RPCs and the spent index name the PQ address). |
 | 2026-12-04 | Merged feat/assets-v2. `SCRIPT_VERIFY_PQ_V2` moved from bit 16 (assets_v2's `SCRIPT_VERIFY_REQUIRE_SIGHASH_ALL`) to bit 18. PQ signatures obey the SIGHASH_ALL rule (D-5, owner approved 2026-12-04): `0x83` is refused next to a P2AH input or a vote token output. |

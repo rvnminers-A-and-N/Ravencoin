@@ -23,7 +23,9 @@ bool IsPQActiveForWallet()
 
 bool IsPQDeploymentDefined()
 {
-    return GetParams().GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime != Consensus::BIP9Deployment::NEVER_ACTIVE;
+    // Scheduled: a release has set its start (doc/deployments.md)
+    const int64_t nStart = GetParams().GetConsensus().vDeployments[Consensus::DEPLOYMENT_PQ_V2].nStartTime;
+    return nStart != Consensus::BIP9Deployment::NEVER_ACTIVE && nStart != Consensus::DEPLOYMENT_START_TBD;
 }
 
 bool NewPQDestination(CWallet* pwallet, bool fWrapped, const std::string& strLabel, CTxDestination& destOut, std::string& error)
