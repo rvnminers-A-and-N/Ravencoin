@@ -319,6 +319,13 @@ void WalletFrame::showMultisig()
         walletView->showMultisig();
 }
 
+void WalletFrame::showHardwareWallet()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showHardwareWallet();
+}
+
 void WalletFrame::showWalletInfo()
 {
     WalletView* walletView = currentWalletView();

@@ -9,6 +9,7 @@
 #include "corecall.h"
 #include "corepsbtbackend.h"
 #include "corewalletinfo.h"
+#include "hardwarewalletdialog.h"
 #include "multisigdialog.h"
 #include "sweepdialog.h"
 #include "seedcheckdialog.h"
@@ -688,6 +689,17 @@ void WalletView::showMultisig()
     CoreMultisigBackend* backend = new CoreMultisigBackend(CoreCallerFor(walletModel ? walletModel->getWallet() : nullptr));
     connect(dialog, &QObject::destroyed, [backend]() { delete backend; });
     dialog->setBackend(backend);
+    dialog->show();
+}
+
+void WalletView::showHardwareWallet()
+{
+    HardwareWalletDialog* dialog = new HardwareWalletDialog(platformStyle, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    CWallet* wallet = walletModel ? walletModel->getWallet() : nullptr;
+    dialog->setBackendFactory([wallet](const QString& command) -> HardwareBackend* {
+        return new CoreHardwareBackend(wallet, CoreCallerFor(wallet), ExternalSigner::processRunner(command));
+    });
     dialog->show();
 }
 

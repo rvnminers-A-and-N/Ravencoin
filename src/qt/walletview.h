@@ -187,6 +187,8 @@ public Q_SLOTS:
     void showAddressList();
     /** Name, type, seed ID, paths, key pool, encryption and file of this wallet */
     void showWalletInfo();
+    /** Use a hardware wallet through an external signer */
+    void showHardwareWallet();
     /** Make or add a multisig address */
     void showMultisig();
     /** Sweep a private key into this wallet */

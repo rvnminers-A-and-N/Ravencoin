@@ -42,6 +42,9 @@ public:
     void setCoinFormatter(const std::function<QString(qint64)>& formatter);
     /** Called before signing; returns what keeps the wallet unlocked, null if the user cancelled */
     void setUnlocker(const std::function<std::shared_ptr<void>()>& unlocker);
+    /** A hardware wallet (external signer) that can sign too; the button shows when one is set */
+    typedef std::function<bool(const QString& psbt, QString& signedPsbt, QString& error)> DeviceSigner;
+    void setDeviceSigner(const DeviceSigner& signer);
 
     /** Show this PSBT (base64) and what it does */
     void setPsbt(const QString& psbt);
@@ -65,6 +68,7 @@ public Q_SLOTS:
     void combineFile();
     void combineClipboard();
     void sign();
+    void signWithDevice();
     void finalize();
     void broadcast();
     void saveFile();
@@ -90,6 +94,7 @@ private:
     AssetWorker* worker;
     std::function<QString(qint64)> coinFormatter;
     std::function<std::shared_ptr<void>()> unlocker;
+    DeviceSigner deviceSigner;
 
     PsbtInfo currentInfo;
     bool fValid = false;
@@ -107,6 +112,7 @@ private:
     QPushButton* buttonPaste;
     QPushButton* buttonCombine;
     QPushButton* buttonSign;
+    QPushButton* buttonSignDevice;
     QPushButton* buttonFinalize;
     QPushButton* buttonBroadcast;
     QPushButton* buttonSave;

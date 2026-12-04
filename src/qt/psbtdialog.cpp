@@ -110,6 +110,8 @@ PsbtDialog::PsbtDialog(const PlatformStyle* platformStyle, QWidget* parent) :
 
     QHBoxLayout* actions = new QHBoxLayout();
     buttonSign = button("buttonSignPsbt", tr("&Sign"), tr("Sign the inputs of this wallet"), this);
+    buttonSignDevice = button("buttonSignDevicePsbt", tr("Sign with &device"), tr("Sign on the hardware wallet whose keys this wallet watches"), this);
+    buttonSignDevice->setVisible(false);
     buttonFinalize = button("buttonFinalizePsbt", tr("Finali&ze"), tr("Build the final scripts of the inputs that have every signature"), this);
     buttonBroadcast = button("buttonBroadcastPsbt", tr("&Broadcast"), tr("Send the complete transaction to the network"), this);
     buttonSave = button("buttonSavePsbt", tr("Sa&ve..."), tr("Save the PSBT for the next signer"), this);
@@ -121,6 +123,7 @@ PsbtDialog::PsbtDialog(const PlatformStyle* platformStyle, QWidget* parent) :
         buttonCopy->setIcon(platformStyle->SingleColorIcon(":/icons/editcopy"));
     }
     actions->addWidget(buttonSign);
+    actions->addWidget(buttonSignDevice);
     actions->addWidget(buttonFinalize);
     actions->addWidget(buttonBroadcast);
     actions->addStretch();
@@ -133,6 +136,7 @@ PsbtDialog::PsbtDialog(const PlatformStyle* platformStyle, QWidget* parent) :
     connect(buttonLoad, SIGNAL(clicked()), this, SLOT(loadFile()));
     connect(buttonPaste, SIGNAL(clicked()), this, SLOT(paste()));
     connect(buttonSign, SIGNAL(clicked()), this, SLOT(sign()));
+    connect(buttonSignDevice, SIGNAL(clicked()), this, SLOT(signWithDevice()));
     connect(buttonFinalize, SIGNAL(clicked()), this, SLOT(finalize()));
     connect(buttonBroadcast, SIGNAL(clicked()), this, SLOT(broadcast()));
     connect(buttonSave, SIGNAL(clicked()), this, SLOT(saveFile()));
@@ -376,6 +380,8 @@ void PsbtDialog::updateButtons()
     buttonPaste->setEnabled(!worker->isWorking());
     buttonCombine->setEnabled(fUsable);
     buttonSign->setEnabled(fUsable && backend->canSign() && currentInfo.signable > 0);
+    buttonSignDevice->setVisible(bool(deviceSigner));
+    buttonSignDevice->setEnabled(fUsable && deviceSigner && !currentInfo.fComplete);
     buttonFinalize->setEnabled(fUsable && !currentInfo.fComplete && currentInfo.next == "finalizer");
     buttonBroadcast->setEnabled(fUsable && (currentInfo.fComplete || !strHex.isEmpty() || currentInfo.next == "finalizer") && (!currentInfo.fRulesKnown || currentInfo.fRulesValid));
     buttonSave->setEnabled(fValid);
@@ -472,7 +478,34 @@ void PsbtDialog::sign()
     updateButtons();
 }
 
+void PsbtDialog::setDeviceSigner(const DeviceSigner& signer)
+{
+    deviceSigner = signer;
+    updateButtons();
+}
 
+void PsbtDialog::signWithDevice()
+{
+    if (!deviceSigner || !fValid || worker->isWorking())
+        return;
+    const DeviceSigner signer = deviceSigner;
+    const QString current = psbt();
+    showResult(tr("Confirm on the device..."), false);
+    worker->start([signer, current, this]() -> AssetWorker::Result {
+        QString signedPsbt, error;
+        const bool fOk = signer(current, signedPsbt, error);
+        return [this, fOk, signedPsbt, error]() {
+            if (!fOk) {
+                showResult(tr("The device did not sign: %1").arg(error), true);
+                updateButtons();
+                return;
+            }
+            showResult(tr("Signed on the device."), false);
+            setPsbt(signedPsbt);
+        };
+    });
+    updateButtons();
+}
 
 void PsbtDialog::finalize()
 {

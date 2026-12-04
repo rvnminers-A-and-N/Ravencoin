@@ -118,6 +118,7 @@ public Q_SLOTS:
     void showPsbtDialog();
     void showAddressList();
     void showWalletInfo();
+    void showHardwareWallet();
     void showMultisig();
     void showSweep();
     void showSeedCheck();

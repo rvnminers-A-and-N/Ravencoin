@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "corepsbtbackend.h"
+#include "hardwarewalletdialog.h"
 
 #include "corecall.h"
 #include "corejson.h"
@@ -310,6 +311,14 @@ PsbtDialog* OpenPsbtDialog(const PlatformStyle* platformStyle, WalletModel* wall
     dialog->setBackend(backend);
     dialog->setCoinFormatter([walletModel](qint64 amount) { return FormatCoins(walletModel, amount); });
     dialog->setUnlocker([walletModel]() { return UnlockWalletModel(walletModel); });
+    const QString signer = HardwareWalletDialog::savedCommand();
+    if (walletModel && !signer.isEmpty()) {
+        CWallet* wallet = walletModel->getWallet();
+        const SignerRunner runner = ExternalSigner::processRunner(signer);
+        dialog->setDeviceSigner([wallet, runner](const QString& psbt, QString& signedPsbt, QString& error) {
+            return CoreHardwareBackend::signWithDevice(wallet, runner, psbt, signedPsbt, error);
+        });
+    }
     if (walletModel && WalletModel::isMultiwallet())
         dialog->setWindowTitle(dialog->windowTitle() + " - " + walletModel->getWalletName());
     if (!psbt.isEmpty())

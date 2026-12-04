@@ -13,6 +13,7 @@
 #include "qt/corewalletinfo.h"
 #include "qt/cpfpdialog.h"
 #include "qt/guiutil.h"
+#include "qt/hardwarewalletdialog.h"
 #include "qt/invoicesdialog.h"
 #include "qt/multisigdialog.h"
 #include "qt/labelsdialog.h"
@@ -593,6 +594,45 @@ public:
     }
 };
 
+class FakeHardware : public HardwareBackend
+{
+public:
+    QList<SignerDevice> list;
+    QStringList known, calls;
+    QString fail;
+    QMutex mutex;
+    bool enumerate(QList<SignerDevice>& devices, QString& error) override
+    {
+        QMutexLocker lock(&mutex);
+        calls << "enumerate";
+        if (!fail.isEmpty()) {
+            error = fail;
+            return false;
+        }
+        devices = list;
+        return true;
+    }
+    bool watch(const SignerDevice& device, int count, int& added, QString&) override
+    {
+        QMutexLocker lock(&mutex);
+        calls << QString("watch %1 %2").arg(device.fingerprint).arg(count);
+        known << device.fingerprint;
+        added = 2 * count;
+        return true;
+    }
+    bool display(const SignerDevice& device, QString& address, QString&) override
+    {
+        QMutexLocker lock(&mutex);
+        calls << "display " + device.fingerprint;
+        address = "RdeviceFirst";
+        return true;
+    }
+    QStringList knownDevices() override
+    {
+        QMutexLocker lock(&mutex);
+        return known;
+    }
+};
 
 
 /**
@@ -1996,9 +2036,161 @@ void WalletPlusTests::multisigScreenshots()
     });
 }
 
+void WalletPlusTests::deviceKeysTest()
+{
+    BasicTestingSetup setup(CBaseChainParams::REGTEST);
+    QCOMPARE(DeviceKeys::accountPath(175), QString("m/44'/175'/0'"));
+    std::vector<uint32_t> path;
+    QVERIFY(DeviceKeys::parsePath("m/44'/175h/0H/1/5", path));
+    QCOMPARE(path, std::vector<uint32_t>({0x8000002c, 0x800000af, 0x80000000, 1, 5}));
+    QVERIFY(!DeviceKeys::parsePath("44'/0", path));
+    QVERIFY(!DeviceKeys::parsePath("m/x", path));
+    QVERIFY(!DeviceKeys::parsePath("m/2147483648", path));
 
+    // Test vector 2 of BIP32: the keys below m/0 of the master key, whatever the version bytes of the xpub
+    const QString root = "xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB";
+    std::vector<unsigned char> data;
+    QVERIFY(DeviceKeys::decodeBase58Check("xpub69H7F5d8KSRgmmdJg2KhpAK8SR3DjMwAdkxj3ZuxV27CprR9LgpeyGmXUbC6wb7ERfvrnKZjXoUmmDznezpbZb7ap6r1D3tgFxHmwMkQTPH", data));
+    CExtPubKey m0, child;
+    m0.Decode(data.data() + 4);
+    QList<DeviceKey> keys;
+    QString error;
+    QVERIFY(DeviceKeys::derive(root, "m/44'/1'/0'", false, 3, 2, keys, error));
+    QCOMPARE(keys.size(), 2);
+    QVERIFY(m0.Derive(child, 4));
+    QCOMPARE(keys[1].pubkey, QString::fromStdString(HexStr(child.pubkey.begin(), child.pubkey.end())));
+    QCOMPARE(keys[1].address, QString::fromStdString(EncodeDestination(child.pubkey.GetID())));
+    QCOMPARE(keys[1].path, QString("m/44'/1'/0'/0/4"));
+    QVERIFY(!keys[1].fChange);
+    QVERIFY(DeviceKeys::derive(root, "m/44'/1'/0'", true, 0, 1, keys, error));
+    QCOMPARE(keys.last().path, QString("m/44'/1'/0'/1/0"));
+    QVERIFY(keys.last().fChange);
+    QVERIFY(!DeviceKeys::derive("xpubnonsense", "m", false, 0, 1, keys, error));
+}
 
+void WalletPlusTests::externalSignerTest()
+{
+    QStringList calls;
+    QByteArray answer;
+    ExternalSigner signer([&calls, &answer](const QStringList& args, QByteArray& out, QString&) {
+        calls << args.join(" ");
+        out = answer;
+        return true;
+    }, "regtest");
+    QList<SignerDevice> devices;
+    QString error, value;
+    answer = R"([{"type": "trezor", "model": "trezor_t", "fingerprint": "d34db33f"}, {"type": "ledger", "error": "Not initialized"}])";
+    QVERIFY(signer.enumerate(devices, error));
+    QCOMPARE(calls.last(), QString("--chain regtest enumerate"));
+    QCOMPARE(devices.size(), 2);
+    QCOMPARE(devices[0].model, QString("trezor_t"));
+    QCOMPARE(devices[1].model, QString("ledger"));
+    QCOMPARE(devices[1].error, QString("Not initialized"));
+    answer = R"({"xpub": "xpubABC"})";
+    QVERIFY(signer.getxpub("d34db33f", "m/44'/1'/0'", value, error));
+    QCOMPARE(calls.last(), QString("--fingerprint d34db33f --chain regtest getxpub m/44'/1'/0'"));
+    QCOMPARE(value, QString("xpubABC"));
+    answer = R"({"psbt": "cHNidP8signed", "signed": true})";
+    QVERIFY(signer.signtx("d34db33f", "cHNidP8", value, error));
+    QCOMPARE(calls.last(), QString("--fingerprint d34db33f --chain regtest signtx cHNidP8"));
+    QCOMPARE(value, QString("cHNidP8signed"));
+    answer = R"({"error": "Device is locked", "code": -13})";
+    QVERIFY(!signer.signtx("d34db33f", "cHNidP8", value, error));
+    QCOMPARE(error, QString("Device is locked"));
+    answer = "Traceback (most recent call last)";
+    QVERIFY(!signer.displayaddress("d34db33f", "m/44'/1'/0'/0/0", value, error));
+    QVERIFY(error.startsWith("The signer program gave no JSON"));
+    QCOMPARE(calls.last(), QString("--fingerprint d34db33f --chain regtest displayaddress --path m/44'/1'/0'/0/0"));
 
+    // A program that isn't there
+    QByteArray out;
+    QVERIFY(!ExternalSigner::processRunner("/nonexistent/hwi --debug")(QStringList("enumerate"), out, error));
+    QVERIFY(error.startsWith("The signer program can't be started"));
+    QVERIFY(!ExternalSigner::processRunner("  ")(QStringList("enumerate"), out, error));
+}
+
+void WalletPlusTests::hardwareDialogTest()
+{
+    FakeHardware backend;
+    SignerDevice trezor;
+    trezor.fingerprint = "d34db33f";
+    trezor.model = "trezor_t";
+    SignerDevice locked;
+    locked.model = "ledger";
+    locked.error = "Not initialized";
+    backend.list << locked << trezor;
+    HardwareWalletDialog dialog(style());
+    Widgets w(&dialog);
+    QStringList commands;
+    dialog.setBackendFactory([&backend, &commands](const QString& command) -> HardwareBackend* {
+        commands << command;
+        // The dialog owns what it gets: a forwarding copy keeps the fake here
+        struct Forward : public HardwareBackend {
+            HardwareBackend* to;
+            explicit Forward(HardwareBackend* b) : to(b) {}
+            bool enumerate(QList<SignerDevice>& d, QString& e) override { return to->enumerate(d, e); }
+            bool watch(const SignerDevice& d, int c, int& a, QString& e) override { return to->watch(d, c, a, e); }
+            bool display(const SignerDevice& d, QString& a, QString& e) override { return to->display(d, a, e); }
+            QStringList knownDevices() override { return to->knownDevices(); }
+        };
+        return new Forward(&backend);
+    });
+    w.line("signerCommand")->setText("");
+    QVERIFY(!w.button("buttonFindDevices")->isEnabled());
+    w.line("signerCommand")->setText("hwi --emulators");
+    QVERIFY(w.button("buttonFindDevices")->isEnabled());
+    QVERIFY(!w.button("buttonWatchDevice")->isEnabled());
+    QCOMPARE(w.label("signerKnown")->text(), QString("This wallet watches no hardware wallet yet."));
+    w.button("buttonFindDevices")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(HardwareWalletDialog::savedCommand(), QString("hwi --emulators"));
+    QCOMPARE(commands.last(), QString("hwi --emulators"));
+    QComboBox* device = w.combo("signerDevice");
+    QCOMPARE(device->count(), 2);
+    QCOMPARE(device->itemText(0), QString("ledger: Not initialized"));
+    QVERIFY(!w.button("buttonWatchDevice")->isEnabled());
+    device->setCurrentIndex(1);
+    QVERIFY(w.button("buttonWatchDevice")->isEnabled());
+    w.find<QSpinBox>("signerKeyCount")->setValue(5);
+    w.button("buttonWatchDevice")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls.last(), QString("watch d34db33f 5"));
+    QCOMPARE(w.label("signerResult")->text(), QString("Watching 10 more addresses of the device."));
+    QCOMPARE(w.label("signerKnown")->text(), QString("This wallet watches the keys of: d34db33f"));
+    w.button("buttonDisplayAddress")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("signerResult")->text(), QString("The device shows RdeviceFirst, as this wallet expects."));
+    backend.fail = "No such file";
+    w.button("buttonFindDevices")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("signerResult")->text(), QString("No devices: No such file"));
+    QCOMPARE(device->count(), 0);
+    HardwareWalletDialog::saveCommand(QString());
+
+    // The PSBT window signs on the device when a signer is set
+    PsbtDialog psbt(style());
+    QVERIFY(!Widgets(&psbt).button("buttonSignDevicePsbt")->isVisibleTo(&psbt));
+    psbt.setDeviceSigner([](const QString& in, QString& out, QString&) { out = in + "+device"; return true; });
+    QVERIFY(Widgets(&psbt).button("buttonSignDevicePsbt")->isVisibleTo(&psbt));
+
+    checkLooks([&backend]() {
+        HardwareWalletDialog* look = new HardwareWalletDialog(style());
+        look->setBackendFactory([&backend](const QString&) -> HardwareBackend* { return nullptr; });
+        return look;
+    });
+}
+
+void WalletPlusTests::hardwareScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("hardware", [](const QString& prefix) {
+        HardwareWalletDialog dialog(style());
+        Widgets(&dialog).line("signerCommand")->setText("hwi");
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
 
 
 

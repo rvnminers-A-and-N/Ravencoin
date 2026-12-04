@@ -66,6 +66,11 @@ private Q_SLOTS:
     void multisigCallsTest();
     void multisigDialogTest();
     void multisigScreenshots();
+    // Hardware wallet
+    void deviceKeysTest();
+    void externalSignerTest();
+    void hardwareDialogTest();
+    void hardwareScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

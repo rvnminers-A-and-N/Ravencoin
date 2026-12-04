@@ -527,6 +527,9 @@ void RavenGUI::createActions()
     multisigAction = new QAction(platformStyle->TextColorIcon(":/icons/key"), tr("&Multisig address..."), this);
     multisigAction->setObjectName("multisigAction");
     multisigAction->setStatusTip(tr("Make or add an address that needs several signatures, spent through PSBT"));
+    hardwareWalletAction = new QAction(platformStyle->TextColorIcon(":/icons/key"), tr("&Hardware wallet..."), this);
+    hardwareWalletAction->setObjectName("hardwareWalletAction");
+    hardwareWalletAction->setStatusTip(tr("Watch the addresses of a hardware wallet and sign on it, through an HWI-compatible signer program"));
     walletInfoAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Wallet &information..."), this);
     walletInfoAction->setObjectName("walletInfoAction");
     walletInfoAction->setStatusTip(tr("Name, type, seed ID, key paths, encryption and file of this wallet"));
@@ -584,6 +587,7 @@ void RavenGUI::createActions()
         connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
         connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
+        connect(hardwareWalletAction, SIGNAL(triggered()), walletFrame, SLOT(showHardwareWallet()));
         connect(multisigAction, SIGNAL(triggered()), walletFrame, SLOT(showMultisig()));
         connect(sweepAction, SIGNAL(triggered()), walletFrame, SLOT(showSweep()));
         connect(seedCheckAction, SIGNAL(triggered()), walletFrame, SLOT(showSeedCheck()));
@@ -644,6 +648,7 @@ void RavenGUI::createMenuBar()
         settings->addAction(walletInfoAction);
         settings->addAction(watchOnlyAction);
         settings->addAction(multisigAction);
+        settings->addAction(hardwareWalletAction);
         settings->addSeparator();
     }
     settings->addAction(optionsAction);
@@ -1156,6 +1161,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     loadPsbtAction->setEnabled(enabled);
     addressListAction->setEnabled(enabled);
     walletInfoAction->setEnabled(enabled);
+    hardwareWalletAction->setEnabled(enabled);
     multisigAction->setEnabled(enabled);
     sweepAction->setEnabled(enabled);
     seedCheckAction->setEnabled(enabled);
