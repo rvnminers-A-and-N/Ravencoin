@@ -144,10 +144,12 @@ test_test_raven_fuzzy_LDADD = \
   $(LIBUNIVALUE) \
   $(LIBRAVEN_SERVER) \
   $(LIBRAVEN_COMMON) \
+  $(LIBRAVEN_SERVER) \
   $(LIBRAVEN_UTIL) \
   $(LIBRAVEN_CONSENSUS) \
   $(LIBRAVEN_CRYPTO) \
-  $(LIBSECP256K1)
+  $(LIBSECP256K1) \
+  $(LIBUNIVALUE)
 
 test_test_raven_fuzzy_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS)
 #
