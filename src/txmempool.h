@@ -470,6 +470,11 @@ public:
 
     std::map<std::string, uint256> mapAssetToHash;
     std::map<uint256, std::string> mapHashToAsset;
+    /** BIP 125: while AcceptToMemoryPool checks a replacement, the transactions it would evict (its conflicts and their
+     *  descendants, under cs_main). What they hold in the maps of this pool (a new name, an update, a registration, a
+     *  reissue) doesn't count against the replacement: it takes their place, or they go without it. Empty otherwise. */
+    std::set<uint256> setBeingReplaced;
+    bool IsBeingReplaced(const uint256& hash) const { return setBeingReplaced.count(hash) > 0; }
     //! assets_v2: the transaction in the mempool that updates an asset (version 2 form), one per asset
     std::map<std::string, uint256> mapAssetToUpdate;
     std::map<uint256, std::string> mapUpdateToAsset;

@@ -15,6 +15,7 @@
 #include "consensus.h"
 #include "primitives/transaction.h"
 #include "script/interpreter.h"
+#include "txmempool.h"
 #include "validation.h"
 #include "txmempool.h"
 #include <cmath>
@@ -899,15 +900,17 @@ bool Consensus::CheckTxAssets(const CTransaction& tx, CValidationState& state, c
             if (fCheckMempool && fAssetsV2) {
                 LOCK(mempool.cs);
                 const auto itUpdate = mempool.mapAssetToUpdate.find(reissue.strName);
-                if (itUpdate != mempool.mapAssetToUpdate.end() && itUpdate->second != tx.GetHash())
+                if (itUpdate != mempool.mapAssetToUpdate.end() && itUpdate->second != tx.GetHash() &&
+                    !mempool.IsBeingReplaced(itUpdate->second))
                     return state.DoS(0, false, REJECT_DUPLICATE, "asset-update-already-in-mempool", false, "", tx.GetHash());
-                if (reissue.nVersion == 2 && mapReissuedAssets.count(reissue.strName))
+                const auto itReissued = mapReissuedAssets.find(reissue.strName);
+                if (reissue.nVersion == 2 && itReissued != mapReissuedAssets.end() && !mempool.IsBeingReplaced(itReissued->second))
                     return state.DoS(0, false, REJECT_DUPLICATE, "asset-update-already-in-mempool", false, "", tx.GetHash());
             }
 
             if (reissue.nVersion == 2) {
                 // nothing else here, see ContextualCheckAssetUpdate below
-            } else if (mapReissuedAssets.count(reissue.strName)) {
+            } else if (mapReissuedAssets.count(reissue.strName) && !(fCheckMempool && mempool.IsBeingReplaced(mapReissuedAssets.at(reissue.strName)))) {
                 if (mapReissuedAssets.at(reissue.strName) != tx.GetHash())
                     return state.DoS(100, false, REJECT_INVALID, "bad-tx-reissue-chaining-not-allowed", false, "", tx.GetHash());
             } else {

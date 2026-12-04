@@ -239,10 +239,11 @@ bool CRestrictedDB::GetGlobalRestrictions(std::vector<std::string>& restrictions
 
 void CRestrictedDB::GetAllQualifierAddresses(std::vector<std::pair<std::string, std::string> >& entries)
 {
+    // The address -> qualifier keys: every node writes them (the qualifier -> address ones only with -assetindex)
     std::unique_ptr<CDBIterator> pcursor(NewIterator());
-    std::pair<char, std::pair<std::string, std::string> > key; // qualifier, address
-    for (pcursor->Seek(QULAIFIER_ADDRESS_FLAG); pcursor->Valid() && pcursor->GetKey(key) && key.first == QULAIFIER_ADDRESS_FLAG; pcursor->Next())
-        entries.push_back(key.second);
+    std::pair<char, std::pair<std::string, std::string> > key; // address, qualifier
+    for (pcursor->Seek(ADDRESS_QULAIFIER_FLAG); pcursor->Valid() && pcursor->GetKey(key) && key.first == ADDRESS_QULAIFIER_FLAG; pcursor->Next())
+        entries.emplace_back(key.second.second, key.second.first);
 }
 
 void CRestrictedDB::GetAllRestrictedAddresses(std::vector<std::pair<std::string, std::string> >& entries)
