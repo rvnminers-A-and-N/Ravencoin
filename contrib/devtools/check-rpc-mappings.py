@@ -10,19 +10,18 @@ import os
 import re
 import sys
 
-# Source files (relative to root) to scan for dispatch tables
-SOURCES = [
-    "src/rpc/assets.cpp",
-    "src/rpc/messages.cpp",
-    "src/rpc/rewards.cpp",
-    "src/rpc/server.cpp",
-    "src/rpc/blockchain.cpp",
-    "src/rpc/mining.cpp",
-    "src/rpc/misc.cpp",
-    "src/rpc/net.cpp",
-    "src/rpc/rawtransaction.cpp",
-    "src/wallet/rpcwallet.cpp",
-]
+# Source files (relative to root) to scan for dispatch tables: every file under src/ that has one, so that a new
+# file of RPCs (rpc/assetauth.cpp, rpc/rpcpsbt.cpp, rpc/voting.cpp, wallet/psbtwallet.cpp, ...) is not left out
+def find_sources(root):
+    found = []
+    for dirpath, _, files in os.walk(os.path.join(root, "src")):
+        for name in files:
+            if name.endswith(".cpp"):
+                path = os.path.join(dirpath, name)
+                with open(path, "r", errors="replace") as f:
+                    if re.search(r"static const CRPCCommand .*\[\] =", f.read()):
+                        found.append(os.path.relpath(path, root))
+    return sorted(found)
 # Source file (relative to root) containing conversion mapping
 SOURCE_CLIENT = 'src/rpc/client.cpp'
 # Argument names that should be ignored in consistency checks
@@ -99,7 +98,7 @@ def main():
 
     # Get all commands from dispatch tables
     cmds = []
-    for fname in SOURCES:
+    for fname in find_sources(root):
         cmds += process_commands(os.path.join(root, fname))
 
     cmds_by_name = {}
