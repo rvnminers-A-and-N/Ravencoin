@@ -21,7 +21,7 @@ from io import BytesIO
 from decimal import Decimal
 
 from test_framework.test_framework import RavenTestFramework
-from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, hex_str_to_bytes, connect_nodes_bi
+from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error, hex_str_to_bytes, connect_nodes_bi, wait_until
 from test_framework.mininode import CTransaction, CTxIn, CTxOut, COutPoint, CTxInWitness
 from test_framework.blocktools import create_coinbase, create_block, add_witness_commitment
 from test_framework.script import CScript, OP_TRUE
@@ -299,7 +299,7 @@ class PQOutputsTest(RavenTestFramework):
         self.restart_node(1, ["-mnemonic=" + MNEMONIC])
         assert_equal(n1.getbalance(), balance)
         self.restart_node(1, ["-mnemonic=" + MNEMONIC, "-reindex"])
-        self.wait_until_synced_to(n1, tip)
+        wait_until(lambda: n1.getbestblockhash() == tip, timeout=120)
         assert_equal(n1.getbalance(), balance)
         assert_equal(n1.gettxoutsetinfo()["hash_serialized_2"], utxos["hash_serialized_2"])
         connect_nodes_bi(self.nodes, 0, 1)
@@ -359,10 +359,20 @@ class PQOutputsTest(RavenTestFramework):
         plan = n0.migrateexposed()
         assert_equal(plan["dryrun"], True)
         assert_greater_than(plan["coin"]["utxos"], 0)
+        assert_greater_than(plan["coin"]["fee"], 0)
+        assert_greater_than(plan["coin"]["vsize"], 0)
         exposed_before = len(n0.listexposedaddresses())
         assert_greater_than(exposed_before, 0)
         res = n0.migrateexposed(False)
         assert "txid" in res["coin"], res
+        # the dry run's size and fee came from dummy signatures of the same inputs
+        coin_tx = n0.decoderawtransaction(n0.gettransaction(res["coin"]["txid"])["hex"])
+        assert_equal(len(coin_tx["vout"]), 1)
+        assert_equal(coin_tx["vout"][0]["scriptPubKey"]["type"], "witness_v2_pq_keyhash")
+        # (asset moves pay fees from the wallet's coin and can take exposed coins first)
+        if res["coin"]["utxos"] == plan["coin"]["utxos"]:
+            assert abs(coin_tx["size"] - plan["coin"]["size"]) <= 2 * plan["coin"]["utxos"], (coin_tx["size"], plan["coin"])
+        assert abs(coin_tx["size"] - res["coin"]["size"]) <= 2 * res["coin"]["utxos"]
         for a in res["assets"]:
             assert ("txid" in a) == p2sh_assets or "txid" in a, a
         n0.generate(1)

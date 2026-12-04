@@ -19,6 +19,7 @@
 #include "validation.h"
 #include "wallet/coincontrol.h"
 #include "wallet/pqderivation.h"
+#include "wallet/pqmigrate.h"
 #include "wallet/rpcwallet.h"
 #include "wallet/wallet.h"
 
@@ -35,16 +36,10 @@ std::string GetNewPQAddress(CWallet* pwallet, bool fWrapped, const std::string& 
 {
     AssertLockHeld(pwallet->cs_wallet);
     EnsurePQActive();
-    uint256 program;
-    std::string error;
-    if (!pwallet->GetNewPQProgram(program, error))
-        throw JSONRPCError(RPC_WALLET_ERROR, error);
     CTxDestination dest;
-    if (fWrapped)
-        dest = CScriptID(CWallet::PQRedeemScript(program));
-    else
-        dest = WitnessV2PQDestination(program);
-    pwallet->SetAddressBook(dest, strAccount, "receive");
+    std::string error;
+    if (!NewPQDestination(pwallet, fWrapped, strAccount, dest, error))
+        throw JSONRPCError(RPC_WALLET_ERROR, error);
     return EncodeDestination(dest);
 }
 
@@ -204,7 +199,8 @@ UniValue migrateexposed(const JSONRPCRequest& request)
             "{\n"
             "  \"dryrun\" : true|false,\n"
             "  \"assets\" : [ { \"asset\" : \"name\", \"amount\" : x.xxx, \"to\" : \"address\", \"txid\" : \"hex\" (or \"error\") }, ... ],\n"
-            "  \"coin\" : { \"amount\" : x.xxx, \"utxos\" : n, \"to\" : \"address\", \"txid\" : \"hex\" (or \"error\") }\n"
+            "  \"coin\" : { \"amount\" : x.xxx, \"utxos\" : n, \"fee\" : x.xxx, \"size\" : n, \"vsize\" : n,\n"
+            "             \"to\" : \"address\", \"txid\" : \"hex\" (or \"error\") }   fee and sizes are exact, also in a dry run\n"
             "}\n"
             "\nExamples:\n"
             + HelpExampleCli("migrateexposed", "")
@@ -221,97 +217,39 @@ UniValue migrateexposed(const JSONRPCRequest& request)
             throw JSONRPCError(RPC_CLIENT_P2P_DISABLED, "Error: Peer-to-peer functionality missing or disabled");
     }
 
-    const std::set<CTxDestination> setExposed = pwallet->GetExposedDestinations();
-    std::vector<COutput> vCoins;
-    std::map<std::string, std::vector<COutput> > mapAssetCoins;
-    pwallet->AvailableCoinsAll(vCoins, mapAssetCoins, true, true, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0, 9999999);
-
-    // Assets on exposed addresses, ownership tokens first
-    std::vector<std::pair<std::string, std::vector<COutput> > > vAssets;
-    for (int pass = 0; pass < 2; pass++) {
-        for (const auto& item : mapAssetCoins) {
-            if (IsAssetNameAnOwner(item.first) != (pass == 0))
-                continue;
-            std::vector<COutput> vOut;
-            for (const COutput& out : item.second) {
-                CTxDestination dest;
-                if (out.fSpendable && ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest))
-                    vOut.push_back(out);
-            }
-            if (!vOut.empty())
-                vAssets.emplace_back(item.first, vOut);
-        }
-    }
+    CPQMigration migration;
+    std::string error;
+    if (!MigrateExposedToPQ(pwallet, fDryRun, migration, g_connman.get(), error) && migration.coin.nUtxos == 0 && migration.vAssets.empty())
+        throw JSONRPCError(RPC_WALLET_ERROR, error);
 
     UniValue assets(UniValue::VARR);
-    for (const auto& item : vAssets) {
-        CAmount nAmount = 0;
-        CCoinControl ctrl;
-        for (const COutput& out : item.second) {
-            CAssetOutputEntry data;
-            if (GetAssetData(out.tx->tx->vout[out.i].scriptPubKey, data))
-                nAmount += data.nAmount;
-            ctrl.SelectAsset(COutPoint(out.tx->GetHash(), out.i));
-        }
-        ctrl.strAssetSelected = item.first;
+    for (const CPQMigration::Asset& a : migration.vAssets) {
         UniValue entry(UniValue::VOBJ);
-        entry.push_back(Pair("asset", item.first));
-        entry.push_back(Pair("amount", ValueFromAmount(nAmount)));
-        if (fDryRun) {
-            assets.push_back(entry);
-            continue;
-        }
-        std::string to = GetNewPQAddress(pwallet, true, "");
-        entry.push_back(Pair("to", to));
-        std::vector<std::pair<CAssetTransfer, std::string> > vTransfers;
-        vTransfers.emplace_back(CAssetTransfer(item.first, nAmount), to);
-        CReserveKey reservekey(pwallet);
-        CWalletTx transaction;
-        CAmount nRequiredFee;
-        std::pair<int, std::string> error;
-        std::string txid;
-        if (CreateTransferAssetTransaction(pwallet, ctrl, vTransfers, "", error, transaction, reservekey, nRequiredFee) &&
-            SendAssetTransaction(pwallet, transaction, reservekey, error, txid))
-            entry.push_back(Pair("txid", txid));
-        else
-            entry.push_back(Pair("error", error.second));
+        entry.push_back(Pair("asset", a.strName));
+        entry.push_back(Pair("amount", ValueFromAmount(a.nAmount)));
+        if (!a.strTo.empty())
+            entry.push_back(Pair("to", a.strTo));
+        if (!a.strTxid.empty())
+            entry.push_back(Pair("txid", a.strTxid));
+        else if (!fDryRun)
+            entry.push_back(Pair("error", a.strError));
         assets.push_back(entry);
     }
-
-    // Coin on exposed addresses, all to one new native PQ address. Coins the asset moves above spent for
-    // fees are no longer available and drop out here.
-    CAmount nCoin = 0;
-    int nUtxos = 0;
-    CCoinControl ctrl;
-    ctrl.fAllowOtherInputs = false;
-    std::vector<COutput> vNow;
-    pwallet->AvailableCoins(vNow, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0, 9999999);
-    for (const COutput& out : vNow) {
-        CTxDestination dest;
-        if (out.fSpendable && ExtractDestination(out.tx->tx->vout[out.i].scriptPubKey, dest) && setExposed.count(dest)) {
-            nCoin += out.tx->tx->vout[out.i].nValue;
-            nUtxos++;
-            ctrl.Select(COutPoint(out.tx->GetHash(), out.i));
-        }
-    }
     UniValue coin(UniValue::VOBJ);
-    coin.push_back(Pair("amount", ValueFromAmount(nCoin)));
-    coin.push_back(Pair("utxos", nUtxos));
-    if (!fDryRun && nUtxos > 0) {
-        std::string to = GetNewPQAddress(pwallet, false, "");
-        coin.push_back(Pair("to", to));
-        CWalletTx wtx;
-        CReserveKey reservekey(pwallet);
-        CAmount nFee;
-        int nChangePos = -1;
-        std::string strError;
-        std::vector<CRecipient> vecSend = {{GetScriptForDestination(DecodeDestination(to)), nCoin, true}};
-        CValidationState state;
-        if (pwallet->CreateTransaction(vecSend, wtx, reservekey, nFee, nChangePos, strError, ctrl) &&
-            pwallet->CommitTransaction(wtx, reservekey, g_connman.get(), state))
-            coin.push_back(Pair("txid", wtx.GetHash().GetHex()));
-        else
-            coin.push_back(Pair("error", strError.empty() ? state.GetRejectReason() : strError));
+    coin.push_back(Pair("amount", ValueFromAmount(migration.coin.nAmount)));
+    coin.push_back(Pair("utxos", migration.coin.nUtxos));
+    if (migration.coin.nUtxos > 0) {
+        coin.push_back(Pair("fee", ValueFromAmount(migration.coin.nFee)));
+        coin.push_back(Pair("size", (int)migration.coin.nBytes));
+        coin.push_back(Pair("vsize", (int)migration.coin.nVirtualBytes));
+    }
+    if (!fDryRun && migration.coin.nUtxos > 0) {
+        if (!migration.coin.txid.IsNull()) {
+            coin.push_back(Pair("to", migration.coin.strTo));
+            coin.push_back(Pair("txid", migration.coin.txid.GetHex()));
+        } else {
+            coin.push_back(Pair("error", error.empty() ? migration.coin.strError : error));
+        }
     }
 
     UniValue ret(UniValue::VOBJ);

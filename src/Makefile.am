@@ -84,6 +84,7 @@ RAVEN_CORE_H = \
   pqkey.h \
   wallet/pqderivation.h \
   wallet/rpcpq.h \
+  wallet/pqmigrate.h \
   addrdb.h \
   addressindex.h \
   algo/sph_groestl.h \
@@ -331,6 +332,7 @@ libraven_wallet_a_SOURCES = \
   wallet/pqderivation.cpp \
   wallet/pqwallet.cpp \
   wallet/rpcpq.cpp \
+  wallet/pqmigrate.cpp \
   $(RAVEN_CORE_H)
 
 # post-quantum signature code: vendored, pinned (crypto/pq/README.md)
