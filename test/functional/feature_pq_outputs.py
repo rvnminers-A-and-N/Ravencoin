@@ -72,7 +72,7 @@ class PQOutputsTest(RavenTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 3
-        self.extra_args = [["-avoidpartialspends=0", "-whitelist=127.0.0.1"],
+        self.extra_args = [["-avoidpartialspends=0", "-whitelist=127.0.0.1", "-assetindex"],
                            ["-mnemonic=" + MNEMONIC],
                            ["-mnemonic=" + MNEMONIC]]
 
