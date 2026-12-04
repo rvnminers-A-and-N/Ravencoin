@@ -143,8 +143,8 @@ Standard witness discount: base bytes count 4 weight units, witness bytes 1.
 | Input | witness | weight | vbytes | × P2PKH input |
 |---|---|---|---|---|
 | P2PKH | 0 | ~592 | ~148 | 1.0 |
-| PQ, ML-DSA leaf (two-leaf output) | 2,420 + 1,312 + 33 + 4 = 3,769 | ~3,933 | ~983 | ~6.6 |
-| PQ, SLH-DSA leaf | 7,856 + 32 + 33 + 4 = 7,925 | ~8,089 | ~2,022 | ~13.7 |
+| PQ, ML-DSA leaf (two-leaf output) | 2,420 + 1,312 + 33 + 8 (count and length prefixes) = 3,773 | 3,937 | ~985 | ~6.7 |
+| PQ, SLH-DSA leaf | 7,856 + 32 + 33 + 6 (count and length prefixes) = 7,927 | 8,091 | ~2,023 | ~13.7 |
 | PQ output | — | 43 bytes × 4 | 43 | vs 34 for P2PKH |
 
 Measured sizes of real transactions are in section 10. The dust threshold of a
