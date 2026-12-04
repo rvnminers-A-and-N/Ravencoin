@@ -187,6 +187,8 @@ public Q_SLOTS:
     void showAddressList();
     /** Name, type, seed ID, paths, key pool, encryption and file of this wallet */
     void showWalletInfo();
+    /** Sweep a private key into this wallet */
+    void showSweep();
     /** Check the backup of the 12 words */
     void showSeedCheck();
     /** Export and import labels (BIP329) */

@@ -207,6 +207,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "lockunspent", 1, "transactions" },
     { "importprivkey", 2, "rescan" },
     { "importaddress", 2, "rescan" },
+    { "sweepprivkey", 2, "preview" },
     { "importaddress", 3, "p2sh" },
     { "importpubkey", 2, "rescan" },
     { "importmulti", 0, "requests" },

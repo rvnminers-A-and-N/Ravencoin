@@ -186,6 +186,7 @@ QT_MOC_CPP = \
   qt/moc_corevotingbackend.cpp \
   qt/moc_voteproposalmodel.cpp \
   qt/moc_votingpage.cpp \
+  qt/moc_sweepdialog.cpp \
   qt/moc_seedcheckdialog.cpp \
   qt/moc_labelsdialog.cpp \
   qt/moc_cpfpdialog.cpp \
@@ -312,6 +313,7 @@ RAVEN_QT_H = \
   qt/votingbackend.h \
   qt/corevotingbackend.h \
   qt/voteproposalmodel.h \
+  qt/sweepdialog.h \
   qt/seedcheckdialog.h \
   qt/addressreuse.h \
   qt/labelsdialog.h \
@@ -563,6 +565,7 @@ RAVEN_QT_WALLET_CPP = \
   qt/corevotingbackend.cpp \
   qt/voteproposalmodel.cpp \
   qt/votingpage.cpp \
+  qt/sweepdialog.cpp \
   qt/seedcheckdialog.cpp \
   qt/addressreuse.cpp \
   qt/labelsdialog.cpp \

@@ -143,6 +143,7 @@ private:
     QAction *loadPsbtAction = nullptr;
     QAction *addressListAction = nullptr;
     QAction *walletInfoAction = nullptr;
+    QAction *sweepAction = nullptr;
     QAction *seedCheckAction = nullptr;
     QAction *labelsAction = nullptr;
     QAction *invoicesAction = nullptr;

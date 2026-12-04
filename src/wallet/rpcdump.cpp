@@ -314,9 +314,9 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
         return NullUniValue;
     }
 
-    if (request.fHelp || request.params.size() < 1 || request.params.size() > 2)
+    if (request.fHelp || request.params.size() < 1 || request.params.size() > 3)
         throw std::runtime_error(
-            "sweepprivkey \"privkey\" ( \"to_address\" )\n"
+            "sweepprivkey \"privkey\" ( \"to_address\" preview )\n"
             "\nSends all coins and assets of a private key to an address of this wallet. The key is not added to the wallet,\n"
             "so nothing is left on a key that someone else may know, like that of a paper wallet.\n"
             "Finds the outputs that pay to the public key or to its address, by a scan of the UTXO set which takes a while.\n"
@@ -326,6 +326,8 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. \"privkey\"      (string, required) The private key (see dumpprivkey)\n"
             "2. \"to_address\"   (string, optional) The address to send to, by default a new one of this wallet\n"
+            "3. preview        (boolean, optional, default=false) Only say what would be sent: nothing is signed for the wallet,\n"
+            "                  sent or written, and no address is taken from the key pool (\"address\" is then empty)\n"
             "\nResult:\n"
             "{\n"
             "  \"txid\": \"hash\",            (string) The transaction id\n"
@@ -339,7 +341,8 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
             "  \"skipped\": {               (json object) The assets that were left, and why\n"
             "    \"name\": \"reason\", ...\n"
             "  },\n"
-            "  \"remaining\": n             (numeric) The number of outputs left for the next call\n"
+            "  \"remaining\": n,            (numeric) The number of outputs left for the next call\n"
+            "  \"preview\": true            (boolean) Only there for a preview, which has no txid\n"
             "}\n"
             "\nExamples:\n"
             + HelpExampleCli("sweepprivkey", "\"myprivkey\"")
@@ -357,8 +360,9 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
     const CPubKey pubkey = key.GetPubKey();
     const CKeyID keyID = pubkey.GetID();
 
+    const bool fPreview = request.params.size() > 2 && !request.params[2].isNull() && request.params[2].get_bool();
     CTxDestination dest;
-    if (!request.params[1].isNull()) {
+    if (!request.params[1].isNull() && !request.params[1].get_str().empty()) {
         dest = DecodeDestination(request.params[1].get_str());
         if (!IsValidDestination(dest))
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid Raven address");
@@ -449,7 +453,12 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
     const size_t remaining = inputs.size() > SWEEP_MAX_INPUTS ? inputs.size() - SWEEP_MAX_INPUTS : 0;
     inputs.resize(inputs.size() - remaining);
 
-    EnsureWalletIsUnlocked(pwallet);
+    // A preview takes no key from the pool: the key's own address has the same size
+    const bool fNewAddress = !IsValidDestination(dest);
+    if (fPreview && fNewAddress)
+        dest = keyID;
+    if (!fPreview)
+        EnsureWalletIsUnlocked(pwallet);
     if (!IsValidDestination(dest)) {
         CPubKey newKey;
         if (!pwallet->GetKeyFromPool(newKey))
@@ -507,23 +516,24 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
         in.scriptSig.clear();
     sign();
 
-    if (request.params[1].isNull())
-        pwallet->SetAddressBook(dest, "", "receive");
-
-    JSONRPCRequest send;
-    send.params.setArray();
-    send.params.push_back(EncodeHexTx(CTransaction(mtx)));
-    const UniValue txid = sendrawtransaction(send);
-
     UniValue result(UniValue::VOBJ);
-    result.push_back(Pair("txid", txid));
-    result.push_back(Pair("address", EncodeDestination(dest)));
+    if (!fPreview) {
+        if (fNewAddress)
+            pwallet->SetAddressBook(dest, "", "receive");
+        JSONRPCRequest send;
+        send.params.setArray();
+        send.params.push_back(EncodeHexTx(CTransaction(mtx)));
+        result.push_back(Pair("txid", sendrawtransaction(send)));
+    }
+    result.push_back(Pair("address", fPreview && fNewAddress ? std::string() : EncodeDestination(dest)));
     result.push_back(Pair("inputs", (uint64_t)inputs.size()));
     result.push_back(Pair("amount", ValueFromAmount(total - fee)));
     result.push_back(Pair("fee", ValueFromAmount(fee)));
     result.push_back(Pair("assets", assetResult));
     result.push_back(Pair("skipped", skipped));
     result.push_back(Pair("remaining", (uint64_t)remaining));
+    if (fPreview)
+        result.push_back(Pair("preview", true));
     return result;
 }
 

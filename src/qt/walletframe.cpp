@@ -305,6 +305,13 @@ void WalletFrame::showSeedCheck()
         walletView->showSeedCheck();
 }
 
+void WalletFrame::showSweep()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showSweep();
+}
+
 void WalletFrame::showWalletInfo()
 {
     WalletView* walletView = currentWalletView();

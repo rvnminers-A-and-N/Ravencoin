@@ -50,10 +50,21 @@ class SweepTest(RavenTestFramework):
         owner.sendrawtransaction(owner.signrawtransaction(owner.fundrawtransaction(raw)["hex"])["hex"])
         self.confirm()
 
+        # a preview says the same, but sends nothing and takes no address
         keypool = wallet.getwalletinfo()["keypoolsize"]
+        preview = wallet.sweepprivkey(key, "", True)
+        assert preview["preview"]
+        assert "txid" not in preview
+        assert_equal(preview["address"], "")
+        assert_equal(preview["inputs"], 4)
+        assert_equal(preview["amount"] + preview["fee"], 10)
         assert_equal(wallet.getwalletinfo()["keypoolsize"], keypool)
         assert_equal(wallet.getrawmempool(), [])
+        assert_equal(wallet.sweepprivkey(key, wallet.getnewaddress(), True)["inputs"], 4)
+
         result = wallet.sweepprivkey(key)
+        assert "preview" not in result
+        assert_equal(result["amount"], preview["amount"])
         assert_equal(result["inputs"], 4)
         assert_equal(result["amount"] + result["fee"], 10)
         assert_equal(result["assets"], {})

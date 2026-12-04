@@ -521,6 +521,9 @@ void RavenGUI::createActions()
     seedCheckAction = new QAction(platformStyle->TextColorIcon(":/icons/key"), tr("Chec&k my words..."), this);
     seedCheckAction->setObjectName("seedCheckAction");
     seedCheckAction->setStatusTip(tr("Check a written backup of the 12 words without showing them"));
+    sweepAction = new QAction(platformStyle->TextColorIcon(":/icons/receiving_addresses"), tr("S&weep a private key..."), this);
+    sweepAction->setObjectName("sweepAction");
+    sweepAction->setStatusTip(tr("Move all coins and assets of a private key, like that of a paper wallet, to this wallet"));
     walletInfoAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Wallet &information..."), this);
     walletInfoAction->setObjectName("walletInfoAction");
     walletInfoAction->setStatusTip(tr("Name, type, seed ID, key paths, encryption and file of this wallet"));
@@ -578,6 +581,7 @@ void RavenGUI::createActions()
         connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
         connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
+        connect(sweepAction, SIGNAL(triggered()), walletFrame, SLOT(showSweep()));
         connect(seedCheckAction, SIGNAL(triggered()), walletFrame, SLOT(showSeedCheck()));
         connect(labelsAction, SIGNAL(triggered()), walletFrame, SLOT(showLabels()));
         connect(invoicesAction, SIGNAL(triggered()), walletFrame, SLOT(showInvoices()));
@@ -618,6 +622,7 @@ void RavenGUI::createMenuBar()
         file->addAction(addressListAction);
         file->addAction(invoicesAction);
         file->addAction(labelsAction);
+        file->addAction(sweepAction);
         file->addAction(assetDetailsAction);
         file->addAction(loadPsbtAction);
         file->addSeparator();
@@ -1146,6 +1151,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     loadPsbtAction->setEnabled(enabled);
     addressListAction->setEnabled(enabled);
     walletInfoAction->setEnabled(enabled);
+    sweepAction->setEnabled(enabled);
     seedCheckAction->setEnabled(enabled);
     labelsAction->setEnabled(enabled);
     invoicesAction->setEnabled(enabled);

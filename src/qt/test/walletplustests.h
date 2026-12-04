@@ -57,6 +57,10 @@ private Q_SLOTS:
     void seedCompareTest();
     void seedDialogTest();
     void seedScreenshots();
+    // Sweep
+    void sweepParseTest();
+    void sweepDialogTest();
+    void sweepScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

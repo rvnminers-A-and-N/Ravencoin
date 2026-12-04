@@ -27,6 +27,7 @@
 #include "qt/psbtdialog.h"
 #include "qt/seedcheckdialog.h"
 #include "qt/sendcoinsdialog.h"
+#include "qt/sweepdialog.h"
 #include "qt/transactiondetail.h"
 #include "qt/watchonlydialog.h"
 
@@ -535,6 +536,32 @@ public:
     }
 };
 
+class FakeSweep : public SweepBackend
+{
+public:
+    QStringList calls;
+    QString fail;
+    QMutex mutex;
+    bool sweep(const QString& key, const QString& address, bool fPreview, SweepResult& result, QString& error) override
+    {
+        QMutexLocker lock(&mutex);
+        calls << QString("%1 %2 %3").arg(key, address).arg(fPreview);
+        if (!fail.isEmpty()) {
+            error = fail;
+            return false;
+        }
+        result = SweepResult();
+        result.inputs = 3;
+        result.amount = 9 * UNIT;
+        result.fee = 500000;
+        result.assets["GOLD"] = 5 * UNIT;
+        result.skipped["$LIMITED"] = "the address is frozen";
+        result.address = fPreview && address.isEmpty() ? QString() : address.isEmpty() ? "RnewOne" : address;
+        result.txid = fPreview ? QString() : "5we9";
+        result.fPreview = fPreview;
+        return true;
+    }
+};
 
 
 
@@ -1725,8 +1752,97 @@ void WalletPlusTests::seedScreenshots()
     });
 }
 
+void WalletPlusTests::sweepParseTest()
+{
+    const SweepResult r = CoreSweepBackend::fromResult(Json(R"({"address": "", "inputs": 4, "amount": 9.99, "fee": 0.0101,
+        "assets": {"GOLD": 2, "SILVER/COIN": 0.5}, "skipped": {"$X": "the asset is frozen"}, "remaining": 1, "preview": true})"));
+    QVERIFY(r.fPreview);
+    QVERIFY(r.txid.isEmpty());
+    QCOMPARE(r.inputs, 4);
+    QCOMPARE(r.amount, (qint64)999000000);
+    QCOMPARE(r.fee, (qint64)1010000);
+    QCOMPARE(r.assets["SILVER/COIN"], (qint64)50000000);
+    QCOMPARE(r.skipped["$X"], QString("the asset is frozen"));
+    QCOMPARE(r.remaining, 1);
 
+    QStringList calls;
+    CoreSweepBackend backend([&calls](const std::string& m, const UniValue& p, UniValue& r, QString& e) {
+        calls << QString::fromStdString(m + " " + p.write());
+        r = Json(R"({"txid": "aa", "address": "Rx", "inputs": 1, "amount": 1, "fee": 0.01, "assets": {}, "skipped": {}, "remaining": 0, "preview": false})");
+        return true;
+    });
+    SweepResult out;
+    QString error;
+    QVERIFY(backend.sweep(" 5Kkey ", "", true, out, error));
+    QCOMPARE(calls.last(), QString("sweepprivkey [\"5Kkey\",\"\",true]"));
+    QCOMPARE(out.txid, QString("aa"));
+}
 
+void WalletPlusTests::sweepDialogTest()
+{
+    FakeSweep backend;
+    SweepDialog dialog(style());
+    dialog.setBackend(&backend);
+    Widgets w(&dialog);
+    QCOMPARE(w.line("sweepKey")->echoMode(), QLineEdit::Password);
+    QVERIFY(!w.button("buttonPreviewSweep")->isEnabled());
+    QVERIFY(!w.button("buttonSweep")->isEnabled());
+    w.line("sweepKey")->setText("5Kpaper");
+    w.button("buttonPreviewSweep")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls, QStringList("5Kpaper  1"));
+    const QString preview = w.label("sweepPreview")->text();
+    QVERIFY(preview.startsWith("3 outputs of the key: 9 to a new address of this wallet, fee 0.005."));
+    QVERIFY(preview.contains("Assets: 5 GOLD."));
+    QVERIFY(preview.contains("$LIMITED stays with the key: the address is frozen."));
+    QVERIFY(w.button("buttonSweep")->isEnabled());
+
+    // Another address needs another look
+    w.line("sweepAddress")->setText("Rmine");
+    QVERIFY(!w.button("buttonSweep")->isEnabled());
+    QVERIFY(w.label("sweepPreview")->text().isEmpty());
+    w.button("buttonPreviewSweep")->click();
+    QVERIFY(waitFor(&dialog));
+    answerBox(QMessageBox::Cancel);
+    w.button("buttonSweep")->click();
+    QCOMPARE(backend.calls.size(), 2);
+    answerBox(QMessageBox::Yes);
+    w.button("buttonSweep")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls.last(), QString("5Kpaper Rmine 0"));
+    QCOMPARE(w.label("sweepResult")->text(), QString("Sent: 5we9"));
+    QVERIFY(w.line("sweepKey")->text().isEmpty());
+    QVERIFY(!w.button("buttonSweep")->isEnabled());
+
+    backend.fail = "The private key has no confirmed coins or assets";
+    w.line("sweepKey")->setText("5Kempty");
+    w.button("buttonPreviewSweep")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(w.label("sweepResult")->text(), QString("Nothing to sweep: The private key has no confirmed coins or assets"));
+    QVERIFY(!w.button("buttonSweep")->isEnabled());
+
+    checkLooks([&backend]() {
+        SweepDialog* look = new SweepDialog(style());
+        look->setBackend(&backend);
+        return look;
+    });
+}
+
+void WalletPlusTests::sweepScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("sweep", [](const QString& prefix) {
+        FakeSweep backend;
+        SweepDialog dialog(style());
+        dialog.setBackend(&backend);
+        Widgets(&dialog).line("sweepKey")->setText("5Kpaper");
+        Widgets(&dialog).button("buttonPreviewSweep")->click();
+        waitFor(&dialog);
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
 
 
 
