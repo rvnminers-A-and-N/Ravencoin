@@ -499,9 +499,15 @@ UniValue sweepprivkey(const JSONRPCRequest& request)
         }
     };
 
-    // Sign once for the size, and again with the fee. A signature can be two bytes longer.
-    sign();
-    const size_t size = GetVirtualTransactionSize(CTransaction(mtx)) + 2 * inputs.size();
+    // The size with signatures of the largest length, so that a preview and the sweep agree on the fee (a real signature's length
+    // depends on what is signed, and the preview pays to another address); then signed with the fee
+    for (size_t i = 0; i < inputs.size(); i++) {
+        SignatureData sigdata;
+        if (!ProduceSignature(DummySignatureCreator(&keystore), inputs[i].second.out.scriptPubKey, sigdata))
+            throw JSONRPCError(RPC_WALLET_ERROR, "Signing transaction failed");
+        UpdateTransaction(mtx, i, sigdata);
+    }
+    const size_t size = GetVirtualTransactionSize(CTransaction(mtx)) + inputs.size();   // a signature with a high R is a byte longer
     CAmount fee = GetMinimumFee(size, CCoinControl(), ::mempool, ::feeEstimator, nullptr);
     if (total < fee)
         throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strprintf("The private key has %s %s and the fee is %s. Send some to %s first.", FormatMoney(total), CURRENCY_UNIT, FormatMoney(fee), EncodeDestination(keyID)));
