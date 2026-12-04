@@ -526,6 +526,9 @@ void RavenGUI::createActions()
     sweepAction = new QAction(platformStyle->TextColorIcon(":/icons/receiving_addresses"), tr("S&weep a private key..."), this);
     sweepAction->setObjectName("sweepAction");
     sweepAction->setStatusTip(tr("Move all coins and assets of a private key, like that of a paper wallet, to this wallet"));
+    swapsAction = new QAction(platformStyle->TextColorIcon(":/icons/receiving_addresses"), tr("Li&ghtning swaps..."), this);
+    swapsAction->setObjectName("swapsAction");
+    swapsAction->setStatusTip(tr("Buy coins or an asset with a Lightning payment, through the swap daemon on this computer"));
     multisigAction = new QAction(platformStyle->TextColorIcon(":/icons/key"), tr("&Multisig address..."), this);
     multisigAction->setObjectName("multisigAction");
     multisigAction->setStatusTip(tr("Make or add an address that needs several signatures, spent through PSBT"));
@@ -624,6 +627,7 @@ void RavenGUI::createActions()
         connect(hardwareWalletAction, SIGNAL(triggered()), walletFrame, SLOT(showHardwareWallet()));
         connect(multisigAction, SIGNAL(triggered()), walletFrame, SLOT(showMultisig()));
         connect(sweepAction, SIGNAL(triggered()), walletFrame, SLOT(showSweep()));
+        connect(swapsAction, SIGNAL(triggered()), walletFrame, SLOT(showSwaps()));
         connect(seedCheckAction, SIGNAL(triggered()), walletFrame, SLOT(showSeedCheck()));
         connect(labelsAction, SIGNAL(triggered()), walletFrame, SLOT(showLabels()));
         connect(invoicesAction, SIGNAL(triggered()), walletFrame, SLOT(showInvoices()));
@@ -666,6 +670,7 @@ void RavenGUI::createMenuBar()
         file->addAction(invoicesAction);
         file->addAction(labelsAction);
         file->addAction(sweepAction);
+        file->addAction(swapsAction);
         file->addAction(assetDetailsAction);
         file->addAction(tagLookupAction);
         file->addAction(tokenAddressOpAction);
@@ -1212,6 +1217,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     hardwareWalletAction->setEnabled(enabled);
     multisigAction->setEnabled(enabled);
     sweepAction->setEnabled(enabled);
+    swapsAction->setEnabled(enabled);
     seedCheckAction->setEnabled(enabled);
     labelsAction->setEnabled(enabled);
     invoicesAction->setEnabled(enabled);

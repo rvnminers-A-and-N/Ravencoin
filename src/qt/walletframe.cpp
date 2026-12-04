@@ -312,6 +312,13 @@ void WalletFrame::showSweep()
         walletView->showSweep();
 }
 
+void WalletFrame::showSwaps()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showSwaps();
+}
+
 void WalletFrame::showMultisig()
 {
     WalletView* walletView = currentWalletView();

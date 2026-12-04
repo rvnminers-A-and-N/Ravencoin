@@ -154,6 +154,7 @@ private:
     QAction *hardwareWalletAction = nullptr;
     QAction *multisigAction = nullptr;
     QAction *sweepAction = nullptr;
+    QAction *swapsAction = nullptr;
     QAction *seedCheckAction = nullptr;
     QAction *labelsAction = nullptr;
     QAction *invoicesAction = nullptr;

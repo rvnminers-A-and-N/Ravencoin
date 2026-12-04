@@ -17,6 +17,8 @@
 #include "hardwarewalletdialog.h"
 #include "multisigdialog.h"
 #include "sweepdialog.h"
+#include "httpswapsbackend.h"
+#include "swapspage.h"
 #include "seedcheckdialog.h"
 #include "labelsdialog.h"
 #include "invoicesdialog.h"
@@ -71,6 +73,7 @@
 #include <QProgressDialog>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSettings>
 #include <QVBoxLayout>
 
 
@@ -689,6 +692,31 @@ void WalletView::showSweep()
     dialog->setCoinFormatter([model](qint64 amount) { return FormatCoins(model, amount); });
     dialog->setBackend(backend);
     dialog->show();
+}
+
+void WalletView::showSwaps()
+{
+    // One window per wallet: a swap that is shown goes on being shown
+    if (swapsPage) {
+        swapsPage->show();
+        swapsPage->raise();
+        swapsPage->activateWindow();
+        return;
+    }
+    SwapsPage* page = new SwapsPage(platformStyle, this);
+    page->setAttribute(Qt::WA_DeleteOnClose);
+    HttpSwapsBackend* backend = new HttpSwapsBackend(page);
+    CoreSwapsWallet* wallet = new CoreSwapsWallet(CoreCallerFor(walletModel ? walletModel->getWallet() : nullptr));
+    connect(page, &QObject::destroyed, [wallet]() { delete wallet; });
+    QSettings settings;
+    // The state directory of the daemon is expected under the data directory of the wallet
+    const QString cookie = GUIUtil::boostPathToQString(GetDataDir() / "rvnlight-buyerd" / ".cookie");
+    page->setEndpoint(settings.value("swapsDaemonUrl", SwapsPage::defaultUrl()).toString(), settings.value("swapsCookieFile", cookie).toString(), true);
+    page->setWallet(wallet);
+    page->setBackend(backend);
+    swapsPage = page;
+    page->show();
+    page->connectClicked();
 }
 
 void WalletView::showMultisig()

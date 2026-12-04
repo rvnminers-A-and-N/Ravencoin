@@ -8,6 +8,7 @@
 
 #include "amount.h"
 
+#include <QPointer>
 #include <QStackedWidget>
 
 class RavenGUI;
@@ -28,6 +29,7 @@ class AssetDetailsDialog;
 class CoreAssetUpdateBackend;
 class CoreAssetUpgradeBackend;
 class CoreMineableBackend;
+class SwapsPage;
 class CoreVaultsBackend;
 class ManageAssetsPage;
 class VaultsPage;
@@ -98,6 +100,7 @@ private:
     RestrictedAssetsDialog *restrictedAssetsPage;
     CoreMessagingBackend *messagingBackend;
     MessagingPage *messagingPage;
+    QPointer<SwapsPage> swapsPage;
     CoreRewardsBackend *rewardsBackend;
     RewardsPage *rewardsPage;
     CoreAssetDetailsBackend *assetDetailsBackend;
@@ -202,6 +205,8 @@ public Q_SLOTS:
     void showMultisig();
     /** Sweep a private key into this wallet */
     void showSweep();
+    /** Buy coins or an asset with a Lightning payment (the swap daemon) */
+    void showSwaps();
     /** Check the backup of the 12 words */
     void showSeedCheck();
     /** Export and import labels (BIP329) */

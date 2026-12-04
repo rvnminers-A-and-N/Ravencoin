@@ -126,6 +126,8 @@ public Q_SLOTS:
     void showHardwareWallet();
     void showMultisig();
     void showSweep();
+    /** Buy with a Lightning payment */
+    void showSwaps();
     void showSeedCheck();
     void showLabels();
     void showInvoices();
