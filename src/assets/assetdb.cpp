@@ -21,6 +21,7 @@ static const char MEMPOOL_REISSUED_TX = 'Z';
 static const char BLOCK_RECORD_UNDO = 'W';
 static const char FLUSH_MARKER = 'F';
 static const char ASSETS_V2_START = 'S';
+static const char ASSETS_V2_BEST = 's';
 
 static size_t MAX_DATABASE_RESULTS = 50000;
 
@@ -69,6 +70,41 @@ bool CAssetsDB::ReadAddressAssetQuantity(const std::string &address, const std::
 bool CAssetsDB::EraseAssetData(const std::string& assetName)
 {
     return Erase(std::make_pair(ASSET_FLAG, assetName));
+}
+
+bool CAssetsDB::MineableAssetNames(std::vector<std::string>& vNames)
+{
+    vNames.clear();
+    std::unique_ptr<CDBIterator> pcursor(NewIterator());
+    // A key has the length of the name before the name, so there is one range for each length
+    for (size_t nSize = 2; nSize <= MAX_ASSET_LENGTH; nSize++) {
+        std::pair<char, std::string> key;
+        for (pcursor->Seek(std::make_pair(ASSET_FLAG, "&" + std::string(nSize - 1, '\0'))); pcursor->Valid(); pcursor->Next()) {
+            if (!pcursor->GetKey(key) || key.first != ASSET_FLAG || key.second.size() != nSize || key.second[0] != '&')
+                break;
+            vNames.push_back(key.second);
+        }
+    }
+    return true;
+}
+
+bool CAssetsDB::EraseAssetAddressEntries(const std::string& assetName)
+{
+    std::vector<std::string> vAddresses;
+    {
+        std::unique_ptr<CDBIterator> pcursor(NewIterator());
+        std::pair<char, std::pair<std::string, std::string> > key;
+        for (pcursor->Seek(std::make_pair(ASSET_ADDRESS_QUANTITY_FLAG, std::make_pair(assetName, std::string()))); pcursor->Valid(); pcursor->Next()) {
+            if (!pcursor->GetKey(key) || key.first != ASSET_ADDRESS_QUANTITY_FLAG || key.second.first != assetName)
+                break;
+            vAddresses.push_back(key.second.second);
+        }
+    }
+    for (const std::string& address : vAddresses) {
+        if (!EraseAssetAddressQuantity(assetName, address) || !EraseAddressAssetQuantity(address, assetName))
+            return false;
+    }
+    return true;
 }
 
 bool CAssetsDB::EraseMyAssetData(const std::string& assetName)
@@ -131,6 +167,16 @@ bool CAssetsDB::WriteAssetsV2Start(const uint256& blockhash)
 bool CAssetsDB::ReadAssetsV2Start(uint256& blockhash)
 {
     return Read(ASSETS_V2_START, blockhash);
+}
+
+bool CAssetsDB::WriteAssetsV2Best(const uint256& blockhash)
+{
+    return Write(ASSETS_V2_BEST, blockhash);
+}
+
+bool CAssetsDB::ReadAssetsV2Best(uint256& blockhash)
+{
+    return Read(ASSETS_V2_BEST, blockhash);
 }
 
 bool CAssetsDB::ReadFlushMarker(uint256& blockhash)

@@ -129,8 +129,9 @@ class CMineableSchedule
 {
 public:
     CMineableAsset asset;
-    CScript fundScript;          //!< script (without asset data) of the output holding the owner token now
-    COutPoint ownerOutpoint;     //!< that output
+    CScript fundScript;          //!< where the fund share goes: the destination of the output holding the owner token,
+                                 //!< or of the last one that was a destination (MineableDestination)
+    COutPoint ownerOutpoint;     //!< the output holding the owner token
     int32_t nStartHeight;        //!< height of the block with the registration
     uint256 registrationBlock;   //!< hash of that block
     int64_t nClaimed;            //!< payouts claimed so far; the minted supply is nClaimed * nPerBlock
@@ -305,7 +306,10 @@ std::vector<CTxOut> MineableClaimOutputs(const CMineableRegistry& registry, cons
 /** Registry persistence (asset DB). Call with cs_main held. */
 bool MineableConnectBlock(const CBlock& block, const CBlockIndex* pindex);
 bool MineableDisconnectBlock(const CBlockIndex* pindex);
-/** Load at startup and bring the registry to the active tip (replaying or undoing blocks if needed) */
+/**
+ * Load at startup and bring the registry to the active tip (replaying or undoing blocks if needed). False if the chain
+ * state has to be rebuilt, also because a version without assets_v2 connected blocks with registrations.
+ */
 bool MineableLoad();
 /** The registry as it was after pindex (an ancestor of its best block within the undo depth). */
 bool MineableRegistryAt(const CBlockIndex* pindex, CMineableRegistry& registry);
