@@ -1482,7 +1482,8 @@ UniValue walletassetauthop(const JSONRPCRequest& request)
 
             "\nArguments:\n"
             "1. \"from_address\"   (string, required) The P2AH address that holds the token\n"
-            "2. \"operation\"      (string, required) and 3. args (object, required):\n"
+            "2. \"operation\"      (string, required) one of the operations below\n"
+            "3. args             (object, required) the arguments of the operation:\n"
             "   issue          {\"asset_name\",\"qty\",\"to_address\",\"units\"=0,\"reissuable\"=true,\"ipfs_hash\",\n"
             "                   \"permanent_ipfs_hash\",\"options\"}  a sub-asset\n"
             "   issueunique    {\"root_name\",\"asset_tags\":[...],\"to_address\",\"ipfs_hashes\":[...],\n"
