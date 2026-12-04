@@ -196,7 +196,7 @@ class NamesTest(RavenTestFramework):
         assert_equal(r['source'], "record")
         assert_equal(r['pending_move'], True)
         assert any("unconfirmed transaction moves" in w for w in r['warnings'])
-        assert_equal(n2.resolvename(bob)['address'], n0.resolvename(bob)['holder'])
+        assert_equal(n2.resolvename(bob)['address'], r['holder'])   # no -addressindex: the record can't be read, the holder
         for node in self.nodes:
             node.reconsiderblock(sale_block)
         self.sync_all()
@@ -212,6 +212,11 @@ class NamesTest(RavenTestFramework):
         assert_equal(r['name'], alice + "/PAY")
         assert_equal(r['owner_token'], alice + "/PAY!")
         assert_equal(n1.resolvename(alice + "/PAY")['holder_is_mine'], True)
+        # The parent's owner token came back to the same address; the move cleared the parent's record
+        r = n1.resolvename(alice)
+        assert_equal(r['holder'], buyer)
+        assert_equal(r['address'], buyer)
+        assert r['record_status'] != "valid"
         names1 = sorted(x['name'] for x in n1.listnames())
         assert_equal(names1, sorted([alice, alice + "/PAY", "AL1CE" + SUFFIX, bob, n1_only]))
 

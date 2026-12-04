@@ -24,6 +24,10 @@ Same rules, RPCs and Qt on both chains. The only difference is the suffix: `.RVN
   holders decide where they point. The list of existing ones on both main nets is to be published with the release notes.
 - **N-4** No reserved parent asset. Considered (e.g. names under `NAMES/...`) and refused: it makes one holder the gatekeeper
   of all names and costs a sub-asset per name anyway. Phase 2 can add a cheaper path without a gatekeeper (section 9).
+- **N-5a** Registering a sub-name spends the parent's owner token (asset rules). `registername` sends it back to the address
+  that held it (unless a change address is given), so the parent keeps pointing there, but the move clears the parent's
+  record (R-rules: only the transaction that created the current owner-token output can carry it). Set it again afterwards;
+  Qt says so in the confirmation.
 - **N-5** `registername` issues the name with 1 unit, 0 decimals, not reissuable, no IPFS field. Records don't need a reissue
   (section 3), so nothing is lost. Names issued with `issue` and other values are names too.
 - **N-6** Reserved roots (G-3) stay as they are: `RVN.RVN` is a name on Ravencoin (`RVN` alone is reserved, `RVN.RVN` is

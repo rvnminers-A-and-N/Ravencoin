@@ -318,7 +318,9 @@ UniValue registername(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. \"name\"            (string, required) LABEL" + names::NameSuffix() + " or LABEL" + names::NameSuffix() + "/PART\n"
             "2. \"to_address\"      (string, optional) where the name and its owner token go; default a new address\n"
-            "3. \"change_address\"  (string, optional) coin change\n"
+            "3. \"change_address\"  (string, optional) coin change; for a sub-name also where the parent's owner token goes\n"
+            "                       (default: the address that holds it now). Registering a sub-name moves the parent's owner\n"
+            "                       token, which clears the parent's record: set it again with setnamerecord.\n"
             "\nResult:\n"
             "\"txid\"                (string)\n"
             "\nExamples:\n"
@@ -355,6 +357,17 @@ UniValue registername(const JSONRPCRequest& request)
         if (!IsValidDestination(change))
             throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid change address: " + request.params[2].get_str());
         ctrl.destChange = change;
+    } else if (canonical.find('/') != std::string::npos) {
+        // A sub-name spends the parent's owner token, which comes back as change: keep it at the address that holds it, so
+        // the parent keeps pointing there (its record is cleared by the move all the same; set it again afterwards)
+        const std::string parentToken = names::OwnerTokenOf(canonical.substr(0, canonical.find('/')));
+        std::map<std::string, std::vector<COutput> > mapAssetCoins;
+        pwallet->AvailableAssets(mapAssetCoins, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 0);
+        auto it = mapAssetCoins.find(parentToken);
+        CTxDestination holder;
+        if (it != mapAssetCoins.end() && !it->second.empty() &&
+            ExtractDestination(it->second.front().tx->tx->vout[it->second.front().i].scriptPubKey, holder, true) && IsValidDestination(holder))
+            ctrl.destChange = holder;
     }
 
     CNewAsset asset(canonical, COIN, 0, 0, 0, "");
