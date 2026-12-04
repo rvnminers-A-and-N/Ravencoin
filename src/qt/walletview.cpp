@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "walletview.h"
+#include "corepsbtbackend.h"
 
 #include "addressbookpage.h"
 #include "askpassphrasedialog.h"
@@ -587,6 +588,10 @@ void WalletView::showAssetDetails(const QString& name)
     assetDetailsDialog->showAsset(name);
 }
 
+void WalletView::showPsbtDialog(const QString& psbt)
+{
+    OpenPsbtDialog(platformStyle, walletModel, this, psbt);
+}
 void WalletView::requestSnapshot(const QString& name)
 {
     Q_EMIT rewardsPageRequested();

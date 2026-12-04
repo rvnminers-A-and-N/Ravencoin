@@ -181,6 +181,8 @@ public Q_SLOTS:
     void updateAsset(const QString& name, int tab);
     /** Show what is known about an asset; the name may be empty */
     void showAssetDetails(const QString& name = QString());
+    /** The PSBT dialog for this wallet */
+    void showPsbtDialog(const QString& psbt = QString());
     /** Switch to the snapshots and rewards page, with the name of an asset filled in */
     void requestSnapshot(const QString& name);
 

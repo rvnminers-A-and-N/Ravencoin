@@ -277,6 +277,12 @@ void WalletFrame::showAssetUpgrade()
         walletView->showAssetUpgrade();
 }
 
+void WalletFrame::showPsbtDialog()
+{
+    WalletView* walletView = currentWalletView();
+    if (walletView)
+        walletView->showPsbtDialog();
+}
 void WalletFrame::showAssetDetails()
 {
     WalletView* walletView = currentWalletView();

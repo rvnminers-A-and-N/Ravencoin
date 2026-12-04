@@ -512,6 +512,9 @@ void RavenGUI::createActions()
 
     assetDetailsAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Asset &details..."), this);
     assetDetailsAction->setStatusTip(tr("Show what is known about an asset"));
+    loadPsbtAction = new QAction(platformStyle->TextColorIcon(":/icons/open"), tr("Load PS&BT..."), this);
+    loadPsbtAction->setObjectName("loadPsbtAction");
+    loadPsbtAction->setStatusTip(tr("Check, sign, combine and send a partially signed transaction (PSBT)"));
 
     openRPCConsoleAction = new QAction(platformStyle->TextColorIcon(":/icons/debugwindow"), tr("&Debug Window"), this);
     openRPCConsoleAction->setStatusTip(tr("Open debugging and diagnostic console"));
@@ -554,6 +557,7 @@ void RavenGUI::createActions()
         connect(changePassphraseAction, SIGNAL(triggered()), walletFrame, SLOT(changePassphrase()));
         connect(getMyWordsAction, SIGNAL(triggered()), walletFrame, SLOT(getMyWords()));
         connect(assetDetailsAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetDetails()));
+        connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
         connect(assetUpgradeAction, SIGNAL(triggered()), walletFrame, SLOT(showAssetUpgrade()));
         connect(signMessageAction, SIGNAL(triggered()), this, SLOT(gotoSignMessageTab()));
         connect(verifyMessageAction, SIGNAL(triggered()), this, SLOT(gotoVerifyMessageTab()));
@@ -588,6 +592,7 @@ void RavenGUI::createMenuBar()
         file->addAction(usedSendingAddressesAction);
         file->addAction(usedReceivingAddressesAction);
         file->addAction(assetDetailsAction);
+        file->addAction(loadPsbtAction);
         file->addSeparator();
     }
     file->addAction(quitAction);
@@ -1108,6 +1113,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     vaultsAction->setEnabled(enabled);
     assetUpgradeAction->setEnabled(enabled);
     assetDetailsAction->setEnabled(enabled);
+    loadPsbtAction->setEnabled(enabled);
     votingAction->setEnabled(enabled); // the page tells whether voting can be used
     restrictedAssetAction->setEnabled(false);
     /** RVN END */

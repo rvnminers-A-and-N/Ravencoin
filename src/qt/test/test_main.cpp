@@ -26,6 +26,7 @@
 #include "paymentservertests.h"
 #include "votingtests.h"
 #include "wallettests.h"
+#include "walletplustests.h"
 #endif
 
 #include <QApplication>
@@ -156,7 +157,7 @@ int main(int argc, char *argv[])
         fInvalid = true;
     }
     RewardsTests test7;
-    if (QTest::qExec(&votingTests) != 0) {
+    if (QTest::qExec(&test7) != 0) {
         fInvalid = true;
     }
     AssetDetailsTests test8;
@@ -181,6 +182,10 @@ int main(int argc, char *argv[])
     }
     VotingTests votingTests;
     if (QTest::qExec(&votingTests) != 0) {
+        fInvalid = true;
+    }
+    WalletPlusTests walletPlusTests;
+    if (QTest::qExec(&walletPlusTests) != 0) {
         fInvalid = true;
     }
     WalletTests test5;

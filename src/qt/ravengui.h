@@ -140,6 +140,7 @@ private:
     QAction *vaultsAction = nullptr;
     QAction *assetUpgradeAction = nullptr;
     QAction *assetDetailsAction = nullptr;
+    QAction *loadPsbtAction = nullptr;
     QAction *networkActiveAction = nullptr;
     QAction *votingAction = nullptr;
     QAction *restrictedAssetAction = nullptr;

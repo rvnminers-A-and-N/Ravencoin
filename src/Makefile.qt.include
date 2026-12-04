@@ -186,6 +186,7 @@ QT_MOC_CPP = \
   qt/moc_corevotingbackend.cpp \
   qt/moc_voteproposalmodel.cpp \
   qt/moc_votingpage.cpp \
+  qt/moc_psbtdialog.cpp \
   qt/moc_myrestrictedassettablemodel.cpp \
   qt/moc_peertablemodel.cpp \
   qt/moc_paymentserver.cpp \
@@ -303,6 +304,10 @@ RAVEN_QT_H = \
   qt/votingbackend.h \
   qt/corevotingbackend.h \
   qt/voteproposalmodel.h \
+  qt/corejson.h \
+  qt/corepsbtbackend.h \
+  qt/psbtbackend.h \
+  qt/psbtdialog.h \
   qt/votingpage.h \
   qt/myrestrictedassettablemodel.h \
   qt/myrestrictedassetrecord.h \
@@ -538,6 +543,8 @@ RAVEN_QT_WALLET_CPP = \
   qt/corevotingbackend.cpp \
   qt/voteproposalmodel.cpp \
   qt/votingpage.cpp \
+  qt/corepsbtbackend.cpp \
+  qt/psbtdialog.cpp \
   qt/myrestrictedassettablemodel.cpp \
   qt/myrestrictedassetrecord.cpp \
   qt/paymentrequestplus.cpp \
