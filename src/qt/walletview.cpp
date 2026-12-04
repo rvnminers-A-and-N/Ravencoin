@@ -47,6 +47,7 @@
 #include "ui_interface.h"
 
 #include <QAction>
+#include <QPlainTextEdit>
 #include <QActionGroup>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -152,6 +153,15 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     connect(assetDetailsDialog->page(), SIGNAL(updateRequested(QString,int)), this, SLOT(updateAsset(QString,int)));
     connect(managePage->mineablePage(), SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
     connect(managePage->vaultAssetsPage(), SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
+    // A vault operation from a token-controlled address that needs more signatures: open it on the Co-sign tab of the
+    // token-controlled addresses page (only through that page's public tab switch and its named input)
+    connect(managePage->vaultAssetsPage(), &VaultAssetsPage::cosignRequested, this, [this](const QString& psbt) {
+        if (QPlainTextEdit* input = vaultsPage->findChild<QPlainTextEdit*>("cosignInput")) {
+            Q_EMIT vaultsPageRequested(); // through the main window, so that its toolbar follows
+            vaultsPage->showTab(VaultsPage::TAB_COSIGN);
+            input->setPlainText(psbt);
+        }
+    });
     // The vault assets tab: shown once vault_assets is active (and hidden again by a reorganisation before it)
     connect(vaultAssetsBackend, &VaultAssetsBackend::statusChanged, [this]() {
         managePage->setVaultsActive(vaultAssetsBackend->status().state != AssetFeatureStatus::NotActive &&
@@ -214,6 +224,9 @@ void WalletView::setRavenGUI(RavenGUI *gui)
 
         // Another page asks for the rewards page
         connect(this, SIGNAL(rewardsPageRequested()), gui, SLOT(gotoRewardsPage()));
+
+        // The vault assets page hands a PSBT to the token-controlled addresses page
+        connect(this, SIGNAL(vaultsPageRequested()), gui, SLOT(gotoVaultsPage()));
 
         // Show the number of unread messages
         connect(this, SIGNAL(unreadMessagesChanged(int)), gui, SLOT(setUnreadMessages(int)));

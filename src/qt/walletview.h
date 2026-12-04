@@ -191,6 +191,8 @@ Q_SIGNALS:
     void manageAssetsPageRequested();
     /** The snapshots and rewards page is wanted */
     void rewardsPageRequested();
+    /** The token-controlled addresses page is wanted */
+    void vaultsPageRequested();
     /** Number of unread messages on message channels */
     void unreadMessagesChanged(int count);
     /** Signal that we want to show the main window */
