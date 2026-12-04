@@ -524,6 +524,9 @@ void RavenGUI::createActions()
     sweepAction = new QAction(platformStyle->TextColorIcon(":/icons/receiving_addresses"), tr("S&weep a private key..."), this);
     sweepAction->setObjectName("sweepAction");
     sweepAction->setStatusTip(tr("Move all coins and assets of a private key, like that of a paper wallet, to this wallet"));
+    multisigAction = new QAction(platformStyle->TextColorIcon(":/icons/key"), tr("&Multisig address..."), this);
+    multisigAction->setObjectName("multisigAction");
+    multisigAction->setStatusTip(tr("Make or add an address that needs several signatures, spent through PSBT"));
     walletInfoAction = new QAction(platformStyle->TextColorIcon(":/icons/about"), tr("Wallet &information..."), this);
     walletInfoAction->setObjectName("walletInfoAction");
     walletInfoAction->setStatusTip(tr("Name, type, seed ID, key paths, encryption and file of this wallet"));
@@ -581,6 +584,7 @@ void RavenGUI::createActions()
         connect(loadPsbtAction, SIGNAL(triggered()), walletFrame, SLOT(showPsbtDialog()));
         connect(addressListAction, SIGNAL(triggered()), walletFrame, SLOT(showAddressList()));
         connect(walletInfoAction, SIGNAL(triggered()), walletFrame, SLOT(showWalletInfo()));
+        connect(multisigAction, SIGNAL(triggered()), walletFrame, SLOT(showMultisig()));
         connect(sweepAction, SIGNAL(triggered()), walletFrame, SLOT(showSweep()));
         connect(seedCheckAction, SIGNAL(triggered()), walletFrame, SLOT(showSeedCheck()));
         connect(labelsAction, SIGNAL(triggered()), walletFrame, SLOT(showLabels()));
@@ -639,6 +643,7 @@ void RavenGUI::createMenuBar()
         settings->addAction(seedCheckAction);
         settings->addAction(walletInfoAction);
         settings->addAction(watchOnlyAction);
+        settings->addAction(multisigAction);
         settings->addSeparator();
     }
     settings->addAction(optionsAction);
@@ -1151,6 +1156,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     loadPsbtAction->setEnabled(enabled);
     addressListAction->setEnabled(enabled);
     walletInfoAction->setEnabled(enabled);
+    multisigAction->setEnabled(enabled);
     sweepAction->setEnabled(enabled);
     seedCheckAction->setEnabled(enabled);
     labelsAction->setEnabled(enabled);

@@ -61,6 +61,11 @@ private Q_SLOTS:
     void sweepParseTest();
     void sweepDialogTest();
     void sweepScreenshots();
+    // Multisig
+    void multisigSetupTest();
+    void multisigCallsTest();
+    void multisigDialogTest();
+    void multisigScreenshots();
 };
 
 #endif // RAVEN_QT_TEST_WALLETPLUSTESTS_H

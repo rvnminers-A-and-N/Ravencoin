@@ -70,6 +70,7 @@ SendCoinsDialog::SendCoinsDialog(const PlatformStyle *_platformStyle, QWidget *p
 
     createUnsignedButton = new QPushButton(tr("Create u&nsigned"), this);
     createUnsignedButton->setObjectName("createUnsignedButton");
+    createUnsignedButton->setToolTip(tr("Make a partially signed transaction (PSBT) of this payment without signing it: for an offline wallet, a hardware wallet or the other signers of a multisig address"));
     createUnsignedButton->setAccessibleDescription(createUnsignedButton->toolTip());
     createUnsignedButton->setAutoDefault(false);
     ui->horizontalLayout->insertWidget(ui->horizontalLayout->indexOf(ui->sendButton) + 1, createUnsignedButton);

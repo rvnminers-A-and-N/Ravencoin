@@ -14,6 +14,7 @@
 #include "qt/cpfpdialog.h"
 #include "qt/guiutil.h"
 #include "qt/invoicesdialog.h"
+#include "qt/multisigdialog.h"
 #include "qt/labelsdialog.h"
 #include "qt/receivecoinsdialog.h"
 #include "qt/recentrequeststablemodel.h"
@@ -563,7 +564,34 @@ public:
     }
 };
 
+const QString KEY_A = "02" + QString(64, 'a');
+const QString KEY_B = "03" + QString(64, 'b');
+const QString KEY_C = "02" + QString(64, 'c');
 
+class FakeMultisig : public MultisigBackend
+{
+public:
+    QStringList calls;
+    QString fail;
+    QMutex mutex;
+    bool ownKey(QString& pubkey, QString&) override
+    {
+        pubkey = KEY_C;
+        return true;
+    }
+    bool create(MultisigSetup& setup, bool fRescan, QString& error) override
+    {
+        QMutexLocker lock(&mutex);
+        calls << QString("create %1 %2 %3 %4").arg(setup.required).arg(setup.keys.size()).arg(setup.label).arg(fRescan);
+        if (!fail.isEmpty()) {
+            error = fail;
+            return false;
+        }
+        setup.address = "rMulti";
+        setup.redeemScript = "5221";
+        return true;
+    }
+};
 
 
 
@@ -1844,9 +1872,129 @@ void WalletPlusTests::sweepScreenshots()
     });
 }
 
+void WalletPlusTests::multisigSetupTest()
+{
+    MultisigSetup setup;
+    setup.required = 2;
+    setup.keys << KEY_A << KEY_B << KEY_C;
+    setup.address = "rMulti";
+    setup.redeemScript = "5221";
+    setup.label = "Family";
+    MultisigSetup back;
+    QString error;
+    QVERIFY(MultisigSetup::fromText(setup.toText(), back, error));
+    QCOMPARE(back.keys, setup.keys);
+    QCOMPARE(back.required, 2);
+    QCOMPARE(back.address, QString("rMulti"));
+    QCOMPARE(back.label, QString("Family"));
+    QVERIFY(!MultisigSetup::fromText("hello", back, error));
+    QVERIFY(!MultisigSetup::fromText(R"({"required": 3, "keys": ["a", "b"]})", back, error));
+    QVERIFY(!MultisigSetup::fromText(R"({"required": 1, "keys": ["a", 2]})", back, error));
+    QCOMPARE(MultisigDialog::parseKeys(" a,b\n\n\"c\" a ; d"), QStringList() << "a" << "b" << "c" << "d");
+}
 
+void WalletPlusTests::multisigCallsTest()
+{
+    QStringList calls;
+    CoreMultisigBackend backend([&calls](const std::string& m, const UniValue& p, UniValue& r, QString& e) {
+        calls << QString::fromStdString(m + " " + p.write());
+        if (m == "createmultisig")
+            r = Json(R"({"address": "rMulti", "redeemScript": "5221ab"})");
+        else if (m == "getnewaddress")
+            r = UniValue("Rnew");
+        else if (m == "validateaddress")
+            r = Json(R"({"isvalid": true, "pubkey": "02ff"})");
+        return true;
+    });
+    QString pubkey, error;
+    QVERIFY(backend.ownKey(pubkey, error));
+    QCOMPARE(pubkey, QString("02ff"));
+    calls.clear();
+    MultisigSetup setup;
+    setup.keys << "k1" << "k2";
+    setup.label = "Joint";
+    QVERIFY(backend.create(setup, false, error));
+    QCOMPARE(calls, QStringList() << "createmultisig [2,[\"k1\",\"k2\"]]" << "addmultisigaddress [2,[\"k1\",\"k2\"],\"Joint\"]"
+                                  << "importaddress [\"5221ab\",\"Joint\",false,true]");
+    QCOMPARE(setup.address, QString("rMulti"));
+    QCOMPARE(setup.redeemScript, QString("5221ab"));
+    // A setup that says another address is not added
+    calls.clear();
+    setup.address = "rOther";
+    QVERIFY(!backend.create(setup, true, error));
+    QVERIFY(error.contains("not rOther"));
+    QCOMPARE(calls.size(), 1);
+}
 
+void WalletPlusTests::multisigDialogTest()
+{
+    FakeMultisig backend;
+    MultisigDialog dialog(style());
+    dialog.setBackend(&backend);
+    Widgets w(&dialog);
+    QPlainTextEdit* keys = w.find<QPlainTextEdit>("multisigKeys");
+    QVERIFY(!w.button("buttonCreateMultisig")->isEnabled());
+    QCOMPARE(w.label("multisigSummary")->text(), QString("Add at least two keys."));
+    keys->setPlainText(KEY_A + "\nnot a key");
+    QVERIFY(w.label("multisigSummary")->text().endsWith("is not a public key in hex."));
+    QVERIFY(!w.button("buttonCreateMultisig")->isEnabled());
+    keys->setPlainText(KEY_A + "\n" + KEY_B);
+    w.button("buttonOwnKey")->click();
+    QCOMPARE(MultisigDialog::parseKeys(keys->toPlainText()), QStringList() << KEY_A << KEY_B << KEY_C);
+    QCOMPARE(w.label("multisigSummary")->text(), QString("2 of 3: any 2 of these keys can spend."));
+    w.find<QSpinBox>("multisigRequired")->setValue(4);
+    QVERIFY(!w.button("buttonCreateMultisig")->isEnabled());
+    w.find<QSpinBox>("multisigRequired")->setValue(2);
+    w.line("multisigLabel")->setText("Family");
+    w.button("buttonCreateMultisig")->click();
+    QVERIFY(waitFor(&dialog));
+    QCOMPARE(backend.calls, QStringList("create 2 3 Family 0"));
+    QCOMPARE(dialog.setup().address, QString("rMulti"));
+    QVERIFY(w.find<QPlainTextEdit>("multisigSetup")->isVisibleTo(&dialog));
+    w.button("buttonCopySetup")->click();
+    MultisigSetup copied;
+    QString error;
+    QVERIFY(MultisigSetup::fromText(QApplication::clipboard()->text(), copied, error));
+    QCOMPARE(copied.redeemScript, QString("5221"));
 
+    // Another signer pastes it: same keys, the address is checked, past payments are looked for
+    MultisigDialog other(style());
+    other.setBackend(&backend);
+    Widgets o(&other);
+    o.button("buttonPasteSetup")->click();
+    QCOMPARE(MultisigDialog::parseKeys(o.find<QPlainTextEdit>("multisigKeys")->toPlainText()), copied.keys);
+    QVERIFY(o.box("multisigRescan")->isChecked());
+    QCOMPARE(o.label("multisigResult")->text(), QString("Filled in; it should make rMulti."));
+    backend.fail = "These keys make rX, not rMulti";
+    o.button("buttonCreateMultisig")->click();
+    QVERIFY(waitFor(&other));
+    QCOMPARE(o.label("multisigResult")->text(), QString("Not made: These keys make rX, not rMulti"));
+    QApplication::clipboard()->setText("nothing");
+    o.button("buttonPasteSetup")->click();
+    QVERIFY(o.label("multisigResult")->text().startsWith("This is not a multisig setup"));
+
+    checkLooks([&backend]() {
+        MultisigDialog* look = new MultisigDialog(style());
+        look->setBackend(&backend);
+        return look;
+    });
+}
+
+void WalletPlusTests::multisigScreenshots()
+{
+    if (qgetenv("ASSET_SCREENSHOTS").isEmpty())
+        QSKIP("ASSET_SCREENSHOTS is not set");
+    screenshots("multisig", [](const QString& prefix) {
+        FakeMultisig backend;
+        MultisigDialog dialog(style());
+        dialog.setBackend(&backend);
+        Widgets(&dialog).find<QPlainTextEdit>("multisigKeys")->setPlainText(KEY_A + "\n" + KEY_B + "\n" + KEY_C);
+        Widgets(&dialog).button("buttonCreateMultisig")->click();
+        waitFor(&dialog);
+        dialog.show();
+        shot(&dialog, prefix + "1");
+    });
+}
 
 
 
