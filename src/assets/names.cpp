@@ -445,7 +445,8 @@ RecordStatus RecordFromTransaction(const CTransaction& tx, unsigned int nOut, co
         if (IsRecordScript(out.scriptPubKey, v)) { nRecords++; payload = v; continue; }
         std::string name;
         CAmount amount;
-        if (GetAssetInfoFromScript(out.scriptPubKey, name, amount, true) && IsNameOwnerToken(name)) nNameOwners++;
+        // An owner token created here (a sub-name's, by its issuance) carries no record and doesn't make the record ambiguous
+        if (GetAssetInfoFromScript(out.scriptPubKey, name, amount, true) && IsNameOwnerToken(name) && !IsScriptOwnerAsset(out.scriptPubKey, true)) nNameOwners++;
     }
     if (nRecords == 0) return RecordStatus::NONE;
     if (nRecords > 1) { strDetail = "more than one record in the transaction"; return RecordStatus::AMBIGUOUS; }

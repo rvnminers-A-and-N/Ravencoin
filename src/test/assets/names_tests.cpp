@@ -304,6 +304,15 @@ BOOST_AUTO_TEST_CASE(names_record_in_transaction)
     twonames.vout.push_back(CTxOut(0, OwnerScript(N("BOB") + "!", a)));
     BOOST_CHECK(RecordFromTransaction(CTransaction(twonames), 1, owner, &prev, got, detail) == RecordStatus::AMBIGUOUS);
 
+    // A sub-name issued in the same transaction: its new owner token (created, not moved) doesn't make the parent's record
+    // ambiguous, so registering ALICE.RVN/PAY can carry the record of ALICE.RVN forward
+    CMutableTransaction subname = mtx;
+    CScript issuedOwner = GetScriptForDestination(a);
+    CNewAsset(N("ALICE") + "/PAY", COIN).ConstructOwnerTransaction(issuedOwner);
+    subname.vout.push_back(CTxOut(0, issuedOwner));
+    BOOST_CHECK(RecordFromTransaction(CTransaction(subname), 1, owner, &prev, got, detail) == RecordStatus::VALID);
+    BOOST_CHECK_EQUAL(got.address, r.address);
+
     // An owner token of an asset that is no name doesn't count against it
     CMutableTransaction other = mtx;
     other.vout.push_back(CTxOut(0, OwnerScript("OTHERASSET!", a)));

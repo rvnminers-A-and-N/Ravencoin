@@ -16,6 +16,10 @@
 
 #ifdef ENABLE_WALLET
 #include <wallet/coincontrol.h>
+#include <wallet/fees.h>
+#include <policy/fees.h>
+#include <script/sign.h>
+#include <txmempool.h>
 #include <wallet/rpcwallet.h>
 #include <wallet/wallet.h>
 #endif
@@ -320,7 +324,8 @@ UniValue registername(const JSONRPCRequest& request)
             "2. \"to_address\"      (string, optional) where the name and its owner token go; default a new address\n"
             "3. \"change_address\"  (string, optional) coin change; for a sub-name also where the parent's owner token goes\n"
             "                       (default: the address that holds it now). Registering a sub-name moves the parent's owner\n"
-            "                       token, which clears the parent's record: set it again with setnamerecord.\n"
+            "                       token; its record goes along in the same transaction when the token comes back to the same\n"
+            "                       address (the default), so the parent keeps pointing where it did.\n"
             "\nResult:\n"
             "\"txid\"                (string)\n"
             "\nExamples:\n"
@@ -370,12 +375,28 @@ UniValue registername(const JSONRPCRequest& request)
             ctrl.destChange = holder;
     }
 
+    // A sub-name moves the parent's owner token: when it comes back to the address that holds it, the parent's record goes
+    // with it in the same transaction, so the parent keeps pointing where it did
+    std::vector<CRecipient> vExtra;
+    if (canonical.find('/') != std::string::npos && IsValidDestination(ctrl.destChange)) {
+        names::NameResolution parent;
+        int nParentCode = 0;
+        std::string strParentError;
+        CScript recordScript;
+        std::string strRecordError;
+        if (names::ResolveName(canonical.substr(0, canonical.find('/')), pwallet, parent, nParentCode, strParentError) &&
+            parent.fMine && parent.recordStatus == names::RecordStatus::VALID && parent.holder == EncodeDestination(ctrl.destChange) &&
+            names::RecordScript(parent.record, recordScript, strRecordError)) {
+            vExtra.push_back(CRecipient{recordScript, 0, false});
+        }
+    }
+
     CNewAsset asset(canonical, COIN, 0, 0, 0, "");
     CReserveKey reservekey(pwallet);
     CWalletTx transaction;
     CAmount nRequiredFee;
     std::pair<int, std::string> error;
-    if (!CreateAssetTransaction(pwallet, ctrl, asset, address, error, transaction, reservekey, nRequiredFee))
+    if (!CreateAssetTransaction(pwallet, ctrl, asset, address, error, transaction, reservekey, nRequiredFee, nullptr, vExtra.empty() ? nullptr : &vExtra))
         throw JSONRPCError(error.first, error.second);
     std::string txid;
     if (!SendAssetTransaction(pwallet, transaction, reservekey, error, txid))
@@ -383,14 +404,91 @@ UniValue registername(const JSONRPCRequest& request)
     return txid;
 }
 
+/** A record for a name whose owner token sits at an address the wallet can't sign alone (P2SH multisig, a token-controlled
+ *  address, a watch-only address): the transaction with the wallet's fee input signed, the owner-token input left for the
+ *  co-holders (signrawtransaction with the prevtxs given), then sendrawtransaction. */
+static UniValue RecordForHolder(CWallet* pwallet, const std::string& canonical, const CScript& recordScript, const std::string& fromAddress)
+{
+    AssertLockHeld(cs_main);
+    AssertLockHeld(pwallet->cs_wallet);
+    const CTxDestination from = DecodeDestination(fromAddress);
+    if (!IsValidDestination(from))
+        throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Invalid from_address: " + fromAddress);
+    names::NameResolution res;
+    int nCode = 0;
+    std::string strError;
+    if (!names::ResolveName(canonical, pwallet, res, nCode, strError))
+        throw JSONRPCError(nCode, strError);
+    if (res.holder != EncodeDestination(from))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "The owner token " + res.ownerToken + " is at " + res.holder + ", not at " + fromAddress);
+    Coin ownerCoin;
+    if (res.ownerOutpoint.IsNull() || !pcoinsTip->GetCoin(res.ownerOutpoint, ownerCoin))
+        throw JSONRPCError(RPC_MISC_ERROR, "The owner-token output of " + res.ownerToken + " is not known here: import " + fromAddress +
+                           " as watch-only (importaddress, with its redeem script for P2SH) or start the node with -addressindex");
+    if (mempool.isSpent(res.ownerOutpoint))
+        throw JSONRPCError(RPC_MISC_ERROR, "An unconfirmed transaction spends the owner token already");
+
+    CMutableTransaction mtx;
+    mtx.vin.push_back(CTxIn(res.ownerOutpoint));
+    CScript ownerScript = GetScriptForDestination(from);
+    CAssetTransfer(res.ownerToken, OWNER_ASSET_AMOUNT).ConstructTransaction(ownerScript);
+    mtx.vout.push_back(CTxOut(0, ownerScript));
+    mtx.vout.push_back(CTxOut(0, recordScript));
+
+    // The fee from one confirmed coin of this wallet, change back to it
+    std::vector<COutput> coins;
+    pwallet->AvailableCoins(coins, true, nullptr, 1, MAX_MONEY, MAX_MONEY, 0, 1);
+    const unsigned int nBytes = 700; // a 3-of-5 P2SH input, a coin input, three outputs: room to spare
+    CCoinControl ctrl;
+    const CAmount nFee = GetMinimumFee(nBytes, ctrl, ::mempool, ::feeEstimator, nullptr);
+    const COutput* pick = nullptr;
+    for (const COutput& c : coins) {
+        const CAmount v = c.tx->tx->vout[c.i].nValue;
+        if (v >= nFee + COIN / 100 && (!pick || v < pick->tx->tx->vout[pick->i].nValue)) pick = &c;
+    }
+    if (!pick)
+        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "No confirmed coin of this wallet pays the fee");
+    mtx.vin.push_back(CTxIn(COutPoint(pick->tx->GetHash(), pick->i)));
+    CReserveKey reservekey(pwallet);
+    CPubKey changeKey;
+    if (!reservekey.GetReservedKey(changeKey, true))
+        throw JSONRPCError(RPC_WALLET_KEYPOOL_RAN_OUT, "Keypool ran out, please call keypoolrefill first");
+    mtx.vout.push_back(CTxOut(pick->tx->tx->vout[pick->i].nValue - nFee, GetScriptForDestination(changeKey.GetID())));
+    reservekey.KeepKey();
+
+    // Sign what this wallet can (the fee input; the owner-token input too if the wallet holds all keys)
+    const CTransaction txConst(mtx);
+    bool fComplete = true;
+    for (unsigned int i = 0; i < mtx.vin.size(); i++) {
+        const CScript& prevScript = i == 0 ? ownerCoin.out.scriptPubKey : pick->tx->tx->vout[pick->i].scriptPubKey;
+        const CAmount amount = i == 0 ? ownerCoin.out.nValue : pick->tx->tx->vout[pick->i].nValue;
+        SignatureData sigdata;
+        if (!ProduceSignature(TransactionSignatureCreator(pwallet, &txConst, i, amount, SIGHASH_ALL), prevScript, sigdata)) fComplete = false;
+        UpdateTransaction(mtx, i, sigdata);
+    }
+    UniValue result(UniValue::VOBJ);
+    result.pushKV("hex", EncodeHexTx(mtx));
+    result.pushKV("complete", fComplete);
+    UniValue prevtxs(UniValue::VARR);
+    UniValue prev(UniValue::VOBJ);
+    prev.pushKV("txid", res.ownerOutpoint.hash.GetHex());
+    prev.pushKV("vout", (int)res.ownerOutpoint.n);
+    prev.pushKV("scriptPubKey", HexStr(ownerCoin.out.scriptPubKey.begin(), ownerCoin.out.scriptPubKey.end()));
+    prev.pushKV("amount", ValueFromAmount(ownerCoin.out.nValue));
+    prevtxs.push_back(prev);
+    result.pushKV("prevtxs", prevtxs);
+    result.pushKV("next", fComplete ? "sendrawtransaction" : "each co-holder: signrawtransaction hex prevtxs (with the redeem script for P2SH), then sendrawtransaction");
+    return result;
+}
+
 UniValue setnamerecord(const JSONRPCRequest& request)
 {
     CWallet* const pwallet = GetWalletForJSONRPCRequest(request);
     if (!EnsureWalletIsAvailable(pwallet, request.fHelp)) return NullUniValue;
 
-    if (request.fHelp || !AreAssetsDeployed() || request.params.size() != 2)
+    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 2 || request.params.size() > 3)
         throw std::runtime_error(
-            "setnamerecord \"name\" {record}\n"
+            "setnamerecord \"name\" {record} ( {options} )\n"
             + AssetActivationWarning() +
             "\nSets the record of a name this wallet holds: sends the owner token to the address that holds it, with the\n"
             "record in an OP_RETURN output of the same transaction. Only a fee is paid (no burn, no reissue). An empty object\n"
@@ -399,8 +497,15 @@ UniValue setnamerecord(const JSONRPCRequest& request)
             "1. \"name\"    (string, required)\n"
             "2. record    (object, required) {\"address\": \"...\", \"xaddr\": {\"CHAIN\": \"address\"}, \"ipfs_hash\": \"Qm...\" or \"txid\": \"...\"}\n"
             "             at most 80 bytes in all (encodenamerecord shows the size); longer records go to IPFS\n"
+            "3. options   (object, optional)\n"
+            "   {\n"
+            "     \"from_address\": \"address\"  the address that holds the owner token, when this wallet can't sign for it alone (P2SH\n"
+            "                                multisig, a token-controlled address, watch-only). The transaction is returned with\n"
+            "                                the fee paid and signed by this wallet; the co-holders sign the owner-token input.\n"
+            "   }\n"
             "\nResult:\n"
-            "\"txid\"     (string)\n"
+            "\"txid\"     (string) without from_address\n"
+            "{\"hex\": \"...\", \"complete\": b, \"prevtxs\": [...], \"next\": \"...\"}   with from_address\n"
             "\nExamples:\n"
             + HelpExampleCli("setnamerecord", "\"ALICE" + names::NameSuffix() + "\" '{\"xaddr\": {\"BTC\": \"bc1qexample\"}}'")
             + HelpExampleRpc("setnamerecord", "\"ALICE" + names::NameSuffix() + "\", {}")
@@ -417,6 +522,14 @@ UniValue setnamerecord(const JSONRPCRequest& request)
     CScript recordScript;
     if (!names::RecordScript(record, recordScript, strError))
         throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
+
+    if (request.params.size() > 2 && !request.params[2].isNull()) {
+        const UniValue& options = request.params[2].get_obj();
+        for (const std::string& key : options.getKeys())
+            if (key != "from_address") throw JSONRPCError(RPC_INVALID_PARAMETER, "Unknown option: " + key);
+        if (!find_value(options, "from_address").isNull())
+            return RecordForHolder(pwallet, canonical, recordScript, find_value(options, "from_address").get_str());
+    }
 
     const std::string ownerToken = names::OwnerTokenOf(canonical);
     std::map<std::string, std::vector<COutput> > mapAssetCoins;
@@ -463,7 +576,7 @@ static const CRPCCommand commands[] =
 #ifdef ENABLE_WALLET
     { "names",    "listnames",          &listnames,            {} },
     { "names",    "registername",       &registername,         {"name", "to_address", "change_address"} },
-    { "names",    "setnamerecord",      &setnamerecord,        {"name", "record"} },
+    { "names",    "setnamerecord",      &setnamerecord,        {"name", "record", "options"} },
 #endif
 };
 

@@ -216,19 +216,54 @@ class NamesTest(RavenTestFramework):
 
         self.log.info("Sub-names: need the parent's owner token")
         assert_raises_rpc_error(None, None, n0.registername, alice + "/PAY")
+        parent_target = n1.getnewaddress()
+        n1.setnamerecord(alice, {"address": parent_target, "xaddr": {"BTC": "bc1qparent"}})
+        self.mine(n1)
+        assert_equal(n1.resolvename(alice)['address'], parent_target)
         n1.registername(alice + "/pay")
         self.mine(n1)
         r = n2.resolvename(alice + "/PAY")
         assert_equal(r['name'], alice + "/PAY")
         assert_equal(r['owner_token'], alice + "/PAY!")
         assert_equal(n1.resolvename(alice + "/PAY")['holder_is_mine'], True)
-        # The parent's owner token came back to the same address; the move cleared the parent's record
+        # The parent's owner token came back to the same address with the parent's record in the same transaction
         r = n1.resolvename(alice)
         assert_equal(r['holder'], buyer)
-        assert_equal(r['address'], buyer)
-        assert r['record_status'] != "valid"
+        assert_equal(r['record_status'], "valid")
+        assert_equal(r['address'], parent_target)
+        assert_equal(r['record'], {"address": parent_target, "xaddr": {"BTC": "bc1qparent"}})
+        assert_equal(n2.resolvename(alice)['holder'], buyer)   # -assetindex only: the holder, the record unread
+        assert_equal(n1.resolvename(alice + "/PAY")['source'], "owner")
         names1 = sorted(x['name'] for x in n1.listnames())
         assert_equal(names1, sorted([alice, alice + "/PAY", "AL1CE" + SUFFIX, bob, n1_only]))
+
+        self.log.info("A name held by a 2-of-2 P2SH address: the record is signed by both holders")
+        pub0 = n0.validateaddress(n0.getnewaddress())['pubkey']
+        pub1 = n1.validateaddress(n1.getnewaddress())['pubkey']
+        ms = n1.createmultisig(2, [pub0, pub1])
+        for node in (n0, n1):
+            node.addmultisigaddress(2, [pub0, pub1])
+        multi = "MULTI" + SUFFIX
+        n1.registername(multi, ms['address'])
+        self.mine(n1)
+        assert_equal(n1.resolvename(multi)['holder'], ms['address'])
+        assert_raises_rpc_error(-4, "doesn't hold", n1.setnamerecord, multi, {"xaddr": {"BTC": "bc1qmulti"}})
+        multi_target = n1.getnewaddress()
+        assert_raises_rpc_error(-8, "is at", n1.setnamerecord, multi, {"address": multi_target}, {"from_address": n1.getnewaddress()})
+        assert_raises_rpc_error(-8, "Unknown option", n1.setnamerecord, multi, {}, {"from": ms['address']})
+        out = n1.setnamerecord(multi, {"address": multi_target}, {"from_address": ms['address']})
+        assert_equal(out['complete'], False)
+        prevtxs = [dict(p, redeemScript=ms['redeemScript']) for p in out['prevtxs']]
+        part = n1.signrawtransaction(out['hex'], prevtxs)
+        assert_equal(part['complete'], False)
+        full = n0.signrawtransaction(part['hex'], prevtxs)
+        assert_equal(full['complete'], True)
+        n0.sendrawtransaction(full['hex'])
+        self.mine()
+        r = n1.resolvename(multi)
+        assert_equal(r['record_status'], "valid")
+        assert_equal(r['address'], multi_target)
+        assert_equal(r['holder'], ms['address'])
 
         self.log.info("Clearing a record")
         n1.setnamerecord(alice, {"xaddr": {"SIS": "sis1example"}})
