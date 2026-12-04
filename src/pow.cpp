@@ -21,7 +21,7 @@ unsigned int static DarkGravityWave(const CBlockIndex* pindexLast, const CBlockH
 
     unsigned int nProofOfWorkLimit = UintToArith256(params.powLimit).GetCompact();
     const arith_uint256 bnPowLimit = UintToArith256(params.powLimit);
-    int64_t nPastBlocks = 180; // ~3hr
+    const int64_t nPastBlocks = params.nDGWPastBlocks;
 
     // make sure we have at least (nPastBlocks + 1) blocks, otherwise just return powLimit
     if (!pindexLast || pindexLast->nHeight < nPastBlocks) {
@@ -58,7 +58,7 @@ unsigned int static DarkGravityWave(const CBlockIndex* pindexLast, const CBlockH
         }
 
         // Count how blocks are KAWPOW mined in the last 180 blocks
-        if (pindex->nTime >= nKAWPOWActivationTime) {
+        if (IsKAWPOWBlockTime(pindex->nTime)) {
             nKAWPOWBlocksFound++;
         }
 
@@ -72,7 +72,7 @@ unsigned int static DarkGravityWave(const CBlockIndex* pindexLast, const CBlockH
     // 180 KAWPOW blocks already. If we haven't we are going to return our
     // temp limit. This will allow us to change algos to kawpow without having to
     // change the DGW math.
-    if (pblock->nTime >= nKAWPOWActivationTime) {
+    if (IsKAWPOWBlockTime(pblock->nTime)) {
         if (nKAWPOWBlocksFound != nPastBlocks) {
             const arith_uint256 bnKawPowLimit = UintToArith256(params.kawpowLimit);
             return bnKawPowLimit.GetCompact();
@@ -93,6 +93,15 @@ unsigned int static DarkGravityWave(const CBlockIndex* pindexLast, const CBlockH
     // Retarget
     bnNew *= nActualTimespan;
     bnNew /= nTargetTimespan;
+
+    // Let the chain go on when the hash rate that set the difficulty is gone: a
+    // block that comes late gets an easier target. See docs/devnet.md.
+    if (params.nPowEasingDelay > 0) {
+        int64_t nLate = pblock->GetBlockTime() - pindexLast->GetBlockTime() - params.nPowEasingDelay;
+        for (; nLate > 0 && bnNew < bnPowLimit; nLate -= params.nPowTargetSpacing) {
+            bnNew <<= 1;
+        }
+    }
 
     if (bnNew > bnPowLimit) {
         bnNew = bnPowLimit;

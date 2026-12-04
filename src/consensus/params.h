@@ -13,6 +13,17 @@
 
 namespace Consensus {
 
+/**
+ * Proof of work of a network. One value holds for the whole chain, from the
+ * genesis block on: it is fixed by the chain parameters, never by an option
+ * and never by a block time.
+ */
+enum class PowAlgo
+{
+    RVN_STANDARD, //!< X16R, X16RV2, then KAWPOW, by block time (main, test, regtest)
+    SHA256D,      //!< SHA256d of the 80 byte header (devnet)
+};
+
 enum DeploymentPos
 {
     DEPLOYMENT_TESTDUMMY,
@@ -46,6 +57,12 @@ struct BIP9Deployment {
     uint32_t nOverrideRuleChangeActivationThreshold;
     /** How many windows the deployment stays LOCKED_IN before it is ACTIVE. 1 is BIP9 */
     uint32_t nLockedInPeriods = 1;
+
+    /**
+     * Special value for nStartTime: the deployment is active from the genesis
+     * block on, without signalling. Only devnet uses it.
+     */
+    static constexpr int64_t ALWAYS_ACTIVE = -1;
 };
 
 /**
@@ -89,12 +106,20 @@ struct Params {
     uint32_t nMinerConfirmationWindow;
     BIP9Deployment vDeployments[MAX_VERSION_BITS_DEPLOYMENTS];
     /** Proof of work parameters */
+    PowAlgo powAlgo = PowAlgo::RVN_STANDARD;
     uint256 powLimit;
     uint256 kawpowLimit;
     bool fPowAllowMinDifficultyBlocks;
     bool fPowNoRetargeting;
     int64_t nPowTargetSpacing;
     int64_t nPowTargetTimespan;
+    /** Number of blocks DarkGravityWave averages over */
+    int64_t nDGWPastBlocks = 180; // ~3hr
+    /**
+     * If not zero: once a block is this many seconds later than its parent, its
+     * target doubles for every further nPowTargetSpacing, up to powLimit.
+     */
+    int64_t nPowEasingDelay = 0;
     int64_t DifficultyAdjustmentInterval() const { return nPowTargetTimespan / nPowTargetSpacing; }
     uint256 nMinimumChainWork;
     uint256 defaultAssumeValid;
