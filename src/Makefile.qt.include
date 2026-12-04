@@ -182,6 +182,10 @@ QT_MOC_CPP = \
   qt/moc_mineablepage.cpp \
   qt/moc_vaultsbackend.cpp \
   qt/moc_vaultspage.cpp \
+  qt/moc_namesbackend.cpp \
+  qt/moc_corenamesbackend.cpp \
+  qt/moc_namespage.cpp \
+  qt/moc_namewidgets.cpp \
   qt/moc_myrestrictedassettablemodel.cpp \
   qt/moc_peertablemodel.cpp \
   qt/moc_paymentserver.cpp \
@@ -296,6 +300,10 @@ RAVEN_QT_H = \
   qt/tokenwarnings.h \
   qt/vaultsbackend.h \
   qt/vaultspage.h \
+  qt/namesbackend.h \
+  qt/corenamesbackend.h \
+  qt/namespage.h \
+  qt/namewidgets.h \
   qt/myrestrictedassettablemodel.h \
   qt/myrestrictedassetrecord.h \
   qt/networkstyle.h \
@@ -403,6 +411,8 @@ RES_ICONS = \
   qt/res/icons/rewards.png \
   qt/res/icons/rewards_selected.png \
   qt/res/icons/vaults.png \
+  qt/res/icons/names.png \
+  qt/res/icons/names_selected.png \
   qt/res/icons/vaults_selected.png \
   qt/res/icons/restricted_asset.png \
   qt/res/icons/restricted_asset_selected.png \
@@ -525,6 +535,9 @@ RAVEN_QT_WALLET_CPP = \
   qt/mineablepage.cpp \
   qt/tokenwarnings.cpp \
   qt/vaultspage.cpp \
+  qt/corenamesbackend.cpp \
+  qt/namespage.cpp \
+  qt/namewidgets.cpp \
   qt/myrestrictedassettablemodel.cpp \
   qt/myrestrictedassetrecord.cpp \
   qt/paymentrequestplus.cpp \

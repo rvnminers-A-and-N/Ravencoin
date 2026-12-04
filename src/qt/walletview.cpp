@@ -19,6 +19,8 @@
 #include "coremineablebackend.h"
 #include "corerewardsbackend.h"
 #include "corevaultsbackend.h"
+#include "corenamesbackend.h"
+#include "namespage.h"
 #include "guiutil.h"
 #include "manageassetspage.h"
 #include "messagingpage.h"
@@ -95,6 +97,11 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     vaultsBackend = new CoreVaultsBackend(this);
     vaultsPage = new VaultsPage(platformStyle);
     vaultsPage->setBackend(vaultsBackend);
+    namesBackend = new CoreNamesBackend(this);
+    namesPage = new NamesPage(platformStyle);
+    namesPage->setBackend(namesBackend);
+    sendCoinsPage->setNamesBackend(namesBackend);
+    assetsPage->setNamesBackend(namesBackend);
     managePage = new ManageAssetsPage(platformStyle, manageAssetsPage);
     mineableBackend = new CoreMineableBackend(this);
     managePage->mineablePage()->setBackend(mineableBackend);
@@ -117,6 +124,7 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     addWidget(messagingPage);
     addWidget(rewardsPage);
     addWidget(vaultsPage);
+    addWidget(namesPage);
     /** RVN END */
 
     // Clicking on a transaction on the overview pre-selects the transaction on the transaction history page
@@ -148,6 +156,7 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     connect(assetDetailsDialog->page(), SIGNAL(updateRequested(QString,int)), this, SLOT(updateAsset(QString,int)));
     connect(managePage->mineablePage(), SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
     connect(vaultsPage, SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
+    connect(namesPage, SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
     connect(assetUpgradeBackend, SIGNAL(activeChanged(bool)), this, SLOT(setAssetsV2Active(bool)));
     connect(overviewPage, SIGNAL(assetSendClicked(QModelIndex)), assetsPage, SLOT(focusAsset(QModelIndex)));
     connect(overviewPage, SIGNAL(assetIssueSubClicked(QModelIndex)), createAssetsPage, SLOT(focusSubAsset(QModelIndex)));
@@ -221,6 +230,7 @@ void WalletView::setClientModel(ClientModel *_clientModel)
     rewardsBackend->setClientModel(_clientModel);
     assetDetailsBackend->setClientModel(_clientModel);
     vaultsBackend->setClientModel(_clientModel);
+    namesBackend->setClientModel(_clientModel);
     mineableBackend->setClientModel(_clientModel);
     assetUpdateBackend->setClientModel(_clientModel);
     assetUpgradeBackend->setClientModel(_clientModel);
@@ -247,6 +257,7 @@ void WalletView::setWalletModel(WalletModel *_walletModel)
     rewardsBackend->setWalletModel(_walletModel);
     assetDetailsBackend->setWalletModel(_walletModel);
     vaultsBackend->setWalletModel(_walletModel);
+    namesBackend->setWalletModel(_walletModel);
     mineableBackend->setWalletModel(_walletModel);
     assetUpdateBackend->setWalletModel(_walletModel);
 
@@ -549,6 +560,11 @@ void WalletView::gotoRewardsPage()
 void WalletView::gotoVaultsPage()
 {
     setCurrentWidget(vaultsPage);
+}
+
+void WalletView::gotoNamesPage()
+{
+    setCurrentWidget(namesPage);
 }
 
 void WalletView::showAssetUpgrade()

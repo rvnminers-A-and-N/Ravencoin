@@ -10,10 +10,12 @@
 
 #include <QDialog>
 #include <QMessageBox>
+#include <QPointer>
 #include <QString>
 #include <QTimer>
 
 class ClientModel;
+class NamesBackend;
 class PlatformStyle;
 class SendAssetsEntry;
 class SendCoinsRecipient;
@@ -37,6 +39,8 @@ public:
 
     void setClientModel(ClientModel *clientModel);
     void setModel(WalletModel *model);
+    /** Lets the pay-to fields take names */
+    void setNamesBackend(NamesBackend *backend);
     void setupAssetControlFrame(const PlatformStyle *platformStyle);
     void setupScrollView(const PlatformStyle *platformStyle);
     void setupFeeControl(const PlatformStyle *platformStyle);
@@ -68,6 +72,7 @@ private:
     Ui::AssetsDialog *ui;
     ClientModel *clientModel;
     WalletModel *model;
+    QPointer<NamesBackend> namesBackend;
     bool fNewRecipientAllowed;
     bool fFeeMinimized;
     const PlatformStyle *platformStyle;

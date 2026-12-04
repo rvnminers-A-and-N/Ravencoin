@@ -18,6 +18,7 @@
 
 #include "wallet/coincontrol.h"
 #include "assets/assets.h"
+#include "namewidgets.h"
 
 #include <QGraphicsDropShadowEffect>
 #include <QApplication>
@@ -32,7 +33,8 @@ SendAssetsEntry::SendAssetsEntry(const PlatformStyle *_platformStyle, const QStr
     QStackedWidget(parent),
     ui(new Ui::SendAssetsEntry),
     model(0),
-    platformStyle(_platformStyle)
+    platformStyle(_platformStyle),
+    lookup(nullptr)
 {
     ui->setupUi(this);
 
@@ -54,6 +56,9 @@ SendAssetsEntry::SendAssetsEntry(const PlatformStyle *_platformStyle, const QStr
     GUIUtil::setupAddressWidget(ui->payTo, this);
     // just a label for displaying raven address(es)
     ui->payTo_is->setFont(GUIUtil::fixedPitchFont());
+    // names: what the name points to is shown under the field
+    lookup = new NameLookup(ui->payTo, this);
+    lookup->placeUnder(ui->gridLayout, ui->payToLayout);
 
     // Connect signals
     connect(ui->payAssetAmount, SIGNAL(valueChanged()), this, SIGNAL(payAmountChanged()));
@@ -194,6 +199,11 @@ void SendAssetsEntry::clear()
     ui->assetSelectionBox->setCurrentIndex(0);
 }
 
+void SendAssetsEntry::setNamesBackend(NamesBackend *backend)
+{
+    lookup->setBackend(backend);
+}
+
 void SendAssetsEntry::deleteClicked()
 {
     Q_EMIT removeEntry(this);
@@ -211,7 +221,15 @@ bool SendAssetsEntry::validate()
     if (recipient.paymentRequest.IsInitialized())
         return retval;
 
-    if (!model->validateAddress(ui->payTo->text()))
+    if (lookup->isName())
+    {
+        if (!lookup->isResolved() || !model->validateAddress(lookup->info().address))
+        {
+            ui->payTo->setValid(false);
+            retval = false;
+        }
+    }
+    else if (!model->validateAddress(ui->payTo->text()))
     {
         ui->payTo->setValid(false);
         retval = false;
@@ -277,7 +295,7 @@ bool SendAssetsEntry::validate()
             if (passets->GetAssetVerifierStringIfExists(assetName, verifier)) {
                 std::string strError = "";
                 ErrorReport report;
-                if (!ContextualCheckVerifierString(passets, verifier.verifier_string,ui->payTo->text().toStdString(), strError, &report)) {
+                if (!ContextualCheckVerifierString(passets, verifier.verifier_string, lookup->address().toStdString(), strError, &report)) {
                     ui->payTo->setValid(false);
                     ui->messageTextLabel->show();
                     ui->messageTextLabel->setText(QString::fromStdString(GetUserErrorString(report)));
@@ -300,8 +318,14 @@ SendAssetsRecipient SendAssetsEntry::getValue()
 
     // Normal payment
     recipient.assetName = ui->assetSelectionBox->currentText();
-    recipient.address = ui->payTo->text();
+    recipient.address = lookup->address();
     recipient.label = ui->addAsLabel->text();
+    recipient.name.clear();
+    if (lookup->isName() && lookup->isResolved()) {
+        recipient.name = lookup->info().name;
+        if (recipient.label.isEmpty())
+            recipient.label = recipient.name;
+    }
     recipient.amount = ui->payAssetAmount->value();
     recipient.message = ui->memoBox->text();
 

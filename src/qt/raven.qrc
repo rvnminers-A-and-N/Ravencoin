@@ -82,6 +82,8 @@
         <file alias="rewards_selected">res/icons/rewards_selected.png</file>
         <file alias="vaults">res/icons/vaults.png</file>
         <file alias="vaults_selected">res/icons/vaults_selected.png</file>
+        <file alias="names">res/icons/names.png</file>
+        <file alias="names_selected">res/icons/names_selected.png</file>
     </qresource>
     <qresource prefix="/movies">
         <file alias="spinner-000">res/movies/spinner-000.png</file>

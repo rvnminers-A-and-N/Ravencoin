@@ -415,6 +415,14 @@ void RavenGUI::createActions()
     vaultsAction->setVisible(false); // until the rules they need are active
     tabGroup->addAction(vaultsAction);
 
+    namesAction = new QAction(platformStyle->SingleColorIconOnOff(":/icons/names_selected", ":/icons/names"), tr("&Names"), this);
+    namesAction->setStatusTip(tr("Names like ALICE.RVN: where they point, records, registering"));
+    namesAction->setToolTip(namesAction->statusTip());
+    namesAction->setCheckable(true);
+    namesAction->setShortcut(QKeySequence(Qt::ALT + Qt::SHIFT + Qt::Key_N));
+    namesAction->setFont(font);
+    tabGroup->addAction(namesAction);
+
     votingAction = new QAction(platformStyle->SingleColorIcon(":/icons/edit"), tr("&Voting"), this);
     votingAction->setStatusTip(tr("Coming Soon"));
     votingAction->setToolTip(votingAction->statusTip());
@@ -462,6 +470,8 @@ void RavenGUI::createActions()
     connect(rewardsAction, SIGNAL(triggered()), this, SLOT(gotoRewardsPage()));
     connect(vaultsAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
     connect(vaultsAction, SIGNAL(triggered()), this, SLOT(gotoVaultsPage()));
+    connect(namesAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
+    connect(namesAction, SIGNAL(triggered()), this, SLOT(gotoNamesPage()));
     // TODO add voting actions to go to voting page when clicked
 #endif // ENABLE_WALLET
 
@@ -670,6 +680,7 @@ void RavenGUI::createToolBars()
         m_toolbar->addAction(messagingAction);
         m_toolbar->addAction(rewardsAction);
         m_toolbar->addAction(vaultsAction);
+        m_toolbar->addAction(namesAction);
 //        m_toolbar->addAction(votingAction);
 
         QString openSansFontString = "font: normal 22pt \"Open Sans\";";
@@ -1105,6 +1116,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     messagingAction->setEnabled(enabled); // the page tells whether messaging can be used
     rewardsAction->setEnabled(enabled);
     vaultsAction->setEnabled(enabled);
+    namesAction->setEnabled(enabled);
     assetUpgradeAction->setEnabled(enabled);
     assetDetailsAction->setEnabled(enabled);
     votingAction->setEnabled(false);
@@ -1301,6 +1313,12 @@ void RavenGUI::gotoVaultsPage()
 {
     vaultsAction->setChecked(true);
     if (walletFrame) walletFrame->gotoVaultsPage();
+}
+
+void RavenGUI::gotoNamesPage()
+{
+    namesAction->setChecked(true);
+    if (walletFrame) walletFrame->gotoNamesPage();
 }
 
 void RavenGUI::setAssetsV2Active(bool fActive)

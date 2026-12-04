@@ -14,6 +14,7 @@
 #include "walletmodel.h"
 #include "guiconstants.h"
 #include "darkstyle.h"
+#include "namewidgets.h"
 
 #include <QGraphicsDropShadowEffect>
 #include <QApplication>
@@ -23,7 +24,8 @@ SendCoinsEntry::SendCoinsEntry(const PlatformStyle *_platformStyle, QWidget *par
     QStackedWidget(parent),
     ui(new Ui::SendCoinsEntry),
     model(0),
-    platformStyle(_platformStyle)
+    platformStyle(_platformStyle),
+    lookup(nullptr)
 {
     ui->setupUi(this);
 
@@ -45,6 +47,12 @@ SendCoinsEntry::SendCoinsEntry(const PlatformStyle *_platformStyle, QWidget *par
     GUIUtil::setupAddressWidget(ui->payTo, this);
     // just a label for displaying raven address(es)
     ui->payTo_is->setFont(GUIUtil::getSubLabelFont());
+    // names: what the name points to is shown under the field
+    lookup = new NameLookup(ui->payTo, this);
+    lookup->placeUnder(ui->gridLayout, ui->payToLayout);
+#if QT_VERSION >= 0x040700
+    ui->payTo->setPlaceholderText(ui->payTo->placeholderText() + " " + tr("or a name"));
+#endif
 
     // Connect signals
     connect(ui->payAmount, SIGNAL(valueChanged()), this, SIGNAL(payAmountChanged()));
@@ -104,6 +112,11 @@ void SendCoinsEntry::on_addressBookButton_clicked()
 void SendCoinsEntry::on_payTo_textChanged(const QString &address)
 {
     updateLabel(address);
+}
+
+void SendCoinsEntry::setNamesBackend(NamesBackend *backend)
+{
+    lookup->setBackend(backend);
 }
 
 void SendCoinsEntry::setModel(WalletModel *_model)
@@ -166,7 +179,16 @@ bool SendCoinsEntry::validate()
     if (recipient.paymentRequest.IsInitialized())
         return retval;
 
-    if (!model->validateAddress(ui->payTo->text()))
+    if (lookup->isName())
+    {
+        // a name counts only once it was looked up for exactly this text
+        if (!lookup->isResolved() || !model->validateAddress(lookup->info().address))
+        {
+            ui->payTo->setValid(false);
+            retval = false;
+        }
+    }
+    else if (!model->validateAddress(ui->payTo->text()))
     {
         ui->payTo->setValid(false);
         retval = false;
@@ -185,7 +207,7 @@ bool SendCoinsEntry::validate()
     }
 
     // Reject dust outputs:
-    if (retval && GUIUtil::isDust(ui->payTo->text(), ui->payAmount->value())) {
+    if (retval && GUIUtil::isDust(lookup->address(), ui->payAmount->value())) {
         ui->payAmount->setValid(false);
         retval = false;
     }
@@ -200,8 +222,15 @@ SendCoinsRecipient SendCoinsEntry::getValue()
         return recipient;
 
     // Normal payment
-    recipient.address = ui->payTo->text();
+    recipient.address = lookup->address();
     recipient.label = ui->addAsLabel->text();
+    recipient.name.clear();
+    if (lookup->isName() && lookup->isResolved()) {
+        recipient.name = lookup->info().name;
+        // the address book remembers the name, so a later look-alike can be told apart
+        if (recipient.label.isEmpty())
+            recipient.label = recipient.name;
+    }
     recipient.amount = ui->payAmount->value();
     recipient.message = ui->messageTextLabel->text();
     recipient.fSubtractFeeFromAmount = (ui->checkboxSubtractFeeFromAmount->checkState() == Qt::Checked);

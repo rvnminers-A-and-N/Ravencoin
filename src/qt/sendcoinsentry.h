@@ -11,6 +11,8 @@
 #include <QStackedWidget>
 
 class WalletModel;
+class NameLookup;
+class NamesBackend;
 class PlatformStyle;
 
 namespace Ui {
@@ -31,6 +33,9 @@ public:
     ~SendCoinsEntry();
 
     void setModel(WalletModel *model);
+    /** Lets the pay-to field take a name */
+    void setNamesBackend(NamesBackend *backend);
+    NameLookup *nameLookup() const { return lookup; }
     bool validate();
     SendCoinsRecipient getValue();
 
@@ -71,6 +76,7 @@ private:
     Ui::SendCoinsEntry *ui;
     WalletModel *model;
     const PlatformStyle *platformStyle;
+    NameLookup *lookup;
 
     bool updateLabel(const QString &address);
 };

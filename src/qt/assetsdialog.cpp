@@ -16,6 +16,8 @@
 #include "optionsmodel.h"
 #include "platformstyle.h"
 #include "sendassetsentry.h"
+#include "namesbackend.h"
+#include "namewidgets.h"
 #include "walletmodel.h"
 #include "assettablemodel.h"
 
@@ -402,8 +404,24 @@ void AssetsDialog::on_sendButton_clicked()
 
     // Format confirmation message
     QStringList formatted;
+    bool fNames = false;
+    const QStringList knownNames = namesBackend ? namesBackend->knownNames() : QStringList();
     for (SendAssetsRecipient &rcp : recipients)
     {
+        if (!rcp.name.isEmpty() && namesBackend) {
+            // Sent to a name: the name, the whole address and where it comes from, and every warning
+            NameInfo info;
+            QString nameError;
+            if (!namesBackend->resolveNow(rcp.name, info, nameError) || info.address != rcp.address) {
+                QMessageBox::critical(this, tr("Send assets"), (nameError.isEmpty() ? tr("%1 now points to %2, not to %3 as it did when you entered it. Nothing was sent; check the name again.").arg(rcp.name, info.address, rcp.address) : tr("%1 can't be looked up now (%2). Nothing was sent.").arg(rcp.name, nameError)));
+                fNewRecipientAllowed = true;
+                return;
+            }
+            fNames = true;
+            QString amount = "<b>" + QString::fromStdString(ValueFromAmountString(rcp.amount, 8)) + " " + GUIUtil::HtmlEscape(rcp.assetName) + "</b>";
+            formatted.append(tr("%1 to %2").arg(amount, NameTexts::confirmHtml(info, knownNames)));
+            continue;
+        }
         // generate bold amount string
         QString amount = "<b>" + QString::fromStdString(ValueFromAmountString(rcp.amount, 8)) + " " + rcp.assetName;
         amount.append("</b>");
@@ -472,6 +490,8 @@ void AssetsDialog::on_sendButton_clicked()
 
     SendConfirmationDialog confirmationDialog(tr("Confirm send assets"),
                                               questionString, SEND_CONFIRM_DELAY, this);
+    if (fNames)
+        confirmationDialog.requireCheck(NameTexts::checkText());
     confirmationDialog.exec();
     QMessageBox::StandardButton retval = (QMessageBox::StandardButton)confirmationDialog.result();
 
@@ -479,6 +499,20 @@ void AssetsDialog::on_sendButton_clicked()
     {
         fNewRecipientAllowed = true;
         return;
+    }
+
+    // A name may have moved while the question was open: look again right before sending
+    for (const SendAssetsRecipient &rcp : recipients)
+    {
+        if (rcp.name.isEmpty() || !namesBackend)
+            continue;
+        NameInfo info;
+        QString nameError;
+        if (!namesBackend->resolveNow(rcp.name, info, nameError) || info.address != rcp.address) {
+            QMessageBox::critical(this, tr("Send assets"), tr("%1 changed while you were asked: it points to %2 now. Nothing was sent.").arg(rcp.name, nameError.isEmpty() ? info.address : nameError));
+            fNewRecipientAllowed = true;
+            return;
+        }
     }
 
     // now send the prepared transaction
@@ -517,6 +551,16 @@ void AssetsDialog::accept()
     clear();
 }
 
+void AssetsDialog::setNamesBackend(NamesBackend *backend)
+{
+    namesBackend = backend;
+    for (int i = 0; i < ui->entries->count(); ++i) {
+        SendAssetsEntry *entry = qobject_cast<SendAssetsEntry*>(ui->entries->itemAt(i)->widget());
+        if (entry)
+            entry->setNamesBackend(backend);
+    }
+}
+
 SendAssetsEntry *AssetsDialog::addEntry()
 {
     LOCK(cs_main);
@@ -540,6 +584,7 @@ SendAssetsEntry *AssetsDialog::addEntry()
 
     SendAssetsEntry *entry = new SendAssetsEntry(platformStyle, list, this);
     entry->setModel(model);
+    entry->setNamesBackend(namesBackend);
     ui->entries->addWidget(entry);
     connect(entry, SIGNAL(removeEntry(SendAssetsEntry*)), this, SLOT(removeEntry(SendAssetsEntry*)));
     connect(entry, SIGNAL(payAmountChanged()), this, SLOT(assetControlUpdateLabels()));

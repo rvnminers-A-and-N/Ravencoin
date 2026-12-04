@@ -16,6 +16,8 @@
 #include "sendcoinsentry.h"
 #include "walletmodel.h"
 #include "guiconstants.h"
+#include "namesbackend.h"
+#include "namewidgets.h"
 
 #include "base58.h"
 #include "chainparams.h"
@@ -26,6 +28,7 @@
 #include "policy/fees.h"
 #include "wallet/fees.h"
 
+#include <QCheckBox>
 #include <QGraphicsDropShadowEffect>
 #include <QFontMetrics>
 #include <QMessageBox>
@@ -388,8 +391,27 @@ void SendCoinsDialog::on_sendButton_clicked()
 
     // Format confirmation message
     QStringList formatted;
+    bool fNames = false;
+    const QStringList knownNames = namesBackend ? namesBackend->knownNames() : QStringList();
     for (const SendCoinsRecipient &rcp : currentTransaction.getRecipients())
     {
+        if (!rcp.name.isEmpty() && namesBackend) {
+            // Sent to a name: the name, the whole address and where it comes from, and every warning
+            NameInfo info;
+            QString error;
+            if (!namesBackend->resolveNow(rcp.name, info, error) || info.address != rcp.address) {
+                Q_EMIT message(tr("Send Coins"), (error.isEmpty() ? tr("%1 now points to %2, not to %3 as it did when you entered it. Nothing was sent; check the name again.").arg(rcp.name, info.address, rcp.address) : tr("%1 can't be looked up now (%2). Nothing was sent.").arg(rcp.name, error)), CClientUIInterface::MSG_ERROR);
+                fNewRecipientAllowed = true;
+                return;
+            }
+            fNames = true;
+            QString amount = "<b>" + RavenUnits::formatHtmlWithUnit(model->getOptionsModel()->getDisplayUnit(), rcp.amount);
+            if (model->isMultiwallet())
+                amount.append(" <u>" + tr("from wallet %1").arg(GUIUtil::HtmlEscape(model->getWalletName())) + "</u> ");
+            amount.append("</b>");
+            formatted.append(tr("%1 to %2").arg(amount, NameTexts::confirmHtml(info, knownNames)));
+            continue;
+        }
         // generate bold amount string with wallet name in case of multiwallet
         QString amount = "<b>" + RavenUnits::formatHtmlWithUnit(model->getOptionsModel()->getDisplayUnit(), rcp.amount);
         if (model->isMultiwallet()) {
@@ -464,6 +486,8 @@ void SendCoinsDialog::on_sendButton_clicked()
 
     SendConfirmationDialog confirmationDialog(tr("Confirm send coins"),
         questionString.arg(formatted.join("<br />")), SEND_CONFIRM_DELAY, this);
+    if (fNames)
+        confirmationDialog.requireCheck(NameTexts::checkText());
     confirmationDialog.exec();
     QMessageBox::StandardButton retval = (QMessageBox::StandardButton)confirmationDialog.result();
 
@@ -471,6 +495,20 @@ void SendCoinsDialog::on_sendButton_clicked()
     {
         fNewRecipientAllowed = true;
         return;
+    }
+
+    // A name may have moved while the question was open: look again right before sending
+    for (const SendCoinsRecipient &rcp : currentTransaction.getRecipients())
+    {
+        if (rcp.name.isEmpty() || !namesBackend)
+            continue;
+        NameInfo info;
+        QString error;
+        if (!namesBackend->resolveNow(rcp.name, info, error) || info.address != rcp.address) {
+            Q_EMIT message(tr("Send Coins"), tr("%1 changed while you were asked: it points to %2 now. Nothing was sent.").arg(rcp.name, error.isEmpty() ? info.address : error), CClientUIInterface::MSG_ERROR);
+            fNewRecipientAllowed = true;
+            return;
+        }
     }
 
     // now send the prepared transaction
@@ -509,10 +547,21 @@ void SendCoinsDialog::accept()
     clear();
 }
 
+void SendCoinsDialog::setNamesBackend(NamesBackend *backend)
+{
+    namesBackend = backend;
+    for (int i = 0; i < ui->entries->count(); ++i) {
+        SendCoinsEntry *entry = qobject_cast<SendCoinsEntry*>(ui->entries->itemAt(i)->widget());
+        if (entry)
+            entry->setNamesBackend(backend);
+    }
+}
+
 SendCoinsEntry *SendCoinsDialog::addEntry()
 {
     SendCoinsEntry *entry = new SendCoinsEntry(platformStyle, this);
     entry->setModel(model);
+    entry->setNamesBackend(namesBackend);
     ui->entries->addWidget(entry);
     connect(entry, SIGNAL(removeEntry(SendCoinsEntry*)), this, SLOT(removeEntry(SendCoinsEntry*)));
     connect(entry, SIGNAL(useAvailableBalance(SendCoinsEntry*)), this, SLOT(useAvailableBalance(SendCoinsEntry*)));
@@ -1026,6 +1075,15 @@ void SendConfirmationDialog::countDown()
     }
 }
 
+void SendConfirmationDialog::requireCheck(const QString &text)
+{
+    requiredCheck = new QCheckBox(text, this);
+    requiredCheck->setObjectName("confirmRequiredCheck");
+    setCheckBox(requiredCheck);
+    connect(requiredCheck, SIGNAL(toggled(bool)), this, SLOT(updateYesButton()));
+    updateYesButton();
+}
+
 void SendConfirmationDialog::updateYesButton()
 {
     if(secDelay > 0)
@@ -1035,7 +1093,7 @@ void SendConfirmationDialog::updateYesButton()
     }
     else
     {
-        yesButton->setEnabled(true);
+        yesButton->setEnabled(!requiredCheck || requiredCheck->isChecked());
         yesButton->setText(tr("Yes"));
     }
 }

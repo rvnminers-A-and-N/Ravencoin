@@ -10,10 +10,12 @@
 
 #include <QDialog>
 #include <QMessageBox>
+#include <QPointer>
 #include <QString>
 #include <QTimer>
 
 class ClientModel;
+class NamesBackend;
 class PlatformStyle;
 class SendCoinsEntry;
 class SendCoinsRecipient;
@@ -23,6 +25,7 @@ namespace Ui {
 }
 
 QT_BEGIN_NAMESPACE
+class QCheckBox;
 class QUrl;
 QT_END_NAMESPACE
 
@@ -37,6 +40,8 @@ public:
 
     void setClientModel(ClientModel *clientModel);
     void setModel(WalletModel *model);
+    /** Lets the pay-to fields take names */
+    void setNamesBackend(NamesBackend *backend);
 
     /** Set up the tab chain manually, as Qt messes up the tab chain by default in some cases (issue https://bugreports.qt-project.org/browse/QTBUG-10907).
      */
@@ -62,6 +67,7 @@ private:
     Ui::SendCoinsDialog *ui;
     ClientModel *clientModel;
     WalletModel *model;
+    QPointer<NamesBackend> namesBackend;
     bool fNewRecipientAllowed;
     bool fFeeMinimized;
     const PlatformStyle *platformStyle;
@@ -114,6 +120,8 @@ class SendConfirmationDialog : public QMessageBox
 public:
     SendConfirmationDialog(const QString &title, const QString &text, int secDelay = SEND_CONFIRM_DELAY, QWidget *parent = 0);
     int exec();
+    /** Yes stays off until this box is ticked (sending to a name) */
+    void requireCheck(const QString &text);
 
 private Q_SLOTS:
     void countDown();
@@ -121,6 +129,7 @@ private Q_SLOTS:
 
 private:
     QAbstractButton *yesButton;
+    QCheckBox *requiredCheck = nullptr;
     QTimer countDownTimer;
     int secDelay;
 };

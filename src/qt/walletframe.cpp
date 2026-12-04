@@ -277,6 +277,14 @@ void WalletFrame::showAssetUpgrade()
         walletView->showAssetUpgrade();
 }
 
+void WalletFrame::gotoNamesPage()
+{
+    QMap<QString, WalletView*>::const_iterator i;
+    for (i = mapWalletViews.constBegin(); i != mapWalletViews.constEnd(); ++i)
+        i.value()->gotoNamesPage();
+}
+
+
 void WalletFrame::showAssetDetails()
 {
     WalletView* walletView = currentWalletView();

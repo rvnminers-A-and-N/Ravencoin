@@ -64,6 +64,7 @@ public:
     QString authenticatedMerchant;
 
     bool fSubtractFeeFromAmount; // memory only
+    QString name; // memory only: the name typed in, when the address came from it
 
     static const int CURRENT_VERSION = 1;
     int nVersion;
@@ -124,6 +125,8 @@ public:
     PaymentRequestPlus paymentRequest;
     // Empty if no authentication or invalid signature/cert/etc.
     QString authenticatedMerchant;
+
+    QString name; // memory only: the name typed in, when the address came from it
 
     static const int CURRENT_VERSION = 1;
     int nVersion;
