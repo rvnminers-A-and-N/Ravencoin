@@ -1,5 +1,7 @@
 # Tolls (asset royalties)
 
+Status: approved by the owner on 2026-12-04, as written here (change log of the joint text, 2026-12-04 tolls item).
+
 Appendix A of the joint assets_v2 text, the same on Evrmore and Ravencoin. Tolls were first written by Evrmore's developers
 in v2.0.0test (fields, CalculateToll's limits, the change rule, `getcalculatedtoll`); this branch is written from the
 text, which corrects that code (section 8). Code: `src/assets/tolls.{h,cpp}`, the version 3 forms in
