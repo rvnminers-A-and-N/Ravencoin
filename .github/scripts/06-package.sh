@@ -17,7 +17,6 @@ fi
 cd ${GITHUB_WORKSPACE}
 PKGVERSION=`grep "PACKAGE_VERSION" src/config/raven-config.h | cut -d\" -f2`
 VERSION="${PKGVERSION}"
-SHORTHASH=`git rev-parse --short HEAD`
 RELEASE_LOCATION="${GITHUB_WORKSPACE}/release"
 STAGE_DIR="${GITHUB_WORKSPACE}/stage"
 
@@ -33,10 +32,11 @@ echo "----------------------------------------"
 echo "GITHUB_BASE_REF: ${GITHUB_BASE_REF}"
 echo "----------------------------------------"
 
-if [[ ${GITHUB_BASE_REF} =~ "release" ]]; then
+# Releases and tags have plain names. Any other build says which commit it is.
+if [[ ${GITHUB_BASE_REF} =~ "release" || ${GITHUB_REF_TYPE} == "tag" ]]; then
     DISTNAME="raven-${VERSION}"
 else
-    DISTNAME="raven-${VERSION}-${SHORTHASH}"
+    DISTNAME="raven-${VERSION}-$(git rev-parse --short HEAD)"
 fi
 
 echo "----------------------------------------"

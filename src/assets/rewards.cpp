@@ -262,7 +262,7 @@ static bool IsSnapshotAsset(const std::string& name, const std::string& argument
         return false;
     }
     if (type == AssetType::UNIQUE || type == AssetType::OWNER || type == AssetType::MSGCHANNEL) {
-        error = std::make_pair(RPC_INVALID_PARAMETER, strprintf("Invalid %s: OWNER, UNQIUE, MSGCHANNEL assets are not allowed for this call", argument));
+        error = std::make_pair(RPC_INVALID_PARAMETER, strprintf("Invalid %s: OWNER, UNIQUE, MSGCHANNEL assets are not allowed for this call", argument));
         return false;
     }
     return true;

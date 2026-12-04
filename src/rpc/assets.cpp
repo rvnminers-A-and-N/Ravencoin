@@ -708,7 +708,7 @@ UniValue issue(const JSONRPCRequest& request)
             "\nIssue an asset, subasset or unique asset.\n"
             "Asset name must not conflict with any existing asset.\n"
             "Unit as the number of decimals precision for the asset (0 for whole units (\"1\"), 8 for max precision (\"1.00000000\")\n"
-            "Reissuable is true/false for whether additional units can be issued by the original issuer.\n"
+            "Reissuable is true/false for whether additional units can be issued by the root asset owner.\n"
             "If issuing a unique asset these values are required (and will be defaulted to): qty=1, units=0, reissuable=false.\n"
 
             "\nArguments:\n"
@@ -1067,7 +1067,7 @@ UniValue listassetbalancesbyaddress(const JSONRPCRequest& request)
         throw std::runtime_error(
             "listassetbalancesbyaddress \"address\" (onlytotal) (count) (start)\n"
             + AssetActivationWarning() +
-            "\nReturns a list of all asset balances for an address.\n"
+            "\nReturns a list of all asset balances for an address (requires assetindex to be enabled).\n"
 
             "\nArguments:\n"
             "1. \"address\"                  (string, required) a raven address\n"
@@ -1231,6 +1231,101 @@ void safe_advance(Iter& curr, const Iter& end, Incr n)
     }
     std::advance(curr, n);
 };
+
+UniValue checkassetname(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() != 1)
+        throw std::runtime_error(
+                "checkassetname \"asset_name\"\n"
+                "\nTells whether an asset name is valid and whether it is still free.\n"
+
+                "\nArguments:\n"
+                "1. \"asset_name\"     (string, required) the name to check, with its prefix or suffix if it has one\n"
+
+                "\nResult:\n"
+                "{\n"
+                "  \"name\": \"xxxx\",      (string) the name that was checked\n"
+                "  \"valid\": true|false, (boolean) if the name follows the rules\n"
+                "  \"error\": \"xxxx\",     (string) what is wrong with it, only if it is not valid\n"
+                "  \"type\": \"xxxx\",      (string) ROOT, SUB, UNIQUE, OWNER, ... only if it is valid\n"
+                "  \"issued\": true|false, (boolean) if an asset with this name exists in the chain, only if the name is valid; see getassetdata\n"
+                "  \"pending\": true|false (boolean) if an unconfirmed transaction issues it, only if the name is valid\n"
+                "}\n"
+
+                "\nExamples:\n"
+                + HelpExampleCli("checkassetname", "\"ASSET_NAME\"")
+                + HelpExampleRpc("checkassetname", "\"ASSET_NAME\"")
+        );
+
+    const std::string name = request.params[0].get_str();
+    AssetType type;
+    std::string error;
+    const bool valid = IsAssetNameValid(name, type, error);
+
+    UniValue result(UniValue::VOBJ);
+    result.push_back(Pair("name", name));
+    result.push_back(Pair("valid", valid));
+    if (!valid) {
+        result.push_back(Pair("error", error));
+        return result;
+    }
+    result.push_back(Pair("type", AssetTypeToString(type)));
+
+    // An owner token is issued together with its asset and not stored on its own
+    std::string stored_name = name;
+    if (type == AssetType::OWNER)
+        stored_name.pop_back();
+
+    LOCK2(cs_main, mempool.cs);
+    auto currentActiveAssetCache = GetCurrentAssetCache();
+    if (!currentActiveAssetCache)
+        throw JSONRPCError(RPC_INTERNAL_ERROR, "Asset cache isn't available.");
+
+    CNewAsset asset;
+    result.push_back(Pair("issued", currentActiveAssetCache->GetAssetMetaDataIfExists(stored_name, asset)));
+    result.push_back(Pair("pending", mempool.mapAssetToHash.count(stored_name) > 0));
+    return result;
+}
+
+UniValue getburnaddresses(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() != 0)
+        throw std::runtime_error(
+                "getburnaddresses\n"
+                "\nReturns the addresses that asset operations pay their fee to. Nobody can spend from them.\n"
+
+                "\nResult:\n"
+                "{\n"
+                "  \"issue_asset\": \"address\",               (string) issue of a root asset\n"
+                "  \"issue_sub_asset\": \"address\",           (string) issue of a sub asset\n"
+                "  \"issue_unique_asset\": \"address\",        (string) issue of a unique asset\n"
+                "  \"issue_msg_channel_asset\": \"address\",   (string) issue of a message channel\n"
+                "  \"issue_qualifier_asset\": \"address\",     (string) issue of a qualifier\n"
+                "  \"issue_sub_qualifier_asset\": \"address\", (string) issue of a sub qualifier\n"
+                "  \"issue_restricted_asset\": \"address\",    (string) issue of a restricted asset\n"
+                "  \"reissue_or_remint_asset\": \"address\",   (string) reissue of any asset\n"
+                "  \"add_null_qualifier_tag\": \"address\",    (string) tagging or untagging of an address\n"
+                "  \"global_burn_address\": \"address\"        (string) general purpose\n"
+                "}\n"
+
+                "\nExamples:\n"
+                + HelpExampleCli("getburnaddresses", "")
+                + HelpExampleRpc("getburnaddresses", "")
+        );
+
+    UniValue result(UniValue::VOBJ);
+    result.push_back(Pair("issue_asset", GetParams().IssueAssetBurnAddress()));
+    result.push_back(Pair("issue_sub_asset", GetParams().IssueSubAssetBurnAddress()));
+    result.push_back(Pair("issue_unique_asset", GetParams().IssueUniqueAssetBurnAddress()));
+    result.push_back(Pair("issue_msg_channel_asset", GetParams().IssueMsgChannelAssetBurnAddress()));
+    result.push_back(Pair("issue_qualifier_asset", GetParams().IssueQualifierAssetBurnAddress()));
+    result.push_back(Pair("issue_sub_qualifier_asset", GetParams().IssueSubQualifierAssetBurnAddress()));
+    result.push_back(Pair("issue_restricted_asset", GetParams().IssueRestrictedAssetBurnAddress()));
+    result.push_back(Pair("reissue_or_remint_asset", GetParams().ReissueAssetBurnAddress()));
+    result.push_back(Pair("add_null_qualifier_tag", GetParams().AddNullQualifierTagBurnAddress()));
+    result.push_back(Pair("global_burn_address", GetParams().GlobalBurnAddress()));
+    return result;
+}
 
 #ifdef ENABLE_WALLET
 UniValue listmyassets(const JSONRPCRequest &request)
@@ -1421,7 +1516,7 @@ UniValue listaddressesbyasset(const JSONRPCRequest &request)
         throw std::runtime_error(
                 "listaddressesbyasset \"asset_name\" (onlytotal) (count) (start)\n"
                 + AssetActivationWarning() +
-                "\nReturns a list of all address that own the given asset (with balances)"
+                "\nReturns a list of all address that own the given asset (with balances) (requires assetindex to be enabled)."
                 "\nOr returns the total size of how many address own the given asset"
 
                 "\nArguments:\n"
@@ -3006,16 +3101,16 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
         throw std::runtime_error(
                 "issuequalifierasset \"asset_name\" qty \"( to_address )\" \"( change_address )\" ( has_ipfs ) \"( ipfs_hash )\"\n"
                 + RestrictedActivationWarning() +
-                "\nIssue an qualifier or sub qualifier asset\n"
+                "\nIssue a qualifier or sub qualifier asset\n"
                 "If the '#' character isn't added, it will be added automatically\n"
-                "Amount is a number between 1 and 10\n"
+                "qty must be a whole number from 1 to 10, inclusive\n"
                 "Asset name must not conflict with any existing asset.\n"
                 "Unit is always set to Zero (0) for qualifier assets\n"
                 "Reissuable is always set to false for qualifier assets\n"
 
                 "\nArguments:\n"
                 "1. \"asset_name\"            (string, required) a unique name\n"
-                "2. \"qty\"                   (numeric, optional, default=1) the number of units to be issued\n"
+                "2. \"qty\"                   (numeric, optional, default=1) the number of units to be issued, from 1 to 10\n"
                 "3. \"to_address\"            (string), optional, default=\"\"), address asset will be sent to, if it is empty, address will be generated for you\n"
                 "4. \"change_address\"        (string), optional, default=\"\"), address the the rvn change will be sent to, if it is empty, change address will be generated for you\n"
                 "5. \"has_ipfs\"              (boolean, optional, default=false), whether ipfs hash is going to be added to the asset\n"
@@ -3025,12 +3120,12 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
                 "\"txid\"                     (string) The transaction id\n"
 
                 "\nExamples:\n"
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000")
-                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 1000 \"myaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000 \"myaddress\" \"changeaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 1000 \"myaddress\" \"changeaddress\"")
-                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 1000 \"myaddress\" \"changeaddress\" true QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E")
-                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME/SUB_QUALIFIER\" 1000 \"myaddress\" \"changeaddress\"")
+                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 5")
+                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 5 \"myaddress\"")
+                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 5 \"myaddress\" \"changeaddress\"")
+                + HelpExampleCli("issuequalifierasset", "\"ASSET_NAME\" 5 \"myaddress\" \"changeaddress\"")
+                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\" 5 \"myaddress\" \"changeaddress\" true \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\"")
+                + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME/#SUB_QUALIFIER\" 5 \"myaddress\" \"changeaddress\"")
                 + HelpExampleCli("issuequalifierasset", "\"#ASSET_NAME\"")
         );
 
@@ -3067,7 +3162,7 @@ UniValue issuequalifierasset(const JSONRPCRequest& request)
         nAmount = AmountFromValue(request.params[1]);
 
     if (nAmount < QUALIFIER_ASSET_MIN_AMOUNT || nAmount > QUALIFIER_ASSET_MAX_AMOUNT) {
-        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameters for issuing a qualifier asset. Amount must be between 1 and 10"));
+        throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Invalid parameters for issuing a qualifier asset. qty must be from 1 to 10, inclusive"));
     }
 
     std::string address = "";
@@ -3694,10 +3789,7 @@ UniValue purgesnapshot(const JSONRPCRequest& request)
 
 
     std::string asset_name = request.params[0].get_str();
-    int block_height = 0;
-    if (request.params.size() > 1) {
-        block_height = request.params[2].get_int();
-    }
+    int block_height = request.params[1].get_int();
 
     if (!pAssetSnapshotDb)
         throw JSONRPCError(RPC_DATABASE_ERROR, std::string("Asset Snapshot database is not setup. Please restart wallet to try again"));
@@ -4005,6 +4097,8 @@ static const CRPCCommand commands[] =
 #endif
     { "assets",   "listassetbalancesbyaddress", &listassetbalancesbyaddress, {"address", "onlytotal", "count", "start"} },
     { "assets",   "getassetdata",               &getassetdata,               {"asset_name"}},
+    { "assets",   "checkassetname",             &checkassetname,             {"asset_name"}},
+    { "assets",   "getburnaddresses",           &getburnaddresses,           {}},
     { "assets",   "listaddressesbyasset",       &listaddressesbyasset,       {"asset_name", "onlytotal", "count", "start"}},
 #ifdef ENABLE_WALLET
     { "assets",   "transferfromaddress",        &transferfromaddress,        {"asset_name", "from_address", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address"}},

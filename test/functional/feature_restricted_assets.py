@@ -44,7 +44,7 @@ class RestrictedAssetsTest(RavenTestFramework):
         assert_raises_rpc_error(None, "Arguments:", n0.issuerestrictedasset, asset_name, qty, verifier)
 
         # valid params
-        assert_raises_rpc_error(None, "Invalid asset name", n0.issuerestrictedasset, "$!N\/AL!D", qty, verifier, to_address)
+        assert_raises_rpc_error(None, "Invalid asset name", n0.issuerestrictedasset, "$!N\\/AL!D", qty, verifier, to_address)
         assert_raises_rpc_error(None, "Verifier string can not be empty", n0.issuerestrictedasset, asset_name, qty, "", to_address)
         assert_raises_rpc_error(None, "bad-txns-null-verifier-failed-syntax-check", n0.issuerestrictedasset, asset_name, qty, "false && true", to_address)
         assert_raises_rpc_error(None, "bad-txns-null-verifier-contains-non-issued-qualifier", n0.issuerestrictedasset, asset_name, qty, "#NONEXIZTENT", to_address)
@@ -142,7 +142,7 @@ class RestrictedAssetsTest(RavenTestFramework):
         n0.generate(1)
 
         # valid params
-        assert_raises_rpc_error(None, "Invalid asset name", n0.reissuerestrictedasset, "$!N\/AL!D", qty, to_address)
+        assert_raises_rpc_error(None, "Invalid asset name", n0.reissuerestrictedasset, "$!N\\/AL!D", qty, to_address)
         assert_raises_rpc_error(None, "Wallet doesn't have asset", n0.reissuerestrictedasset, foreign_asset_name, qty, to_address)
         assert_raises_rpc_error(None, "Invalid Raven address", n0.reissuerestrictedasset, asset_name, qty, "garbageaddress")
         assert_raises_rpc_error(None, "Invalid Raven address", n0.reissuerestrictedasset, asset_name, qty, to_address, change_verifier, verifier, "garbagechangeaddress")
@@ -150,7 +150,9 @@ class RestrictedAssetsTest(RavenTestFramework):
         assert_raises_rpc_error(None, "Units must be between -1 and 8", n0.reissuerestrictedasset, asset_name, qty, to_address, change_verifier, verifier, change_address, -2)
 
         # reissue
-        txid = n0.reissuerestrictedasset(asset_name, qty, to_address, change_verifier, verifier, change_address, units, reissuable, ipfs_hash)
+        txid = n0.reissuerestrictedasset(asset_name=asset_name, qty=qty, to_address=to_address, change_verifier=change_verifier,
+                                         new_verifier=verifier, change_address=change_address, new_units=units,
+                                         reissuable=reissuable, new_ipfs=ipfs_hash)
 
         # verify
         assert_equal(64, len(txid[0]))
@@ -170,8 +172,8 @@ class RestrictedAssetsTest(RavenTestFramework):
 
         asset_name = "#IQA"
 
-        assert_raises_rpc_error(None, "Invalid asset name", n0.issuequalifierasset, "#!N\/AL!D")
-        assert_raises_rpc_error(None, "Invalid asset name", n0.issuequalifierasset, "N\/AL!D")
+        assert_raises_rpc_error(None, "Invalid asset name", n0.issuequalifierasset, "#!N\\/AL!D")
+        assert_raises_rpc_error(None, "Invalid asset name", n0.issuequalifierasset, "N\\/AL!D")
 
         # issue
         txid = n0.issuequalifierasset(asset_name)
@@ -197,7 +199,9 @@ class RestrictedAssetsTest(RavenTestFramework):
         has_ipfs = True
         ipfs_hash = "QmacSRmrkVmvJfbCpmU6pK72furJ8E8fbKHindrLxmYMQo"
 
-        assert_raises_rpc_error(None, "Amount must be between 1 and 10", n0.issuequalifierasset, asset_name, 0)
+        assert_raises_rpc_error(None, "qty must be from 1 to 10, inclusive", n0.issuequalifierasset, asset_name, 0)
+        assert_raises_rpc_error(None, "qty must be from 1 to 10, inclusive", n0.issuequalifierasset, asset_name, 11)
+        assert "1000" not in n0.help("issuequalifierasset")
         assert_raises_rpc_error(None, "Invalid Raven address", n0.issuequalifierasset, asset_name, qty, "garbageaddress")
         assert_raises_rpc_error(None, "Invalid Raven address", n0.issuequalifierasset, asset_name, qty, to_address, "gargabechangeaddress")
         assert_raises_rpc_error(None, "ipfs_hash must be 46 characters", n0.issuequalifierasset, asset_name, qty, to_address, change_address, True)
