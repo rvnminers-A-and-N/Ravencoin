@@ -1145,9 +1145,9 @@ UniValue listaddressesbyasset(const JSONRPCRequest &request)
 
 UniValue transfer(const JSONRPCRequest& request)
 {
-    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 7)
+    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 8)
         throw std::runtime_error(
-                "transfer \"asset_name\" qty \"to_address\" \"message\" expire_time \"change_address\" \"asset_change_address\"\n"
+                "transfer \"asset_name\" qty \"to_address\" \"message\" expire_time \"change_address\" \"asset_change_address\" replaceable\n"
                 + AssetActivationWarning() +
                 "\nTransfers a quantity of an owned asset to a given address"
 
@@ -1159,6 +1159,7 @@ UniValue transfer(const JSONRPCRequest& request)
                 "5. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
                 "6. \"change_address\"       (string, optional, default = \"\") the transactions RVN change will be sent to this address\n"
                 "7. \"asset_change_address\"     (string, optional, default = \"\") the transactions Asset change will be sent to this address\n"
+                "8. replaceable                (boolean, optional, default=-walletrbf) allow a replacement with a higher fee (BIP 125, see bumpfee)\n"
 
                 "\nResult:\n"
                 "txid"
@@ -1249,6 +1250,8 @@ UniValue transfer(const JSONRPCRequest& request)
     CCoinControl ctrl;
     ctrl.destChange = rvn_change_dest;
     ctrl.assetDestChange = asset_change_dest;
+    if (!request.params[7].isNull())
+        ctrl.signalRbf = request.params[7].get_bool();
 
     // Create the Transaction
     if (!CreateTransferAssetTransaction(pwallet, ctrl, vTransfers, "", error, transaction, reservekey, nRequiredFee))
@@ -1270,9 +1273,9 @@ UniValue transfer(const JSONRPCRequest& request)
 
 UniValue transferfromaddresses(const JSONRPCRequest& request)
 {
-    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 4 || request.params.size() > 8)
+    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 4 || request.params.size() > 9)
         throw std::runtime_error(
-            "transferfromaddresses \"asset_name\" [\"from_addresses\"] qty \"to_address\" \"message\" expire_time \"rvn_change_address\" \"asset_change_address\"\n"
+            "transferfromaddresses \"asset_name\" [\"from_addresses\"] qty \"to_address\" \"message\" expire_time \"rvn_change_address\" \"asset_change_address\" replaceable\n"
             + AssetActivationWarning() +
             "\nTransfer a quantity of an owned asset in specific address(es) to a given address"
 
@@ -1285,6 +1288,7 @@ UniValue transferfromaddresses(const JSONRPCRequest& request)
             "6. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
             "7. \"rvn_change_address\"       (string, optional, default = \"\") the transactions RVN change will be sent to this address\n"
             "8. \"asset_change_address\"     (string, optional, default = \"\") the transactions Asset change will be sent to this address\n"
+            "9. replaceable                (boolean, optional, default=-walletrbf) allow a replacement with a higher fee (BIP 125, see bumpfee)\n"
 
             "\nResult:\n"
             "txid"
@@ -1382,6 +1386,8 @@ UniValue transferfromaddresses(const JSONRPCRequest& request)
     // Set the change addresses
     ctrl.destChange = rvn_change_dest;
     ctrl.assetDestChange = asset_change_dest;
+    if (!request.params[8].isNull())
+        ctrl.signalRbf = request.params[8].get_bool();
 
     if (!mapAssetCoins.count(asset_name)) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Wallet doesn't own the asset_name: " + asset_name));
@@ -1423,9 +1429,9 @@ UniValue transferfromaddresses(const JSONRPCRequest& request)
 
 UniValue transferfromaddress(const JSONRPCRequest& request)
 {
-    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 4 || request.params.size() > 8)
+    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 4 || request.params.size() > 9)
         throw std::runtime_error(
-                "transferfromaddress \"asset_name\" \"from_address\" qty \"to_address\" \"message\" expire_time \"rvn_change_address\" \"asset_change_address\"\n"
+                "transferfromaddress \"asset_name\" \"from_address\" qty \"to_address\" \"message\" expire_time \"rvn_change_address\" \"asset_change_address\" replaceable\n"
                 + AssetActivationWarning() +
                 "\nTransfer a quantity of an owned asset in a specific address to a given address"
 
@@ -1438,6 +1444,7 @@ UniValue transferfromaddress(const JSONRPCRequest& request)
                 "6. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
                 "7. \"rvn_change_address\"       (string, optional, default = \"\") the transaction RVN change will be sent to this address\n"
                 "8. \"asset_change_address\"     (string, optional, default = \"\") the transaction Asset change will be sent to this address\n"
+                "9. replaceable                (boolean, optional, default=-walletrbf) allow a replacement with a higher fee (BIP 125, see bumpfee)\n"
 
                 "\nResult:\n"
                 "txid"
@@ -1527,6 +1534,8 @@ UniValue transferfromaddress(const JSONRPCRequest& request)
     // Set the change addresses
     ctrl.destChange = rvn_change_dest;
     ctrl.assetDestChange = asset_change_dest;
+    if (!request.params[8].isNull())
+        ctrl.signalRbf = request.params[8].get_bool();
 
     if (!mapAssetCoins.count(asset_name)) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, std::string("Wallet doesn't own the asset_name: " + asset_name));
@@ -3044,9 +3053,9 @@ static const CRPCCommand commands[] =
     { "assets",   "getassetdata",               &getassetdata,               {"asset_name"}},
     { "assets",   "listaddressesbyasset",       &listaddressesbyasset,       {"asset_name", "onlytotal", "count", "start"}},
 #ifdef ENABLE_WALLET
-    { "assets",   "transferfromaddress",        &transferfromaddress,        {"asset_name", "from_address", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address"}},
-    { "assets",   "transferfromaddresses",      &transferfromaddresses,      {"asset_name", "from_addresses", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address"}},
-    { "assets",   "transfer",                   &transfer,                   {"asset_name", "qty", "to_address", "message", "expire_time", "change_address", "asset_change_address"}},
+    { "assets",   "transferfromaddress",        &transferfromaddress,        {"asset_name", "from_address", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address", "replaceable"}},
+    { "assets",   "transferfromaddresses",      &transferfromaddresses,      {"asset_name", "from_addresses", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address", "replaceable"}},
+    { "assets",   "transfer",                   &transfer,                   {"asset_name", "qty", "to_address", "message", "expire_time", "change_address", "asset_change_address", "replaceable"}},
     { "assets",   "reissue",                    &reissue,                    {"asset_name", "qty", "to_address", "change_address", "reissuable", "new_units", "new_ipfs"}},
 #endif
     { "assets",   "listassets",                 &listassets,                 {"asset", "verbose", "count", "start"}},
