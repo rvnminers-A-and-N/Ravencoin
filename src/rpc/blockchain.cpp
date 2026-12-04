@@ -1091,6 +1091,7 @@ UniValue decodeblock(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() != 1)
         throw std::runtime_error(
                 "decodeblock \"blockhex\"\n"
+                "\nDecodes a serialized block without looking it up in the chain.\n"
                 "\nArguments:\n"
                 "1. \"blockhex\"          (string, required) The block hex\n"
                 "\nResult:\n"
@@ -1103,13 +1104,15 @@ UniValue decodeblock(const JSONRPCRequest& request)
                 "  \"version\" : n,         (numeric) The block version\n"
                 "  \"versionHex\" : \"00000000\", (string) The block version formatted in hexadecimal\n"
                 "  \"merkleroot\" : \"xxxx\", (string) The merkle root\n"
-                "  \"tx\" : [               (array of string) The transaction ids\n"
-                "     \"transactionid\"     (string) The transaction id\n"
-                "     ,...\n"
+                "  \"tx\" : [               (array of json objects) The transactions, as decoderawtransaction shows them\n"
+                "     {...}, ...\n"
                 "  ],\n"
                 "  \"time\" : ttt,          (numeric) The block time in seconds since epoch (Jan 1 1970 GMT)\n"
                 "  \"nonce\" : n,           (numeric) The nonce\n"
                 "  \"bits\" : \"1d00ffff\", (string) The bits\n"
+                "  \"headerhash\" : \"hash\", (string) The header hash that the proof of work commits to\n"
+                "  \"mixhash\" : \"hash\",  (string) The mix hash of the proof of work\n"
+                "  \"nonce64\" : n,         (numeric) The 64-bit nonce of the proof of work\n"
                 "}\n"
                 "\nExamples:\n"
                 + HelpExampleCli("decodeblock", "\"xxxx\"")
@@ -1118,7 +1121,8 @@ UniValue decodeblock(const JSONRPCRequest& request)
 
     std::string strHex = request.params[0].get_str();
     CBlock block;
-    DecodeHexBlk(block, strHex);
+    if (!DecodeHexBlk(block, strHex))
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
 
     return decodeblockToJSON(block);
 }
