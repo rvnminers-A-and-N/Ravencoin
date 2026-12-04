@@ -1,6 +1,6 @@
 # Tolls (asset royalties)
 
-Status: approved by the owner on 2026-12-04, as written here (change log of the joint text, 2026-12-04 tolls item).
+Status: approved by the owner on 2026-12-04, as written here (change log of the joint text, 2026-12-04 tolls item); G9 and G4 below approved the same day.
 
 Appendix A of the joint assets_v2 text, the same on Evrmore and Ravencoin. Tolls were first written by Evrmore's developers
 in v2.0.0test (fields, CalculateToll's limits, the change rule, `getcalculatedtoll`); this branch is written from the
@@ -93,11 +93,11 @@ Computed for every transaction in a block with tolls active, after the rules of 
    least required[holder]: else `bad-txns-toll-insufficient`. Coin outputs to other scripts, and outputs without a
    destination, are ignored, never refused (D-1). The toll is coin to the holder, not a fee: miners can't take it.
 
-**G9 (provisional default, the owner to confirm): a burn is not a sale.** Both burn addresses are toll-free: the global
+**G9 (approved by the owner 2026-12-04): a burn is not a sale.** Both burn addresses are toll-free: the global
 one and the burn-mint one (what is burnt there can be reminted by the issuer, assets-v2-spec). A toll on a burn would make
 the holder pay to destroy units.
 
-**G4 (provisional default, the owner to confirm): a swap pays the toll once**, when the asset is locked into the HTLC:
+**G4 (approved by the owner 2026-12-04): a swap pays the toll once**, when the asset is locked into the HTLC:
 that is an ordinary transfer to a new P2SH script and pays as any. The claim and the refund out of the HTLC pay none, for
 up to what the HTLC held, to any scripts and split as they like; more of the asset in the same transaction (from other
 inputs) pays as usual. The templates are recognised by their bytes only: direct pushes of exactly 1 (the `0x20` size),
