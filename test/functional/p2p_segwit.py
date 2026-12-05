@@ -16,7 +16,7 @@ from test_framework.mininode import (NodeConnCB, mininode_lock, MsgInv, CInv, Ms
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import assert_equal, connect_nodes, get_bip9_status, sync_blocks, bytes_to_hex_str, hex_str_to_bytes, sync_mempools, p2p_port
 from test_framework.script import (CScript, CScriptOp, OP_DUP, OP_HASH160, OP_EQUALVERIFY, OP_CHECKMULTISIG, segwit_version1_signature_hash, OP_CHECKSIG, CTransaction, CTxOut, OP_TRUE, CScriptNum,
-                                   hash160, OP_EQUAL, sha256, OP_0, OP_RETURN, ser_uint256, OP_2DROP, uint256_from_str, OP_DROP, struct, OP_1, OP_16, SIGHASH_ANYONECANPAY, SIGHASH_ALL, SIGHASH_NONE,
+                                   hash160, OP_EQUAL, sha256, OP_0, OP_RETURN, ser_uint256, OP_2DROP, uint256_from_str, OP_DROP, struct, OP_1, OP_2, OP_16, SIGHASH_ANYONECANPAY, SIGHASH_ALL, SIGHASH_NONE,
                                    SIGHASH_SINGLE, OP_IF, OP_ELSE, OP_ENDIF, signature_hash)
 from test_framework.blocktools import create_block, create_coinbase, add_witness_commitment, get_witness_script, WITNESS_COMMITMENT_HEADER
 from test_framework.key import ECKey
@@ -1263,8 +1263,10 @@ class SegWitTest(RavenTestFramework):
         assert_equal(len(self.nodes[1].getrawmempool()), 0)
         for version in list(range(OP_1, OP_16 + 1)) + [OP_0]:
             count += 1
-            # First try to spend to a future version segwit scriptPubKey.
-            scriptPubKey = CScript([CScriptOp(version), witness_hash])
+            # First try to spend to a future version segwit scriptPubKey. A 32-byte version 2 program is pq_v2's
+            # (refused before activation, constrained after); its other lengths stay unconstrained, so use 33 bytes.
+            program = witness_hash + b'\x00' if version == OP_2 else witness_hash
+            scriptPubKey = CScript([CScriptOp(version), program])
             tx.vin = [CTxIn(COutPoint(self.utxo[0].x16r, self.utxo[0].n), b"")]
             tx.vout = [CTxOut(self.utxo[0].nValue - 1000, scriptPubKey)]
             tx.rehash()
