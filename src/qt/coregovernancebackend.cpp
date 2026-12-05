@@ -10,6 +10,7 @@
 #include "walletmodel.h"
 
 #include "base58.h"
+#include "core_io.h"
 #include "rpc/server.h"
 #include "sync.h"
 #include "validation.h"
