@@ -20,6 +20,7 @@
 #include "util.h"
 #include "utilmoneystr.h"
 #include "validation.h"
+#include "assets/tolls.h"
 #include "wallet/psbtwallet.h"
 #include "wallet/wallet.h"
 
@@ -319,6 +320,14 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
         result.warnings.push_back(OfferNameWantWarning(want.asset, strNameOf));
 
     LOCK2(cs_main, pwallet->cs_wallet);
+    // Tolls (G3): the taker pays them, on what he receives (a sell offer) or on what he sends (a buy offer)
+    for (const TradeLeg* leg : {&req.give, &req.want}) {
+        CAssetToll toll;
+        if (leg->fAsset && AreTollsDeployed() && IsTollableAssetName(leg->asset) && MakeTollLookup(passets)(leg->asset, toll) && toll.IsActive())
+            result.warnings.push_back(strprintf("%s has a toll of %s %s per unit to %s; whoever takes the offer pays it (%s %s for %s)", leg->asset,
+                                                FormatMoney(toll.nAmount), CURRENCY_UNIT, TollHolderToString(toll.holder),
+                                                FormatMoney(CalculateToll(leg->amount, toll.nAmount)), CURRENCY_UNIT, FormatMoney(leg->amount)));
+    }
     if (!fDryRun && pwallet->IsLocked()) {
         strError = "Please enter the wallet passphrase with walletpassphrase first";
         return false;
@@ -410,6 +419,7 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
         if (!FundPSBTTransaction(pwallet, setup, {}, fund, funded, strError))
             return false;
         result.nSetupFee = funded.nFee;
+        result.nSetupTolls = funded.nTolls;
         if (fDryRun)
             return true;
         if (!SignWalletInputs(pwallet, setup, {}, {}, strError))
@@ -572,6 +582,7 @@ bool TakeOffer(CWallet* pwallet, const TakeOfferRequest& req, TakeOfferResult& r
     if (!FundPSBTTransaction(pwallet, tx, prevouts, fund, funded, strError))
         return false;
     result.nFee = funded.nFee;
+    result.nTolls = funded.nTolls;
 
     // The offer's input and output are where the signature needs them, and we get exactly what the input held
     if (tx.vin.empty() || tx.vin[0].prevout != info.outpoint || tx.vout.size() < 2 || !(tx.vout[0] == offerTx.vout[0]) ||
@@ -858,6 +869,7 @@ bool CreateHTLC(CWallet* pwallet, const CreateHTLCRequest& req, CreateHTLCResult
         if (!FundPSBTTransaction(pwallet, tx, {}, fund, funded, strError))
             return false;
         result.nFee = funded.nFee;
+        result.nTolls = funded.nTolls; // locking an asset in pays its toll; the claim or refund won't (G4)
     }
     if (fDryRun)
         return true;
@@ -1040,6 +1052,9 @@ bool SpendHTLC(CWallet* pwallet, const SpendHTLCRequest& req, SpendHTLCResult& r
     PSBTFundOptions fund;
     fund.coinControl = req.coinControl;
     fund.nChangePosition = tx.vout.size();
+    // Out of an HTLC no toll is due (G4): the funder paid it when locking the asset in
+    for (const HTLCOutput& o : outputs)
+        fund.mapRedeemScripts[o.outpoint] = c.Script();
     if (nCoins > 0)
         fund.setSubtractFeeFromOutputs.insert(nCoinOut);
     PSBTFundResult funded;
@@ -1053,6 +1068,7 @@ bool SpendHTLC(CWallet* pwallet, const SpendHTLCRequest& req, SpendHTLCResult& r
             return false;
     }
     result.nFee = funded.nFee;
+    result.nTolls = funded.nTolls;
     for (const TradeLeg& leg : assets)
         result.received.push_back(leg);
     if (nCoins > 0) {

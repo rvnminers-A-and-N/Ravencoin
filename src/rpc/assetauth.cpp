@@ -1065,7 +1065,7 @@ static AssetAuthTx BuildAssetAuthTx(CWallet* pwallet, const CAssetAuthID& vault,
         result.nTolls = nTolls;
     }
 
-    // ---- Coin: the outputs from the vault, the fee from the vault or the wallet ----
+    // ---- Coin: the outputs from the token-controlled address, the fee from the token-controlled address or the wallet ----
     CAmount nRvnOut = 0;
     for (const CTxOut& out : requested.vOuts)
         nRvnOut += out.nValue;

@@ -87,6 +87,7 @@ struct CreateOfferResult
     std::vector<COutPoint> outpoints;
     uint256 setupTxid;
     CAmount nSetupFee = 0;
+    CAmount nSetupTolls = 0; //!< tolls of the setup transaction (tolls.md, G3)
     bool fNeedsSetup = false;
     std::vector<std::string> warnings;
 };
@@ -110,6 +111,7 @@ struct TakeOfferResult
     uint256 txid;
     std::string strHex; //!< the signed transaction (unsigned in a dry run)
     CAmount nFee = 0;
+    CAmount nTolls = 0; //!< coin paid to toll holders (tolls.md, G3)
     TradeLeg youGive;
     TradeLeg youReceive;
     CTxDestination receive;
@@ -154,6 +156,7 @@ struct CreateHTLCResult
     std::vector<unsigned char> secret; //!< only when the wallet made it
     uint256 txid;
     CAmount nFee = 0;
+    CAmount nTolls = 0; //!< coin paid to toll holders (tolls.md, G3)
 };
 
 bool CreateHTLC(CWallet* pwallet, const CreateHTLCRequest& req, CreateHTLCResult& result, std::string& strError, bool fDryRun = false);
@@ -186,6 +189,7 @@ struct SpendHTLCResult
     uint256 txid;
     std::string strHex;
     CAmount nFee = 0;
+    CAmount nTolls = 0; //!< coin paid to toll holders (tolls.md, G3)
     std::vector<TradeLeg> received;
 };
 
