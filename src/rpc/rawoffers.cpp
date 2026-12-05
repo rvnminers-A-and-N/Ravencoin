@@ -4,6 +4,9 @@
 
 #include "rpc/rawoffers.h"
 
+#include "assets/assets.h"
+#include "assets/tolls.h"
+
 #include "base58.h"
 #include "chainparams.h"
 #include "coins.h"
@@ -114,6 +117,32 @@ UniValue OfferInfoToUniv(const OfferInfo& info, CWallet* pwallet)
     }
 #endif
     o.pushKV("mine", UniValue(fMine));
+    // Tolls (feat/tolls): what the take owes the holders of tolled assets; the taker's transaction pays it, the maker's
+    // signed part never does
+    UniValue tolls(UniValue::VARR);
+    CAmount nTolls = 0;
+    const bool fTollsDeployed = AreTollsDeployed();
+    for (const auto& side : {std::make_pair("give", &info.give), std::make_pair("want", &info.want)}) {
+        const TradeLeg& leg = *side.second;
+        CNewAsset record;
+        if (!fTollsDeployed || !leg.fAsset || !GetCurrentAssetCache() || !GetCurrentAssetCache()->GetAssetMetaDataIfExists(leg.asset, record) ||
+            !record.HasActiveToll())
+            continue;
+        const CAmount nToll = CalculateToll(leg.amount, record.nTollAmount);
+        UniValue t(UniValue::VOBJ);
+        t.pushKV("side", side.first);
+        t.pushKV("asset", leg.asset);
+        t.pushKV("quantity", ValueFromAmount(leg.amount));
+        t.pushKV("toll_fee", ValueFromAmount(record.nTollAmount));
+        t.pushKV("toll_address", TollHolderToString(record.strTollHolder));
+        t.pushKV("toll", ValueFromAmount(nToll));
+        t.pushKV("paid_by", "taker");
+        tolls.push_back(t);
+        nTolls += nToll;
+    }
+    o.pushKV("tolls", tolls);
+    o.pushKV("total_toll", ValueFromAmount(nTolls));
+    o.pushKV("tolls_deployed", UniValue(fTollsDeployed));
     o.pushKV("errors", StringsToUniv(info.errors));
     o.pushKV("warnings", StringsToUniv(info.warnings));
     return o;
@@ -244,6 +273,12 @@ static UniValue decodeoffer(const JSONRPCRequest& request)
             "  \"rung\" : {\"index\":n,\"count\":n},  (object) Part of a ladder\n"
             "  \"confirmations\" : n,         (numeric) Of the offered input; 0 in the mempool, -1 spent or unknown\n"
             "  \"mine\" : true|false,         (boolean) The offered input is this wallet's\n"
+            "  \"tolls\" : [                  (array) Tolls the take owes (tolls.md): per tolled asset leg {\"side\": \"give\"|\"want\",\n"
+            "      \"asset\", \"quantity\", \"toll_fee\", \"toll_address\", \"toll\", \"paid_by\": \"taker\"}; the maker's signed\n"
+            "      part never pays them, takeoffer adds them to the taker's transaction\n"
+            "  ],\n"
+            "  \"total_toll\" : x,            (numeric) Sum of the tolls\n"
+            "  \"tolls_deployed\" : true|false, (boolean) Tolls active for the next block; before, tolls is empty\n"
             "  \"errors\" : [ \"text\" ],       (array) Any error makes the offer unusable\n"
             "  \"warnings\" : [ \"text\" ]\n"
             "}\n"

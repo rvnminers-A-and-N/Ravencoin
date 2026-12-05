@@ -85,6 +85,13 @@ class TollsOffersTest(RavenTestFramework):
         self.mine()
         preview = n1.takeoffer(made["offer"], {"dry_run": True})
         assert_equal(preview["tolls"], 1)
+        decoded = n1.decodeoffer(made["offer"])
+        assert_equal((decoded["tolls_deployed"], decoded["total_toll"]), (True, 1))
+        assert_equal(len(decoded["tolls"]), 1)
+        line = decoded["tolls"][0]
+        assert_equal((line["side"], line["asset"], line["quantity"], line["toll_fee"], line["toll"], line["paid_by"]),
+                     ("give", "TOLLED", 10, Decimal("0.1"), 1, "taker"))
+        assert_equal(line["toll_address"], self.holder)
         taken = n1.takeoffer(made["offer"])
         assert_equal(taken["tolls"], 1)
         self.mine()
@@ -95,6 +102,8 @@ class TollsOffersTest(RavenTestFramework):
         made = n1.createoffer({"coins": 30}, {"asset": "TOLLED", "quantity": 5})
         assert any("toll" in w for w in made["warnings"])
         self.mine()
+        decoded = n0.decodeoffer(made["offer"])
+        assert_equal([(t["side"], t["toll"]) for t in decoded["tolls"]], [("want", Decimal("0.5"))])
         taken = n0.takeoffer(made["offer"])
         assert_equal(taken["tolls"], Decimal("0.5"))
         self.mine()
