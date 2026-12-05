@@ -360,6 +360,7 @@ CReissueAsset ReissueAssetDialog::reissueFromForm() const
         // PT-3: the percentage stays as it is (Manage Assets lowers it); a toll that ends has none
         update.nTollBps = update.nTollAmount > 0 ? asset->nTollBps : 0;
         update.nTollBpsMutable = update.nTollAmount > 0 ? asset->nTollBpsMutable : 0;
+        update.nTollMin = update.nTollAmount > 0 && update.nTollBps > 0 ? asset->nTollMin : 0; // PT-11
     }
     return update;
 }

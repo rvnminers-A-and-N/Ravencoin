@@ -45,6 +45,7 @@ struct AssetRecord
     // assets_v3 (docs/proposals/assets-v3.md)
     int tollBps = 0;                //!< percentage toll in basis points (0: the toll is fixed)
     bool fTollBpsMutable = false;   //!< the percentage can still be lowered
+    qint64 tollMin = 0;             //!< flat minimum of the percentage toll per transaction (0: none)
     bool fConsumable = false;       //!< holders can consume units (CS)
     qint64 consumedTotal = 0;
     int expiryHeight = 0;           //!< unique assets: the height it expires at (0: never)

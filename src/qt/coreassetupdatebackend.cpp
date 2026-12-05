@@ -228,6 +228,7 @@ void CoreAssetUpdateBackend::fillRecord(const CNewAsset& asset, AssetRecord& rec
     record.fTollAddressMutable = asset.nTollHolderMutable != 0;
     record.tollBps = asset.nTollBps;
     record.fTollBpsMutable = asset.nTollBpsMutable != 0;
+    record.tollMin = asset.nTollMin;
     record.fConsumable = asset.nConsumable != 0;
     record.consumedTotal = asset.nConsumedTotal;
     record.expiryHeight = asset.nExpiryHeight;
@@ -334,9 +335,11 @@ CReissueAsset CoreAssetUpdateBackend::updateFromChange(const CNewAsset& asset, c
         // PT-3: the percentage stays unless it is lowered; a toll that ends has none
         update.nTollBps = (uint16_t)(change.tollBps >= 0 ? change.tollBps : asset.nTollBps);
         update.nTollBpsMutable = asset.nTollBpsMutable && !change.fFixTollBps ? 1 : 0;
+        update.nTollMin = asset.nTollMin; // PT-11: the minimum stays
         if (update.nTollAmount == 0 || update.nTollBps == 0) {
             update.nTollBps = 0;
             update.nTollBpsMutable = 0;
+            update.nTollMin = 0;
         }
     } else if (change.operation == AssetChange::Remint) {
         update.nAmount = change.amount;
