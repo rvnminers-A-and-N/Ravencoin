@@ -10,6 +10,9 @@
 #include "qt/platformstyle.h"
 #include "qt/sendcoinsdialog.h"
 #include "qt/votingpage.h"
+#include "qt/optionsmodel.h"
+#include "qt/walletmodel.h"
+#include "wallet/wallet.h"
 
 #include "chainparams.h"
 #include "test/test_raven.h"
@@ -1394,6 +1397,55 @@ void VotingTests::parseBallotsTest()
         QVERIFY2(!CoreVotingBackend::parseBallots(bad, ballots, error), bad);
         QVERIFY(!error.isEmpty());
     }
+}
+
+void VotingTests::walletGoneTest()
+{
+    // At shutdown the wallet model goes while the update timer is armed: the timer must not reach the freed wallet
+    // (exit 139 after stop: tokenVoteSources locked cs_wallet of a freed wallet)
+    TestingSetup setup(CBaseChainParams::REGTEST);
+    bitdb.MakeMock();
+    // The wallet model's restricted-asset table reads this database; the test setup has none
+    std::unique_ptr<CMyRestrictedDB> restricted;
+    if (!pmyrestricteddb) {
+        restricted.reset(new CMyRestrictedDB(1 << 20, true, true));
+        pmyrestricteddb = restricted.get();
+    }
+    {
+        std::unique_ptr<CWalletDBWrapper> dbw(new CWalletDBWrapper(&bitdb, "wallet_gone.dat"));
+        std::unique_ptr<CWallet> wallet(new CWallet(std::move(dbw)));
+        bool firstRun;
+        wallet->LoadWallet(firstRun);
+        std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
+        OptionsModel optionsModel;
+        CoreVotingBackend backend;
+        QSignalSpy updates(&backend, SIGNAL(proposalsChanged()));
+
+        // Armed by the wallet, then the model and the wallet go before the timer fires
+        WalletModel* model = new WalletModel(platformStyle.get(), wallet.get(), &optionsModel);
+        backend.setWalletModel(model);
+        delete model;
+        wallet.reset();
+        QTest::qWait(1000);
+        QCOMPARE(updates.count(), 0);
+        QVERIFY(backend.tokenVoteSources().isEmpty());
+        QVERIFY(!backend.isWalletLocked());
+        QVERIFY(!backend.unlockWallet());
+
+        // Unloaded the usual way: the timer stops as well
+        std::unique_ptr<CWalletDBWrapper> dbw2(new CWalletDBWrapper(&bitdb, "wallet_gone2.dat"));
+        CWallet wallet2(std::move(dbw2));
+        wallet2.LoadWallet(firstRun);
+        WalletModel model2(platformStyle.get(), &wallet2, &optionsModel);
+        backend.setWalletModel(&model2);
+        backend.setWalletModel(nullptr);
+        QTest::qWait(1000);
+        QCOMPARE(updates.count(), 0);
+    }
+    bitdb.Flush(true);
+    bitdb.Reset();
+    if (restricted)
+        pmyrestricteddb = nullptr;
 }
 
 void VotingTests::coreBackendTest()

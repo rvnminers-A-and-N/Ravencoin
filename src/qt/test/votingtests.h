@@ -38,6 +38,7 @@ private Q_SLOTS:
     void accessibilityTest();
     void parseBallotsTest();
     void coreBackendTest();
+    void walletGoneTest();
     void screenshots();
     void tokenFormTest();
     void tokenPanelTest();

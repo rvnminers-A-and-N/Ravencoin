@@ -17,6 +17,7 @@
 #include "rpc/server.h"
 #include "rpc/protocol.h"
 #include "core_io.h"
+#include "init.h"
 #include "sync.h"
 #include "util.h"
 #include "utilstrencodings.h"
@@ -26,6 +27,7 @@
 
 #include <univalue.h>
 
+#include <QCoreApplication>
 #include <QSettings>
 #include <QTimer>
 
@@ -132,6 +134,9 @@ CoreVotingBackend::CoreVotingBackend(QObject* parent) :
     updateTimer = new QTimer(this);
     updateTimer->setSingleShot(true);
     connect(updateTimer, SIGNAL(timeout()), this, SLOT(update()));
+    // Nothing more to read once the application quits: the wallets and the chain go away
+    if (QCoreApplication::instance())
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, updateTimer, &QTimer::stop);
 }
 
 CoreVotingBackend::~CoreVotingBackend()
@@ -154,6 +159,7 @@ void CoreVotingBackend::setClientModel(ClientModel* _clientModel)
     clientModel = _clientModel;
     if (!clientModel) {
         // The node is going down
+        updateTimer->stop();
         stopWork();
         return;
     }
@@ -171,9 +177,18 @@ void CoreVotingBackend::setWalletModel(WalletModel* _walletModel)
     cachedOwned.clear();
     weightsSnapshot.reset();
     if (!walletModel) {
+        updateTimer->stop();
         stopWork();
         return;
     }
+    // The wallet unloads, or the application shuts down: no timer may read it after this
+    connect(walletModel, &QObject::destroyed, this, [this]() {
+        updateTimer->stop();
+        cachedAssets.clear();
+        cachedOwned.clear();
+        weightsSnapshot.reset();
+        stopWork();
+    });
     connect(walletModel, SIGNAL(balanceChanged(CAmount,CAmount,CAmount,CAmount,CAmount,CAmount)), this, SLOT(walletHasChanged()));
     connect(walletModel, SIGNAL(encryptionStatusChanged(int)), this, SIGNAL(statusChanged()));
     walletHasChanged();
@@ -335,6 +350,8 @@ void CoreVotingBackend::walletHasChanged()
 
 void CoreVotingBackend::update()
 {
+    if (ShutdownRequested())
+        return; // the wallets and the chain are going away
     const AssetFeatureStatus before = cachedStatus;
     readChain();
     const bool fWallet = fWalletChanged;

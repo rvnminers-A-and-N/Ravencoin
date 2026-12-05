@@ -10,6 +10,7 @@
 #include "assets/voting.h"
 
 #include <QMap>
+#include <QPointer>
 #include <QSet>
 
 #include <atomic>
@@ -103,7 +104,8 @@ private:
     };
 
     ClientModel* clientModel;
-    WalletModel* walletModel;
+    //! cleared when the model is destroyed: at shutdown the wallet goes first, and a late timer must not reach it
+    QPointer<WalletModel> walletModel;
     QTimer* updateTimer;
 
     mutable AssetFeatureStatus cachedStatus;
