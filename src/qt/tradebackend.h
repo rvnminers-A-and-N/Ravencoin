@@ -26,6 +26,18 @@ struct TradeAmount
     bool operator==(const TradeAmount& other) const { return asset == other.asset && quantity == other.quantity; }
 };
 
+/** A toll a take owes the holder of a tolled asset (tolls.md), one per tolled leg, as decodeoffer shows it. */
+struct OfferToll
+{
+    QString side;       //!< give or want: the leg of the offer it is on
+    QString asset;
+    QString quantity;   //!< of the asset that moves
+    QString tollFee;    //!< coins per unit, a decimal text
+    QString address;    //!< who gets it
+    qint64 toll = 0;    //!< coins, in satoshis
+    QString paidBy;     //!< taker (the taker's transaction pays every toll, G3)
+};
+
 /** An offer as the core reads it (decodeoffer, listoffers). */
 struct OfferView
 {
@@ -49,6 +61,8 @@ struct OfferView
     QString spentBy;
     QStringList warnings;
     QStringList errors;
+    QList<OfferToll> tolls;     //!< empty when nothing is tolled, or before tolls is active
+    qint64 totalToll = 0;
 };
 
 /** What the user asks for on the Create tab. */
@@ -76,6 +90,7 @@ struct OfferCreated
     QStringList outpoints;
     bool needsSetup = false;
     qint64 setupFee = 0;
+    qint64 setupTolls = 0;      //!< tolls the setup transaction pays (moving a tolled asset to yourself)
     QString setupTxid;
     QStringList warnings;
 };
@@ -87,6 +102,7 @@ struct OfferTake
     TradeAmount youGive;
     TradeAmount youReceive;
     qint64 fee = 0;
+    qint64 tolls = 0;       //!< coins to toll holders, paid by the taker
     QString address;        //!< where what is received goes
     QString txid;           //!< empty in a dry run
     QStringList warnings;

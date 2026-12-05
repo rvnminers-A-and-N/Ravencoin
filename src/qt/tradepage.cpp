@@ -12,6 +12,7 @@
 #include "guiconstants.h"
 #include "platformstyle.h"
 #include "sendcoinsdialog.h"
+#include "utilstrencodings.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -146,14 +147,53 @@ QStringList TradePage::offerLines(const OfferView& offer, bool fTaker) const
         lines << tr("Part %1 of %2 of a larger offer.").arg(offer.rungIndex + 1).arg(offer.rungCount);
     if (!offer.thisChain)
         lines << tr("Made for another chain.");
+    lines << tollLines(offer.tolls, offer.totalToll, fTaker);
     return lines;
+}
+
+QStringList TradePage::tollLines(const QList<OfferToll>& tolls, qint64 nTotal, bool fTaker) const
+{
+    QStringList lines;
+    if (!backend)
+        return lines;
+    for (const OfferToll& toll : tolls) {
+        const QString payer = toll.paidBy == "maker" ? (fTaker ? tr("the maker") : tr("you")) : (fTaker ? tr("you") : tr("the taker"));
+        lines << tr("Toll on %1 %2: %3 to %4 (%5 %6 per unit), paid by %7")
+                     .arg(toll.quantity, toll.asset, backend->formatCoins(toll.toll), toll.address, toll.tollFee, backend->coinName(), payer);
+    }
+    if (!tolls.isEmpty())
+        lines << tr("Tolls in all: %1").arg(backend->formatCoins(nTotal));
+    return lines;
+}
+
+QString TradePage::tollRefusalText(const QString& error) const
+{
+    if (error.contains("toll-insufficient") || error.contains("toll-missing"))
+        return tr("The network refused the trade: it doesn't pay the toll the asset's terms ask for now. The terms may have changed "
+                  "since the offer was checked; check the offer again and take it again. (%1)").arg(error);
+    if (error.contains("toll", Qt::CaseInsensitive))
+        return tr("Refused because of a toll: %1").arg(error);
+    return error;
 }
 
 QStringList TradePage::takeLines(const OfferTake& take) const
 {
     QStringList lines;
-    lines << tr("Leaves this wallet: %1, and a fee of %2").arg(amountText(take.youGive), backend->formatCoins(take.fee));
+    if (take.tolls > 0)
+        lines << tr("Leaves this wallet: %1, a fee of %2 and tolls of %3").arg(amountText(take.youGive), backend->formatCoins(take.fee), backend->formatCoins(take.tolls));
+    else
+        lines << tr("Leaves this wallet: %1, and a fee of %2").arg(amountText(take.youGive), backend->formatCoins(take.fee));
     lines << tr("Arrives in this wallet: %1%2").arg(amountText(take.youReceive), take.address.isEmpty() ? QString() : tr(", at %1").arg(take.address));
+    if (take.tolls > 0) {
+        for (const OfferToll& toll : take.offer.tolls)
+            lines << tr("Toll output: %1 to %2, for %3 %4").arg(backend->formatCoins(toll.toll), toll.address, toll.quantity, toll.asset);
+        if (take.youGive.isCoins()) {
+            int64_t nGive = 0;
+            ParseFixedPoint(take.youGive.quantity.toStdString(), 8, &nGive);
+            lines << tr("In all, %1 leave this wallet: price, fee and tolls").arg(backend->formatCoins(nGive + take.fee + take.tolls));
+        } else
+            lines << tr("In all, %1 leave this wallet: fee and tolls").arg(backend->formatCoins(take.fee + take.tolls));
+    }
     return lines;
 }
 
@@ -549,6 +589,8 @@ void TradePage::onCreated(const OfferRequest& request, const OfferCreated& resul
             lines << tr("In %1 equal parts; each can be taken by itself.").arg(request.parts);
         if (result.needsSetup)
             lines << tr("First a transaction to yourself splits off the amount, for a fee of %1.").arg(backend->formatCoins(result.setupFee));
+        if (result.setupTolls > 0)
+            lines << tr("That transaction pays tolls of %1: moving a tolled asset, even to yourself, pays its toll.").arg(backend->formatCoins(result.setupTolls));
         lines << (request.expiryBlocks > 0 ? tr("Takers refuse it after %1 blocks; it stays valid until you cancel it or its input is spent.").arg(request.expiryBlocks)
                                            : tr("It doesn't expire: it stays open until you cancel it."));
         lines << tr("Until then the offered amount is locked in this wallet.");
@@ -723,9 +765,9 @@ void TradePage::onTaken(const OfferTake& take, bool fDryRun, const QString& erro
         return;
     if (!error.isEmpty()) {
         if (fDryRun)
-            takeDetails->setText(takeDetails->text() + "<br>" + Warning(error));
+            takeDetails->setText(takeDetails->text() + "<br>" + Warning(tollRefusalText(error)));
         else
-            fail(tr("Offer not taken"), error);
+            fail(tr("Offer not taken"), tollRefusalText(error));
         return;
     }
     QString text = Escape(takeLines(take).join("\n")).replace("\n", "<br>");

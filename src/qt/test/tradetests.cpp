@@ -138,6 +138,36 @@ HTLCView Contract(const QString& address, bool fRecipient, qint64 opensIn, bool 
     return h;
 }
 
+/** A sell offer of 10 GOLD for 25 coins, with a toll of 0.01 coin per GOLD to mHolder, as decodeoffer shows it */
+OfferView TolledOffer()
+{
+    OfferView offer = Offer("ee:0", "open", Amount("GOLD", "10"), Amount("", "25"));
+    offer.mine = false;
+    OfferToll toll;
+    toll.side = "give";
+    toll.asset = "GOLD";
+    toll.quantity = "10";
+    toll.tollFee = "0.01";
+    toll.address = "mHolder";
+    toll.toll = 10000000;
+    toll.paidBy = "taker";
+    offer.tolls << toll;
+    offer.totalToll = toll.toll;
+    return offer;
+}
+
+OfferTake TolledTake()
+{
+    OfferTake take;
+    take.offer = TolledOffer();
+    take.youGive = Amount("", "25");
+    take.youReceive = Amount("GOLD", "10");
+    take.fee = 45200;
+    take.tolls = 10000000;
+    take.address = "mMyAddress";
+    return take;
+}
+
 struct TestPage : public Widgets
 {
     FakeTrade backend;
@@ -626,6 +656,137 @@ void TradeTests::coreTest()
     QCOMPARE(h.outputs[0], Amount("GOLD", "5"));
     QCOMPARE(h.outputs[1], Amount("", "0.5"));
     QCOMPARE(CoreTradeBackend::satoshisFromJson(UniValue(UniValue::VNUM, "0.00022600")), (qint64)22600);
+
+    // decodeoffer's tolls (feat/asset-offers-tolls)
+    o.read("{\"state\":\"open\",\"give\":{\"asset\":\"GOLD\",\"quantity\":10},\"want\":{\"coins\":25},"
+           "\"tolls\":[{\"side\":\"give\",\"asset\":\"GOLD\",\"quantity\":10.00000000,\"toll_fee\":0.01000000,"
+           "\"toll_address\":\"mHolder\",\"toll\":0.10000000,\"paid_by\":\"taker\"}],\"total_toll\":0.10000000,\"tolls_deployed\":true}");
+    const OfferView tolled = CoreTradeBackend::offerFromJson(o);
+    QCOMPARE(tolled.tolls.size(), 1);
+    QCOMPARE(tolled.tolls[0].asset, QString("GOLD"));
+    QCOMPARE(tolled.tolls[0].quantity, QString("10"));
+    QCOMPARE(tolled.tolls[0].tollFee, QString("0.01"));
+    QCOMPARE(tolled.tolls[0].address, QString("mHolder"));
+    QCOMPARE(tolled.tolls[0].toll, (qint64)10000000);
+    QCOMPARE(tolled.tolls[0].paidBy, QString("taker"));
+    QCOMPARE(tolled.totalToll, (qint64)10000000);
+    QVERIFY(mine.tolls.isEmpty());
+    QCOMPARE(mine.totalToll, (qint64)0);
+}
+
+void TradeTests::tollLinesTest()
+{
+    // The toll per line and in the total: on the Take tab, the preview of a take and the My offers tab
+    TestPage test;
+    test.page.showTab(TradePage::TAB_TAKE);
+    test.edit("takeText")->setPlainText(OFFER);
+    test.button("buttonCheckOffer")->click();
+    test.backend.done();
+    OfferView offer = TolledOffer();
+    OfferToll second = offer.tolls[0];
+    second.side = "want";
+    second.asset = "SILVER";
+    second.quantity = "2";
+    second.tollFee = "0.5";
+    second.address = "mOther";
+    second.toll = 100000000;
+    offer.tolls << second;
+    offer.totalToll += second.toll;
+    Q_EMIT test.backend.decoded(offer, QString());
+    const QString details = test.label("takeDetails")->text();
+    for (const char* part : {"Toll on 10 GOLD: 0.10000000 COIN to mHolder (0.01 COIN per unit), paid by you",
+                             "Toll on 2 SILVER: 1.00000000 COIN to mOther (0.5 COIN per unit), paid by you",
+                             "Tolls in all: 1.10000000 COIN"})
+        QVERIFY2(details.contains(part), part);
+
+    test.button("buttonPreviewTake")->click();
+    test.backend.done();
+    Q_EMIT test.backend.taken(TolledTake(), true, QString());
+    const QString preview = test.label("takeDetails")->text();
+    for (const char* part : {"Leaves this wallet: 25 COIN, a fee of 0.00045200 COIN and tolls of 0.10000000 COIN",
+                             "In all, 25.10045200 COIN leave this wallet: price, fee and tolls"})
+        QVERIFY2(preview.contains(part), part);
+
+    // No toll: none of these lines
+    Q_EMIT test.backend.decoded(Offer("aa:0", "open", Amount("GOLD", "10"), Amount("", "25")), QString());
+    QVERIFY(!test.label("takeDetails")->text().contains("Toll"));
+
+    // My offers: the maker sees who pays
+    test.backend.offerList.clear();
+    OfferView mine = TolledOffer();
+    mine.mine = true;
+    test.backend.offerList << mine;
+    test.backend.changed();
+    test.page.showTab(TradePage::TAB_MINE);
+    QVERIFY(test.select("offerView", "ee:0"));
+    const QString mineText = test.label("offerDetails")->text();
+    QVERIFY2(mineText.contains("Toll on 10 GOLD: 0.10000000 COIN to mHolder (0.01 COIN per unit), paid by the taker"), qPrintable(mineText));
+    QVERIFY(mineText.contains("Tolls in all: 0.10000000 COIN"));
+
+    // Create: a setup transaction that moves a tolled asset says what it pays
+    test.fillCreate();
+    test.button("buttonPreviewCreate")->click();
+    OfferCreated made;
+    made.needsSetup = true;
+    made.setupFee = 22600;
+    made.setupTolls = 10000000;
+    made.warnings << "GOLD has a toll of 0.01 COIN per unit to mHolder; whoever takes the offer pays it (0.1 COIN for 10)";
+    test.backend.done();
+    Q_EMIT test.backend.created(test.backend.lastCreate, made, true, QString());
+    const QString created = test.label("createPreview")->text();
+    QVERIFY2(created.contains("That transaction pays tolls of 0.10000000 COIN"), qPrintable(created));
+    QVERIFY(created.contains("whoever takes the offer pays it"));
+}
+
+void TradeTests::tollRefusalTest()
+{
+    // A take the network refuses for a toll gets a plain reason, in the preview and after sending
+    TestPage test;
+    test.page.showTab(TradePage::TAB_TAKE);
+    test.edit("takeText")->setPlainText(OFFER);
+    test.button("buttonCheckOffer")->click();
+    test.backend.done();
+    Q_EMIT test.backend.decoded(TolledOffer(), QString());
+    test.button("buttonPreviewTake")->click();
+    test.backend.done();
+    Q_EMIT test.backend.taken(TolledTake(), true, "bad-txns-toll-insufficient");
+    QString details = test.label("takeDetails")->text();
+    QVERIFY2(details.contains("doesn't pay the toll the asset's terms ask for now"), qPrintable(details));
+    QVERIFY(details.contains("bad-txns-toll-insufficient"));
+    QVERIFY(!test.button("buttonTake")->isEnabled());
+
+    QString text;
+    answerBox(QMessageBox::Ok, &text);
+    Q_EMIT test.backend.taken(TolledTake(), false, "toll output missing for GOLD");
+    QVERIFY2(text.contains("Refused because of a toll: toll output missing for GOLD"), qPrintable(text));
+
+    // Other errors stay as they are
+    Q_EMIT test.backend.taken(TolledTake(), true, "Insufficient funds");
+    details = test.label("takeDetails")->text();
+    QVERIFY(details.contains("Insufficient funds"));
+    QVERIFY(!details.contains("Refused because of a toll: Insufficient"));
+}
+
+void TradeTests::tollReviewTest()
+{
+    // The review dialog before signing names each toll output and the total
+    TestPage test;
+    test.page.showTab(TradePage::TAB_TAKE);
+    test.edit("takeText")->setPlainText(OFFER);
+    test.button("buttonCheckOffer")->click();
+    test.backend.done();
+    Q_EMIT test.backend.decoded(TolledOffer(), QString());
+    test.button("buttonPreviewTake")->click();
+    test.backend.done();
+    Q_EMIT test.backend.taken(TolledTake(), true, QString());
+    QVERIFY(test.button("buttonTake")->isEnabled());
+    QString question;
+    answerBox(QMessageBox::Yes, &question);
+    test.button("buttonTake")->click();
+    for (const char* part : {"Toll output: 0.10000000 COIN to mHolder, for 10 GOLD", "tolls of 0.10000000 COIN",
+                             "In all, 25.10045200 COIN leave this wallet"})
+        QVERIFY2(question.contains(part), part);
+    QCOMPARE(test.backend.calls.last(), QString("take"));
 }
 
 void TradeTests::screenshots()

@@ -132,6 +132,26 @@ OfferView CoreTradeBackend::offerFromJson(const UniValue& o)
     offer.text = Str(o, "offer");
     offer.warnings = Strings(find_value(o, "warnings"));
     offer.errors = Strings(find_value(o, "errors"));
+    const UniValue& tolls = find_value(o, "tolls");
+    if (tolls.isArray()) {
+        for (size_t i = 0; i < tolls.size(); i++) {
+            const UniValue& t = tolls[i];
+            OfferToll toll;
+            toll.side = Str(t, "side");
+            toll.asset = Str(t, "asset");
+            const UniValue& quantity = find_value(t, "quantity");
+            if (quantity.isNum() || quantity.isStr())
+                toll.quantity = TrimAmount(quantity.getValStr());
+            const UniValue& fee = find_value(t, "toll_fee");
+            if (fee.isNum() || fee.isStr())
+                toll.tollFee = TrimAmount(fee.getValStr());
+            toll.address = Str(t, "toll_address");
+            toll.toll = satoshisFromJson(find_value(t, "toll"));
+            toll.paidBy = Str(t, "paid_by");
+            offer.tolls << toll;
+        }
+    }
+    offer.totalToll = satoshisFromJson(find_value(o, "total_toll"));
     return offer;
 }
 
@@ -292,6 +312,7 @@ bool CoreTradeBackend::startCreate(const OfferRequest& request, bool fDryRun)
             made.outpoints = Strings(find_value(result, "outpoints"));
             made.needsSetup = Bool(result, "needs_setup");
             made.setupFee = satoshisFromJson(find_value(result, "setup_fee"));
+            made.setupTolls = satoshisFromJson(find_value(result, "setup_tolls"));
             made.setupTxid = Str(result, "setup_txid");
             made.warnings = Strings(find_value(result, "warnings"));
         }
@@ -326,6 +347,7 @@ bool CoreTradeBackend::startTake(const QString& text, const QString& address, bo
             if (CoreCall(pwallet, "takeoffer", params, result, error)) {
                 take.txid = Str(result, "txid");
                 take.fee = satoshisFromJson(find_value(result, "fee"));
+                take.tolls = satoshisFromJson(find_value(result, "tolls"));
                 take.youGive = amountFromJson(find_value(result, "you_give"));
                 take.youReceive = amountFromJson(find_value(result, "you_receive"));
                 take.address = Str(result, "address");

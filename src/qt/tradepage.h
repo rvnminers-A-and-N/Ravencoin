@@ -57,6 +57,10 @@ public:
     QStringList offerLines(const OfferView& offer, bool fTaker) const;
     /** Time until a refund opens, in words */
     QString refundText(const HTLCView& htlc) const;
+    //! the tolls of an offer, one line each and their sum (none: no lines)
+    QStringList tollLines(const QList<OfferToll>& tolls, qint64 nTotal, bool fTaker) const;
+    //! a refusal for a toll the take doesn't pay, in plain words
+    QString tollRefusalText(const QString& error) const;
     /** The QR code of a text, empty if it is too long for one or QR codes are not built in */
     static QImage qrImage(const QString& text);
 

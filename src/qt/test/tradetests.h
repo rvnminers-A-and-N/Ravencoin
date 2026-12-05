@@ -24,6 +24,9 @@ private Q_SLOTS:
     void accessibilityTest();
     void contrastTest();
     void coreTest();
+    void tollLinesTest();
+    void tollRefusalTest();
+    void tollReviewTest();
     void screenshots();
 };
 
