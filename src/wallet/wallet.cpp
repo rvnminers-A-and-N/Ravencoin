@@ -42,6 +42,7 @@
 #include <tinyformat.h>
 
 #include "assets/assets.h"
+#include "evo/deterministicmns.h"
 
 std::vector<CWalletRef> vpwallets;
 /** Transaction fee set by the user */
@@ -2335,6 +2336,12 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
         std::map<std::string, CAmount> mapAssetTotals;
         std::map<uint256, COutPoint> mapOutPoints;
         std::set<std::string> setAssetMaxFound;
+        // Native masternodes: collaterals of registered masternodes
+        std::set<COutPoint> setMNCollaterals;
+        if (deterministicMNManager && deterministicMNManager->IsReady()) {
+            for (const auto& mn : deterministicMNManager->GetListAtTip().mnMap)
+                setMNCollaterals.insert(mn.second.collateralOutpoint);
+        }
         // Turn the OutPoints into a map that is easily interatable.
         for (std::map<uint256, CWalletTx>::const_iterator it = mapWallet.begin(); it != mapWallet.end(); ++it) {
             const uint256 &wtxid = it->first;
@@ -2407,6 +2414,9 @@ void CWallet::AvailableCoinsAll(std::vector<COutput>& vCoins, std::map<std::stri
                     continue;
 
                 if (IsLockedCoin((*it).first, i))
+                    continue;
+
+                if (setMNCollaterals.count(COutPoint((*it).first, i)) && !(coinControl && coinControl->IsSelected(COutPoint((*it).first, i))))
                     continue;
 
                 if (IsSpent(wtxid, i))

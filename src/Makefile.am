@@ -80,6 +80,9 @@ endif
 .PHONY: FORCE check-symbols check-security
 # raven core #
 RAVEN_CORE_H = \
+  evo/deterministicmns.h \
+  evo/providertx.h \
+  evo/specialtx.h \
   bls/bls.h \
   addrdb.h \
   addressindex.h \
@@ -264,6 +267,9 @@ libraven_server_a_SOURCES = \
   net.cpp \
   net_processing.cpp \
   noui.cpp \
+  evo/deterministicmns.cpp \
+  evo/providertx.cpp \
+  evo/specialtx.cpp \
   assets/assets.cpp \
   assets/assetdb.cpp \
   assets/assettypes.cpp \
@@ -280,6 +286,7 @@ libraven_server_a_SOURCES = \
   rest.cpp \
   rpc/assets.cpp \
   rpc/blockchain.cpp \
+  rpc/evo.cpp \
   rpc/messages.cpp \
   rpc/mining.cpp \
   rpc/misc.cpp \

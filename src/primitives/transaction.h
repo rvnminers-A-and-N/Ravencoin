@@ -199,6 +199,27 @@ struct CMutableTransaction;
  *   - CTxWitness wit;
  * - uint32_t nLockTime
  */
+/**
+ * Special transactions (native masternodes, DIP2 layout): the low 16 bits of nVersion are 3 and the high 16 bits are
+ * the type; the payload (vExtraPayload) follows nLockTime. Consensus accepts them once deployment bit 21 is active.
+ */
+enum : uint16_t {
+    TRANSACTION_NORMAL = 0,
+    TRANSACTION_PROVIDER_REGISTER = 1,
+    TRANSACTION_PROVIDER_UPDATE_SERVICE = 2,
+    TRANSACTION_PROVIDER_UPDATE_REGISTRAR = 3,
+    TRANSACTION_PROVIDER_UPDATE_REVOKE = 4,
+};
+static const int32_t SPECIAL_TX_VERSION = 3;
+inline uint16_t GetSpecialTxType(int32_t nVersion)
+{
+    return (nVersion & 0xffff) == SPECIAL_TX_VERSION ? (uint16_t)(((uint32_t)nVersion) >> 16) : (uint16_t)TRANSACTION_NORMAL;
+}
+inline int32_t MakeSpecialTxVersion(uint16_t nType)
+{
+    return (int32_t)(((uint32_t)nType << 16) | (uint32_t)SPECIAL_TX_VERSION);
+}
+
 template<typename Stream, typename TxType>
 inline void UnserializeTransaction(TxType& tx, Stream& s) {
     const bool fAllowWitness = !(s.GetVersion() & SERIALIZE_TRANSACTION_NO_WITNESS);
@@ -232,6 +253,11 @@ inline void UnserializeTransaction(TxType& tx, Stream& s) {
         throw std::ios_base::failure("Unknown transaction optional data");
     }
     s >> tx.nLockTime;
+    if (GetSpecialTxType(tx.nVersion) != TRANSACTION_NORMAL) {
+        s >> tx.vExtraPayload;
+    } else {
+        tx.vExtraPayload.clear();
+    }
 }
 
 template<typename Stream, typename TxType>
@@ -261,6 +287,9 @@ inline void SerializeTransaction(const TxType& tx, Stream& s) {
         }
     }
     s << tx.nLockTime;
+    if (GetSpecialTxType(tx.nVersion) != TRANSACTION_NORMAL) {
+        s << tx.vExtraPayload;
+    }
 }
 
 
@@ -288,6 +317,7 @@ public:
     const std::vector<CTxOut> vout;
     const int32_t nVersion;
     const uint32_t nLockTime;
+    const std::vector<unsigned char> vExtraPayload; //!< special transactions only
 
 private:
     /** Memory only. */
@@ -362,6 +392,8 @@ public:
         return (vin.size() == 1 && vin[0].prevout.IsNull());
     }
 
+    uint16_t GetSpecialType() const { return GetSpecialTxType(nVersion); }
+
     friend bool operator==(const CTransaction& a, const CTransaction& b)
     {
         return a.hash == b.hash;
@@ -392,6 +424,7 @@ struct CMutableTransaction
     std::vector<CTxOut> vout;
     int32_t nVersion;
     uint32_t nLockTime;
+    std::vector<unsigned char> vExtraPayload; //!< special transactions only
 
     CMutableTransaction();
     CMutableTransaction(const CTransaction& tx);
@@ -416,6 +449,8 @@ struct CMutableTransaction
      * fly, as opposed to GetHash() in CTransaction, which uses a cached result.
      */
     uint256 GetHash() const;
+
+    uint16_t GetSpecialType() const { return GetSpecialTxType(nVersion); }
 
     friend bool operator==(const CMutableTransaction& a, const CMutableTransaction& b)
     {

@@ -53,6 +53,7 @@
 #include <wallet/wallet.h>
 #endif
 #include "warnings.h"
+#include "evo/deterministicmns.h"
 #include "tinyformat.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -262,6 +263,9 @@ void PrepareShutdown()
 
         delete pblocktree;
         pblocktree = nullptr;
+
+        deterministicMNManager.reset();
+        evoDb.reset();
 
         /** RVN START */
         delete passets;
@@ -1572,6 +1576,11 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     delete pAssetSnapshotDb;
                     delete pDistributeSnapshotDb;
 
+                    // Native masternodes: the evo database (masternode list undo data and snapshots)
+                    deterministicMNManager.reset();
+                    evoDb.reset(new CEvoDB(nBlockTreeDBCache, false, fReset || fReindexChainState));
+                    deterministicMNManager.reset(new CDeterministicMNManager(*evoDb));
+
                     // Basic assets
                     passetsdb = new CAssetsDB(nBlockTreeDBCache, false, fReset || fReindexChainState);
                     passets = new CAssetsCache();
@@ -1769,6 +1778,12 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                         strLoadError = _("Corrupted block database detected");
                         break;
                     }
+                }
+
+                // Bring the masternode list to the active tip
+                if (!deterministicMNManager->Init(chainparams)) {
+                    strLoadError = _("Error loading the masternode list (evo database); restart with -reindex-chainstate");
+                    break;
                 }
             } catch (const std::exception& e) {
                 LogPrintf("%s\n", e.what());

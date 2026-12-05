@@ -250,6 +250,8 @@ const CLogCategoryDesc LogCategories[] =
                 {BCLog::QT,          "qt"},
                 {BCLog::LEVELDB,     "leveldb"},
                 {BCLog::REWARDS,     "rewards"},
+                {BCLog::MASTERNODE,  "masternode"},
+                {BCLog::CHAINLOCKS,  "chainlocks"},
                 {BCLog::ALL,         "1"},
                 {BCLog::ALL,         "all"},
         };

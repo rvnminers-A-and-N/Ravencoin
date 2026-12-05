@@ -41,6 +41,8 @@
 #include "utilstrencodings.h"
 #include "validationinterface.h"
 #include "versionbits.h"
+#include "evo/deterministicmns.h"
+#include "evo/specialtx.h"
 #include "warnings.h"
 #include "net.h"
 
@@ -654,6 +656,22 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         CAmount nFees = 0;
         if (!Consensus::CheckTxInputs(tx, state, view, GetSpendHeight(view), nFees)) {
             return error("%s: Consensus::CheckTxInputs: %s, %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
+        }
+
+        // Native masternodes: special transactions are checked against the list at the tip and the mempool
+        if (tx.GetSpecialType() != TRANSACTION_NORMAL) {
+            if (!IsNativeMasternodesActive(chainActive.Tip(), chainparams.GetConsensus()))
+                return state.DoS(10, false, REJECT_INVALID, "bad-txns-type-not-active");
+            if (!deterministicMNManager || !deterministicMNManager->IsReady())
+                return state.DoS(0, false, REJECT_NONSTANDARD, "masternode-list-not-ready");
+            CDeterministicMNList mnList = deterministicMNManager->GetListAtTip();
+            LOCK(pool.cs);
+            CCoinsViewMemPool viewMemPoolSpecial(pcoinsTip, pool);
+            CCoinsViewCache viewSpecial(&viewMemPoolSpecial);
+            if (!CheckAndApplySpecialTx(tx, chainActive.Height() + 1, &viewSpecial, chainparams.GetConsensus(), mnList, state))
+                return false;
+            if (!CheckSpecialTxMempoolConflicts(tx, pool, state))
+                return false;
         }
 
         /** RVN START */
@@ -2514,6 +2532,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
     std::set<CMessage> setMessages;
     std::vector<std::pair<std::string, CNullAssetTxData>> myNullAssetData;
+    // Native masternodes: the masternode list of this block, from the special transactions and spent collaterals
+    CEvoBlockProcessor evoBlock(pindex, chainparams.GetConsensus());
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         const CTransaction &tx = *(block.vtx[i]);
@@ -2714,6 +2734,11 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
             }
         }
 
+        if (!evoBlock.ProcessTransaction(tx, view, state)) {
+            state.SetFailedTransaction(tx.GetHash());
+            return error("%s: special transaction %s: %s", __func__, tx.GetHash().ToString(), FormatStateMessage(state));
+        }
+
         CTxUndo undoDummy;
         if (i > 0) {
             blockundo.vtxundo.push_back(CTxUndo());
@@ -2747,6 +2772,12 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
 
     if (!control.Wait())
         return state.DoS(100, error("%s: CheckQueue failed", __func__), REJECT_INVALID, "block-validation-failed");
+
+    if (!evoBlock.Finish(block, state))
+        return error("%s: %s", __func__, FormatStateMessage(state));
+    if (!fJustCheck && evoBlock.Active())
+        deterministicMNManager->SetPending(block.GetHash(), evoBlock.GetList());
+
     int64_t nTime4 = GetTimeMicros(); nTimeVerify += nTime4 - nTime2;
     LogPrint(BCLog::BENCH, "    - Verify %u txins: %.2fms (%.3fms/txin) [%.2fs (%.2fms/blk)]\n", nInputs - 1, MILLI * (nTime4 - nTime2), nInputs <= 1 ? 0 : MILLI * (nTime4 - nTime2) / (nInputs-1), nTimeVerify * MICRO, nTimeVerify * MILLI / nBlocksTotal);
 
@@ -3151,6 +3182,9 @@ bool static DisconnectTip(CValidationState& state, const CChainParams& chainpara
 
         bool assetsFlushed = assetCache.Flush();
         assert(assetsFlushed);
+
+        if (deterministicMNManager && !deterministicMNManager->DisconnectBlock(pindexDelete))
+            return AbortNode(state, "Failed to undo the masternode list");
     }
     LogPrint(BCLog::BENCH, "- Disconnect block: %.2fms\n", (GetTimeMicros() - nStart) * MILLI);
     // Write the chain state to disk, if necessary.
@@ -3335,6 +3369,9 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
         nTimeAssetsFlush = GetTimeMicros();
         bool assetFlushed = assetCache.Flush();
         assert(assetFlushed);
+
+        if (deterministicMNManager && !deterministicMNManager->ConnectBlock(pindexNew))
+            return AbortNode(state, "Failed to update the masternode list");
         int64_t nTimeAssetFlushFinished = GetTimeMicros(); nTimeAssetFlush += nTimeAssetFlushFinished - nTimeAssetsFlush;
         LogPrint(BCLog::BENCH, "  - Flush Assets: %.2fms [%.2fs (%.2fms/blk)]\n", (nTimeAssetFlushFinished - nTimeAssetsFlush) * MILLI, nTimeAssetFlush * MICRO, nTimeAssetFlush * MILLI / nBlocksTotal);
         /** RVN END */
@@ -3350,6 +3387,8 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
     disconnectpool.removeForBlock(blockConnecting.vtx);
     // Update chainActive & related variables.
     UpdateTip(pindexNew, chainparams);
+    // Special transactions the new masternode list makes invalid leave the mempool
+    RemoveInvalidSpecialTxs(mempool, chainparams.GetConsensus());
 
     int64_t nTime6 = GetTimeMicros(); nTimePostConnect += nTime6 - nTime5; nTimeTotal += nTime6 - nTime1;
     LogPrint(BCLog::BENCH, "  - Connect postprocess: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime6 - nTime5) * MILLI, nTimePostConnect * MICRO, nTimePostConnect * MILLI / nBlocksTotal);

@@ -106,6 +106,8 @@ namespace BCLog
         QT = (1 << 19),
         LEVELDB = (1 << 20),
         REWARDS = (1 << 21),
+        MASTERNODE = (1 << 22),
+        CHAINLOCKS = (1 << 23),
         ALL = ~(uint32_t) 0,
     };
 }

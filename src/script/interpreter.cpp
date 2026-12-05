@@ -1243,6 +1243,9 @@ namespace
             for (unsigned int nOutput = 0; nOutput < nOutputs; nOutput++) SerializeOutput(s, nOutput);
             // Serialize nLockTime
             ::Serialize(s, txTo.nLockTime);
+            // Serialize the payload of a special transaction
+            if (GetSpecialTxType(txTo.nVersion) != TRANSACTION_NORMAL)
+                ::Serialize(s, txTo.vExtraPayload);
         }
     };
 

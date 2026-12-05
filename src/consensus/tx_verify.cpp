@@ -11,6 +11,7 @@
 #include "chainparams.h"
 
 #include "consensus.h"
+#include "evo/specialtx.h"
 #include "primitives/transaction.h"
 #include "script/interpreter.h"
 #include "validation.h"
@@ -173,6 +174,9 @@ bool CheckTransaction(const CTransaction& tx, CValidationState &state, bool fChe
         return state.DoS(10, false, REJECT_INVALID, "bad-txns-vin-empty");
     if (tx.vout.empty())
         return state.DoS(10, false, REJECT_INVALID, "bad-txns-vout-empty");
+    // Special transactions (native masternodes): the payload has a size limit and the coinbase is never special
+    if (tx.vExtraPayload.size() > MAX_SPECIALTX_PAYLOAD)
+        return state.DoS(100, false, REJECT_INVALID, "bad-txns-payload-oversize");
     // Size limits (this doesn't take the witness into account, as that hasn't been checked for malleability)
     if (::GetSerializeSize(tx, SER_NETWORK, PROTOCOL_VERSION | SERIALIZE_TRANSACTION_NO_WITNESS) * WITNESS_SCALE_FACTOR > GetMaxBlockWeight())
         return state.DoS(100, false, REJECT_INVALID, "bad-txns-oversize");
