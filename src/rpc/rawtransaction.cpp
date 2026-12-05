@@ -1526,7 +1526,8 @@ CMutableTransaction ConstructTransaction(const UniValue& inputs, const UniValue&
         AddOutputs(rawTx, outputs.get_obj(), destinations, false);
     }
 
-    if (!rbf.isNull() && rbfOptIn != SignalsOptInRBF(rawTx)) {
+    // no inputs yet (walletcreatefundedpsbt, fundrawtransaction later): nothing to contradict
+    if (!rbf.isNull() && rawTx.vin.size() > 0 && rbfOptIn != SignalsOptInRBF(rawTx)) {
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter combination: Sequence number(s) contradict replaceable option");
     }
 
