@@ -183,7 +183,13 @@ UniValue votetokenregistrationscript(const JSONRPCRequest& request)
         throw std::runtime_error(
             "votetokenregistrationscript \"source\" \"part\" options ( end_height settings )\n"
             "\nThe registration output of a vote token, for a transaction made elsewhere (doc/vote-tokens.md 4).\n"
-            "\nArguments: as issuevotetoken.\n"
+            "\nArguments:\n"
+            "1. \"source\"          (string, required) NAME, $NAME, NAME# (every unique asset of NAME, each weighs 1) or &NAME\n"
+            "2. \"part\"            (string, required) the part after ^ (A-Z 0-9 . _)\n"
+            "3. options           (numeric, required) number of options, 1 to 15\n"
+            "4. end_height        (numeric, optional) last block in which tokens can be claimed, moved or cast. Default: snapshot + 43200\n"
+            "5. settings          (object, optional) as issuevotetoken: snapshot_height, document_hash, ratio, units, quorum,\n"
+            "                     threshold, proposal_txid\n"
             "\nResult:\n"
             "{ \"name\", \"payload\": \"hex\", \"script\": \"hex\", \"burn_address\", \"cost\", \"authority\", \"tally_addresses\": [...], \"registration\": {...} }\n"
             "\nExamples:\n"
@@ -211,6 +217,8 @@ UniValue getvotetoken(const JSONRPCRequest& request)
         throw std::runtime_error(
             "getvotetoken \"vote_name\"\n"
             "\nA vote token's record: source, heights, window, ratio, options with their tally addresses and votes.\n"
+            "\nArguments:\n"
+            "1. \"vote_name\"       (string, required) the vote token, BASE^PART\n"
             "\nResult: an object (see doc/vote-tokens.md 12)\n"
             "\nExamples:\n"
             + HelpExampleCli("getvotetoken", "\"ACME^BOARD\""));
@@ -229,7 +237,11 @@ UniValue listvotetokens(const JSONRPCRequest& request)
             "\nEvery vote token, or those on one source.\n"
             "\nArguments:\n"
             "1. \"source\"           (string, optional) only votes on this source\n"
-            "2. include_expired    (boolean, optional, default=true)\n"
+            "2. include_expired    (boolean, optional, default=true) false: leave out votes whose end height has passed\n"
+            "\nResult:\n"
+            "[                    (array) one object per vote token, as getvotetoken shows it\n"
+            "  { \"name\": \"BASE^PART\", ... }\n"
+            "]\n"
             "\nExamples:\n"
             + HelpExampleCli("listvotetokens", ""));
     LOCK(cs_main);
@@ -389,6 +401,18 @@ UniValue getvotetokenrights(const JSONRPCRequest& request)
             "getvotetokenrights \"vote_name\" \"address\"\n"
             "\nThe claim rights of a holder: credited (snapshot coins spent since S), claimed, available now, and the snapshot coins\n"
             "the address still holds (a pass over the chain state). claimable is what a claim could mint now.\n"
+            "\nArguments:\n"
+            "1. \"vote_name\"       (string, required) the vote token, BASE^PART\n"
+            "2. \"address\"         (string, required) the holder's address\n"
+            "\nResult:\n"
+            "{\n"
+            "  \"credited\": x,          (numeric) source units credited: snapshot coins spent since the snapshot\n"
+            "  \"claimed\": x,           (numeric) vote tokens already claimed\n"
+            "  \"available\": x,         (numeric) vote tokens the credited units still give\n"
+            "  \"unspent_snapshot\": x,  (numeric) snapshot coins the address still holds\n"
+            "  \"claimable\": x,         (numeric) what a claim could mint now (0 outside the claim window)\n"
+            "  \"window_open\": bool     (boolean) whether claims are accepted in the next block\n"
+            "}\n"
             "\nExamples:\n"
             + HelpExampleCli("getvotetokenrights", "\"ACME^BOARD\" \"address\""));
     LOCK(cs_main);
@@ -1249,6 +1273,8 @@ UniValue listvotetokenbalances(const JSONRPCRequest& request)
         throw std::runtime_error(
             "listvotetokenbalances ( \"vote_name\" )\n"
             "\nThe wallet's vote tokens and claim rights per vote, with the state of each vote.\n"
+            "\nArguments:\n"
+            "1. \"vote_name\"       (string, optional) only this vote token, BASE^PART\n"
             "\nResult:\n"
             "[ { \"name\", \"state\", \"held\", \"credited\", \"claimed\", \"claimable\", \"end_height\" } ]\n"
             "\nExamples:\n"
