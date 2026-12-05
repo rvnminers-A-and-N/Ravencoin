@@ -30,7 +30,7 @@ GENESIS_OTHERS = {
 }
 ADDRESS_PREFIX, SECRET_PREFIX = "d", "a"
 REWARD = 5000
-FORKS, RULES = 6, 7  # in getblockchaininfo, and with the test dummy in getblocktemplate
+FORKS, RULES = 9, 10  # in getblockchaininfo (assets_v2, tolls and assets_v3 included), and with the test dummy in getblocktemplate
 
 COIN = 100000000
 LIMIT_BITS = 0x1f00ffff
