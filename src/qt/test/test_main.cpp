@@ -15,6 +15,7 @@
 
 #ifdef ENABLE_WALLET
 #include "paymentservertests.h"
+#include "masternodestests.h"
 #include "wallettests.h"
 #endif
 
@@ -103,6 +104,10 @@ int main(int argc, char *argv[])
         fInvalid = true;
     }
 #ifdef ENABLE_WALLET
+    MasternodesTests masternodesTests;
+    if (QTest::qExec(&masternodesTests) != 0) {
+        fInvalid = true;
+    }
     WalletTests test5;
     if (QTest::qExec(&test5) != 0) {
         fInvalid = true;
