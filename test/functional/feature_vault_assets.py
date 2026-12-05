@@ -18,17 +18,20 @@ coin supply (UTXO set + escrow), reorganisations across each kind of block, rest
 nodes without the deployment follow until the first vault block and then stop.
 """
 
+import hashlib
 import os
+import socket
+import struct
 import time
 from decimal import Decimal
 
 from test_framework.blocktools import create_block, create_coinbase
-from test_framework.messages import CTransaction, CTxOut, from_hex, to_hex
+from test_framework.messages import CTransaction, CTxOut, MsgVersion, from_hex, to_hex
 from test_framework.mininode import COutPoint, CTxIn
 from test_framework.script import CScript
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import (assert_equal, assert_raises_rpc_error, bytes_to_hex_str, connect_nodes_bi, hex_str_to_bytes,
-                                 set_node_times, sync_blocks, sync_mempools, wait_until)
+                                 p2p_port, set_node_times, sync_blocks, sync_mempools, wait_until)
 
 NEVER = 4102444800  # Jan 1 2100
 WINDOW = 144
@@ -267,9 +270,28 @@ class VaultAssetsTest(RavenTestFramework):
         for n in (n0, n2):
             assert_equal(self.submit([ghost], n), "bad-txns-transfer-asset-name-invalid")
 
+    def old_peer(self, version):
+        """A raw connection that says it speaks protocol version (no vault_assets below 70032); returns the socket"""
+        msg = MsgVersion()
+        msg.nVersion = version
+        payload = msg.serialize()
+        sock = socket.create_connection(("127.0.0.1", p2p_port(0)), timeout=20)
+        sock.sendall(b"CROW" + b"version".ljust(12, b"\x00") + struct.pack("<i", len(payload)) +
+                     hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4] + payload)
+        received = b""
+        while b"verack" not in received:
+            data = sock.recv(4096)
+            assert data, "the node closed the connection of a version %d peer" % version
+            received += data
+        verack = b"verack".ljust(12, b"\x00")
+        sock.sendall(b"CROW" + verack + struct.pack("<i", 0) + hashlib.sha256(hashlib.sha256(b"").digest()).digest()[:4])
+        return sock
+
     def test_activation(self):
         n0 = self.nodes[0]
-        self.log.info("Activation boundary")
+        self.log.info("Activation boundary; a peer of protocol 70031 (no vault_assets) stays connected (owner, item 51)")
+        old = self.old_peer(70031)
+        wait_until(lambda: any(p["version"] == 70031 for p in n0.getpeerinfo()), err_msg="old peer connected", timeout=30)
         mocktime = self.vault_start + 60
         while True:
             set_node_times(self.nodes, mocktime)
@@ -285,6 +307,13 @@ class VaultAssetsTest(RavenTestFramework):
         assert_equal(self.status(n0), "active")
         assert_equal(n0.getvaultsupply()["active"], True)
         self.activation_height = n0.getblockcount() + 1
+        # Past the first vault_assets block the old peer is still there and not banned; a new one is accepted too
+        self.mine(2)
+        assert any(p["version"] == 70031 for p in n0.getpeerinfo()), "the old peer was disconnected at the activation"
+        assert_equal(n0.listbanned(), [])
+        late = self.old_peer(70031)
+        late.close()
+        old.close()
         # node2 (and node3 if it isn't v4.8.0) follow every block so far
         for n in self.live[2:]:
             assert_equal(n.getbestblockhash(), n0.getbestblockhash())

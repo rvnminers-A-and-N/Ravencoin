@@ -686,8 +686,8 @@ class AssetsV2Test(AssetsV2MetadataTest):
 
     def test_peers(self):
         n0, n1, n2 = self.nodes
-        self.log.info("Peers below protocol 70031 are refused (A-8), and below 70032 once vault_assets is active too (VA-2)")
-        for version, kept in ((70030, False), (70031, False), (70032, True)):
+        self.log.info("Peers below protocol 70031 are refused (A-8); vault_assets refuses none (owner, item 51)")
+        for version, kept in ((70030, False), (70031, True), (70032, True)):
             msg = MsgVersion()
             msg.nVersion = version
             payload = msg.serialize()
