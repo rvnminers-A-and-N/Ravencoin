@@ -83,6 +83,8 @@ RAVEN_CORE_H = \
   evo/deterministicmns.h \
   evo/providertx.h \
   evo/specialtx.h \
+  llmq/chainlocks.h \
+  masternode/activemasternode.h \
   bls/bls.h \
   addrdb.h \
   addressindex.h \
@@ -270,6 +272,8 @@ libraven_server_a_SOURCES = \
   evo/deterministicmns.cpp \
   evo/providertx.cpp \
   evo/specialtx.cpp \
+  llmq/chainlocks.cpp \
+  masternode/activemasternode.cpp \
   assets/assets.cpp \
   assets/assetdb.cpp \
   assets/assettypes.cpp \
@@ -286,6 +290,7 @@ libraven_server_a_SOURCES = \
   rest.cpp \
   rpc/assets.cpp \
   rpc/blockchain.cpp \
+  rpc/chainlocks.cpp \
   rpc/evo.cpp \
   rpc/messages.cpp \
   rpc/mining.cpp \

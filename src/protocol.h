@@ -262,6 +262,16 @@ extern const char *ASSETDATA;
  * @since protocol version 70018.
  */
     extern const char *ASSETNOTFOUND;
+
+/**
+ * The clsig message carries a ChainLock: an aggregate BLS signature of more than 60% of a masternode signing set
+ * on one block (native masternodes, deployment bit 21).
+ */
+extern const char *CLSIG;
+/**
+ * The clsigshare message carries one masternode's signature share of a ChainLock; any node aggregates them.
+ */
+extern const char *CLSIGSHARE;
 };
 
 /* Get a vector of all valid message types (see above) */

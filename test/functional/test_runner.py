@@ -83,6 +83,7 @@ BASE_SCRIPTS= [
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 30s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_rewards.py',
     'feature_dip3_list.py',
+    'feature_chainlocks.py',
     'wallet_basic.py',
     'mempool_limit.py',
     'feature_assets.py',

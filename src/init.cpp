@@ -54,6 +54,8 @@
 #endif
 #include "warnings.h"
 #include "evo/deterministicmns.h"
+#include "llmq/chainlocks.h"
+#include "masternode/activemasternode.h"
 #include "tinyformat.h"
 #include <stdint.h>
 #include <stdio.h>
@@ -211,6 +213,9 @@ void PrepareShutdown()
 
     // Because these depend on each-other, we make sure that neither can be
     // using the other before destroying them.
+    if (chainLocksHandler) {
+        UnregisterValidationInterface(chainLocksHandler.get());
+    }
     UnregisterValidationInterface(peerLogic.get());
     if(g_connman) g_connman->Stop();
     peerLogic.reset();
@@ -588,6 +593,8 @@ std::string HelpMessage(HelpMessageMode mode)
 
     AppendParamsHelpMessages(strUsage, showDebug);
 
+    strUsage += HelpMessageGroup(_("Masternode options:"));
+    strUsage += HelpMessageOpt("-masternodeblsprivkey=<hex>", _("Run as a native masternode with this BLS operator secret key (signs ChainLocks)"));
     strUsage += HelpMessageGroup(_("Node relay options:"));
     if (showDebug) {
         strUsage += HelpMessageOpt("-acceptnonstdtxn", strprintf("Relay and mine \"non-standard\" transactions (%sdefault: %u)", "testnet/regtest only; ", !testnetChainParams->RequireStandard()));
@@ -1400,6 +1407,17 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
 
     peerLogic.reset(new PeerLogicValidation(&connman, scheduler));
     RegisterValidationInterface(peerLogic.get());
+
+    // Native masternodes: this node's operator key, and the ChainLocks handler
+    activeMasternode.reset(new CActiveMasternode());
+    {
+        std::string strMNError;
+        if (!activeMasternode->Init(strMNError))
+            return InitError(strMNError);
+    }
+    chainLocksHandler.reset(new CChainLocksHandler());
+    RegisterValidationInterface(chainLocksHandler.get());
+    chainLocksHandler->Start(scheduler);
 
     // sanitize comments per BIP-0014, format user agent and check total size
     std::vector<std::string> uacomments;

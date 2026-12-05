@@ -29,10 +29,13 @@ void RegisterRewardsRPCCommands(CRPCTable &tableRPC);
 
 /** Register native masternode RPC commands (protx, bls) */
 void RegisterEvoRPCCommands(CRPCTable &tableRPC);
+/** Register ChainLock and masternode RPC commands (getbestchainlock, masternode) */
+void RegisterChainLocksRPCCommands(CRPCTable &tableRPC);
 
 static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
 {
     RegisterEvoRPCCommands(t);
+    RegisterChainLocksRPCCommands(t);
     RegisterBlockchainRPCCommands(t);
     RegisterNetRPCCommands(t);
     RegisterMiscRPCCommands(t);

@@ -43,6 +43,7 @@
 #include "versionbits.h"
 #include "evo/deterministicmns.h"
 #include "evo/specialtx.h"
+#include "llmq/chainlocks.h"
 #include "warnings.h"
 #include "net.h"
 
@@ -3457,6 +3458,18 @@ static CBlockIndex* FindMostWorkChain() {
             // to a chain unless we have all the non-active-chain parent blocks.
             bool fFailedChain = pindexTest->nStatus & BLOCK_FAILED_MASK;
             bool fMissingData = !(pindexTest->nStatus & BLOCK_HAVE_DATA);
+            // A block at the height of the enforced ChainLock that is not the locked block is never connected
+            bool fChainLockConflict = chainLocksHandler && chainLocksHandler->IsConflictingBlock(pindexTest);
+            if (fChainLockConflict && !fFailedChain && !fMissingData) {
+                CBlockIndex *pindexConflict = pindexNew;
+                while (pindexConflict != pindexTest) {
+                    setBlockIndexCandidates.erase(pindexConflict);
+                    pindexConflict = pindexConflict->pprev;
+                }
+                setBlockIndexCandidates.erase(pindexTest);
+                fInvalidAncestor = true;
+                break;
+            }
             if (fFailedChain || fMissingData) {
                 // Candidate chain is not usable (either invalid or missing data)
                 if (fFailedChain && (pindexBestInvalid == nullptr || pindexNew->nChainWork > pindexBestInvalid->nChainWork))
@@ -3775,6 +3788,54 @@ bool InvalidateBlock(CValidationState& state, const CChainParams& chainparams, C
     InvalidChainFound(pindex);
     uiInterface.NotifyBlockTip(IsInitialBlockDownload(), pindex->pprev);
     return true;
+}
+
+static void AddAllBlockIndexCandidates()
+{
+    AssertLockHeld(cs_main);
+    for (const auto& entry : mapBlockIndex) {
+        if (entry.second->IsValid(BLOCK_VALID_TRANSACTIONS) && entry.second->nChainTx && !setBlockIndexCandidates.value_comp()(entry.second, chainActive.Tip())) {
+            setBlockIndexCandidates.insert(entry.second);
+        }
+    }
+}
+
+bool EnforceChainLock(const CChainParams& chainparams, int nHeight, const uint256& hash)
+{
+    CValidationState state;
+    {
+        LOCK(cs_main);
+        BlockMap::iterator mi = mapBlockIndex.find(hash);
+        if (mi == mapBlockIndex.end() || (mi->second->nStatus & BLOCK_FAILED_MASK))
+            return true;
+        // Leave the part of the active chain that conflicts with the lock, even if it has more work
+        DisconnectedBlockTransactions disconnectpool;
+        bool fDisconnected = false;
+        while (chainActive.Height() >= nHeight && chainActive[nHeight]->GetBlockHash() != hash) {
+            if (!DisconnectTip(state, chainparams, &disconnectpool)) {
+                UpdateMempoolForReorg(disconnectpool, false);
+                return false;
+            }
+            fDisconnected = true;
+        }
+        if (fDisconnected) {
+            LogPrintf("%s: left a chain that conflicts with the ChainLock at height %d (%s)\n", __func__, nHeight, hash.ToString());
+            UpdateMempoolForReorg(disconnectpool, true);
+            uiInterface.NotifyBlockTip(IsInitialBlockDownload(), chainActive.Tip());
+        }
+        AddAllBlockIndexCandidates();
+    }
+    return ActivateBestChain(state, chainparams);
+}
+
+bool ResetChainLockCandidates(const CChainParams& chainparams)
+{
+    {
+        LOCK(cs_main);
+        AddAllBlockIndexCandidates();
+    }
+    CValidationState state;
+    return ActivateBestChain(state, chainparams);
 }
 
 bool ResetBlockFailureFlags(CBlockIndex *pindex) {
@@ -4511,6 +4572,8 @@ bool ProcessNewBlock(const CChainParams& chainparams, const std::shared_ptr<cons
             GetMainSignals().BlockChecked(*pblock, state);
             return error("%s: AcceptBlock FAILED (%s)", __func__, state.GetDebugMessage());
         }
+        if (chainLocksHandler && pindex)
+            chainLocksHandler->AcceptedBlock(pindex);
     }
     NotifyHeaderTip();
 
@@ -5546,8 +5609,9 @@ void static CheckBlockIndex(const Consensus::Params& consensusParams)
             // Checks for not-invalid blocks.
             assert((pindex->nStatus & BLOCK_FAILED_MASK) == 0); // The failed mask cannot be set for blocks without invalid parents.
         }
+        bool fChainLockConflict = chainLocksHandler && chainLocksHandler->HasConflictingChainLock(pindex);
         if (!CBlockIndexWorkComparator()(pindex, chainActive.Tip()) && pindexFirstNeverProcessed == nullptr) {
-            if (pindexFirstInvalid == nullptr) {
+            if (pindexFirstInvalid == nullptr && !fChainLockConflict) {
                 // If this block sorts at least as good as the current tip and
                 // is valid and we have all data for its parents, it must be in
                 // setBlockIndexCandidates.  chainActive.Tip() must also be there

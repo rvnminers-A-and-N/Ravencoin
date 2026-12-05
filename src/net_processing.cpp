@@ -14,6 +14,7 @@
 #include "hash.h"
 #include "init.h"
 #include "validation.h"
+#include "llmq/chainlocks.h"
 #include "merkleblock.h"
 #include "net.h"
 #include "netmessagemaker.h"
@@ -1784,6 +1785,9 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             connman->PushMessage(pfrom, msgMaker.Make(NetMsgType::SENDCMPCT, fAnnounceUsingCMPCTBLOCK, nCMPCTBLOCKVersion));
         }
         pfrom->fSuccessfullyConnected = true;
+        // A new peer learns our best ChainLock
+        if (chainLocksHandler)
+            chainLocksHandler->PushBestChainLock(pfrom, connman);
     }
 
     else if (!pfrom->fSuccessfullyConnected)
@@ -2926,6 +2930,17 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
     else if (strCommand == NetMsgType::ASSETNOTFOUND) {
         // We do not care about the ASSETNOTFOUND message, but logging an Unknown Command
         // message would be undesirable as we transmit it ourselves.
+    }
+
+    else if (strCommand == NetMsgType::CLSIG || strCommand == NetMsgType::CLSIGSHARE) {
+        // Native masternodes: ChainLocks and their signature shares
+        if (chainLocksHandler) {
+            int nDoS = chainLocksHandler->ProcessMessage(pfrom, strCommand, vRecv);
+            if (nDoS > 0) {
+                LOCK(cs_main);
+                Misbehaving(pfrom->GetId(), nDoS);
+            }
+        }
     }
 
     else {
