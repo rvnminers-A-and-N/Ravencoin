@@ -367,6 +367,53 @@ void TradeTests::takeTest()
     QVERIFY(test.backend.lastAllowOwner);
 }
 
+void TradeTests::signallingOfferTest()
+{
+    // An offer whose maker input signals BIP 125 (Raven Trader Pro signs it with sequence 0): owner item 50 takes it by
+    // default and core warns. The page shows core's warning when checking, in the preview, in the question and after
+    // sending, and lets it be taken (the take signals because of the maker's input; the page sets no flag of its own).
+    const QString warning = "the maker signed the input with a sequence that signals replaceability (BIP 125): until a take confirms, "
+                            "the maker can replace it with a higher fee and the trade won't happen (the taker's coins stay the taker's)";
+    TestPage test;
+    test.page.showTab(TradePage::TAB_TAKE);
+    test.edit("takeText")->setPlainText(OFFER);
+    test.button("buttonCheckOffer")->click();
+    OfferView offer = Offer("ee:0", "open", Amount("GOLD", "10"), Amount("", "25"));
+    offer.mine = false;
+    offer.legacy = true;
+    offer.expiryHeight = -1;
+    offer.warnings << warning;
+    test.backend.done();
+    Q_EMIT test.backend.decoded(offer, QString());
+    QVERIFY(test.label("takeDetails")->text().contains("signals replaceability"));
+    QVERIFY(test.label("takeDetails")->text().contains("Older format"));
+    QVERIFY(test.button("buttonPreviewTake")->isEnabled());
+
+    test.button("buttonPreviewTake")->click();
+    QCOMPARE(test.backend.calls.last(), QString("take-dry"));
+    OfferTake take;
+    take.offer = offer;
+    take.youGive = Amount("", "25");
+    take.youReceive = Amount("GOLD", "10");
+    take.fee = 45200;
+    take.warnings << warning;
+    test.backend.done();
+    Q_EMIT test.backend.taken(take, true, QString());
+    QVERIFY(test.label("takeDetails")->text().contains("signals replaceability"));
+    QVERIFY(test.button("buttonTake")->isEnabled());
+
+    QString question;
+    answerBox(QMessageBox::Yes, &question);
+    test.button("buttonTake")->click();
+    QVERIFY2(question.contains("signals replaceability"), qPrintable(question));
+    QCOMPARE(test.backend.calls.last(), QString("take"));
+    take.txid = "t2";
+    test.backend.done();
+    Q_EMIT test.backend.taken(take, false, QString());
+    QVERIFY(test.label("takeDetails")->text().contains("Sent: t2"));
+    QVERIFY(test.label("takeDetails")->text().contains("signals replaceability"));
+}
+
 void TradeTests::fileTest()
 {
     TestPage test;

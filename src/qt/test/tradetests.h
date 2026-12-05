@@ -17,6 +17,7 @@ private Q_SLOTS:
 
     void createTest();
     void takeTest();
+    void signallingOfferTest();
     void fileTest();
     void myOffersTest();
     void swapTest();
