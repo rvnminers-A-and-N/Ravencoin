@@ -136,22 +136,29 @@ unsigned char Flags(bool fReissuable, bool fMetadataMutable, bool fRemintable, c
 
 //! The toll section of version 3 data (T-1, T-2): amount, holder, flags, and with assets_v3 the percentage (PT-1)
 bool ReadTollSection(Reader& reader, CAmount& amount, std::string& holder, int8_t& fAmountMutable,
-                     int8_t& fHolderMutable, uint16_t& nBps, int8_t& fBpsMutable, std::string& strReject)
+                     int8_t& fHolderMutable, uint16_t& nBps, int8_t& fBpsMutable, CAmount& nMin, std::string& strReject)
 {
     unsigned char flags;
     strReject = "bad-asset-v2-payload";
     if (!reader.Amount(amount) || !reader.Script(holder) || !reader.Byte(flags) ||
-        (flags & ~(TOLL_AMOUNT_MUTABLE | TOLL_HOLDER_MUTABLE | TOLL_PERCENTAGE | TOLL_BPS_MUTABLE)))
+        (flags & ~(TOLL_AMOUNT_MUTABLE | TOLL_HOLDER_MUTABLE | TOLL_PERCENTAGE | TOLL_BPS_MUTABLE | TOLL_HAS_MIN)))
         return false;
     nBps = 0;
+    nMin = 0;
     if ((flags & TOLL_PERCENTAGE) && !reader.U16(nBps))
+        return false;
+    if ((flags & TOLL_HAS_MIN) && !reader.Amount(nMin))
         return false;
     if (!reader.End())
         return false;
-    if ((flags & TOLL_BPS_MUTABLE) && !(flags & TOLL_PERCENTAGE))
-        return false; // malformed: bps_mutable without a percentage
+    if ((flags & (TOLL_BPS_MUTABLE | TOLL_HAS_MIN)) && !(flags & TOLL_PERCENTAGE))
+        return false; // malformed: bps_mutable or a minimum without a percentage (PT-1, PT-10)
     if ((flags & TOLL_PERCENTAGE) && (nBps < 1 || nBps > MAX_TOLL_BPS)) {
         strReject = "bad-asset-toll-bps";
+        return false;
+    }
+    if ((flags & TOLL_HAS_MIN) && (nMin < 1 || nMin > MAX_TOLL_AMOUNT)) {
+        strReject = "bad-asset-toll-min";
         return false;
     }
     fAmountMutable = (flags & TOLL_AMOUNT_MUTABLE) ? 1 : 0;
@@ -175,16 +182,18 @@ bool CheckTollSection(CAmount nMinAmount, CAmount amount, const std::string& hol
 }
 
 void AppendTollSection(std::vector<unsigned char>& out, CAmount amount, const std::string& holder, bool fAmountMutable, bool fHolderMutable,
-                       uint16_t nBps, bool fBpsMutable)
+                       uint16_t nBps, bool fBpsMutable, CAmount nMin)
 {
     AppendAmount(out, amount);
     out.push_back((unsigned char)holder.size());
     out.insert(out.end(), holder.begin(), holder.end());
     out.push_back((fAmountMutable ? TOLL_AMOUNT_MUTABLE : 0) | (fHolderMutable ? TOLL_HOLDER_MUTABLE : 0) |
-                  (nBps ? TOLL_PERCENTAGE : 0) | (nBps && fBpsMutable ? TOLL_BPS_MUTABLE : 0));
+                  (nBps ? TOLL_PERCENTAGE : 0) | (nBps && fBpsMutable ? TOLL_BPS_MUTABLE : 0) | (nBps && nMin > 0 ? TOLL_HAS_MIN : 0));
     if (nBps) {
         out.push_back((unsigned char)(nBps & 0xff));
         out.push_back((unsigned char)(nBps >> 8));
+        if (nMin > 0)
+            AppendAmount(out, nMin);
     }
 }
 
@@ -275,7 +284,7 @@ std::vector<unsigned char> EncodeIssueV2(const CNewAsset& asset)
         AppendU32(out, (uint32_t)asset.nExpiryBlocks);
     if (asset.HasTollData())
         AppendTollSection(out, asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable != 0, asset.nTollHolderMutable != 0,
-                          asset.nTollBps, asset.nTollBpsMutable != 0);
+                          asset.nTollBps, asset.nTollBpsMutable != 0, asset.nTollMin);
     return out;
 }
 
@@ -299,7 +308,7 @@ bool DecodeIssueV2(const std::vector<unsigned char>& data, CNewAsset& asset, std
         return false;
     if (version == ASSET_TOLL_VERSION) {
         if (!ReadTollSection(reader, asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable, asset.nTollHolderMutable,
-                             asset.nTollBps, asset.nTollBpsMutable, strReject))
+                             asset.nTollBps, asset.nTollBpsMutable, asset.nTollMin, strReject))
             return false;
     } else if (!reader.End()) {
         return false;
@@ -356,7 +365,7 @@ std::vector<unsigned char> EncodeUpdateV2(const CReissueAsset& update)
     AppendHash(out, update.strPermanentIPFSHash);
     if (update.fToll)
         AppendTollSection(out, update.nTollAmount, update.strTollHolder, update.nTollAmountMutable != 0, update.nTollHolderMutable != 0,
-                          update.nTollBps, update.nTollBpsMutable != 0);
+                          update.nTollBps, update.nTollBpsMutable != 0, update.nTollMin);
     return out;
 }
 
@@ -381,7 +390,7 @@ bool DecodeUpdateV2(const std::vector<unsigned char>& data, CReissueAsset& updat
         return false;
     if (version == ASSET_TOLL_VERSION) {
         if (!ReadTollSection(reader, update.nTollAmount, update.strTollHolder, update.nTollAmountMutable, update.nTollHolderMutable,
-                             update.nTollBps, update.nTollBpsMutable, strReject))
+                             update.nTollBps, update.nTollBpsMutable, update.nTollMin, strReject))
             return false;
     } else if (!reader.End()) {
         return false;
@@ -656,6 +665,11 @@ bool ApplyAssetUpdate(const CNewAsset& record, const CReissueAsset& update, CNew
             return Reject("bad-asset-toll-raise");
         if (update.nTollBps != record.nTollBps && !record.nTollBpsMutable)
             return Reject("bad-asset-toll-bps-immutable");
+        // PT-11: the minimum follows the percentage: it only goes down, and only if bps_mutable
+        if (update.nTollMin > record.nTollMin)
+            return Reject("bad-asset-toll-raise");
+        if (update.nTollMin != record.nTollMin && !record.nTollBpsMutable)
+            return Reject("bad-asset-toll-bps-immutable");
     }
     // CS-2: consumable goes from 1 to 0 only
     if (update.nConsumable && !record.nConsumable)
@@ -670,6 +684,7 @@ bool ApplyAssetUpdate(const CNewAsset& record, const CReissueAsset& update, CNew
         result.nTollHolderMutable = update.nTollHolderMutable ? 1 : 0;
         result.nTollBps = update.nTollBps;
         result.nTollBpsMutable = update.nTollBps && update.nTollBpsMutable ? 1 : 0;
+        result.nTollMin = update.nTollBps ? update.nTollMin : 0;
     }
     result.nConsumable = update.nConsumable ? 1 : 0;
     result.nReissuable = update.nReissuable ? 1 : 0;
@@ -720,7 +735,7 @@ bool ApplyAssetUpdate(const CNewAsset& record, const CReissueAsset& update, CNew
             result.strPermanentIPFSHash == record.strPermanentIPFSHash && result.nTollAmount == record.nTollAmount &&
             result.strTollHolder == record.strTollHolder && result.nTollAmountMutable == record.nTollAmountMutable &&
             result.nTollHolderMutable == record.nTollHolderMutable && result.nTollBps == record.nTollBps &&
-            result.nTollBpsMutable == record.nTollBpsMutable && result.nConsumable == record.nConsumable)
+            result.nTollBpsMutable == record.nTollBpsMutable && result.nTollMin == record.nTollMin && result.nConsumable == record.nConsumable)
             return Reject("bad-asset-v2-no-change");
         break;
 
@@ -831,8 +846,8 @@ std::string AssetDigestLine(const CNewAsset& asset)
                           (int)asset.nTollAmountMutable, (int)asset.nTollHolderMutable);
     // assets_v3 (DB-4): the same for its fields
     if (asset.HasV3Data())
-        line += strprintf("|V3|%d|%d|%d|%d|%d", (int)asset.nConsumable, asset.nConsumedTotal, asset.nExpiryHeight,
-                          (int)asset.nTollBps, (int)asset.nTollBpsMutable);
+        line += strprintf("|V3|%d|%d|%d|%d|%d|%d|%d", (int)asset.nConsumable, asset.nConsumedTotal, asset.nExpiryHeight,
+                          (int)asset.nTollBps, (int)asset.nTollBpsMutable, asset.nTollMin, asset.nGenerationHeight);
     return line;
 }
 

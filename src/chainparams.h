@@ -120,6 +120,8 @@ public:
     const std::string& GlobalBurnAddress() const { return strGlobalBurnAddress; }
     const std::string& BurnMintAddress() const { return strBurnMintAddress; }
     const std::string& ConsumeAddress() const { return strConsumeAddress; }
+    //! assets_v3 RN, RI: grace period of expired uniques, in blocks
+    int UniqueGraceBlocks() const { return nUniqueGraceBlocks; }
 
     //  Indicates whether or not the provided address is a burn address
     bool IsBurnAddress(const std::string & p_address) const
@@ -213,6 +215,8 @@ protected:
 
     // Consume address (assets_v3): units of consumable assets sent here are consumed for good
     std::string strConsumeAddress;
+    // Grace period of expired uniques (assets_v3 RN-2, RI-1): the holder may still renew; the name stays taken
+    int nUniqueGraceBlocks = 43200;
 
     unsigned int nDGWActivationBlock;
     unsigned int nMessagingActivationBlock;

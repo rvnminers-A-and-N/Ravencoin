@@ -54,10 +54,11 @@ struct CAssetToll
     bool fHolderMutable = false;
     uint16_t nBps = 0;        //!< assets_v3 PT: percentage of the seller's receipt, basis points; 0: fixed only
     bool fBpsMutable = false;
+    CAmount nMin = 0;         //!< assets_v3 PT-10: flat minimum of a percentage toll per transaction; 0: none
     bool fConsumable = false; //!< assets_v3 CS-8: outputs to the consume address owe nothing
 
     bool IsActive() const { return nAmount > 0; }
-    bool operator==(const CAssetToll& o) const { return nAmount == o.nAmount && holder == o.holder && fAmountMutable == o.fAmountMutable && fHolderMutable == o.fHolderMutable && nBps == o.nBps && fBpsMutable == o.fBpsMutable && fConsumable == o.fConsumable; }
+    bool operator==(const CAssetToll& o) const { return nAmount == o.nAmount && holder == o.holder && fAmountMutable == o.fAmountMutable && fHolderMutable == o.fHolderMutable && nBps == o.nBps && fBpsMutable == o.fBpsMutable && nMin == o.nMin && fConsumable == o.fConsumable; }
     bool operator!=(const CAssetToll& o) const { return !(*this == o); }
 };
 

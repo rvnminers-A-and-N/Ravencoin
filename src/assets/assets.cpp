@@ -2619,6 +2619,50 @@ bool CAssetsCache::AddAssetConsume(const std::string& assetName, const CAmount& 
 }
 
 //! Changes Memory Only
+bool CAssetsCache::AddAssetRenew(const std::string& assetName, int nHeight, int32_t nBlocks, CAssetRecordUndo& undo)
+{
+    CNewAsset asset;
+    if (!GetAssetMetaDataIfExists(assetName, asset))
+        return error("%s : asset doesn't exist: %s", __func__, assetName);
+
+    undo.nEvent = CAssetRecordUndo::RENEW;
+    undo.prior = asset;
+    asset.nExpiryHeight = std::max(asset.nExpiryHeight, nHeight) + nBlocks; // RN-5, checked against overflow by RN-2
+    mapReissuedAssetData[assetName] = asset;
+    return true;
+}
+
+//! Changes Memory Only
+bool CAssetsCache::ReplaceExpiredUnique(const CNewAsset& asset, const std::string& address, int nHeight, CAssetRecordUndo& undo)
+{
+    CNewAsset prior;
+    if (!GetAssetMetaDataIfExists(asset.strName, prior))
+        return error("%s : asset doesn't exist: %s", __func__, asset.strName);
+
+    undo.nEvent = CAssetRecordUndo::REISSUE;
+    undo.prior = prior;
+    // RI-2: a new record; the database keeps the first issue's height and block, the record says when this one began
+    CNewAsset record = asset;
+    if (record.nExpiryBlocks > 0) {
+        record.nExpiryHeight = nHeight + record.nExpiryBlocks;
+        record.nExpiryBlocks = 0;
+    }
+    record.nGenerationHeight = nHeight;
+    mapReissuedAssetData[asset.strName] = record;
+    AddToAssetBalance(asset.strName, address, asset.nAmount);
+    return true;
+}
+
+//! Changes Memory Only
+bool CAssetsCache::RemoveReplacedUnique(const CAssetRecordUndo& undo, const std::string& address, CAmount nAmount)
+{
+    if (!RemoveAssetBurn(undo))
+        return false;
+    AddToAssetBalance(undo.prior.strName, address, -nAmount);
+    return true;
+}
+
+//! Changes Memory Only
 bool CAssetsCache::RemoveAssetBurn(const CAssetRecordUndo& undo)
 {
     if (!CheckIfAssetExists(undo.prior.strName))
@@ -4975,10 +5019,23 @@ bool CreateTransferAssetTransaction(CWallet* pwallet, const CCoinControl& coinCo
         // Update the scriptPubKey with the transfer asset information
         CAssetTransfer assetTransfer(asset_name, nAmount, message, expireTime);
         assetTransfer.nNotBefore = transfer.first.nNotBefore; // assets_v3 NB
+        assetTransfer.nRenewBlocks = transfer.first.nRenewBlocks; // assets_v3 RN
+        assetTransfer.fConsume = transfer.first.fConsume; // assets_v3 CS-13
+        assetTransfer.strConsumeReason = transfer.first.strConsumeReason;
         assetTransfer.ConstructTransaction(scriptPubKey);
 
         CRecipient recipient = {scriptPubKey, 0, fSubtractFeeFromAmount};
         vecSend.push_back(recipient);
+    }
+
+    // assets_v3 RN-3: renewals pay their burn in one output to the unique burn address
+    CAmount nRenewBurn = 0;
+    for (const auto& transfer : vTransfers)
+        if (transfer.first.nRenewBlocks > 0)
+            nRenewBurn += UniqueIssueBurnAmount(transfer.first.nRenewBlocks);
+    if (nRenewBurn > 0) {
+        CRecipient burn = {GetScriptForDestination(DecodeDestination(GetBurnAddress(AssetType::UNIQUE))), nRenewBurn, false};
+        vecSend.push_back(burn);
     }
 
     // If assetTxData is not nullptr, the user wants to add some OP_RVN_ASSET data transactions into the transaction
@@ -6110,8 +6167,11 @@ bool ContextualCheckNewAsset(CAssetsCache* assetCache, const CNewAsset& asset, s
     if (!CheckNewAsset(asset, strError))
         return false;
 
-    // Check our current cache to see if the asset has been created yet
-    if (assetCache->CheckIfAssetExists(asset.strName, true)) {
+    // Check our current cache to see if the asset has been created yet. assets_v3 RI-1: the name of an expiring unique may
+    // be issued again; CheckTxAssetsV3 tests with the block height that its grace period is over
+    CNewAsset existing;
+    if (assetCache->CheckIfAssetExists(asset.strName, true) &&
+        !(asset.strName.find('#') != std::string::npos && assetCache->GetAssetMetaDataIfExists(asset.strName, existing) && existing.nExpiryHeight > 0)) {
         strError = std::string(_("Invalid parameter: asset_name '")) + asset.strName + std::string(_("' has already been used"));
         return false;
     }

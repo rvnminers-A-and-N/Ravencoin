@@ -85,6 +85,7 @@ bool GetAssetTollTerms(const CNewAsset& asset, CAssetToll& toll)
     toll.fHolderMutable = asset.nTollHolderMutable != 0;
     toll.nBps = asset.nTollBps;
     toll.fBpsMutable = asset.nTollBpsMutable != 0;
+    toll.nMin = asset.nTollMin;
     toll.fConsumable = asset.nConsumable != 0;
     return true;
 }
@@ -210,7 +211,9 @@ bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::v
             }
         }
         const CAmount nPercent = PercentToll(std::max<CAmount>(0, nPaid), terms.nBps);
-        const CAmount nToll = std::max(fixed.second, nPercent);
+        // PT-10: the flat minimum, once per asset and transaction
+        const CAmount nPercentOrMin = std::max(nPercent, std::min(terms.nMin, MAX_TOLL_AMOUNT));
+        const CAmount nToll = std::max(fixed.second, nPercentOrMin);
         CAmount& nSum = mapRequired[terms.holder];
         // fixed.second may exceed MAX_MONEY only as a sum of tolls of at most MAX_TOLL_AMOUNT each: test before adding
         if (fixed.second > MAX_MONEY || nSum + nToll > MAX_MONEY) {
@@ -218,12 +221,12 @@ bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::v
             return false;
         }
         nSum += nToll;
-        if (pLines && nPercent > fixed.second) {
+        if (pLines && nPercentOrMin > fixed.second) {
             CTollLine line;
             line.nOutput = mapPercentLast[fixed.first];
             line.name = fixed.first;
             line.nTollable = 0;
-            line.nToll = nPercent - fixed.second; // what the percentage adds to the floor
+            line.nToll = nPercentOrMin - fixed.second; // what the percentage or the minimum adds to the floor
             line.holder = terms.holder;
             pLines->push_back(line);
         }

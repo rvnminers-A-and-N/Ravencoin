@@ -2062,6 +2062,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                 CAssetRecordUndo recordUndo;
                 std::string strBurnName;
                 CAmount nBurnAmount;
+                int32_t nRenewBlocks = 0;
                 CNullAssetTxData data;
                 std::string address;
                 if (script.IsNullAssetTxDataScript() || script.IsTypedNullAssetForm()) {
@@ -2099,6 +2100,14 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                     // assets_v3 DB-2: a consumption is counted only for a consumable asset, so its undo entry may be absent
                     if (!TakeRecordUndo(CAssetRecordUndo::CONSUME, i, strBurnName, recordUndo) || !assetsCache->RemoveAssetBurn(recordUndo)) {
                         error("%s : Failed to undo a consumption of %s", __func__, strBurnName);
+                        return DISCONNECT_FAILED;
+                    }
+                } else if (AssetRenewFromOutput(tx.vout[o], strBurnName, nRenewBlocks) && !vRecordUndo.empty() &&
+                           vRecordUndo.back().nEvent == CAssetRecordUndo::RENEW && vRecordUndo.back().nTx == (uint32_t)i &&
+                           vRecordUndo.back().prior.strName == strBurnName) {
+                    // assets_v3 RN-5: the expiry before the renewal
+                    if (!TakeRecordUndo(CAssetRecordUndo::RENEW, i, strBurnName, recordUndo) || !assetsCache->RemoveAssetBurn(recordUndo)) {
+                        error("%s : Failed to undo a renewal of %s", __func__, strBurnName);
                         return DISCONNECT_FAILED;
                     }
                 }
@@ -2160,7 +2169,8 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                         }
                     }
                 } else if (tx.IsNewUniqueAsset(fAssetsV2)) {
-                    for (int n = 0; n < (int)tx.vout.size(); n++) {
+                    // In reverse: the record undo entries of names issued again (RI-2) were stored in output order
+                    for (int n = (int)tx.vout.size() - 1; n >= 0; n--) {
                         auto out = tx.vout[n];
                         CNewAsset asset;
                         std::string strAddress;
@@ -2172,7 +2182,16 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                                 return DISCONNECT_FAILED;
                             }
 
-                            if (assetsCache->ContainsAsset(asset.strName)) {
+                            CAssetRecordUndo replaced;
+                            if (!vRecordUndo.empty() && vRecordUndo.back().nEvent == CAssetRecordUndo::REISSUE &&
+                                vRecordUndo.back().nTx == (uint32_t)i && vRecordUndo.back().prior.strName == asset.strName) {
+                                // assets_v3 RI-2: the name had an earlier unique, whose record comes back
+                                if (!TakeRecordUndo(CAssetRecordUndo::REISSUE, i, asset.strName, replaced) ||
+                                    !assetsCache->RemoveReplacedUnique(replaced, strAddress, asset.nAmount)) {
+                                    error("%s : Failed to undo the issue again of %s", __func__, asset.strName);
+                                    return DISCONNECT_FAILED;
+                                }
+                            } else if (assetsCache->ContainsAsset(asset.strName)) {
                                 if (!assetsCache->RemoveNewAsset(asset, strAddress)) {
                                     error("%s : Failed to Undo Unique Asset. Asset Name : %s", __func__, asset.strName);
                                     return DISCONNECT_FAILED;
