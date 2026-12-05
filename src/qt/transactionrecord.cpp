@@ -5,6 +5,8 @@
 
 #include "transactionrecord.h"
 
+#include "llmq/chainlocks.h"
+
 #include "transactionview.h"
 #include "assets/assets.h"
 #include "base58.h"
@@ -524,12 +526,21 @@ void TransactionRecord::updateStatus(const CWalletTx &wtx)
         }
     }
     status.needsUpdate = false;
+
+    // Native masternodes: locked by the best ChainLock (getbestchainlock)
+    status.chainLocked = false;
+    status.cur_chainlock_height = -1;
+    if (chainLocksHandler) {
+        status.cur_chainlock_height = chainLocksHandler->GetBestChainLock().nHeight;
+        status.chainLocked = pindex && status.depth > 0 && chainLocksHandler->IsLockedChainBlock(pindex);
+    }
 }
 
 bool TransactionRecord::statusUpdateNeeded() const
 {
     AssertLockHeld(cs_main);
-    return status.cur_num_blocks != chainActive.Height() || status.needsUpdate;
+    return status.cur_num_blocks != chainActive.Height() || status.needsUpdate ||
+        (chainLocksHandler && status.cur_chainlock_height != chainLocksHandler->GetBestChainLock().nHeight);
 }
 
 QString TransactionRecord::getTxID() const

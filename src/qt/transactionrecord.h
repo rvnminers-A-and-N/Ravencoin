@@ -58,6 +58,11 @@ public:
     /** Current number of blocks (to know whether cached status is still valid) */
     int cur_num_blocks;
 
+    /** Native masternodes: the block holding the transaction is the ChainLocked block or one of its ancestors */
+    bool chainLocked{false};
+    /** Height of the best ChainLock when the status was computed (to know when it changed) */
+    int cur_chainlock_height{-1};
+
     bool needsUpdate;
 };
 

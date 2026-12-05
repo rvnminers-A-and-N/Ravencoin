@@ -338,7 +338,15 @@ QString TransactionTableModel::formatTxStatus(const TransactionRecord *wtx) cons
         break;
     }
 
+    if (!chainLockMarker(wtx->status).isEmpty())
+        status += ", " + chainLockMarker(wtx->status);
+
     return status;
+}
+
+QString TransactionTableModel::chainLockMarker(const TransactionStatus& status)
+{
+    return status.chainLocked ? tr("locked") : QString();
 }
 
 QString TransactionTableModel::formatTxDate(const TransactionRecord *wtx) const

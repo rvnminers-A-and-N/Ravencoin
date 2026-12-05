@@ -20,11 +20,15 @@ class CWallet;
 
 /** UI model for the transaction table of a wallet.
  */
+class TransactionStatus;
+
 class TransactionTableModel : public QAbstractTableModel
 {
     Q_OBJECT
 
 public:
+    /** "locked" for a transaction in a ChainLocked block (getbestchainlock), else empty */
+    static QString chainLockMarker(const TransactionStatus& status);
     explicit TransactionTableModel(const PlatformStyle *platformStyle, CWallet* wallet, WalletModel *parent = 0);
     ~TransactionTableModel();
 

@@ -5,6 +5,8 @@
 
 #include "transactiondesc.h"
 
+#include "llmq/chainlocks.h"
+
 #include "ravenunits.h"
 #include "guiutil.h"
 #include "paymentserver.h"
@@ -46,6 +48,15 @@ QString TransactionDesc::FormatTxStatus(const CWalletTx& wtx)
     }
 }
 
+QString TransactionDesc::FormatChainLock(const CWalletTx& wtx)
+{
+    AssertLockHeld(cs_main);
+    if (!chainLocksHandler) return QString();
+    BlockMap::iterator mi = mapBlockIndex.find(wtx.hashBlock);
+    if (mi == mapBlockIndex.end() || !mi->second || wtx.GetDepthInMainChain() <= 0) return QString();
+    return chainLocksHandler->IsLockedChainBlock(mi->second) ? ", " + tr("locked by ChainLock") : QString();
+}
+
 QString TransactionDesc::toHTML(CWallet *wallet, CWalletTx &wtx, TransactionRecord *rec, int unit)
 {
     QString strHTML;
@@ -63,7 +74,7 @@ QString TransactionDesc::toHTML(CWallet *wallet, CWalletTx &wtx, TransactionReco
     CAmount nDebit = wtx.GetDebit(ISMINE_ALL);
     CAmount nNet = nCredit - nDebit;
 
-    strHTML += "<b>" + tr("Status") + ":</b> " + FormatTxStatus(wtx);
+    strHTML += "<b>" + tr("Status") + ":</b> " + FormatTxStatus(wtx) + FormatChainLock(wtx);
     strHTML += "<br>";
 
     strHTML += "<b>" + tr("Date") + ":</b> " + (nTime ? GUIUtil::dateTimeStr(nTime) : "") + "<br>";
@@ -301,7 +312,7 @@ QString TransactionDesc::toAssetHTML(CWallet *wallet, CWalletTx &wtx, Transactio
     CAmount nAssetsRec = rec->credit;
 
     // Status
-    strHTML += "<b>" + tr("Status") + ":</b> " + FormatTxStatus(wtx);
+    strHTML += "<b>" + tr("Status") + ":</b> " + FormatTxStatus(wtx) + FormatChainLock(wtx);
     strHTML += "<br>";
 
     strHTML += "<b>" + tr("Date") + ":</b> " + (nTime ? GUIUtil::dateTimeStr(nTime) : "") + "<br>";
