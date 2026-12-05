@@ -230,9 +230,38 @@ bool CheckProUpRevTx(const CTransaction& tx, int nHeight, const CCoinsViewCache*
 }
 } // namespace
 
+void SetTxPayloadBytes(CMutableTransaction& tx, const std::vector<unsigned char>& payload)
+{
+    std::vector<unsigned char> data(SPECIALTX_PAYLOAD_MAGIC, SPECIALTX_PAYLOAD_MAGIC + 4);
+    data.insert(data.end(), payload.begin(), payload.end());
+    CScript script = CScript() << OP_RETURN << data;
+    for (auto& out : tx.vout) {
+        if (IsSpecialTxPayloadScript(out.scriptPubKey)) {
+            out.scriptPubKey = script;
+            out.nValue = 0;
+            return;
+        }
+    }
+    tx.vout.emplace_back(0, script);
+}
+
+bool CheckSpecialTxPayloadOutput(const CTransaction& tx, CValidationState& state)
+{
+    int n = 0;
+    for (const auto& out : tx.vout) {
+        if (!IsSpecialTxPayloadScript(out.scriptPubKey)) continue;
+        if (++n > 1) return state.DoS(100, false, REJECT_INVALID, "bad-txns-payload-multiple");
+        if (out.nValue != 0) return state.DoS(100, false, REJECT_INVALID, "bad-txns-payload-value");
+    }
+    if (n == 0) return state.DoS(100, false, REJECT_INVALID, "bad-txns-payload-missing");
+    if (tx.vExtraPayload.size() > MAX_SPECIALTX_PAYLOAD) return state.DoS(100, false, REJECT_INVALID, "bad-txns-payload-oversize");
+    return true;
+}
+
 bool CheckAndApplySpecialTx(const CTransaction& tx, int nHeight, const CCoinsViewCache* view, const Consensus::Params& params,
                             CDeterministicMNList& list, CValidationState& state)
 {
+    if (tx.GetSpecialType() != TRANSACTION_NORMAL && !CheckSpecialTxPayloadOutput(tx, state)) return false;
     switch (tx.GetSpecialType()) {
     case TRANSACTION_NORMAL:
         return true;

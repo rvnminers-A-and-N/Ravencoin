@@ -6,8 +6,10 @@
 #ifndef RAVEN_EVO_SPECIALTX_H
 #define RAVEN_EVO_SPECIALTX_H
 
-// Special transactions (DIP2 layout): nVersion's low 16 bits are 3 and its high 16 bits the type; the payload
-// (vExtraPayload) follows nLockTime. Valid only once the native masternode deployment (bit 21) is active.
+// Special transactions: nVersion's low 16 bits are 3 and its high 16 bits the type; the payload is the data of one
+// OP_RETURN output (see primitives/transaction.h), so nodes without the deployment see an ordinary transaction.
+// The type means something only once the native masternode deployment (bit 21) is active; before that such
+// transactions are ordinary ones in blocks, and this build's mempool refuses them.
 
 #include "primitives/transaction.h"
 #include "streams.h"
@@ -41,13 +43,30 @@ inline bool GetTxPayload(const CTransaction& tx, T& obj)
     return GetTxPayload(tx.vExtraPayload, obj);
 }
 
+/** Put payload bytes into tx's payload output (replaced in place if there is one, else appended with value 0). */
+void SetTxPayloadBytes(CMutableTransaction& tx, const std::vector<unsigned char>& payload);
+/** The payload bytes of a mutable transaction */
+inline std::vector<unsigned char> GetTxPayloadBytes(const CMutableTransaction& tx)
+{
+    return ExtractSpecialTxPayload(tx.nVersion, tx.vout);
+}
+
+template <typename T>
+inline bool GetTxPayload(const CMutableTransaction& tx, T& obj)
+{
+    return GetTxPayload(GetTxPayloadBytes(tx), obj);
+}
+
 template <typename T>
 inline void SetTxPayload(CMutableTransaction& tx, const T& payload)
 {
     CDataStream ds(SER_NETWORK, PROTOCOL_VERSION);
     ds << payload;
-    tx.vExtraPayload.assign(ds.begin(), ds.end());
+    SetTxPayloadBytes(tx, std::vector<unsigned char>(ds.begin(), ds.end()));
 }
+
+/** Consensus form of a special transaction's payload output: exactly one, value 0, at most MAX_SPECIALTX_PAYLOAD. */
+bool CheckSpecialTxPayloadOutput(const CTransaction& tx, CValidationState& state);
 
 /** Hash of all input outpoints of tx; payloads commit to it so they cannot be replayed in another transaction. */
 uint256 CalcTxInputsHash(const CTransaction& tx);

@@ -678,8 +678,9 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
 
         // Native masternodes: special transactions are checked against the list at the tip and the mempool
         if (tx.GetSpecialType() != TRANSACTION_NORMAL) {
+            // Valid in blocks before activation (the type means nothing yet), so only refused here, never punished
             if (!IsNativeMasternodesActive(chainActive.Tip(), chainparams.GetConsensus()))
-                return state.DoS(10, false, REJECT_INVALID, "bad-txns-type-not-active");
+                return state.DoS(0, false, REJECT_NONSTANDARD, "special-tx-not-active");
             if (!deterministicMNManager || !deterministicMNManager->IsReady())
                 return state.DoS(0, false, REJECT_NONSTANDARD, "masternode-list-not-ready");
             CDeterministicMNList mnList = deterministicMNManager->GetListAtTip();
