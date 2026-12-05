@@ -270,6 +270,13 @@ void WalletFrame::gotoVaultsPage()
         i.value()->gotoVaultsPage();
 }
 
+void WalletFrame::gotoTradePage()
+{
+    QMap<QString, WalletView*>::const_iterator i;
+    for (i = mapWalletViews.constBegin(); i != mapWalletViews.constEnd(); ++i)
+        i.value()->gotoTradePage();
+}
+
 void WalletFrame::showAssetUpgrade()
 {
     WalletView* walletView = currentWalletView();

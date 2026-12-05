@@ -35,6 +35,8 @@
 #include "assettablemodel.h"
 #include "transactionview.h"
 #include "vaultspage.h"
+#include "coretradebackend.h"
+#include "tradepage.h"
 #include "walletmodel.h"
 #include "assetsdialog.h"
 #include "createassetdialog.h"
@@ -95,6 +97,9 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     vaultsBackend = new CoreVaultsBackend(this);
     vaultsPage = new VaultsPage(platformStyle);
     vaultsPage->setBackend(vaultsBackend);
+    tradeBackend = new CoreTradeBackend(this);
+    tradePage = new TradePage(platformStyle);
+    tradePage->setBackend(tradeBackend);
     managePage = new ManageAssetsPage(platformStyle, manageAssetsPage);
     mineableBackend = new CoreMineableBackend(this);
     managePage->mineablePage()->setBackend(mineableBackend);
@@ -117,6 +122,7 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     addWidget(messagingPage);
     addWidget(rewardsPage);
     addWidget(vaultsPage);
+    addWidget(tradePage);
     /** RVN END */
 
     // Clicking on a transaction on the overview pre-selects the transaction on the transaction history page
@@ -148,6 +154,7 @@ WalletView::WalletView(const PlatformStyle *_platformStyle, QWidget *parent):
     connect(assetDetailsDialog->page(), SIGNAL(updateRequested(QString,int)), this, SLOT(updateAsset(QString,int)));
     connect(managePage->mineablePage(), SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
     connect(vaultsPage, SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
+    connect(tradePage, SIGNAL(assetDetailsRequested(QString)), this, SLOT(showAssetDetails(QString)));
     connect(assetUpgradeBackend, SIGNAL(activeChanged(bool)), this, SLOT(setAssetsV2Active(bool)));
     connect(overviewPage, SIGNAL(assetSendClicked(QModelIndex)), assetsPage, SLOT(focusAsset(QModelIndex)));
     connect(overviewPage, SIGNAL(assetIssueSubClicked(QModelIndex)), createAssetsPage, SLOT(focusSubAsset(QModelIndex)));
@@ -221,6 +228,7 @@ void WalletView::setClientModel(ClientModel *_clientModel)
     rewardsBackend->setClientModel(_clientModel);
     assetDetailsBackend->setClientModel(_clientModel);
     vaultsBackend->setClientModel(_clientModel);
+    tradeBackend->setClientModel(_clientModel);
     mineableBackend->setClientModel(_clientModel);
     assetUpdateBackend->setClientModel(_clientModel);
     assetUpgradeBackend->setClientModel(_clientModel);
@@ -247,6 +255,7 @@ void WalletView::setWalletModel(WalletModel *_walletModel)
     rewardsBackend->setWalletModel(_walletModel);
     assetDetailsBackend->setWalletModel(_walletModel);
     vaultsBackend->setWalletModel(_walletModel);
+    tradeBackend->setWalletModel(_walletModel);
     mineableBackend->setWalletModel(_walletModel);
     assetUpdateBackend->setWalletModel(_walletModel);
 
@@ -549,6 +558,11 @@ void WalletView::gotoRewardsPage()
 void WalletView::gotoVaultsPage()
 {
     setCurrentWidget(vaultsPage);
+}
+
+void WalletView::gotoTradePage()
+{
+    setCurrentWidget(tradePage);
 }
 
 void WalletView::showAssetUpgrade()

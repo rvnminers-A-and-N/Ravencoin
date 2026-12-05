@@ -834,7 +834,7 @@ class AssetsV2Test(AssetsV2MetadataTest):
 
     def test_late_upgrade(self):
         n0, n1, n2 = self.nodes
-        self.log.info("A node that is upgraded after the activation needs -reindex")
+        self.log.info("A node that is upgraded after the activation needs -reindex-chainstate")
         final, tip = self.digest(), n0.getbestblockhash()
         assert_equal(n2.getblockcount(), self.activation_height - 1)
         # blocks that are valid for both, connected by the one that doesn't know the rules
@@ -843,8 +843,8 @@ class AssetsV2Test(AssetsV2MetadataTest):
         n2.generate(3)
         self.stop_node(2)
         n2.args[0] = n0.args[0]
-        self.assert_start_raises_init_error(2, self.extra_args[0], "You need to rebuild the database using -reindex")
-        self.start_node(2, self.extra_args[0] + ["-reindex", "-mocktime=%d" % self.mocktime])
+        self.assert_start_raises_init_error(2, self.extra_args[0], "You need to rebuild the database using -reindex-chainstate")
+        self.start_node(2, self.extra_args[0] + ["-reindex-chainstate", "-mocktime=%d" % self.mocktime])
         set_node_times([n2], self.mocktime)
         wait_until(lambda: n2.getblockcount() == self.activation_height + 2, err_msg="reindex", timeout=240)
         connect_nodes_bi(self.nodes, 0, 2)

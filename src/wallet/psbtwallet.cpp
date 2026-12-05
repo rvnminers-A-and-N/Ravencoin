@@ -213,8 +213,11 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
             return false;
         }
         int nType = 0;
+        int nScriptType = 0;
+        int nStart = 0;
         bool fIsOwner = false;
-        const bool fAsset = out.scriptPubKey.IsAnyAssetScript(nType, fIsOwner);
+        // As consensus reads it in the next block: before assets_v2 its forms are plain scripts
+        const bool fAsset = out.scriptPubKey.IsAssetScript(nType, nScriptType, fIsOwner, nStart, AreAssetsV2Deployed());
         if (!pwallet->CheckAssetAuthDeposit(out.scriptPubKey, strError))
             return false;
         if ((fAsset || out.scriptPubKey.IsNullAsset() || out.scriptPubKey.IsTypedNullAssetForm()) && nFirstAsset == tx.vout.size())
@@ -254,8 +257,8 @@ bool FundPSBTTransaction(CWallet* pwallet, CMutableTransaction& tx, const std::m
             return false;
         }
         if (it->second.scriptPubKey.IsAssetAuthScript()) {
-            // Change of a vault, of its tokens and of the wallet goes to different places
-            strError = _("A vault (P2AH) can't be an input here. Use createassetauthtx and converttopsbt");
+            // Change of a token-controlled address, of its tokens and of the wallet goes to different places
+            strError = _("An output at a token-controlled (P2AH) address can't be an input here. Use createassetauthtx and converttopsbt");
             return false;
         }
         nCoinIn += it->second.nValue;
@@ -544,7 +547,7 @@ UniValue walletprocesspsbt(const JSONRPCRequest& request)
     if (!FillPSBT(pwallet, filled, nHashType, fSign, fDerivs, fFinalize, fComplete, statuses, strError))
         throw JSONRPCError(RPC_INVALID_PARAMETER, strError);
 
-    // With what the wallet has added, an input may turn out to be a vault
+    // With what the wallet has added, an input may turn out to be from a token-controlled address
     if (fSign && nHashType != SIGHASH_ALL && filled.SpendsAssetAuth())
         throw JSONRPCError(RPC_INVALID_PARAMETER, "P2AH (pay-to-asset-hash) inputs require SIGHASH_ALL signatures");
     std::set<unsigned int> setSigned;

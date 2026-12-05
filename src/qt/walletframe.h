@@ -111,6 +111,7 @@ public Q_SLOTS:
     void gotoRewardsPage();
     /** Switch to the vaults page */
     void gotoVaultsPage();
+    void gotoTradePage();
     /** Tell what the next asset rules bring and whether they are active */
     void showAssetUpgrade();
     /** Show what is known about an asset */

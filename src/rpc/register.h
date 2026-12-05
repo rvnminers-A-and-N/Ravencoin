@@ -30,6 +30,8 @@ void RegisterMessageRPCCommands(CRPCTable &tableRPC);
 void RegisterRewardsRPCCommands(CRPCTable &tableRPC);
 /** Register pay-to-asset-hash (P2AH) RPC commands */
 void RegisterAssetAuthRPCCommands(CRPCTable &tableRPC);
+/** Register trade offer and HTLC RPC commands that need no wallet */
+void RegisterOfferRPCCommands(CRPCTable &tableRPC);
 
 static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
 {
@@ -43,6 +45,7 @@ static inline void RegisterAllCoreRPCCommands(CRPCTable &t)
     RegisterMessageRPCCommands(t);
     RegisterRewardsRPCCommands(t);
     RegisterAssetAuthRPCCommands(t);
+    RegisterOfferRPCCommands(t);
 }
 
 #endif
