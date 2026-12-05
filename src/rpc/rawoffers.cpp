@@ -5,6 +5,7 @@
 #include "rpc/rawoffers.h"
 
 #include "assets/assets.h"
+#include "assets/assetsv3.h"
 #include "assets/tolls.h"
 
 #include "base58.h"
@@ -128,13 +129,37 @@ UniValue OfferInfoToUniv(const OfferInfo& info, CWallet* pwallet)
         if (!fTollsDeployed || !leg.fAsset || !GetCurrentAssetCache() || !GetCurrentAssetCache()->GetAssetMetaDataIfExists(leg.asset, record) ||
             !record.HasActiveToll())
             continue;
-        const CAmount nToll = CalculateToll(leg.amount, record.nTollAmount);
+        const CAmount nFixed = CalculateToll(leg.amount, record.nTollAmount);
+        CAmount nToll = nFixed;
         UniValue t(UniValue::VOBJ);
         t.pushKV("side", side.first);
         t.pushKV("asset", leg.asset);
         t.pushKV("quantity", ValueFromAmount(leg.amount));
         t.pushKV("toll_fee", ValueFromAmount(record.nTollAmount));
         t.pushKV("toll_address", TollHolderToString(record.strTollHolder));
+        // assets_v3 PT-4 to PT-6, PT-10: a percentage of the coin the seller of the asset receives in the trade, with the
+        // fixed toll and the minimum as floors. The offer pays the seller on the asset's source script (spec section 9)
+        t.pushKV("toll_mode", record.nTollBps ? "percentage" : "fixed");
+        if (record.nTollBps) {
+            const TradeLeg& other = side.second == &info.give ? info.want : info.give;
+            CAmount nPaid = other.fAsset ? other.coins : other.amount;
+            // PT-7: the maker selling counts only if output 0 pays the script the asset comes from; a taker selling is
+            // paid on its source script by takeoffer
+            if (side.second == &info.give && info.psbt.tx && !info.psbt.tx->vout.empty()) {
+                const CScript& pay = info.psbt.tx->vout[0].scriptPubKey;
+                if (std::string(pay.begin(), pay.end()) != GetAssetBaseScript(info.prevout.scriptPubKey)) {
+                    nPaid = 0;
+                    t.pushKV("toll_percent_note", "the maker is paid on another script than the asset's: only the floor applies");
+                }
+            }
+            const CAmount nPercent = PercentToll(nPaid, record.nTollBps);
+            nToll = std::max(nFixed, std::max(nPercent, std::min(record.nTollMin, MAX_TOLL_AMOUNT)));
+            t.pushKV("toll_bps", (int)record.nTollBps);
+            t.pushKV("toll_fixed", ValueFromAmount(nFixed));
+            t.pushKV("toll_percent", ValueFromAmount(nPercent));
+            if (record.nTollMin > 0)
+                t.pushKV("toll_min", ValueFromAmount(record.nTollMin));
+        }
         t.pushKV("toll", ValueFromAmount(nToll));
         t.pushKV("paid_by", "taker");
         tolls.push_back(t);
@@ -143,6 +168,39 @@ UniValue OfferInfoToUniv(const OfferInfo& info, CWallet* pwallet)
     o.pushKV("tolls", tolls);
     o.pushKV("total_toll", ValueFromAmount(nTolls));
     o.pushKV("tolls_deployed", UniValue(fTollsDeployed));
+
+    // assets_v3: offers that can never fill (the maker's input can't be spent while the offer is open) and what the taker
+    // must see to first
+    UniValue neverFills(UniValue::VARR), fillWarnings(UniValue::VARR);
+    const int nAssetsV3Height = GetAssetsV3Height(chainActive.Tip());
+    if (nAssetsV3Height >= 0 && GetCurrentAssetCache()) {
+        const int nNext = info.nTipHeight + 1;
+        // NB-4: a lock at or after the envelope's expiry
+        const int32_t nNotBefore = info.give.fAsset ? GetTransferNotBefore(info.prevout.scriptPubKey) : 0;
+        const int nCoinHeight = info.nConfirmations > 0 ? info.nTipHeight - info.nConfirmations + 1 : (int)MEMPOOL_HEIGHT;
+        if (nNotBefore > 0 && IsAssetsV3Coin(nCoinHeight, nAssetsV3Height)) {
+            if (info.fEnvelope && info.envelope.HasExpiry() && (int64_t)nNotBefore >= (int64_t)info.envelope.expiry_height)
+                neverFills.push_back(strprintf("the offered output is locked until block %d, and the offer expires at block %d",
+                                               nNotBefore, info.envelope.expiry_height));
+            else if (nNotBefore > nNext)
+                fillWarnings.push_back(strprintf("the offered output is locked until block %d: no take before it", nNotBefore));
+        }
+        // EX-4, RI-3: an expired unique (or one of an earlier generation of its name) only goes to a burn
+        CNewAsset record;
+        if (info.give.fAsset && GetCurrentAssetCache()->GetAssetMetaDataIfExists(info.give.asset, record)) {
+            if (record.nGenerationHeight > 0 && nCoinHeight < record.nGenerationHeight)
+                neverFills.push_back("the offered unique is of an earlier generation of its name: it can only be burned");
+            else if (record.IsExpiredAt(nNext))
+                neverFills.push_back(strprintf("the offered unique expired at block %d: it can only be burned, consumed or renewed by its holder", record.nExpiryHeight));
+            else if (record.nExpiryHeight > 0 && info.fEnvelope && info.envelope.HasExpiry() && record.nExpiryHeight < (int64_t)info.envelope.expiry_height)
+                fillWarnings.push_back(strprintf("the offered unique expires at block %d, before the offer does", record.nExpiryHeight));
+        }
+        if (info.want.fAsset && GetCurrentAssetCache()->GetAssetMetaDataIfExists(info.want.asset, record) && record.IsExpiredAt(nNext))
+            fillWarnings.push_back(strprintf("the wanted unique expired at block %d: no taker can deliver it unless its holder renews it", record.nExpiryHeight));
+    }
+    o.pushKV("never_fills", neverFills);
+    o.pushKV("can_fill", UniValue(neverFills.empty() && info.errors.empty()));
+    o.pushKV("fill_warnings", fillWarnings);
     o.pushKV("errors", StringsToUniv(info.errors));
     o.pushKV("warnings", StringsToUniv(info.warnings));
     return o;
@@ -279,6 +337,13 @@ static UniValue decodeoffer(const JSONRPCRequest& request)
             "  ],\n"
             "  \"total_toll\" : x,            (numeric) Sum of the tolls\n"
             "  \"tolls_deployed\" : true|false, (boolean) Tolls active for the next block; before, tolls is empty\n"
+            "      A percentage toll (assets_v3) also has \"toll_mode\": \"percentage\", \"toll_bps\", \"toll_fixed\", \"toll_percent\"\n"
+            "      (of the coin the seller receives) and \"toll_min\"; \"toll\" is the largest of the three\n"
+            "  \"never_fills\" : [ \"text\" ],  (array) assets_v3: why no take can ever succeed (a lock past the expiry, an expired\n"
+            "      or earlier-generation unique offered)\n"
+            "  \"can_fill\" : true|false,     (boolean) No errors and nothing in never_fills\n"
+            "  \"fill_warnings\" : [ \"text\" ], (array) assets_v3: what delays a take (a lock not yet mature, a wanted unique\n"
+            "      that has expired)\n"
             "  \"errors\" : [ \"text\" ],       (array) Any error makes the offer unusable\n"
             "  \"warnings\" : [ \"text\" ]\n"
             "}\n"
