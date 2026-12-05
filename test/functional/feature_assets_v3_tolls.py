@@ -103,6 +103,16 @@ class AssetsV3TollsTest(RavenTestFramework, V3Helpers):
         est = n0.estimatetransfertoll("ROYAL", 10, n1.getnewaddress())
         assert est["total_toll"] >= Decimal("0.01")
 
+        self.log.info("decodeoffer shows the percentage terms of a toll and whether the offer can fill")
+        made = n0.createoffer({"asset": "ROYAL", "quantity": 10}, {"coins": 20})
+        self.mine()
+        d = n1.decodeoffer(made["offer"])
+        assert_equal((d["can_fill"], d["never_fills"]), (True, []))
+        line = [t for t in d["tolls"] if t["asset"] == "ROYAL"][0]
+        assert_equal((line["toll_mode"], line["toll_bps"], line["toll_fixed"]), ("percentage", 100, Decimal("0.01")))
+        assert line["toll_percent"] in (0, Decimal("0.2")), line
+        assert_equal(line["toll"], max(line["toll_fixed"], line["toll_percent"]))
+
 
 if __name__ == '__main__':
     AssetsV3TollsTest().main()
