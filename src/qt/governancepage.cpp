@@ -96,9 +96,9 @@ QWidget* GovernancePage::createProposals()
     proposalDetails->setTextFormat(Qt::RichText);
     proposalResult = text("proposalResult", group);
     buttonYes = button("buttonYes", tr("Vote &yes"), tr("Vote with every coin of this wallet that is older than the proposal"), group);
-    buttonNo = button("buttonNo", tr("Vote n&o"), tr("Vote against with every coin of this wallet that is older than the proposal"), group);
+    buttonNo = button("buttonNo", tr("Vot&e no"), tr("Vote against with every coin of this wallet that is older than the proposal"), group);
     buttonAbstain = button("buttonAbstain", tr("&Abstain"), tr("Count towards the turnout without taking a side"), group);
-    buttonExecute = button("buttonExecute", tr("&Pay the proposal..."), tr("Pay a proposal that passed from the fund; this wallet pays the transaction fee"), group);
+    buttonExecute = button("buttonExecute", tr("Pay the p&roposal..."), tr("Pay a proposal that passed from the fund; this wallet pays the transaction fee"), group);
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->addWidget(buttonYes);
     buttons->addWidget(buttonNo);
@@ -144,7 +144,7 @@ QWidget* GovernancePage::createPropose()
     addRow(form, tr("A&mount:"), formAmount);
     addRow(form, tr("Pa&yee:"), formPayee);
     addRow(form, tr("&Title:"), formTitle);
-    addRow(form, tr("Document &hash:"), formHash);
+    addRow(form, tr("&Document hash:"), formHash);
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->addWidget(buttonPropose);
     buttons->addStretch(1);
