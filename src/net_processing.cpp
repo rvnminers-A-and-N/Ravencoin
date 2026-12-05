@@ -6,6 +6,8 @@
 
 #include "net_processing.h"
 
+#include "assets/vault.h"
+
 #include "addrman.h"
 #include "arith_uint256.h"
 #include "blockencodings.h"
@@ -862,11 +864,10 @@ static bool IsTipAssetsV2()
     return chainActive.Tip() != nullptr && GetAssetsV2Height(chainActive.Tip()->pprev) >= 0;
 }
 
-/** Does the tip have vault_assets? Then peers without it are on another chain (VA-2) */
-static bool IsTipVaultAssets()
+/** A peer below vault_assets' protocol may refuse (and punish) a transaction with vault data: it doesn't get one */
+static bool SkipVaultTxFor(const CNode* pto, const CTransaction& tx)
 {
-    LOCK(cs_main);
-    return chainActive.Tip() != nullptr && IsVaultAssetsActiveAfter(chainActive.Tip()->pprev);
+    return pto->nVersion < VAULT_ASSETS_VERSION && IsVaultRelevantTx(tx);
 }
 
 void PeerLogicValidation::UpdatedBlockTip(const CBlockIndex *pindexNew, const CBlockIndex *pindexFork, bool fInitialDownload) {
@@ -883,15 +884,8 @@ void PeerLogicValidation::UpdatedBlockTip(const CBlockIndex *pindexNew, const CB
             }
         });
     }
-    // vault_assets, the same way (VA-2)
-    if (IsVaultAssetsActiveAfter(pindexNew->pprev)) {
-        connman->ForEachNode([](CNode* pnode) {
-            if (pnode->nVersion != 0 && pnode->nVersion < VAULT_ASSETS_VERSION && !pnode->fDisconnect) {
-                LogPrintf("peer=%d using obsolete version %i; disconnecting because vault_assets is active\n", pnode->GetId(), pnode->nVersion);
-                pnode->fDisconnect = true;
-            }
-        });
-    }
+    // vault_assets is a soft fork for older nodes (owner, item 51): they stay connected and get valid blocks; transactions
+    // they can't read aren't relayed to them (SendMessages)
 
     if (!fInitialDownload) {
         // Find the hashes of all blocks that weren't previously in the best chain.
@@ -1667,14 +1661,6 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
             return false;
         }
 
-        if (nVersion < VAULT_ASSETS_VERSION && IsTipVaultAssets()) {
-            LogPrintf("peer=%d using obsolete version %i; disconnecting because peer isn't signalling protocol version for vault_assets\n", pfrom->GetId(), nVersion);
-            connman->PushMessage(pfrom, CNetMsgMaker(INIT_PROTO_VERSION).Make(NetMsgType::REJECT, strCommand, REJECT_OBSOLETE,
-                                                                              strprintf("Version must be %d or greater", VAULT_ASSETS_VERSION)));
-            pfrom->fDisconnect = true;
-            return false;
-        }
-
         if (nVersion == 10300)
             nVersion = 300;
         if (!vRecv.empty())
@@ -1806,7 +1792,7 @@ bool static ProcessMessage(CNode* pfrom, const std::string& strCommand, CDataStr
     if (strCommand == NetMsgType::VERACK)
     {
         // The tip may have moved since its version message
-        if ((pfrom->nVersion < ASSETS_V2_VERSION && IsTipAssetsV2()) || (pfrom->nVersion < VAULT_ASSETS_VERSION && IsTipVaultAssets())) {
+        if (pfrom->nVersion < ASSETS_V2_VERSION && IsTipAssetsV2()) {
             pfrom->fDisconnect = true;
             return false;
         }
@@ -3629,6 +3615,8 @@ bool PeerLogicValidation::SendMessages(CNode* pto, std::atomic<bool>& interruptM
                     if (pto->pfilter) {
                         if (!pto->pfilter->IsRelevantAndUpdate(*txinfo.tx)) continue;
                     }
+                    if (SkipVaultTxFor(pto, *txinfo.tx))
+                        continue;
                     pto->filterInventoryKnown.insert(hash);
                     vInv.push_back(inv);
                     if (vInv.size() == MAX_INV_SZ) {
@@ -3681,6 +3669,8 @@ bool PeerLogicValidation::SendMessages(CNode* pto, std::atomic<bool>& interruptM
                         continue;
                     }
                     if (pto->pfilter && !pto->pfilter->IsRelevantAndUpdate(*txinfo.tx)) continue;
+                    if (SkipVaultTxFor(pto, *txinfo.tx))
+                        continue;
                     // Send
                     vInv.push_back(CInv(MSG_TX, hash));
                     nRelayedTransactions++;
