@@ -203,6 +203,11 @@ extern bool fTimestampIndex;
 extern bool fIsBareMultisigStd;
 extern bool fRequireStandard;
 extern bool fCheckBlockIndex;
+/** Regtest only (-testinvalidrule=<height>): from this height on, transactions with an OP_RETURN "KE23..." output are invalid (-1: off) */
+extern int g_nTestInvalidRuleHeight;
+bool IsTestInvalidRuleTx(const CTransaction& tx);
+/** At startup with -testinvalidrule: invalidate the first active block that breaks the rule (what a fixed release does) */
+bool ApplyTestInvalidRule(const CChainParams& chainparams);
 extern bool fCheckpointsEnabled;
 extern size_t nCoinCacheUsage;
 /** A fee rate smaller than this is considered zero fee (for relaying, mining and transaction creation) */

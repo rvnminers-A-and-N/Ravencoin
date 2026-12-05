@@ -114,6 +114,20 @@ int64_t nMaxTipAge = DEFAULT_MAX_TIP_AGE;
 bool fEnableReplacement = DEFAULT_ENABLE_REPLACEMENT;
 
 bool fUnitTest = false;
+int g_nTestInvalidRuleHeight = -1;
+
+bool IsTestInvalidRuleTx(const CTransaction& tx)
+{
+    for (const auto& out : tx.vout) {
+        const CScript& s = out.scriptPubKey;
+        CScript::const_iterator pc = s.begin();
+        opcodetype op;
+        std::vector<unsigned char> data;
+        if (!s.GetOp(pc, op) || op != OP_RETURN) continue;
+        if (s.GetOp(pc, op, data) && data.size() >= 4 && memcmp(data.data(), "KE23", 4) == 0) return true;
+    }
+    return false;
+}
 
 uint256 hashAssumeValid;
 arith_uint256 nMinimumChainWork;
@@ -538,6 +552,9 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
     // Coinbase is only valid in a block, not as a loose transaction
     if (tx.IsCoinBase())
         return state.DoS(100, false, REJECT_INVALID, "coinbase");
+
+    if (g_nTestInvalidRuleHeight >= 0 && IsTestInvalidRuleTx(tx))
+        return state.DoS(0, false, REJECT_NONSTANDARD, "bad-test-rule");
 
     // Reject transactions with witness before segregated witness activates (override with -prematurewitness)
     bool witnessEnabled = IsWitnessEnabled(chainActive.Tip(), chainparams.GetConsensus());
@@ -1535,6 +1552,8 @@ void static InvalidChainFound(CBlockIndex* pindexNew)
       tip->GetBlockHash().ToString(), chainActive.Height(), log(tip->nChainWork.getdouble())/log(2.0),
       DateTimeStrFormat("%Y-%m-%d %H:%M:%S", tip->GetBlockTime()));
     CheckForkWarningConditions();
+    if (chainLocksHandler)
+        chainLocksHandler->BlockInvalidated(pindexNew);
 }
 
 void static InvalidBlockFound(CBlockIndex *pindex, const CValidationState &state) {
@@ -2431,6 +2450,15 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     }
 
     nBlocksTotal++;
+
+    // Regtest only (-testinvalidrule): a rule switched on by a restart, to replay the shape of KE-23
+    if (g_nTestInvalidRuleHeight >= 0 && pindex->nHeight >= g_nTestInvalidRuleHeight) {
+        for (const auto& ptx : block.vtx) {
+            if (IsTestInvalidRuleTx(*ptx))
+                return state.DoS(100, error("ConnectBlock(): transaction %s breaks the test rule", ptx->GetHash().ToString()),
+                                 REJECT_INVALID, "bad-test-rule");
+        }
+    }
 
     bool fScriptChecks = true;
     if (!hashAssumeValid.IsNull()) {
@@ -3826,6 +3854,25 @@ bool EnforceChainLock(const CChainParams& chainparams, int nHeight, const uint25
         AddAllBlockIndexCandidates();
     }
     return ActivateBestChain(state, chainparams);
+}
+
+bool ApplyTestInvalidRule(const CChainParams& chainparams)
+{
+    LOCK(cs_main);
+    for (int h = std::max(1, g_nTestInvalidRuleHeight); h <= chainActive.Height(); h++) {
+        CBlockIndex* pindex = chainActive[h];
+        CBlock block;
+        if (!ReadBlockFromDisk(block, pindex, chainparams.GetConsensus()))
+            return error("%s: failed to read block %d", __func__, h);
+        for (const auto& ptx : block.vtx) {
+            if (IsTestInvalidRuleTx(*ptx)) {
+                LogPrintf("%s: block %s at height %d breaks the test rule, invalidating it\n", __func__, pindex->GetBlockHash().ToString(), h);
+                CValidationState state;
+                return InvalidateBlock(state, chainparams, pindex);
+            }
+        }
+    }
+    return true;
 }
 
 bool ResetChainLockCandidates(const CChainParams& chainparams)

@@ -595,6 +595,9 @@ std::string HelpMessage(HelpMessageMode mode)
 
     strUsage += HelpMessageGroup(_("Masternode options:"));
     strUsage += HelpMessageOpt("-masternodeblsprivkey=<hex>", _("Run as a native masternode with this BLS operator secret key (signs ChainLocks)"));
+    strUsage += HelpMessageOpt("-chainlocks=<0|1>", strprintf(_("Enforce ChainLocks (default: %u). With 0 this node follows work only; the setting is local to this node"), DEFAULT_CHAINLOCKS));
+    if (showDebug)
+        strUsage += HelpMessageOpt("-testinvalidrule=<height>", "Regtest only: from this height on, transactions with an OP_RETURN output starting \"KE23\" are invalid (a KE-23 replay for tests)");
     strUsage += HelpMessageGroup(_("Node relay options:"));
     if (showDebug) {
         strUsage += HelpMessageOpt("-acceptnonstdtxn", strprintf("Relay and mine \"non-standard\" transactions (%sdefault: %u)", "testnet/regtest only; ", !testnetChainParams->RequireStandard()));
@@ -1097,6 +1100,11 @@ bool AppInitParameterInteraction()
         mempool.setSanityCheck(1.0 / ratio);
     }
     fCheckBlockIndex = gArgs.GetBoolArg("-checkblockindex", chainparams.DefaultConsistencyChecks());
+    if (gArgs.IsArgSet("-testinvalidrule")) {
+        if (!chainparams.MineBlocksOnDemand())
+            return InitError("-testinvalidrule is for regtest only");
+        g_nTestInvalidRuleHeight = gArgs.GetArg("-testinvalidrule", -1);
+    }
     fCheckpointsEnabled = gArgs.GetBoolArg("-checkpoints", DEFAULT_CHECKPOINTS_ENABLED);
 
     hashAssumeValid = uint256S(gArgs.GetArg("-assumevalid", chainparams.GetConsensus().defaultAssumeValid.GetHex()));
@@ -1801,6 +1809,11 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 // Bring the masternode list to the active tip
                 if (!deterministicMNManager->Init(chainparams)) {
                     strLoadError = _("Error loading the masternode list (evo database); restart with -reindex-chainstate");
+                    break;
+                }
+
+                if (g_nTestInvalidRuleHeight >= 0 && !ApplyTestInvalidRule(chainparams)) {
+                    strLoadError = _("Error applying -testinvalidrule");
                     break;
                 }
             } catch (const std::exception& e) {

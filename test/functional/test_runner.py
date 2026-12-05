@@ -84,6 +84,7 @@ BASE_SCRIPTS= [
     'feature_rewards.py',
     'feature_dip3_list.py',
     'feature_chainlocks.py',
+    'feature_chainlocks_invalid.py',
     'wallet_basic.py',
     'mempool_limit.py',
     'feature_assets.py',

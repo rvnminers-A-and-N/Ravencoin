@@ -104,7 +104,11 @@ int CheckLockContext(int32_t nHeight, const uint256& blockHash, const uint256& b
 }
 } // namespace
 
-CChainLocksHandler::CChainLocksHandler() {}
+CChainLocksHandler::CChainLocksHandler()
+{
+    fEnforce = gArgs.GetBoolArg("-chainlocks", DEFAULT_CHAINLOCKS);
+    if (!fEnforce) LogPrintf("ChainLocks: not enforced (-chainlocks=0), this node follows work only\n");
+}
 
 void CChainLocksHandler::Start(CScheduler& scheduler)
 {
@@ -122,6 +126,18 @@ void CChainLocksHandler::Tick()
     TrySignTip();
     RetryPending();
     EnforceIfNeeded();
+    bool fReset;
+    {
+        LOCK(cs_main);
+        if (nSuspendedHeight >= 0 && BestLockUsable()) {
+            LogPrintf("ChainLocks: the ChainLock at height %d applies again; the suspension ends\n", bestChainLock.nHeight);
+            nSuspendedHeight = -1;
+            nSuspendedTime = 0;
+        }
+        fReset = fResetCandidates;
+        fResetCandidates = false;
+    }
+    if (fReset) ResetChainLockCandidates(GetParams());
     LOCK(cs_main);
     const CBlockIndex* tip = chainActive.Tip();
     if (tip) {
@@ -135,25 +151,73 @@ void CChainLocksHandler::Tick()
     if (seenChainLocks.size() > 10000) seenChainLocks.clear();
 }
 
+namespace {
+/** cs_main: is pindex or an ancestor off the active chain marked invalid? */
+bool BlockOrAncestorFailed(const CBlockIndex* pindex)
+{
+    AssertLockHeld(cs_main);
+    for (const CBlockIndex* p = pindex; p && !chainActive.Contains(p); p = p->pprev) {
+        if (p->nStatus & BLOCK_FAILED_MASK) return true;
+    }
+    return false;
+}
+} // namespace
+
 bool CChainLocksHandler::BestLockUsable() const
 {
     AssertLockHeld(cs_main);
     if (bestChainLock.IsNull()) return false;
     const CBlockIndex* pindex = LookupBlock(bestChainLock.blockHash);
-    return pindex && (pindex->nStatus & BLOCK_HAVE_DATA) && !(pindex->nStatus & BLOCK_FAILED_MASK);
+    // KE-23 rule 1: a lock is only applied to a block this node has and does not find invalid
+    return pindex && (pindex->nStatus & BLOCK_HAVE_DATA) && !BlockOrAncestorFailed(pindex);
+}
+
+bool CChainLocksHandler::IsLockedChainBlock(const CBlockIndex* pindex) const
+{
+    AssertLockHeld(cs_main);
+    if (bestChainLock.IsNull()) return false;
+    const CBlockIndex* pblock = LookupBlock(bestChainLock.blockHash);
+    return pblock && pblock->nHeight >= pindex->nHeight && pblock->GetAncestor(pindex->nHeight) == pindex;
+}
+
+void CChainLocksHandler::BlockInvalidated(const CBlockIndex* pindex)
+{
+    AssertLockHeld(cs_main);
+    if (!IsLockedChainBlock(pindex)) return;
+    // KE-23 rule 2: the locked chain is invalid under our rules. Stop applying the lock and ignore locks at its
+    // height and below until a lock on the chain we now follow arrives.
+    LogPrintf("ChainLocks: block %s at height %d is invalid and the ChainLock at height %d (%s) builds on it; "
+        "locks at height %d and below are suspended until a lock on the chain this node follows arrives\n",
+        pindex->GetBlockHash().ToString(), pindex->nHeight, bestChainLock.nHeight, bestChainLock.blockHash.ToString(),
+        bestChainLock.nHeight);
+    nSuspendedHeight = bestChainLock.nHeight;
+    nSuspendedTime = GetTime();
+    lastInvalidLock = bestChainLock;
+    // The lock stays as the best one but is not applied while its block is invalid (rule 1); a lock on the chain
+    // this node follows replaces it even at a lower height. reconsiderblock makes it apply again.
+    fEnforcePending = false;
+    fResetCandidates = true;
+}
+
+bool CChainLocksHandler::BestLockFailed() const
+{
+    AssertLockHeld(cs_main);
+    if (bestChainLock.IsNull()) return false;
+    const CBlockIndex* pindex = LookupBlock(bestChainLock.blockHash);
+    return pindex && BlockOrAncestorFailed(pindex);
 }
 
 bool CChainLocksHandler::HasConflictingChainLock(const CBlockIndex* pindex) const
 {
     AssertLockHeld(cs_main);
-    if (!BestLockUsable() || pindex->nHeight < bestChainLock.nHeight) return false;
+    if (!fEnforce || !BestLockUsable() || pindex->nHeight < bestChainLock.nHeight) return false;
     return pindex->GetAncestor(bestChainLock.nHeight)->GetBlockHash() != bestChainLock.blockHash;
 }
 
 bool CChainLocksHandler::IsConflictingBlock(const CBlockIndex* pindex) const
 {
     AssertLockHeld(cs_main);
-    if (pindex->nHeight != bestChainLock.nHeight || !BestLockUsable()) return false;
+    if (!fEnforce || pindex->nHeight != bestChainLock.nHeight || !BestLockUsable()) return false;
     return pindex->GetBlockHash() != bestChainLock.blockHash;
 }
 
@@ -169,7 +233,7 @@ void CChainLocksHandler::EnforceIfNeeded()
     uint256 hash;
     {
         LOCK(cs_main);
-        if (!BestLockUsable()) return;
+        if (!fEnforce || !BestLockUsable()) return;
         // Also when the active chain conflicts with the lock without a new lock or block, e.g. after reconsiderblock
         bool fConflict = chainActive.Height() >= bestChainLock.nHeight &&
                          chainActive[bestChainLock.nHeight]->GetBlockHash() != bestChainLock.blockHash;
@@ -290,7 +354,7 @@ bool CChainLocksHandler::ProcessNewChainLock(const CChainLockSig& clsig, NodeId 
             strReason = "already-seen";
             return false;
         }
-        if (!bestChainLock.IsNull() && clsig.nHeight <= bestChainLock.nHeight) {
+        if (!bestChainLock.IsNull() && clsig.nHeight <= bestChainLock.nHeight && !BestLockFailed()) {
             strReason = "not-newer";
             return false;
         }
@@ -316,7 +380,7 @@ bool CChainLocksHandler::ProcessNewChainLock(const CChainLockSig& clsig, NodeId 
     }
     {
         LOCK(cs_main);
-        if (!bestChainLock.IsNull() && clsig.nHeight <= bestChainLock.nHeight) {
+        if (!bestChainLock.IsNull() && clsig.nHeight <= bestChainLock.nHeight && !BestLockFailed()) {
             strReason = "not-newer";
             return false;
         }
@@ -329,7 +393,25 @@ bool CChainLocksHandler::ProcessNewChainLock(const CChainLockSig& clsig, NodeId 
             return false;
         }
         seenChainLocks.insert(hash);
-        if (pblock && pbest && pblock->GetAncestor(pbest->nHeight) != pbest) {
+        if (pblock && BlockOrAncestorFailed(pblock)) {
+            // KE-23 rule 1: validity comes first. Recorded and logged, never enforced.
+            LogPrintf("ChainLocks: %s is for a block this node finds invalid; recorded, not enforced (peer=%d)\n",
+                clsig.ToString(), from);
+            lastInvalidLock = clsig;
+            strReason = "invalid-block";
+            return false;
+        }
+        if (nSuspendedHeight >= 0) {
+            if (!pblock || !chainActive.Contains(pblock)) {
+                strReason = "suspended";
+                return false;
+            }
+            LogPrintf("ChainLocks: %s is on the chain this node follows; the suspension from height %d ends\n",
+                clsig.ToString(), nSuspendedHeight);
+            nSuspendedHeight = -1;
+            nSuspendedTime = 0;
+        }
+        if (pblock && pbest && !BestLockFailed() && pblock->GetAncestor(pbest->nHeight) != pbest) {
             // More than 60% of a set signed two conflicting chains: never reorg an older lock.
             LogPrintf("%s: CLSIG %s conflicts with the older lock %s, ignored (peer=%d)\n", __func__,
                 clsig.ToString(), bestChainLock.ToString(), from);
@@ -418,11 +500,25 @@ void CChainLocksHandler::GetStatus(UniValue& obj) const
     LOCK(cs_main);
     obj.setObject();
     obj.push_back(Pair("height", bestChainLock.nHeight));
-    if (bestChainLock.IsNull()) return;
-    obj.push_back(Pair("blockhash", bestChainLock.blockHash.ToString()));
-    obj.push_back(Pair("basehash", bestChainLock.baseBlockHash.ToString()));
-    obj.push_back(Pair("signers", (int)bestChainLock.CountSigners()));
-    obj.push_back(Pair("setsize", (int)bestChainLock.signers.size()));
-    obj.push_back(Pair("known_block", LookupBlock(bestChainLock.blockHash) != nullptr));
-    obj.push_back(Pair("enforced", BestLockUsable()));
+    if (!bestChainLock.IsNull()) {
+        obj.push_back(Pair("blockhash", bestChainLock.blockHash.ToString()));
+        obj.push_back(Pair("basehash", bestChainLock.baseBlockHash.ToString()));
+        obj.push_back(Pair("signers", (int)bestChainLock.CountSigners()));
+        obj.push_back(Pair("setsize", (int)bestChainLock.signers.size()));
+        obj.push_back(Pair("known_block", LookupBlock(bestChainLock.blockHash) != nullptr));
+        obj.push_back(Pair("enforced", fEnforce && BestLockUsable()));
+    }
+    obj.push_back(Pair("chainlocks_enabled", fEnforce));
+    if (nSuspendedHeight >= 0) {
+        UniValue sus(UniValue::VOBJ);
+        sus.push_back(Pair("height", nSuspendedHeight));
+        sus.push_back(Pair("time", nSuspendedTime));
+        obj.push_back(Pair("suspended", sus));
+    }
+    if (!lastInvalidLock.IsNull()) {
+        UniValue inv(UniValue::VOBJ);
+        inv.push_back(Pair("height", lastInvalidLock.nHeight));
+        inv.push_back(Pair("blockhash", lastInvalidLock.blockHash.ToString()));
+        obj.push_back(Pair("last_invalid", inv));
+    }
 }

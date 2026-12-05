@@ -107,6 +107,9 @@ public:
  */
 bool VerifyChainLockSig(const CChainLockSig& clsig, const std::vector<CDeterministicMN>& set, int nMinSigners, std::string& strReason);
 
+/** -chainlocks default: enforce ChainLocks */
+static const bool DEFAULT_CHAINLOCKS = true;
+
 class CChainLocksHandler : public CValidationInterface
 {
 public:
@@ -133,6 +136,16 @@ public:
     bool IsConflictingBlock(const CBlockIndex* pindex) const;
     /** Validation: a block was accepted; a lock waiting for it may now be enforced. */
     void AcceptedBlock(const CBlockIndex* pindex);
+    /**
+     * Validation (cs_main): pindex was found invalid or invalidated. If the best lock's block is pindex or descends
+     * from it, locking is suspended at that height and below until a lock on the chain we follow arrives (KE-23 rule 2).
+     */
+    void BlockInvalidated(const CBlockIndex* pindex);
+    /** cs_main: is pindex the locked block or one of its ancestors? */
+    bool IsLockedChainBlock(const CBlockIndex* pindex) const;
+    /** cs_main: is the best lock's block (or an ancestor of it) marked invalid here? */
+    bool BestLockFailed() const;
+    bool IsEnforcing() const { return fEnforce; }
 
     /** The best CLSIG (null if none) and its state, for RPC. */
     void GetStatus(UniValue& obj) const;
@@ -155,6 +168,15 @@ private:
     //! a CLSIG that could not be checked yet (unknown base block, or unknown block while we hold a lock)
     CChainLockSig pendingChainLock;
     bool fEnforcePending{false};
+    //! false with -chainlocks=0: follow work only (locks are still checked and relayed)
+    bool fEnforce{DEFAULT_CHAINLOCKS};
+    //! KE-23 rule 2: locks at this height and below are ignored until a lock on our chain arrives (-1: none)
+    int nSuspendedHeight{-1};
+    int64_t nSuspendedTime{0};
+    //! the last lock found to be for an invalid block (recorded, never enforced)
+    CChainLockSig lastInvalidLock;
+    //! candidates must be re-added after a lock was lifted
+    bool fResetCandidates{false};
     bool fTipChanged{false};
     std::set<uint256> seenChainLocks;
     std::set<uint256> seenShares;
