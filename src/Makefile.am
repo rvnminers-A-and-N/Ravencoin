@@ -539,15 +539,28 @@ if TARGET_WINDOWS
 raven_tx_SOURCES += raven-tx-res.rc
 endif
 
+# The asset code in libraven_common needs the server and wallet libraries, which need it back. libtool keeps one copy
+# of each archive name, so the second round goes by another name of the same files
 raven_tx_LDADD = \
-  $(LIBUNIVALUE) \
   $(LIBRAVEN_COMMON) \
+  $(LIBRAVEN_SERVER) \
+  $(LIBRAVEN_WALLET) \
+  ./$(LIBRAVEN_COMMON) \
+  ./$(LIBRAVEN_SERVER) \
+  $(LIBUNIVALUE) \
   $(LIBRAVEN_UTIL) \
+  $(LIBRAVEN_ZMQ) \
   $(LIBRAVEN_CONSENSUS) \
   $(LIBRAVEN_CRYPTO) \
+  $(LIBLEVELDB) \
+  $(LIBLEVELDB_SSE42) \
+  $(LIBMEMENV) \
   $(LIBSECP256K1)
 
-raven_tx_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS)
+if ENABLE_WALLET
+raven_tx_LDADD += ./$(LIBRAVEN_WALLET)
+endif
+raven_tx_LDADD += $(BOOST_LIBS) $(BDB_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS) $(EVENT_PTHREADS_LIBS) $(EVENT_LIBS) $(ZMQ_LIBS)
 #
 
 # ravenconsensus library #

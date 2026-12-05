@@ -153,16 +153,17 @@ test_test_raven_fuzzy_CPPFLAGS = $(AM_CPPFLAGS) $(RAVEN_INCLUDES)
 test_test_raven_fuzzy_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 test_test_raven_fuzzy_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS)
 
-test_test_raven_fuzzy_LDADD = \
-  $(LIBUNIVALUE) \
-  $(LIBRAVEN_SERVER) \
-  $(LIBRAVEN_COMMON) \
-  $(LIBRAVEN_UTIL) \
-  $(LIBRAVEN_CONSENSUS) \
-  $(LIBRAVEN_CRYPTO) \
-  $(LIBSECP256K1)
-
-test_test_raven_fuzzy_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS)
+# The asset targets reach the server code, which needs the wallet, LevelDB and libevent like test_raven
+test_test_raven_fuzzy_LDADD =
+if ENABLE_WALLET
+test_test_raven_fuzzy_LDADD += $(LIBRAVEN_WALLET)
+endif
+test_test_raven_fuzzy_LDADD += $(LIBRAVEN_SERVER) $(LIBRAVEN_WALLET) $(LIBRAVEN_COMMON) $(LIBRAVEN_UTIL) $(LIBRAVEN_CONSENSUS) $(LIBRAVEN_CRYPTO) $(LIBUNIVALUE) \
+  $(LIBLEVELDB) $(LIBLEVELDB_SSE42) $(LIBMEMENV) $(BOOST_LIBS) $(LIBSECP256K1) $(EVENT_LIBS) $(EVENT_PTHREADS_LIBS) \
+  $(BDB_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS)
+if ENABLE_ZMQ
+test_test_raven_fuzzy_LDADD += $(LIBRAVEN_ZMQ) $(ZMQ_LIBS)
+endif
 #
 
 # test_raven_hash binary #
