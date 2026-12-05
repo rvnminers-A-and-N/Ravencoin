@@ -32,16 +32,27 @@ static const unsigned char ASSET_V3_HAS_EXPIRY = 0x40;
 //! Toll flags bits 2 and 3 (PT-1) and the bound of the percentage
 static const unsigned char TOLL_PERCENTAGE = 4;
 static const unsigned char TOLL_BPS_MUTABLE = 8;
+//! Toll flags bit 4 (PT-10): a flat minimum (i64) follows bps
+static const unsigned char TOLL_HAS_MIN = 0x10;
 static const uint16_t MAX_TOLL_BPS = 1000;
 
-//! EX-3: an expiring unique costs the full unique burn at this duration (one year of one-minute blocks) and longer
+/**
+ * EX-3: an expiring unique costs the full unique burn at this duration (one year of one-minute blocks) and longer, and
+ * EXPIRY_FLOOR_DIVISOR-th of it at the least. DEFAULT the owner may change before activation (spec section 12, Q-2):
+ * the curve is these two constants and UniqueIssueBurnAmount only.
+ */
 static const int64_t EXPIRY_FULL_PRICE_BLOCKS = 525600;
+static const int64_t EXPIRY_FLOOR_DIVISOR = 100;
 
 //! EX-3: the burn of one unique issued with this duration (0: no expiry, the full unique burn)
 CAmount UniqueIssueBurnAmount(int64_t nExpiryBlocks);
 
 //! CS-4: the P2PKH script of the chain's consume address, raw bytes ("" if the network has none)
 std::string GetConsumeHolder();
+//! CS-13: the P2PKH script of the chain's global burn address, raw bytes
+std::string GetGlobalBurnHolder();
+//! RN, RI: blocks after expiry in which the holder may still renew and the name can't be issued again (chain parameter)
+int GetUniqueGraceBlocks();
 
 /** AV-4: was the coin created in a block with assets_v3 active? Only then does its lock count (mempool coins: yes) */
 inline bool IsAssetsV3Coin(int64_t nCoinHeight, int nAssetsV3Height)
@@ -49,8 +60,11 @@ inline bool IsAssetsV3Coin(int64_t nCoinHeight, int nAssetsV3Height)
     return nAssetsV3Height >= 0 && nCoinHeight >= nAssetsV3Height;
 }
 
-//! A transfer output to the consume holder (whatever the asset): its name and amount
+//! A consumption output (whatever the asset): a transfer to the consume holder (CS-4), or a transfer with the consume
+//! suffix to the global burn holder (CS-13). Its name and amount
 bool AssetConsumeFromOutput(const CTxOut& out, std::string& name, CAmount& amount);
+//! A transfer output with the renewal suffix (RN-1): its name and duration
+bool AssetRenewFromOutput(const CTxOut& out, std::string& name, int32_t& nBlocks);
 
 //! The lock of a transfer script (0: none). Says nothing about whether it counts (AV-4)
 int32_t GetTransferNotBefore(const CScript& script);

@@ -302,6 +302,7 @@ public:
 
         // Consume address (assets_v3, CS-4): units sent here are consumed
         strConsumeAddress = "RXConsumeAssetXXXXXXXXXXXXXXYQE3GH";
+        nUniqueGraceBlocks = 43200; // 30 days of one-minute blocks (default the owner may change before activation)
 
         // DGW Activation
         nDGWActivationBlock = 338778;
@@ -565,6 +566,7 @@ public:
 
         // Consume address (assets_v3, CS-4): units sent here are consumed
         strConsumeAddress = "n1ConsumeAssetXXXXXXXXXXXXXXZKnv8u";
+        nUniqueGraceBlocks = 43200; // as main
 
         // DGW Activation
         nDGWActivationBlock = 1;
@@ -802,6 +804,7 @@ public:
 
         // Consume address (assets_v3, CS-4): units sent here are consumed
         strConsumeAddress = "n1ConsumeAssetXXXXXXXXXXXXXXZKnv8u";
+        nUniqueGraceBlocks = 10; // short, for the functional tests
 
         // DGW Activation
         nDGWActivationBlock = 200;
@@ -886,6 +889,17 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nTimeout = 999999999999ULL;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideRuleChangeActivationThreshold = 108;
         consensus.vDeployments[Consensus::DEPLOYMENT_TRANSFER_OVERFLOW].nOverrideMinerConfirmationWindow = 144;
+        // assets_v2 and tolls: active from the genesis block, like every other deployment of the devnet
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].bit = 14;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V2].nOverrideMinerConfirmationWindow = 144;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].bit = 16;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nTimeout = 999999999999ULL;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideRuleChangeActivationThreshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TOLLS].nOverrideMinerConfirmationWindow = 144;
         // assets_v3: active from the genesis block (its rules also need assets_v2 and tolls active)
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].bit = 20;
         consensus.vDeployments[Consensus::DEPLOYMENT_ASSETS_V3].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
@@ -969,6 +983,7 @@ public:
 
         // Consume address (assets_v3, CS-4): units sent here are consumed
         strConsumeAddress = "dXConsumeAssetXXXXXXXXXXXXXXYjPX86";
+        nUniqueGraceBlocks = 60; // one hour
 
         // DGW Activation
         nDGWActivationBlock = 0;

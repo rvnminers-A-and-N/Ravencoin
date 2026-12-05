@@ -4,8 +4,10 @@
 
 // assets_v3 (docs/proposals/assets-v3.md): the vectors of section 11 and the rules by number
 
+#include <assets/assetdb.h>
 #include <assets/assets.h>
 #include <assets/assetsv2.h>
+#include <assets/restricteddb.h>
 #include <assets/assetsv3.h>
 #include <assets/tolls.h>
 #include <base58.h>
@@ -19,6 +21,7 @@
 #include <test/data/assets_v3_vectors.json.h>
 #include <test/test_raven.h>
 #include <utilstrencodings.h>
+#include <validation.h>
 #include <version.h>
 #include <wallet/wallet.h>
 
@@ -200,8 +203,9 @@ BOOST_AUTO_TEST_CASE(assets_v3_toll_section)
     BOOST_CHECK_EQUAL(decoded.nTollBps, 1000);
     BOOST_CHECK(DecodeIssueV2(ParseHex(head + "070100"), decoded, strReject));
     BOOST_CHECK_EQUAL(decoded.nTollBps, 1);
-    // Bits 4 to 7 of the toll flags stay reserved
+    // Bit 4 needs its minimum; bits 5 to 7 of the toll flags stay reserved
     BOOST_CHECK(!DecodeIssueV2(ParseHex(head + "17fa00"), decoded, strReject));
+    BOOST_CHECK(!DecodeIssueV2(ParseHex(head + "27fa00"), decoded, strReject));
 }
 
 // Section 11, NB-1: the lock suffix of transfer data; the legacy reading leaves it alone
@@ -644,6 +648,8 @@ BOOST_AUTO_TEST_CASE(assets_v3_percentage_vectors)
             toll.holder = Bytes(find_value(terms[name], "holder").get_str());
             toll.nBps = (uint16_t)find_value(terms[name], "bps").get_int();
             toll.fConsumable = find_value(terms[name], "consumable").get_bool();
+            if (!find_value(terms[name], "min").isNull())
+                toll.nMin = find_value(terms[name], "min").get_int64(); // PT-10
             mapTerms[name] = toll;
         }
         const TollLookup lookup = [&mapTerms](const std::string& name, CAssetToll& toll) {
@@ -670,6 +676,398 @@ BOOST_AUTO_TEST_CASE(assets_v3_percentage_vectors)
         for (const std::string& holder : expected.getKeys())
             BOOST_CHECK_MESSAGE(mapRequired[Bytes(holder)] == expected[holder].get_int64(), id);
     }
+}
+
+// Section 11, PT-10, PT-11: the flat minimum of a percentage toll
+BOOST_AUTO_TEST_CASE(assets_v3_toll_min)
+{
+    CNewAsset asset;
+    asset.strName = "ACME";
+    asset.nAmount = 100 * COIN;
+    asset.units = 0;
+    asset.nReissuable = 1;
+    asset.nHasIPFS = 0;
+    asset.nTollAmount = COIN;
+    asset.strTollHolder = Raw(P2PKH(0x11));
+    asset.nTollAmountMutable = 1;
+    asset.nTollHolderMutable = 1;
+    asset.nTollBps = 250;
+    asset.nTollBpsMutable = 1;
+    asset.nTollMin = COIN / 2;
+    const std::string section = "00e1f50500000000" "19" "76a914" + HexStr(Push(20, 0x11)) + "88ac" "1f" "fa00" "80f0fa0200000000";
+    const std::string hex = HexStr(EncodeIssueV2(asset));
+    BOOST_CHECK_EQUAL(hex.substr(hex.size() - section.size()), section);
+    CNewAsset decoded;
+    std::string strReject;
+    BOOST_CHECK(DecodeIssueV2(EncodeIssueV2(asset), decoded, strReject));
+    BOOST_CHECK_EQUAL(decoded.nTollMin, COIN / 2);
+    BOOST_CHECK(IssueUsesAssetsV3(decoded));
+    const std::string head = hex.substr(0, hex.size() - 22);
+    // A minimum of 0 or above the largest toll; a minimum without a percentage; a short minimum
+    BOOST_CHECK(!DecodeIssueV2(ParseHex(head + "1ffa000000000000000000"), decoded, strReject));
+    BOOST_CHECK_EQUAL(strReject, "bad-asset-toll-min");
+    BOOST_CHECK(!DecodeIssueV2(ParseHex(head + "1ffa0001008a5d78456301"), decoded, strReject));
+    BOOST_CHECK_EQUAL(strReject, "bad-asset-toll-min"); // 1e17 + 1: above MAX_TOLL_AMOUNT (1e17)
+    BOOST_CHECK(DecodeIssueV2(ParseHex(head + "1ffa0000008a5d78456301"), decoded, strReject)); // exactly MAX_TOLL_AMOUNT
+    BOOST_CHECK_EQUAL(decoded.nTollMin, MAX_TOLL_AMOUNT);
+    BOOST_CHECK(!DecodeIssueV2(ParseHex(head + "1380f0fa0200000000"), decoded, strReject));
+    BOOST_CHECK_EQUAL(strReject, "bad-asset-v2-payload");
+    BOOST_CHECK(!DecodeIssueV2(ParseHex(head + "1ffa0080f0fa02"), decoded, strReject));
+    BOOST_CHECK_EQUAL(strReject, "bad-asset-v2-payload");
+
+    // PT-11: the minimum goes down only, and only while bps_mutable
+    CNewAsset record = asset;
+    record.nIssueVersion = 2;
+    record.nRecordVersion = 2;
+    CReissueAsset update;
+    update.strName = "ACME";
+    update.nVersion = 2;
+    update.nOperation = 2;
+    update.nUnits = -1;
+    update.nReissuable = 1;
+    update.fToll = true;
+    update.nTollAmount = COIN;
+    update.strTollHolder = record.strTollHolder;
+    update.nTollAmountMutable = 1;
+    update.nTollHolderMutable = 1;
+    update.nTollBps = 250;
+    update.nTollBpsMutable = 1;
+    update.nTollMin = COIN / 4;
+    CNewAsset result;
+    BOOST_CHECK_MESSAGE(ApplyAssetUpdate(record, update, result, strReject), strReject);
+    BOOST_CHECK_EQUAL(result.nTollMin, COIN / 4);
+    update.nTollMin = COIN;
+    BOOST_CHECK(!ApplyAssetUpdate(record, update, result, strReject));
+    BOOST_CHECK_EQUAL(strReject, "bad-asset-toll-raise");
+    CNewAsset frozen = record;
+    frozen.nTollBpsMutable = 0;
+    update.nTollBpsMutable = 0;
+    update.nTollMin = COIN / 4;
+    BOOST_CHECK(!ApplyAssetUpdate(frozen, update, result, strReject));
+    BOOST_CHECK_EQUAL(strReject, "bad-asset-toll-bps-immutable");
+    update.nTollMin = COIN / 2;
+    update.nTollAmount = COIN / 2; // the minimum kept, the floor lowered (an update that changes nothing is refused)
+    BOOST_CHECK_MESSAGE(ApplyAssetUpdate(frozen, update, result, strReject), strReject);
+    BOOST_CHECK_EQUAL(result.nTollMin, COIN / 2);
+    update.nTollAmount = COIN;
+    // Dropping the percentage drops the minimum
+    update.nTollBps = 0;
+    update.nTollBpsMutable = 0;
+    update.nTollMin = 0;
+    BOOST_CHECK(ApplyAssetUpdate(record, update, result, strReject));
+    BOOST_CHECK_EQUAL(result.nTollMin, 0);
+    // Encode and decode with the minimum
+    update.nTollBps = 200;
+    update.nTollBpsMutable = 1;
+    update.nTollMin = COIN / 4;
+    CReissueAsset decodedUpdate;
+    BOOST_CHECK(DecodeUpdateV2(EncodeUpdateV2(update), decodedUpdate, strReject));
+    BOOST_CHECK_EQUAL(decodedUpdate.nTollMin, COIN / 4);
+    BOOST_CHECK(UpdateUsesAssetsV3(decodedUpdate));
+
+    // PT-10: owed max(fixed, percent, min), the minimum once per transaction
+    RegtestScope regtest;
+    const std::string holder = Raw(P2PKH(0x11));
+    const std::string seller = Raw(P2PKH(0x22));
+    const std::string buyer = Raw(P2PKH(0x33));
+    CAssetToll terms;
+    terms.nAmount = COIN / 100;
+    terms.holder = holder;
+    terms.nBps = 250;
+    terms.nMin = COIN / 2;
+    terms.fConsumable = true;
+    const TollLookup lookup = [&terms](const std::string& name, CAssetToll& toll) {
+        if (name != "ACME")
+            return false;
+        toll = terms;
+        return true;
+    };
+    const std::vector<CTollAssetAmount> inputs{{"ACME", 10 * COIN, seller, false}};
+    const std::vector<CTollAssetAmount> two{{"ACME", 5 * COIN, buyer, false}, {"ACME", 5 * COIN, buyer, false}};
+    std::map<std::string, CAmount> required;
+    std::map<std::string, CAmount> net{{seller, 0}};
+    BOOST_CHECK(GetRequiredTolls(inputs, two, lookup, {}, required, strReject, nullptr, &net));
+    BOOST_CHECK_EQUAL(required[holder], COIN / 2); // gift: the minimum, not twice
+    net[seller] = 100 * COIN;
+    BOOST_CHECK(GetRequiredTolls(inputs, two, lookup, {}, required, strReject, nullptr, &net));
+    BOOST_CHECK_EQUAL(required[holder], 25 * COIN / 10); // the percentage beats it
+    terms.nMin = COIN / 1000;
+    net[seller] = 0;
+    BOOST_CHECK(GetRequiredTolls(inputs, two, lookup, {}, required, strReject, nullptr, &net));
+    BOOST_CHECK_EQUAL(required[holder], COIN / 10); // the floor beats it
+    terms.nMin = COIN / 2;
+    const std::vector<CTollAssetAmount> consume{{"ACME", 10 * COIN, GetConsumeHolder(), false}};
+    BOOST_CHECK(GetRequiredTolls(inputs, consume, lookup, {}, required, strReject, nullptr, &net));
+    BOOST_CHECK_EQUAL(required[holder], 0); // CS-8: no sale, no minimum
+}
+
+// Section 11, RN-1, CS-13: the renewal and explicit consumption suffixes of transfer data
+BOOST_AUTO_TEST_CASE(assets_v3_renew_consume_suffix)
+{
+    CAssetTransfer renew("ACME#ticket", COIN);
+    renew.nRenewBlocks = 52560;
+    BOOST_CHECK_EQUAL(HexStr(SerializeTransfer(renew)), "0b41434d45237469636b657400e1f50500000000524e50cd0000");
+    CAssetTransfer read = ReadTransfer(SerializeTransfer(renew));
+    BOOST_CHECK_EQUAL(read.nRenewBlocks, 52560);
+    BOOST_CHECK_EQUAL(read.nNotBefore, 0);
+    BOOST_CHECK(!read.fConsume);
+    BOOST_CHECK_EQUAL(ReadTransfer(Bytes("0b41434d45237469636b657400e1f50500000000524e00000000")).nRenewBlocks, 0);
+
+    CAssetTransfer consume("ACME", COIN);
+    consume.fConsume = true;
+    consume.strConsumeReason = "redeemed";
+    BOOST_CHECK_EQUAL(HexStr(SerializeTransfer(consume)), "0441434d4500e1f5050000000043530872656465656d6564");
+    read = ReadTransfer(SerializeTransfer(consume));
+    BOOST_CHECK(read.fConsume);
+    BOOST_CHECK_EQUAL(read.strConsumeReason, "redeemed");
+    BOOST_CHECK_EQUAL(read.nNotBefore, 0);
+    // No reason; a three-byte reason (six bytes, like a lock); the longest reason
+    for (const std::string& reason : {std::string(), std::string("abc"), std::string(MAX_CONSUME_REASON_SIZE, 'x')}) {
+        consume.strConsumeReason = reason;
+        read = ReadTransfer(SerializeTransfer(consume));
+        BOOST_CHECK(read.fConsume);
+        BOOST_CHECK_EQUAL(read.strConsumeReason, reason);
+        BOOST_CHECK(read.message.empty());
+        BOOST_CHECK(SerializeTransfer(consume).size() - SerializeTransfer(CAssetTransfer("ACME", COIN)).size() + 1 < 33); // legacy: no hash field
+    }
+    // A wrong length is no consumption
+    BOOST_CHECK(!ReadTransfer(Bytes("0441434d4500e1f5050000000043530972656465656d6564")).fConsume);
+    BOOST_CHECK(!ReadTransfer(Bytes("0441434d4500e1f505000000004353") + "\x1d" + std::string(29, 'x')).fConsume);
+
+    // In scripts, through the OP_DROP
+    RegtestScope regtest;
+    const CScript globalBurn = GetScriptForDestination(DecodeDestination(GetParams().GlobalBurnAddress()));
+    consume.strConsumeReason = "redeemed";
+    std::string name;
+    CAmount amount;
+    int32_t nBlocks;
+    BOOST_CHECK(AssetConsumeFromOutput(CTxOut(0, TransferScript(globalBurn, consume)), name, amount));
+    BOOST_CHECK_EQUAL(name, "ACME");
+    BOOST_CHECK(!AssetConsumeFromOutput(CTxOut(0, TransferScript(globalBurn, CAssetTransfer("ACME", COIN))), name, amount)); // a burn
+    BOOST_CHECK(!AssetConsumeFromOutput(CTxOut(0, TransferScript(P2PKH(0x22), consume)), name, amount));
+    BOOST_CHECK(AssetRenewFromOutput(CTxOut(0, TransferScript(P2PKH(0x22), renew)), name, nBlocks));
+    BOOST_CHECK_EQUAL(nBlocks, 52560);
+    BOOST_CHECK(!AssetRenewFromOutput(CTxOut(0, TransferScript(P2PKH(0x22), consume)), name, nBlocks));
+    // L3-1, RN-7, CS-14: both need assets_v3; on P2PKH an older block takes them as transfers
+    std::string strBlockReject;
+    BOOST_CHECK(OutputNeedsAssetsV3(CTxOut(0, TransferScript(globalBurn, consume)), strBlockReject));
+    BOOST_CHECK(strBlockReject.empty());
+    BOOST_CHECK(OutputNeedsAssetsV3(CTxOut(0, TransferScript(P2PKH(0x22), renew)), strBlockReject));
+    BOOST_CHECK(strBlockReject.empty());
+}
+
+// RN, RI: grace period, record fields, digest
+BOOST_AUTO_TEST_CASE(assets_v3_grace_record)
+{
+    CNewAsset unique;
+    unique.strName = "ACME#ticket";
+    unique.nAmount = COIN;
+    unique.units = 0;
+    unique.nReissuable = 0;
+    unique.nHasIPFS = 0;
+    unique.nIssueVersion = 2;
+    unique.nRecordVersion = 2;
+    BOOST_CHECK(!unique.IsPastGraceAt(1000000, 10));
+    unique.nExpiryHeight = 110;
+    BOOST_CHECK(!unique.IsPastGraceAt(119, 10));
+    BOOST_CHECK(unique.IsPastGraceAt(120, 10));
+    unique.nExpiryHeight = 0x7fffffff;
+    BOOST_CHECK(!unique.IsPastGraceAt(0x7fffffff, 43200)); // no overflow
+    unique.nExpiryHeight = 110;
+    unique.nGenerationHeight = 120;
+    unique.nTollMin = 3;
+    unique.nTollAmount = COIN / 10;
+    unique.nTollBps = 10;
+    unique.strTollHolder = Raw(P2PKH(0x11));
+    CDataStream ss(SER_DISK, CLIENT_VERSION);
+    WriteAssetRecord(ss, unique);
+    CNewAsset read;
+    ReadAssetRecord(ss, read);
+    BOOST_CHECK_EQUAL(read.nGenerationHeight, 120);
+    BOOST_CHECK_EQUAL(read.nTollMin, 3);
+    BOOST_CHECK_EQUAL(read.nExpiryHeight, 110);
+    BOOST_CHECK(AssetDigestLine(unique).find("|V3|0|0|110|10|0|3|120") != std::string::npos);
+    CNewAsset genOnly;
+    genOnly.strName = "ACME#x";
+    genOnly.nGenerationHeight = 5;
+    BOOST_CHECK(genOnly.HasV3Data());
+
+    // The chain parameter (spec: 43200 on main and test, 10 on regtest)
+    BOOST_CHECK_EQUAL(GetUniqueGraceBlocks(), 43200);
+    SelectParams(CBaseChainParams::REGTEST);
+    BOOST_CHECK_EQUAL(GetUniqueGraceBlocks(), 10);
+    SelectParams(CBaseChainParams::MAIN);
+}
+
+// RN-1 to RN-5, RI-1 to RI-3, CS-13 against asset records in a cache
+BOOST_FIXTURE_TEST_CASE(assets_v3_renew_reissue_consume, TestingSetup)
+{
+    RegtestScope regtest;
+    CAssetsDB* saved = passetsdb;
+    const bool savedIndex = fAssetIndex;
+    fAssetIndex = false;
+    passetsdb = new CAssetsDB(1 << 20, true);
+    CRestrictedDB* savedRestricted = prestricteddb;
+    prestricteddb = new CRestrictedDB(1 << 20, true);
+    auto* savedCache = passetsCache;
+    passetsCache = new CLRUCache<std::string, CDatabasedAssetData>(100);
+    passets->ClearDirtyCache();
+    {
+        CAssetsCache cache;
+        CNewAsset unique;
+        unique.strName = "ACME#ticket";
+        unique.nAmount = COIN;
+        unique.units = 0;
+        unique.nReissuable = 0;
+        unique.nHasIPFS = 0;
+        unique.nIssueVersion = 2;
+        unique.nRecordVersion = 2;
+        unique.nExpiryBlocks = 100;
+        BOOST_REQUIRE(cache.AddNewAsset(unique, "addr", 10, uint256S("aa"))); // expires at 110, grace to 120
+        CNewAsset tick;
+        tick.strName = "TICK";
+        tick.nAmount = 100 * COIN;
+        tick.units = 0;
+        tick.nReissuable = 1;
+        tick.nHasIPFS = 0;
+        tick.nIssueVersion = 2;
+        tick.nRecordVersion = 2;
+        tick.nConsumable = 1;
+        BOOST_REQUIRE(cache.AddNewAsset(tick, "addr", 10, uint256S("aa")));
+        CNewAsset plain = tick;
+        plain.strName = "PLAIN";
+        plain.nConsumable = 0;
+        BOOST_REQUIRE(cache.AddNewAsset(plain, "addr", 10, uint256S("aa")));
+
+        CCoinsView dummy;
+        CCoinsViewCache view(&dummy);
+        const COutPoint uniquePrev(uint256S("01"), 0);
+        view.AddCoin(uniquePrev, Coin(CTxOut(0, TransferScript(P2PKH(0x22), CAssetTransfer("ACME#ticket", COIN))), 20, false), false);
+        const COutPoint tickPrev(uint256S("02"), 0), plainPrev(uint256S("03"), 0);
+        view.AddCoin(tickPrev, Coin(CTxOut(0, TransferScript(P2PKH(0x22), CAssetTransfer("TICK", COIN))), 20, false), false);
+        view.AddCoin(plainPrev, Coin(CTxOut(0, TransferScript(P2PKH(0x22), CAssetTransfer("PLAIN", COIN))), 20, false), false);
+        const CScript globalBurn = GetScriptForDestination(DecodeDestination(GetParams().GlobalBurnAddress()));
+        const CScript uniqueBurn = GetScriptForDestination(DecodeDestination(GetBurnAddress(AssetType::UNIQUE)));
+        std::string strReject;
+        const auto Spend = [&](const COutPoint& prev, const std::vector<CTxOut>& vout) {
+            CMutableTransaction tx;
+            tx.vin.emplace_back(prev);
+            tx.vout = vout;
+            return CTransaction(tx);
+        };
+
+        // EX-4 as before
+        const CTxOut move(0, TransferScript(P2PKH(0x33), CAssetTransfer("ACME#ticket", COIN)));
+        BOOST_CHECK(CheckTxAssetsV3(Spend(uniquePrev, {move}), view, &cache, 0, 0, 109, strReject));
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(uniquePrev, {move}), view, &cache, 0, 0, 110, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-txns-asset-expired");
+
+        // RN-2, RN-3: a renewal in the grace period with its burn
+        CAssetTransfer renew("ACME#ticket", COIN);
+        renew.nRenewBlocks = 50;
+        const CTxOut renewOut(0, TransferScript(P2PKH(0x33), renew));
+        const CTxOut burnOut(UniqueIssueBurnAmount(50), uniqueBurn);
+        BOOST_CHECK_MESSAGE(CheckTxAssetsV3(Spend(uniquePrev, {renewOut, burnOut}), view, &cache, 0, 0, 115, strReject), strReject);
+        BOOST_CHECK_MESSAGE(CheckTxAssetsV3(Spend(uniquePrev, {renewOut, burnOut}), view, &cache, 0, 0, 50, strReject), strReject); // early
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(uniquePrev, {renewOut}), view, &cache, 0, 0, 115, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-asset-v3-renew-burn");
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(uniquePrev, {renewOut, CTxOut(UniqueIssueBurnAmount(50) - 1, uniqueBurn)}), view, &cache, 0, 0, 115, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-asset-v3-renew-burn");
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(uniquePrev, {renewOut, burnOut}), view, &cache, 0, 0, 120, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-asset-v3-renew"); // grace over
+        CAssetTransfer renewTick("TICK", COIN);
+        renewTick.nRenewBlocks = 50;
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(tickPrev, {CTxOut(0, TransferScript(P2PKH(0x33), renewTick)), burnOut}), view, &cache, 0, 0, 50, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-asset-v3-renew"); // nothing to renew
+        CAssetTransfer renewHuge = renew;
+        renewHuge.nRenewBlocks = 0x7fffffff;
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(uniquePrev, {CTxOut(0, TransferScript(P2PKH(0x33), renewHuge)), CTxOut(UniqueIssueBurnAmount(0x7fffffff), uniqueBurn)}),
+                                     view, &cache, 0, 0, 115, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-asset-v3-renew"); // overflow
+
+        // RN-5: the record, and its undo
+        CAssetRecordUndo renewUndo;
+        BOOST_CHECK(cache.AddAssetRenew("ACME#ticket", 115, 50, renewUndo));
+        CNewAsset found;
+        BOOST_CHECK(cache.GetAssetMetaDataIfExists("ACME#ticket", found));
+        BOOST_CHECK_EQUAL(found.nExpiryHeight, 165);
+        BOOST_CHECK(CheckTxAssetsV3(Spend(uniquePrev, {move}), view, &cache, 0, 0, 120, strReject));
+        BOOST_CHECK_EQUAL(renewUndo.nEvent, CAssetRecordUndo::RENEW);
+        BOOST_CHECK(cache.RemoveAssetBurn(renewUndo));
+        BOOST_CHECK(cache.GetAssetMetaDataIfExists("ACME#ticket", found) && found.nExpiryHeight == 110);
+
+        // RI-1: the name again, after the grace period only
+        CNewAsset again = unique;
+        again.nExpiryBlocks = 1000;
+        CScript issueScript = P2PKH(0x44);
+        again.ConstructTransaction(issueScript);
+        const CTxOut issueOut(0, issueScript);
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(COutPoint(uint256S("09"), 0), {issueOut}), view, &cache, 0, 0, 119, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-asset-v3-name-in-grace");
+        BOOST_CHECK_MESSAGE(CheckTxAssetsV3(Spend(COutPoint(uint256S("09"), 0), {issueOut}), view, &cache, 0, 0, 120, strReject), strReject);
+        std::string strError;
+        const bool fSavedUnitTest = fUnitTest;
+        fUnitTest = true;
+        BOOST_CHECK_MESSAGE(ContextualCheckNewAsset(&cache, again, strError), strError);
+        BOOST_CHECK(!ContextualCheckNewAsset(&cache, tick, strError)); // a name without expiry stays taken
+        fUnitTest = fSavedUnitTest;
+        // RN-1: no renewal in a transaction that issues
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(uniquePrev, {renewOut, burnOut, issueOut}), view, &cache, 0, 0, 50, strReject));
+
+        // RI-2: the new record, and its undo
+        CAssetRecordUndo reissueUndo;
+        BOOST_CHECK(cache.ReplaceExpiredUnique(again, "addr2", 120, reissueUndo));
+        BOOST_CHECK(cache.GetAssetMetaDataIfExists("ACME#ticket", found));
+        BOOST_CHECK_EQUAL(found.nGenerationHeight, 120);
+        BOOST_CHECK_EQUAL(found.nExpiryHeight, 1120);
+        BOOST_CHECK(!found.IsExpiredAt(200));
+
+        // RI-3: the old coin (height 20) is expired for good: plainly to the global burn address only
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(uniquePrev, {move}), view, &cache, 0, 0, 200, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-txns-asset-expired");
+        BOOST_CHECK(CheckTxAssetsV3(Spend(uniquePrev, {CTxOut(0, TransferScript(globalBurn, CAssetTransfer("ACME#ticket", COIN)))}), view, &cache, 0, 0, 200, strReject));
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(uniquePrev, {renewOut, burnOut}), view, &cache, 0, 0, 200, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-asset-v3-renew");
+        // A coin of the new generation moves; both generations together don't
+        const COutPoint newPrev(uint256S("04"), 0);
+        view.AddCoin(newPrev, Coin(CTxOut(0, TransferScript(P2PKH(0x44), CAssetTransfer("ACME#ticket", COIN))), 120, false), false);
+        BOOST_CHECK_MESSAGE(CheckTxAssetsV3(Spend(newPrev, {move}), view, &cache, 0, 0, 200, strReject), strReject);
+        CMutableTransaction both;
+        both.vin.emplace_back(uniquePrev);
+        both.vin.emplace_back(newPrev);
+        both.vout = {CTxOut(0, TransferScript(globalBurn, CAssetTransfer("ACME#ticket", COIN))), move};
+        BOOST_CHECK(!CheckTxAssetsV3(CTransaction(both), view, &cache, 0, 0, 200, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-txns-asset-expired");
+        BOOST_CHECK_EQUAL(reissueUndo.nEvent, CAssetRecordUndo::REISSUE);
+        BOOST_CHECK(cache.RemoveReplacedUnique(reissueUndo, "addr2", COIN));
+        BOOST_CHECK(cache.GetAssetMetaDataIfExists("ACME#ticket", found) && found.nGenerationHeight == 0 && found.nExpiryHeight == 110);
+
+        // CS-13: the explicit consumption, of consumable assets only, at the global burn address only, without a message
+        CAssetTransfer explicitConsume("TICK", COIN);
+        explicitConsume.fConsume = true;
+        explicitConsume.strConsumeReason = "used";
+        BOOST_CHECK_MESSAGE(CheckTxAssetsV3(Spend(tickPrev, {CTxOut(0, TransferScript(globalBurn, explicitConsume))}), view, &cache, 0, 0, 50, strReject), strReject);
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(tickPrev, {CTxOut(0, TransferScript(P2PKH(0x33), explicitConsume))}), view, &cache, 0, 0, 50, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-asset-v3-consume");
+        CAssetTransfer plainConsume = explicitConsume;
+        plainConsume.strName = "PLAIN";
+        BOOST_CHECK(!CheckTxAssetsV3(Spend(plainPrev, {CTxOut(0, TransferScript(globalBurn, plainConsume))}), view, &cache, 0, 0, 50, strReject));
+        BOOST_CHECK_EQUAL(strReject, "bad-asset-v3-not-consumable");
+        // A plain burn of a consumable asset is still a burn
+        BOOST_CHECK(CheckTxAssetsV3(Spend(tickPrev, {CTxOut(0, TransferScript(globalBurn, CAssetTransfer("TICK", COIN)))}), view, &cache, 0, 0, 50, strReject));
+        // Counted like a consumption (CS-6)
+        CAssetRecordUndo consumeUndo;
+        BOOST_CHECK(cache.AddAssetConsume("TICK", COIN, consumeUndo));
+        BOOST_CHECK(cache.GetAssetMetaDataIfExists("TICK", found) && found.nConsumedTotal == COIN);
+    }
+    passets->ClearDirtyCache();
+    delete passetsdb;
+    passetsdb = saved;
+    delete prestricteddb;
+    prestricteddb = savedRestricted;
+    delete passetsCache;
+    passetsCache = savedCache;
+    fAssetIndex = savedIndex;
 }
 
 BOOST_AUTO_TEST_SUITE_END()

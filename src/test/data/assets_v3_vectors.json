@@ -1,7 +1,7 @@
 {
  "spec": "docs/proposals/assets-v3.md section 5 (PT)",
  "layout": 1,
- "note": "Each vector: inputs [name, amount, script, from_htlc]; outputs (asset transfers) [name, amount, script]; coins_in [script, value] (coin prevouts); coins_out [script, value]; terms {name: {amount, holder, bps, consumable}}; required {holder: coin}. \"consume\" stands for the chain's consume holder script.",
+ "note": "Each vector: inputs [name, amount, script, from_htlc]; outputs (asset transfers) [name, amount, script]; coins_in [script, value] (coin prevouts); coins_out [script, value]; terms {name: {amount, holder, bps, consumable}}; required {holder: coin}. \"consume\" stands for the chain's consume holder script. terms may carry \"min\" (PT-10, flat minimum per transaction).",
  "percentage": [
   {
    "id": "PT-001",
@@ -527,6 +527,180 @@
    "required": {
     "76a914444444444444444444444444444444444444444488ac": 1250000000
    }
+  },
+  {
+   "id": "PT-101",
+   "comment": "PT-10 gift with a flat minimum of 0.5: the minimum",
+   "inputs": [
+    [
+     "ROYAL",
+     10000000000,
+     "76a914111111111111111111111111111111111111111188ac",
+     false
+    ]
+   ],
+   "outputs": [
+    [
+     "ROYAL",
+     10000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins_in": [
+    [
+     "76a914222222222222222222222222222222222222222288ac",
+     30000000000
+    ]
+   ],
+   "coins_out": [
+    [
+     "76a914222222222222222222222222222222222222222288ac",
+     29900000000
+    ]
+   ],
+   "terms": {
+    "ROYAL": {
+     "amount": 100000,
+     "holder": "76a914444444444444444444444444444444444444444488ac",
+     "bps": 250,
+     "consumable": true,
+     "min": 50000000
+    }
+   },
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 50000000
+   }
+  },
+  {
+   "id": "PT-102",
+   "comment": "PT-10 sale: 2.5% beats the minimum of 0.5",
+   "inputs": [
+    [
+     "ROYAL",
+     10000000000,
+     "76a914111111111111111111111111111111111111111188ac",
+     false
+    ]
+   ],
+   "outputs": [
+    [
+     "ROYAL",
+     10000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins_in": [
+    [
+     "76a914222222222222222222222222222222222222222288ac",
+     30000000000
+    ]
+   ],
+   "coins_out": [
+    [
+     "76a914111111111111111111111111111111111111111188ac",
+     10000000000
+    ],
+    [
+     "76a914222222222222222222222222222222222222222288ac",
+     19700000000
+    ]
+   ],
+   "terms": {
+    "ROYAL": {
+     "amount": 100000,
+     "holder": "76a914444444444444444444444444444444444444444488ac",
+     "bps": 250,
+     "consumable": true,
+     "min": 50000000
+    }
+   },
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 250000000
+   }
+  },
+  {
+   "id": "PT-103",
+   "comment": "PT-10 gift with a minimum below the floor: the floor",
+   "inputs": [
+    [
+     "ROYAL",
+     10000000000,
+     "76a914111111111111111111111111111111111111111188ac",
+     false
+    ]
+   ],
+   "outputs": [
+    [
+     "ROYAL",
+     10000000000,
+     "76a914222222222222222222222222222222222222222288ac"
+    ]
+   ],
+   "coins_in": [
+    [
+     "76a914222222222222222222222222222222222222222288ac",
+     30000000000
+    ]
+   ],
+   "coins_out": [
+    [
+     "76a914222222222222222222222222222222222222222288ac",
+     29900000000
+    ]
+   ],
+   "terms": {
+    "ROYAL": {
+     "amount": 100000,
+     "holder": "76a914444444444444444444444444444444444444444488ac",
+     "bps": 250,
+     "consumable": true,
+     "min": 5000000
+    }
+   },
+   "required": {
+    "76a914444444444444444444444444444444444444444488ac": 10000000
+   }
+  },
+  {
+   "id": "PT-104",
+   "comment": "PT-10, CS-8: a consumption owes no minimum",
+   "inputs": [
+    [
+     "ROYAL",
+     10000000000,
+     "76a914111111111111111111111111111111111111111188ac",
+     false
+    ]
+   ],
+   "outputs": [
+    [
+     "ROYAL",
+     10000000000,
+     "consume"
+    ]
+   ],
+   "coins_in": [
+    [
+     "76a914222222222222222222222222222222222222222288ac",
+     30000000000
+    ]
+   ],
+   "coins_out": [
+    [
+     "76a914222222222222222222222222222222222222222288ac",
+     29900000000
+    ]
+   ],
+   "terms": {
+    "ROYAL": {
+     "amount": 100000,
+     "holder": "76a914444444444444444444444444444444444444444488ac",
+     "bps": 250,
+     "consumable": true,
+     "min": 50000000
+    }
+   },
+   "required": {}
   }
  ]
 }

@@ -56,6 +56,7 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "transfermany", 3, "expire_time"},
     { "transfer", 7, "not_before"},
     { "consume", 1, "qty"},
+    { "renewunique", 1, "blocks"},
     { "listassetconsumptions", 1, "count"},
     { "listassetconsumptions", 2, "start"},
     { "transferfromaddress", 2, "qty"},

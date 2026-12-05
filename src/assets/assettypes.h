@@ -5,6 +5,7 @@
 #ifndef RAVENCOIN_NEWASSET_H
 #define RAVENCOIN_NEWASSET_H
 
+#include <algorithm>
 #include <cstring>
 #include <ios>
 #include <string>
@@ -139,6 +140,8 @@ public:
     int32_t nExpiryBlocks;       // EX: the duration in the issue data (Q flag bit 6); not stored in the record
     uint16_t nTollBps;           // PT: percentage toll in basis points, 0: fixed toll only
     int8_t nTollBpsMutable;
+    CAmount nTollMin;            // PT-10: flat minimum of a percentage toll per transaction, 0: none
+    int32_t nGenerationHeight;   // RI: height of the issue of an expired unique's name again (0: first issue)
 
     CNewAsset()
     {
@@ -176,12 +179,23 @@ public:
         nExpiryBlocks = 0;
         nTollBps = 0;
         nTollBpsMutable = 0;
+        nTollMin = 0;
+        nGenerationHeight = 0;
     }
 
     //! Anything of assets_v3 in the record (database version 04)?
-    bool HasV3Data() const { return nConsumable != 0 || nConsumedTotal != 0 || nExpiryHeight != 0 || nTollBps != 0 || nTollBpsMutable != 0; }
+    bool HasV3Data() const
+    {
+        return nConsumable != 0 || nConsumedTotal != 0 || nExpiryHeight != 0 || nTollBps != 0 || nTollBpsMutable != 0 ||
+               nTollMin != 0 || nGenerationHeight != 0;
+    }
     //! Is the unique expired for a block at height nHeight (EX)?
     bool IsExpiredAt(int nHeight) const { return nExpiryHeight > 0 && nHeight >= nExpiryHeight; }
+    //! May its name be issued again in a block at height nHeight (RI-1: expired, and the grace period is over)?
+    bool IsPastGraceAt(int nHeight, int nGraceBlocks) const
+    {
+        return nExpiryHeight > 0 && (int64_t)nHeight >= (int64_t)nExpiryHeight + nGraceBlocks;
+    }
 
     //! Was the asset issued with a toll (version 3)? Its terms may since have dropped to no toll
     bool HasTollData() const { return !strTollHolder.empty(); }
@@ -262,6 +276,8 @@ void WriteFullAssetRecord(Stream& s, const CNewAsset& asset)
         ::Serialize(s, asset.nExpiryHeight);
         ::Serialize(s, asset.nTollBps);
         ::Serialize(s, asset.nTollBpsMutable);
+        ::Serialize(s, asset.nTollMin);
+        ::Serialize(s, asset.nGenerationHeight);
     }
 }
 
@@ -328,6 +344,8 @@ void ReadAssetRecord(Stream& s, CNewAsset& asset)
         ::Unserialize(s, asset.nExpiryHeight);
         ::Unserialize(s, asset.nTollBps);
         ::Unserialize(s, asset.nTollBpsMutable);
+        ::Unserialize(s, asset.nTollMin);
+        ::Unserialize(s, asset.nGenerationHeight);
     }
 }
 
@@ -381,6 +399,11 @@ public:
 //! assets_v3 lock suffix of transfer data (NB-1): "NB", then u32 not_before
 static const unsigned char ASSET_LOCK_TAG[2] = {0x4e, 0x42};
 static const size_t ASSET_LOCK_SUFFIX_SIZE = 6;
+//! assets_v3 renewal suffix (RN-1): "RN", then u32 duration in blocks. Same size and place as the lock
+static const unsigned char ASSET_RENEW_TAG[2] = {0x52, 0x4e};
+//! assets_v3 explicit consumption suffix (CS-13): "CS", u8 length, then the reason (at most 28 bytes)
+static const unsigned char ASSET_CONSUME_TAG[2] = {0x43, 0x53};
+static const size_t MAX_CONSUME_REASON_SIZE = 28; // with the OP_DROP the parsers leave, 32 bytes: below the 33 at which legacy readers take a hash field
 
 /**
  * The hash field of transfer data. As ReadWriteAssetHash, and also the CIDv1 field of H-1 (assets_v3, CID-1): type 01,
@@ -420,6 +443,9 @@ public:
     std::string message;
     int64_t nExpireTime;
     int32_t nNotBefore; // assets_v3 (NB): the coin can't be spent below this height; 0: no lock
+    int32_t nRenewBlocks; // assets_v3 (RN): renews the expiring unique by this many blocks; 0: no renewal
+    bool fConsume;        // assets_v3 (CS-13): explicit consumption, with strConsumeReason
+    std::string strConsumeReason;
 
     CAssetTransfer()
     {
@@ -433,6 +459,9 @@ public:
         message = "";
         nExpireTime = 0;
         nNotBefore = 0;
+        nRenewBlocks = 0;
+        fConsume = false;
+        strConsumeReason = "";
     }
 
     ADD_SERIALIZE_METHODS;
@@ -456,18 +485,41 @@ public:
         }
         // NB-1: exactly six bytes left, "NB" and the height (the script parsers leave its OP_DROP in the stream too).
         // The legacy reading stops before them
+        // RN-1: the renewal takes the same six bytes with "RN". CS-13: "CS", a length and the reason, nothing after it
         if (ser_action.ForRead()) {
-            if (s.size() == ASSET_LOCK_SUFFIX_SIZE || (s.size() == ASSET_LOCK_SUFFIX_SIZE + 1 && (unsigned char)s[ASSET_LOCK_SUFFIX_SIZE] == 0x75)) {
+            const bool fSixBytes = s.size() == ASSET_LOCK_SUFFIX_SIZE || (s.size() == ASSET_LOCK_SUFFIX_SIZE + 1 && (unsigned char)s[ASSET_LOCK_SUFFIX_SIZE] == 0x75);
+            if (fSixBytes && !((unsigned char)s[0] == ASSET_CONSUME_TAG[0] && (unsigned char)s[1] == ASSET_CONSUME_TAG[1])) {
                 unsigned char tag[2];
                 s.read((char*)tag, 2);
                 uint32_t nHeight;
                 ::Unserialize(s, nHeight);
                 if (tag[0] == ASSET_LOCK_TAG[0] && tag[1] == ASSET_LOCK_TAG[1] && nHeight >= 1 && nHeight <= 0x7fffffff)
                     nNotBefore = (int32_t)nHeight;
+                else if (tag[0] == ASSET_RENEW_TAG[0] && tag[1] == ASSET_RENEW_TAG[1] && nHeight >= 1 && nHeight <= 0x7fffffff)
+                    nRenewBlocks = (int32_t)nHeight;
+            } else if (s.size() >= 3 && (unsigned char)s[0] == ASSET_CONSUME_TAG[0] && (unsigned char)s[1] == ASSET_CONSUME_TAG[1]) {
+                const size_t nLen = (unsigned char)s[2];
+                if (nLen <= MAX_CONSUME_REASON_SIZE &&
+                    (s.size() == 3 + nLen || (s.size() == 4 + nLen && (unsigned char)s[3 + nLen] == 0x75))) {
+                    char head[3];
+                    s.read(head, 3);
+                    strConsumeReason.resize(nLen);
+                    if (nLen)
+                        s.read(&strConsumeReason[0], nLen);
+                    fConsume = true;
+                }
             }
         } else if (nNotBefore > 0) {
             s.write((const char*)ASSET_LOCK_TAG, 2);
             ::Serialize(s, (uint32_t)nNotBefore);
+        } else if (nRenewBlocks > 0) {
+            s.write((const char*)ASSET_RENEW_TAG, 2);
+            ::Serialize(s, (uint32_t)nRenewBlocks);
+        } else if (fConsume) {
+            s.write((const char*)ASSET_CONSUME_TAG, 2);
+            const unsigned char nLen = (unsigned char)std::min(strConsumeReason.size(), MAX_CONSUME_REASON_SIZE);
+            s.write((const char*)&nLen, 1);
+            s.write(strConsumeReason.data(), nLen);
         }
     }
 
@@ -504,6 +556,7 @@ public:
     int8_t nConsumable;
     uint16_t nTollBps;
     int8_t nTollBpsMutable;
+    CAmount nTollMin; // PT-10
 
     CReissueAsset()
     {
@@ -530,6 +583,7 @@ public:
         nConsumable = 0;
         nTollBps = 0;
         nTollBpsMutable = 0;
+        nTollMin = 0;
     }
 
     // The legacy form (letter r). The version 2 update data (letter R) is EncodeUpdateV2() in assetsv2.h

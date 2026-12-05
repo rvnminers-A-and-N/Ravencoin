@@ -117,6 +117,7 @@ BASE_SCRIPTS= [
     'feature_assets_v3_cidv1.py',
     'feature_assets_v3_activation.py',
     'feature_assets_v3_join.py',
+    'feature_assets_v3_renewal.py',
     'feature_restricted_assets.py',
     'feature_raw_restricted_assets.py',
     'wallet_bip44.py',    

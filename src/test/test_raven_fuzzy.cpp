@@ -7,6 +7,7 @@
 #include "config/raven-config.h"
 #endif
 
+#include "chainparams.h"
 #include "consensus/merkle.h"
 #include "primitives/block.h"
 #include "script/script.h"
@@ -367,6 +368,8 @@ static std::unique_ptr<ECCVerifyHandle> globalVerifyHandle;
 void initialize()
 {
     globalVerifyHandle = std::unique_ptr<ECCVerifyHandle>(new ECCVerifyHandle());
+    // The asset decoders read the chain's burn amounts and addresses
+    SelectParams(CBaseChainParams::MAIN);
 }
 
 // This function is used by libFuzzer

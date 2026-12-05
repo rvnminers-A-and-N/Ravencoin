@@ -999,6 +999,22 @@ static void AddOutputs(CMutableTransaction& rawTx, const UniValue& sendTo, std::
                             throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, not_before must be a block height");
                         transfer.nNotBefore = (int32_t)not_before.get_int64();
                     }
+                    // assets_v3 RN-1: "renew_blocks"; CS-13: "consume_reason" (to the global burn address, no message)
+                    const UniValue& renew_blocks = find_value(transferData, "renew_blocks");
+                    if (!renew_blocks.isNull()) {
+                        if (!renew_blocks.isNum() || renew_blocks.get_int64() < 1 || renew_blocks.get_int64() > 0x7fffffff)
+                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, renew_blocks must be 1 to 2147483647");
+                        transfer.nRenewBlocks = (int32_t)renew_blocks.get_int64();
+                    }
+                    const UniValue& consume_reason = find_value(transferData, "consume_reason");
+                    if (!consume_reason.isNull()) {
+                        if (!consume_reason.isStr() || consume_reason.get_str().size() > MAX_CONSUME_REASON_SIZE)
+                            throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, consume_reason must be a string of up to 28 bytes");
+                        transfer.fConsume = true;
+                        transfer.strConsumeReason = consume_reason.get_str();
+                    }
+                    if ((transfer.nNotBefore > 0) + (transfer.nRenewBlocks > 0) + transfer.fConsume > 1)
+                        throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid parameter, not_before, renew_blocks and consume_reason exclude each other");
 
                     // Verify
                     std::string strError = "";
@@ -1702,6 +1718,10 @@ UniValue decodescript(const JSONRPCRequest& request)
             r.push_back(Pair("expire_time", transfer.nExpireTime));
         if (transfer.nNotBefore)
             r.push_back(Pair("not_before", transfer.nNotBefore));
+        if (transfer.nRenewBlocks)
+            r.push_back(Pair("renew_blocks", transfer.nRenewBlocks));
+        if (transfer.fConsume)
+            r.push_back(Pair("consume_reason", transfer.strConsumeReason));
 
     } else if (type.isStr() && type.get_str() == ASSET_REISSUE_STRING) {
         if (!AreAssetsDeployed())
