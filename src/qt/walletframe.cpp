@@ -235,6 +235,13 @@ void WalletFrame::gotoManageAssetsPage()
         i.value()->gotoManageAssetsPage();
 }
 
+void WalletFrame::gotoMasternodesPage()
+{
+    QMap<QString, WalletView*>::const_iterator i;
+    for (i = mapWalletViews.constBegin(); i != mapWalletViews.constEnd(); ++i)
+        i.value()->gotoMasternodesPage();
+}
+
 void WalletFrame::gotoRestrictedAssetsPage()
 {
     QMap<QString, WalletView*>::const_iterator i;

@@ -103,6 +103,8 @@ public Q_SLOTS:
     void gotoCreateAssetsPage();
     void gotoManageAssetsPage();
     void gotoRestrictedAssetsPage();
+    /** Switch to the masternodes page */
+    void gotoMasternodesPage();
     /** RVN END */
 };
 

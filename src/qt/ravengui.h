@@ -134,6 +134,7 @@ private:
     QAction *messagingAction = nullptr;
     QAction *votingAction = nullptr;
     QAction *restrictedAssetAction = nullptr;
+    QAction *masternodesAction = nullptr;
     QWidget *headerWidget = nullptr;
     QLabel *labelCurrentMarket = nullptr;
     QLabel *labelCurrentPrice = nullptr;
@@ -275,6 +276,8 @@ private Q_SLOTS:
     void gotoCreateAssetsPage();
     void gotoManageAssetsPage();
     void gotoRestrictedAssetsPage();
+    /** Switch to the masternodes page */
+    void gotoMasternodesPage();
     /** RVN END */
 
 #endif // ENABLE_WALLET

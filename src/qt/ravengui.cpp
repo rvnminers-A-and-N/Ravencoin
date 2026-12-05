@@ -415,6 +415,14 @@ void RavenGUI::createActions()
     restrictedAssetAction->setFont(font);
     tabGroup->addAction(restrictedAssetAction);
 
+    masternodesAction = new QAction(platformStyle->SingleColorIcon(":/icons/connect_4"), tr("M&asternodes"), this);
+    masternodesAction->setStatusTip(tr("Native masternodes and ChainLocks: the list, registering, this node's state"));
+    masternodesAction->setToolTip(masternodesAction->statusTip());
+    masternodesAction->setCheckable(true);
+    masternodesAction->setShortcut(QKeySequence(Qt::ALT + Qt::SHIFT + Qt::Key_M));
+    masternodesAction->setFont(font);
+    tabGroup->addAction(masternodesAction);
+
     /** RVN END */
 
 #ifdef ENABLE_WALLET
@@ -440,6 +448,8 @@ void RavenGUI::createActions()
     connect(manageAssetAction, SIGNAL(triggered()), this, SLOT(gotoManageAssetsPage()));
     connect(restrictedAssetAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
     connect(restrictedAssetAction, SIGNAL(triggered()), this, SLOT(gotoRestrictedAssetsPage()));
+    connect(masternodesAction, SIGNAL(triggered()), this, SLOT(showNormalIfMinimized()));
+    connect(masternodesAction, SIGNAL(triggered()), this, SLOT(gotoMasternodesPage()));
     // TODO add messaging actions to go to messaging page when clicked
     // TODO add voting actions to go to voting page when clicked
 #endif // ENABLE_WALLET
@@ -629,6 +639,7 @@ void RavenGUI::createToolBars()
 //        m_toolbar->addAction(messagingAction);
 //        m_toolbar->addAction(votingAction);
         m_toolbar->addAction(restrictedAssetAction);
+        m_toolbar->addAction(masternodesAction);
 
         QString openSansFontString = "font: normal 22pt \"Open Sans\";";
         QString normalString = "font: normal 22pt \"Arial\";";
@@ -1047,6 +1058,7 @@ void RavenGUI::setWalletActionsEnabled(bool enabled)
     manageAssetAction->setEnabled(false);
     messagingAction->setEnabled(false);
     votingAction->setEnabled(false);
+    masternodesAction->setEnabled(enabled);
     restrictedAssetAction->setEnabled(false);
     /** RVN END */
 }
@@ -1217,6 +1229,12 @@ void RavenGUI::gotoManageAssetsPage()
     manageAssetAction->setChecked(true);
     if (walletFrame) walletFrame->gotoManageAssetsPage();
 };
+
+void RavenGUI::gotoMasternodesPage()
+{
+    masternodesAction->setChecked(true);
+    if (walletFrame) walletFrame->gotoMasternodesPage();
+}
 
 void RavenGUI::gotoRestrictedAssetsPage()
 {

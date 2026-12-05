@@ -180,6 +180,7 @@ QT_MOC_CPP = \
   qt/moc_assetsdialog.cpp \
   qt/moc_createassetdialog.cpp \
   qt/moc_reissueassetdialog.cpp \
+  qt/moc_masternodespage.cpp \
   qt/moc_restrictedassetsdialog.cpp \
   qt/moc_restrictedassignqualifier.cpp \
   qt/moc_restrictedfreezeaddress.cpp \
@@ -255,6 +256,7 @@ RAVEN_QT_H = \
   qt/receiverequestdialog.h \
   qt/recentrequeststablemodel.h \
   qt/reissueassetdialog.h \
+  qt/masternodespage.h \
   qt/restrictedassetsdialog.h \
   qt/restrictedassignqualifier.h \
   qt/restrictedfreezeaddress.h \
@@ -441,6 +443,7 @@ RAVEN_QT_WALLET_CPP = \
   qt/receiverequestdialog.cpp \
   qt/recentrequeststablemodel.cpp \
   qt/reissueassetdialog.cpp \
+  qt/masternodespage.cpp \
   qt/restrictedassetsdialog.cpp \
   qt/restrictedassignqualifier.cpp \
   qt/restrictedfreezeaddress.cpp \
