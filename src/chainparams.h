@@ -40,10 +40,11 @@ struct ChainTxData {
 
 /**
  * CChainParams defines various tweakable parameters of a given instance of the
- * Raven system. There are three: the main network on which people trade goods
+ * Raven system. There are four: the main network on which people trade goods
  * and services, the public test network which gets reset from time to time and
  * a regression test mode which is intended for private networks only. It has
- * minimal difficulty to ensure that blocks can be found instantly.
+ * minimal difficulty to ensure that blocks can be found instantly. The fourth,
+ * devnet, is a network for developers, mined with SHA256d (docs/devnet.md).
  */
 class CChainParams
 {
@@ -72,7 +73,7 @@ public:
     uint64_t PruneAfterHeight() const { return nPruneAfterHeight; }
     /** Make miner stop after a block is found. In RPC, don't return until nGenProcLimit blocks are generated */
     bool MineBlocksOnDemand() const { return fMineBlocksOnDemand; }
-    /** Return the BIP70 network string (main, test or regtest) */
+    /** Return the BIP70 network string (main, test or regtest), or devnet */
     std::string NetworkIDString() const { return strNetworkID; }
     const std::vector<CDNSSeedData>& DNSSeeds() const { return vSeeds; }
     const std::vector<unsigned char>& Base58Prefix(Base58Type type) const { return base58Prefixes[type]; }
@@ -118,6 +119,9 @@ public:
     const std::string& IssueMineableAssetBurnAddress() const { return strIssueMineableAssetBurnAddress; }
     const std::string& GlobalBurnAddress() const { return strGlobalBurnAddress; }
     const std::string& BurnMintAddress() const { return strBurnMintAddress; }
+    const std::string& ConsumeAddress() const { return strConsumeAddress; }
+    //! assets_v3 RN, RI: grace period of expired uniques, in blocks
+    int UniqueGraceBlocks() const { return nUniqueGraceBlocks; }
 
     //  Indicates whether or not the provided address is a burn address
     bool IsBurnAddress(const std::string & p_address) const
@@ -135,6 +139,7 @@ public:
             || p_address == strIssueMineableAssetBurnAddress
             || p_address == strGlobalBurnAddress
             || p_address == strBurnMintAddress
+            || (!strConsumeAddress.empty() && p_address == strConsumeAddress)
         ) {
             return true;
         }
@@ -151,6 +156,9 @@ public:
     int MinReorganizationAge() const { return nMinReorganizationAge; }
 
     int GetAssetActivationHeight() const { return nAssetActivationHeight; }
+
+    /** Default value for -maxtipage */
+    int64_t DefaultMaxTipAge() const { return nDefaultMaxTipAge; }
     /** RVN End **/
 
 protected:
@@ -205,6 +213,11 @@ protected:
     // Burn-mint address (assets_v2): assets sent here can be minted again by the holder of the owner token
     std::string strBurnMintAddress;
 
+    // Consume address (assets_v3): units of consumable assets sent here are consumed for good
+    std::string strConsumeAddress;
+    // Grace period of expired uniques (assets_v3 RN-2, RI-1): the holder may still renew; the name stays taken
+    int nUniqueGraceBlocks = 43200;
+
     unsigned int nDGWActivationBlock;
     unsigned int nMessagingActivationBlock;
     unsigned int nRestrictedActivationBlock;
@@ -216,6 +229,8 @@ protected:
     int nAssetActivationHeight;
 
     uint32_t nKAAAWWWPOWActivationTime;
+
+    int64_t nDefaultMaxTipAge = 24 * 60 * 60;
     /** RVN End **/
 };
 

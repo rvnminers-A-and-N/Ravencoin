@@ -17,6 +17,7 @@
 #include <assets/assets.h>
 #include <assets/assetdb.h>
 #include <assets/assetsv2.h>
+#include <assets/assetsv3.h>
 #include <wallet/wallet.h>
 
 bool CCoinsView::GetCoin(const COutPoint &outpoint, Coin &coin) const { return false; }
@@ -222,6 +223,16 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                     if (IsScriptNewUniqueAsset(out.scriptPubKey, fAssetsV2)) {
                         AssetFromScript(out.scriptPubKey, asset, strAddress, fAssetsV2);
 
+                        // assets_v3 RI-2: the name of an expired unique, issued again after its grace period
+                        if (fAssetsV2 && assetsCache->CheckIfAssetExists(asset.strName)) {
+                            CAssetRecordUndo undo;
+                            if (!assetsCache->ReplaceExpiredUnique(asset, strAddress, nHeight, undo))
+                                error("%s : Failed to issue again the unique asset %s", __func__, asset.strName);
+                            else if (vRecordUndo)
+                                vRecordUndo->push_back(undo);
+                            continue;
+                        }
+
                         // Add the new asset to cache
                         if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
                             error("%s : Failed at adding a new asset to our cache. asset: %s", __func__,
@@ -316,6 +327,32 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                                 error("%s : Failed to count a burn of %s", __func__, strBurnName);
                             else if (vRecordUndo)
                                 vRecordUndo->push_back(undo);
+                        }
+
+                        // assets_v3 CS-6: units sent to the consume address of a consumable asset. Only assets_v3 makes
+                        // assets consumable, so nothing is counted before it is active
+                        if (fAssetsV2 && AssetConsumeFromOutput(tx.vout[i], strBurnName, nBurnAmount)) {
+                            CNewAsset consumed;
+                            if (assetsCache->GetAssetMetaDataIfExists(strBurnName, consumed) && consumed.nConsumable) {
+                                CAssetRecordUndo undo;
+                                if (!assetsCache->AddAssetConsume(strBurnName, nBurnAmount, undo))
+                                    error("%s : Failed to count a consumption of %s", __func__, strBurnName);
+                                else if (vRecordUndo)
+                                    vRecordUndo->push_back(undo);
+                            }
+                        }
+
+                        // assets_v3 RN-5: a renewal moves the expiry of the unique (CheckTxAssetsV3 allowed it)
+                        int32_t nRenewBlocks = 0;
+                        if (fAssetsV2 && AssetRenewFromOutput(tx.vout[i], strBurnName, nRenewBlocks)) {
+                            CNewAsset renewed;
+                            if (assetsCache->GetAssetMetaDataIfExists(strBurnName, renewed) && renewed.nExpiryHeight > 0) {
+                                CAssetRecordUndo undo;
+                                if (!assetsCache->AddAssetRenew(strBurnName, nHeight, nRenewBlocks, undo))
+                                    error("%s : Failed to renew %s", __func__, strBurnName);
+                                else if (vRecordUndo)
+                                    vRecordUndo->push_back(undo);
+                            }
                         }
 
                         /** Subscribe to new message channels if they are sent to a new address, or they are the owner token or message channel */

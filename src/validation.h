@@ -615,6 +615,15 @@ bool AreTollsActiveAfter(const CBlockIndex* pindexPrev);
 //! The same for the next block of the active chain. For policy, wallet and RPC code
 bool AreTollsDeployed();
 
+/** assets_v3 (docs/proposals/assets-v3.md, AV-1): active for a block whose parent is pindexPrev when its deployment,
+ * assets_v2 and tolls all are. Depends on pindexPrev only. */
+bool AreAssetsV3ActiveAfter(const CBlockIndex* pindexPrev);
+//! The same for the next block of the active chain. For policy, wallet and RPC code
+bool AreAssetsV3Deployed();
+/** Height of the first block with assets_v3 active on the chain of pindexPrev, or -1 if it is not active for the block
+ * after pindexPrev. With a coin's height it says whether the coin's lock counts (IsAssetsV3Coin, AV-4). */
+int GetAssetsV3Height(const CBlockIndex* pindexPrev);
+
 /**
  * Height of the first block with assets_v2 in the chain of pindexPrev, or -1 if it is not active for the block after
  * pindexPrev. Tells what a coin is (IsAssetsV2Coin in coins.h). Depends on pindexPrev only.
@@ -639,6 +648,17 @@ bool AreAssetsV2Deployed();
  * and their form wasn't checked: -reindex.
  */
 bool AssetsV2BlocksConnectedWithRules();
+/**
+ * Does the block index hold a block with assets_v2 that is marked invalid? A release without the rules may have refused it;
+ * -reindex-chainstate keeps the marks, so then only -reindex brings the node to that chain.
+ */
+bool AssetsV2BlocksMarkedInvalid();
+/**
+ * While no block was connected with assets_v2, clear the invalid marks of blocks that have it, so that they are checked
+ * again: a release without the rules may have refused the first one and stopped below the activation. Logs each; returns
+ * how many.
+ */
+int ReconsiderAssetsV2BlocksMarkedInvalid();
 /**
  * Height of the first block with assets_v2 active on the chain that ends in pindexPrev, or -1 if a block on top
  * of pindexPrev would not have it active. Together with a coin's height this says whether the coin is P2AH

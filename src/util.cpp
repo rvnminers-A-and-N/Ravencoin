@@ -637,16 +637,49 @@ void ArgsManager::ReadConfigFile(const std::string &confPath)
         std::set<std::string> setOptions;
         setOptions.insert("*");
 
+        // Settings of the file in order; those of its [devnet] section apart
+        const std::string strDevnetSection = "devnet.";
+        std::vector<std::pair<std::string, std::string>> vSettings, vDevnetSettings;
         for (boost::program_options::detail::config_file_iterator it(streamConfig, setOptions), end; it != end; ++it)
         {
-            // Don't overwrite existing settings so command line settings override raven.conf
-            std::string strKey = std::string("-") + it->string_key;
-            std::string strValue = it->value[0];
-            InterpretNegativeSetting(strKey, strValue);
-            if (mapArgs.count(strKey) == 0)
-                mapArgs[strKey] = strValue;
-            mapMultiArgs[strKey].push_back(strValue);
+            if (it->string_key.compare(0, strDevnetSection.size(), strDevnetSection) == 0)
+                vDevnetSettings.emplace_back(it->string_key.substr(strDevnetSection.size()), it->value[0]);
+            else
+                vSettings.emplace_back(it->string_key, it->value[0]);
         }
+
+        auto apply = [this](const std::vector<std::pair<std::string, std::string>>& settings) {
+            for (const auto& setting : settings) {
+                // Don't overwrite existing settings so command line settings override raven.conf
+                std::string strKey = std::string("-") + setting.first;
+                std::string strValue = setting.second;
+                InterpretNegativeSetting(strKey, strValue);
+                if (mapArgs.count(strKey) == 0)
+                    mapArgs[strKey] = strValue;
+                mapMultiArgs[strKey].push_back(strValue);
+            }
+        };
+
+        // On devnet, the settings of the [devnet] section come before those
+        // outside it; on other networks they are not used.
+        bool fDevnet = false;
+        std::map<std::string, std::string>::const_iterator itArg = mapArgs.find("-devnet");
+        if (itArg != mapArgs.end()) {
+            fDevnet = InterpretBool(itArg->second);
+        } else {
+            for (const auto& setting : vSettings) {
+                std::string strKey = std::string("-") + setting.first;
+                std::string strValue = setting.second;
+                InterpretNegativeSetting(strKey, strValue);
+                if (strKey == "-devnet") {
+                    fDevnet = InterpretBool(strValue);
+                    break;
+                }
+            }
+        }
+        if (fDevnet)
+            apply(vDevnetSettings);
+        apply(vSettings);
     }
     // If datadir is changed in .conf file:
     ClearDatadirCache();

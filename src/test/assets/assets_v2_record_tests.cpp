@@ -5,6 +5,7 @@
 #include <assets/assetdb.h>
 #include <assets/assets.h>
 #include <assets/assetsv2.h>
+#include <assets/assetsv3.h>
 #include <assets/restricteddb.h>
 
 #include <test/data/assets_v2_record.json.h>
@@ -162,7 +163,12 @@ BOOST_AUTO_TEST_CASE(vectors_issue)
         const std::vector<unsigned char> data = ParseHex(find_value(find_value(v, "input").get_obj(), "payload").get_str());
         CNewAsset asset;
         std::string reject;
-        const bool ok = DecodeIssueV2(data, asset, reject);
+        bool ok = DecodeIssueV2(data, asset, reject);
+        // assets_v3 gives flag bits 5 and 6 a meaning; without it ContextualCheckAssetV3Form refuses them with this reason
+        if (ok && IssueUsesAssetsV3(asset)) {
+            ok = false;
+            reject = "bad-asset-v2-payload";
+        }
         BOOST_CHECK_MESSAGE(ok == reject.empty(), id);
         BOOST_CHECK_MESSAGE(reject == Reject(find_value(v, "expect")), id + ": " + reject);
         if (ok) {

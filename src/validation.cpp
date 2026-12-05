@@ -58,6 +58,7 @@
 #include "assets/assetdb.h"
 #include "assets/tolls.h"
 #include "assets/assetsv2.h"
+#include "assets/assetsv3.h"
 #include "base58.h"
 
 #include "assets/snapshotrequestdb.h"
@@ -541,6 +542,10 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         return state.DoS(0, false, REJECT_NONSTANDARD, "assets-v2-not-active");
     if (!ContextualCheckAssetForm(tx, state, nAssetsV2Height >= 0, fCheckMempool, false))
         return false; // state filled in by ContextualCheckAssetForm
+    // assets_v3: its forms aren't relayed before it is active for the next block (L3-1)
+    const int nAssetsV3Height = GetAssetsV3Height(chainActive.Tip());
+    if (!ContextualCheckAssetV3Form(tx, state, nAssetsV2Height >= 0, nAssetsV3Height >= 0, true))
+        return false;
 
     // Coinbase is only valid in a block, not as a loose transaction
     if (tx.IsCoinBase())
@@ -679,6 +684,11 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
                                           nullptr, 0, nullptr, AreTollsActiveAfter(chainActive.Tip())))
                 return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                              FormatStateMessage(state));
+            // assets_v3 rules for the next block (L3-2)
+            std::string strV3Reject;
+            if (nAssetsV3Height >= 0 && !CheckTxAssetsV3(tx, view, GetCurrentAssetCache(), nAssetsV2Height, nAssetsV3Height,
+                                                         chainActive.Height() + 1, strV3Reject))
+                return state.DoS(0, false, REJECT_INVALID, strV3Reject);
         }
 
         // Mineable asset registrations (assets_v2, docs/proposals/mineable-assets.md)
@@ -2056,6 +2066,7 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                 CAssetRecordUndo recordUndo;
                 std::string strBurnName;
                 CAmount nBurnAmount;
+                int32_t nRenewBlocks = 0;
                 CNullAssetTxData data;
                 std::string address;
                 if (script.IsNullAssetTxDataScript() || script.IsTypedNullAssetForm()) {
@@ -2085,6 +2096,22 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                 } else if (AssetBurnFromOutput(tx.vout[o], strBurnName, nBurnAmount)) {
                     if (!TakeRecordUndo(CAssetRecordUndo::BURN, i, strBurnName, recordUndo) || !assetsCache->RemoveAssetBurn(recordUndo)) {
                         error("%s : Failed to undo a burn of %s", __func__, strBurnName);
+                        return DISCONNECT_FAILED;
+                    }
+                } else if (AssetConsumeFromOutput(tx.vout[o], strBurnName, nBurnAmount) && !vRecordUndo.empty() &&
+                           vRecordUndo.back().nEvent == CAssetRecordUndo::CONSUME && vRecordUndo.back().nTx == (uint32_t)i &&
+                           vRecordUndo.back().prior.strName == strBurnName) {
+                    // assets_v3 DB-2: a consumption is counted only for a consumable asset, so its undo entry may be absent
+                    if (!TakeRecordUndo(CAssetRecordUndo::CONSUME, i, strBurnName, recordUndo) || !assetsCache->RemoveAssetBurn(recordUndo)) {
+                        error("%s : Failed to undo a consumption of %s", __func__, strBurnName);
+                        return DISCONNECT_FAILED;
+                    }
+                } else if (AssetRenewFromOutput(tx.vout[o], strBurnName, nRenewBlocks) && !vRecordUndo.empty() &&
+                           vRecordUndo.back().nEvent == CAssetRecordUndo::RENEW && vRecordUndo.back().nTx == (uint32_t)i &&
+                           vRecordUndo.back().prior.strName == strBurnName) {
+                    // assets_v3 RN-5: the expiry before the renewal
+                    if (!TakeRecordUndo(CAssetRecordUndo::RENEW, i, strBurnName, recordUndo) || !assetsCache->RemoveAssetBurn(recordUndo)) {
+                        error("%s : Failed to undo a renewal of %s", __func__, strBurnName);
                         return DISCONNECT_FAILED;
                     }
                 }
@@ -2146,7 +2173,8 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                         }
                     }
                 } else if (tx.IsNewUniqueAsset(fAssetsV2)) {
-                    for (int n = 0; n < (int)tx.vout.size(); n++) {
+                    // In reverse: the record undo entries of names issued again (RI-2) were stored in output order
+                    for (int n = (int)tx.vout.size() - 1; n >= 0; n--) {
                         auto out = tx.vout[n];
                         CNewAsset asset;
                         std::string strAddress;
@@ -2158,7 +2186,16 @@ static DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* 
                                 return DISCONNECT_FAILED;
                             }
 
-                            if (assetsCache->ContainsAsset(asset.strName)) {
+                            CAssetRecordUndo replaced;
+                            if (!vRecordUndo.empty() && vRecordUndo.back().nEvent == CAssetRecordUndo::REISSUE &&
+                                vRecordUndo.back().nTx == (uint32_t)i && vRecordUndo.back().prior.strName == asset.strName) {
+                                // assets_v3 RI-2: the name had an earlier unique, whose record comes back
+                                if (!TakeRecordUndo(CAssetRecordUndo::REISSUE, i, asset.strName, replaced) ||
+                                    !assetsCache->RemoveReplacedUnique(replaced, strAddress, asset.nAmount)) {
+                                    error("%s : Failed to undo the issue again of %s", __func__, asset.strName);
+                                    return DISCONNECT_FAILED;
+                                }
+                            } else if (assetsCache->ContainsAsset(asset.strName)) {
                                 if (!assetsCache->RemoveNewAsset(asset, strAddress)) {
                                     error("%s : Failed to Undo Unique Asset. Asset Name : %s", __func__, asset.strName);
                                     return DISCONNECT_FAILED;
@@ -2659,6 +2696,7 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
     // Tolls: active by the parent; the terms of every asset are those of the parent (tolls.md T-6). mapParentTolls
     // keeps the terms of assets that this block issues or updates, from before the first such transaction
     const bool fTolls = AreTollsActiveAfter(pindex->pprev);
+    const int nAssetsV3Height = GetAssetsV3Height(pindex->pprev);
     std::map<std::string, CAssetToll> mapParentTolls;
     const TollLookup lookupCache = MakeTollLookup(assetsCache);
     const TollLookup lookupParentTolls = [&mapParentTolls, &lookupCache](const std::string& name, CAssetToll& toll) {
@@ -2752,6 +2790,12 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
                     state.SetFailedTransaction(tx.GetHash());
                     return error("%s: Consensus::CheckTxAssets: %s, %s", __func__, tx.GetHash().ToString(),
                                  FormatStateMessage(state));
+                }
+                // assets_v3 rules with the state before this transaction (docs/proposals/assets-v3.md)
+                std::string strV3Reject;
+                if (nAssetsV3Height >= 0 && !CheckTxAssetsV3(tx, view, assetsCache, nAssetsV2Height, nAssetsV3Height, pindex->nHeight, strV3Reject)) {
+                    state.SetFailedTransaction(tx.GetHash());
+                    return state.DoS(100, error("%s: %s, %s", __func__, strV3Reject, tx.GetHash().ToString()), REJECT_INVALID, strV3Reject);
                 }
                 // The terms before this transaction issues or updates an asset (none for a new one)
                 if (fTolls) {
@@ -3011,7 +3055,8 @@ static bool ConnectBlock(const CBlock& block, CValidationState& state, CBlockInd
         setDirtyBlockIndex.insert(pindex);
     }
 
-    if (fAssetsV2 && nAssetsV2Height == pindex->nHeight && !passetsdb->WriteAssetsV2Start(block.GetHash()))
+    // Active from the genesis block (devnet), whose transactions are not connected: the first block with the rules is the next
+    if (fAssetsV2 && std::max(nAssetsV2Height, 1) == pindex->nHeight && !passetsdb->WriteAssetsV2Start(block.GetHash()))
         return AbortNode(state, "Failed to write the start of assets_v2");
 
     // assets_v2: also when the block was connected before. -reindex-chainstate starts with empty asset databases
@@ -3622,6 +3667,8 @@ bool static ConnectTip(CValidationState& state, const CChainParams& chainparams,
     UpdateTip(pindexNew, chainparams);
     if (GetAssetsV2Height(pindexNew) >= 0 && GetAssetsV2Height(pindexNew->pprev) < 0)
         mempool.removeForAssetsV2();
+    if (GetAssetsV3Height(pindexNew) >= 0)
+        mempool.removeForAssetsV3();
 
     int64_t nTime6 = GetTimeMicros(); nTimePostConnect += nTime6 - nTime5; nTimeTotal += nTime6 - nTime1;
     LogPrint(BCLog::BENCH, "  - Connect postprocess: %.2fms [%.2fs (%.2fms/blk)]\n", (nTime6 - nTime5) * MILLI, nTimePostConnect * MICRO, nTimePostConnect * MILLI / nBlocksTotal);
@@ -4023,7 +4070,8 @@ bool ResetBlockFailureFlags(CBlockIndex *pindex) {
         if (!it->second->IsValid() && it->second->GetAncestor(nHeight) == pindex) {
             it->second->nStatus &= ~BLOCK_FAILED_MASK;
             setDirtyBlockIndex.insert(it->second);
-            if (it->second->IsValid(BLOCK_VALID_TRANSACTIONS) && it->second->nChainTx && setBlockIndexCandidates.value_comp()(chainActive.Tip(), it->second)) {
+            if (it->second->IsValid(BLOCK_VALID_TRANSACTIONS) && it->second->nChainTx &&
+                (chainActive.Tip() == nullptr || setBlockIndexCandidates.value_comp()(chainActive.Tip(), it->second))) {
                 setBlockIndexCandidates.insert(it->second);
             }
             if (it->second == pindexBestInvalid) {
@@ -4220,7 +4268,7 @@ static bool FindUndoPos(CValidationState &state, int nFile, CDiskBlockPos &pos, 
 static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true)
 {
     // If we are checking a KAWPOW block below a know checkpoint height. We can validate the proof of work using the mix_hash
-    if (fCheckPOW && block.nTime >= nKAWPOWActivationTime) {
+    if (fCheckPOW && IsKAWPOWBlockTime(block.nTime)) {
         CBlockIndex* pcheckpoint = Checkpoints::GetLastCheckpoint(GetParams().Checkpoints());
         if (fCheckPOW && pcheckpoint && block.nHeight <= (uint32_t)pcheckpoint->nHeight) {
            if (!CheckProofOfWork(block.GetHash(), block.nBits, consensusParams)) {
@@ -4237,7 +4285,7 @@ static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state,
         return state.DoS(50, false, REJECT_INVALID, "high-hash", false, "proof of work failed");
     }
 
-    if (fCheckPOW && block.nTime >= nKAWPOWActivationTime) {
+    if (fCheckPOW && IsKAWPOWBlockTime(block.nTime)) {
         if (mix_hash != block.mix_hash) {
             return state.DoS(50, false, REJECT_INVALID, "invalid-mix-hash", false, "mix_hash validity failed");
         }
@@ -4420,7 +4468,7 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
     // The height declared inside the KAWPOW header feeds the PoW hash, the DAG epoch
     // and the ProgPoW period. It must match the actual height of the block.
     if (nHeight >= consensusParams.nHeightHeaderCheckActivation &&
-        block.nTime >= nKAWPOWActivationTime &&
+        IsKAWPOWBlockTime(block.nTime) &&
         block.nHeight != (uint32_t)nHeight) {
         return state.DoS(100,
                          error("%s: declared header height %u does not match chain height %d",
@@ -4493,8 +4541,10 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     /** RVN START */
     // assets_v2: what depends on the state of the parent only
     const bool fAssetsV2 = pindexPrev != nullptr && IsAssetsV2ActiveAfter(pindexPrev);
+    // assets_v3 (docs/proposals/assets-v3.md AV-1): the same
+    const bool fAssetsV3 = pindexPrev != nullptr && AreAssetsV3ActiveAfter(pindexPrev);
     for (const auto& tx : block.vtx) {
-        if (!ContextualCheckAssetForm(*tx, state, fAssetsV2, false, true))
+        if (!ContextualCheckAssetForm(*tx, state, fAssetsV2, false, true) || !ContextualCheckAssetV3Form(*tx, state, fAssetsV2, fAssetsV3, false))
             return state.Invalid(false, state.GetRejectCode(), state.GetRejectReason(),
                                  strprintf("Transaction check failed (tx hash %s) %s", tx->GetHash().ToString(), state.GetDebugMessage()));
     }
@@ -6228,13 +6278,50 @@ bool AssetsV2BlocksConnectedWithRules()
 {
     LOCK(cs_main);
     const CBlockIndex* ptip = chainActive.Tip();
-    const int nHeight = GetAssetsV2Height(ptip);
+    int nHeight = GetAssetsV2Height(ptip);
+    if (nHeight == 0)
+        nHeight = 1; // active from the genesis block (devnet): see ConnectBlock
     if (nHeight < 0 || ptip->nHeight < nHeight)
         return true;
     // The first block was connected with the rules, and the chain state is where a release with them left it
     uint256 hash;
     return passetsdb && passetsdb->ReadAssetsV2Start(hash) && hash == chainActive[nHeight]->GetBlockHash() &&
            passetsdb->ReadAssetsV2Best(hash) && hash == ptip->GetBlockHash();
+}
+
+bool AssetsV2BlocksMarkedInvalid()
+{
+    LOCK(cs_main);
+    for (const auto& entry : mapBlockIndex) {
+        const CBlockIndex* pindex = entry.second;
+        if ((pindex->nStatus & BLOCK_FAILED_VALID) && pindex->pprev && IsAssetsV2ActiveAfter(pindex->pprev))
+            return true;
+    }
+    return false;
+}
+
+int ReconsiderAssetsV2BlocksMarkedInvalid()
+{
+    LOCK(cs_main);
+    // Only while no block was connected with the rules: then a mark on a block with assets_v2 may be from a release without
+    // them, which refused the first such block and stopped below the activation (19b item 7)
+    uint256 hash;
+    if (!passetsdb || passetsdb->ReadAssetsV2Start(hash))
+        return 0;
+    std::vector<CBlockIndex*> vMarked;
+    for (const auto& entry : mapBlockIndex) {
+        CBlockIndex* pindex = entry.second;
+        if ((pindex->nStatus & BLOCK_FAILED_VALID) && pindex->pprev && IsAssetsV2ActiveAfter(pindex->pprev))
+            vMarked.push_back(pindex);
+    }
+    for (CBlockIndex* pindex : vMarked) {
+        LogPrintf("Block %s at height %d has assets_v2 and is marked invalid, perhaps by a version without it: checking it again\n",
+                  pindex->GetBlockHash().ToString(), pindex->nHeight);
+        ResetBlockFailureFlags(pindex);
+        if (pindexBestHeader == nullptr || pindexBestHeader->nChainWork < pindex->nChainWork)
+            pindexBestHeader = pindex;
+    }
+    return vMarked.size();
 }
 
 bool IsDGWActive(unsigned int nBlockNumber) {
@@ -6287,6 +6374,34 @@ bool AreTollsDeployed()
 {
     LOCK(cs_main);
     return AreTollsActiveAfter(chainActive.Tip());
+}
+
+bool AreAssetsV3ActiveAfter(const CBlockIndex* pindexPrev)
+{
+    LOCK(cs_main);
+    return VersionBitsState(pindexPrev, GetParams().GetConsensus(), Consensus::DEPLOYMENT_ASSETS_V3, versionbitscache) == THRESHOLD_ACTIVE &&
+           AreTollsActiveAfter(pindexPrev);
+}
+
+bool AreAssetsV3Deployed()
+{
+    LOCK(cs_main);
+    return AreAssetsV3ActiveAfter(chainActive.Tip());
+}
+
+int GetAssetsV3Height(const CBlockIndex* pindexPrev)
+{
+    if (pindexPrev == nullptr)
+        return -1;
+    LOCK(cs_main);
+    if (!AreAssetsV3ActiveAfter(pindexPrev))
+        return -1;
+    // ACTIVE is final for each of the three, so the first block with all three is fixed by any block that has them
+    const Consensus::Params& params = GetParams().GetConsensus();
+    int nHeight = 0;
+    for (const Consensus::DeploymentPos pos : {Consensus::DEPLOYMENT_ASSETS_V3, Consensus::DEPLOYMENT_TOLLS, Consensus::DEPLOYMENT_ASSETS_V2})
+        nHeight = std::max(nHeight, VersionBitsStateSinceHeight(pindexPrev, params, pos, versionbitscache));
+    return nHeight;
 }
 
 CAssetsCache* GetCurrentAssetCache()

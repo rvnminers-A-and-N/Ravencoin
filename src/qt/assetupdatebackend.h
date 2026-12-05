@@ -42,11 +42,20 @@ struct AssetRecord
     QString tollAddress;
     bool fTollAmountMutable = false; //!< can still be lowered
     bool fTollAddressMutable = false;
+    // assets_v3 (docs/proposals/assets-v3.md)
+    int tollBps = 0;                //!< percentage toll in basis points (0: the toll is fixed)
+    bool fTollBpsMutable = false;   //!< the percentage can still be lowered
+    qint64 tollMin = 0;             //!< flat minimum of the percentage toll per transaction (0: none)
+    bool fConsumable = false;       //!< holders can consume units (CS)
+    qint64 consumedTotal = 0;
+    int expiryHeight = 0;           //!< unique assets: the height it expires at (0: never)
+    bool fExpired = false;          //!< for the next block
+    qint64 locked = 0;              //!< of this wallet: in outputs that can't be spent before their height (NB)
 
     bool hasToll() const { return fTollData && tollAmount > 0; }
 
     qint64 remintedTotal() const { return burnedTotal - currentlyBurned; }
-    qint64 circulating() const { return total - currentlyBurned; }
+    qint64 circulating() const { return total - currentlyBurned - consumedTotal; }
     /** Was sold as fixed: neither the units nor the metadata can change */
     bool isOldFixed() const { return !fIssuedV2 && !fReissuable; }
 };
@@ -58,7 +67,8 @@ struct AssetChange
         Metadata,
         Burn,
         Remint,
-        Toll
+        Toll,
+        Consume     //!< assets_v3: units sent to the consume address, destroyed and counted
     };
 
     Operation operation = Metadata;
@@ -73,13 +83,16 @@ struct AssetChange
     QString tollAddress;        //!< Toll: empty: unchanged
     bool fFixTollAmount = false;
     bool fFixTollAddress = false;
+    int tollBps = -1;           //!< Toll: the new percentage in basis points, -1 unchanged
+    bool fFixTollBps = false;
+    QString memo;               //!< Consume: IPFS hash, CIDv1 or transaction ID; optional
 
     bool operator==(const AssetChange& other) const
     {
         return operation == other.operation && name == other.name && hash == other.hash && permanentHash == other.permanentHash &&
                fFixMetadata == other.fFixMetadata && fFixRemint == other.fFixRemint && amount == other.amount && to == other.to &&
                tollAmount == other.tollAmount && tollAddress == other.tollAddress && fFixTollAmount == other.fFixTollAmount &&
-               fFixTollAddress == other.fFixTollAddress;
+               fFixTollAddress == other.fFixTollAddress && tollBps == other.tollBps && fFixTollBps == other.fFixTollBps && memo == other.memo;
     }
 };
 
@@ -94,6 +107,10 @@ public:
     virtual AssetFeatureStatus status() const = 0;
     /** Are tolls active (for the next block)? */
     virtual bool tollsActive() const { return false; }
+    /** Is assets_v3 active (for the next block)? Consuming and percentage tolls need it */
+    virtual bool assetsV3Active() const { return false; }
+    /** The address that consumed units are sent to (assets_v3) */
+    virtual QString consumeAddress() const { return QString(); }
     /** Assets that this wallet controls or holds */
     virtual QStringList assets() const = 0;
     virtual bool record(const QString& name, AssetRecord& record, QString& error) const = 0;

@@ -24,6 +24,7 @@ JSON_TEST_FILES = \
   test/data/assets_v2_mineable.json \
   test/data/assets_v2_record.json \
   test/data/toll_vectors.json \
+  test/data/assets_v3_vectors.json \
   test/data/assets_v2_vectors.json \
   test/data/mineable_valid.json \
   test/data/mineable_invalid.json \
@@ -47,6 +48,7 @@ RAVEN_TESTS =\
   test/assets/assets_v2_record_tests.cpp \
   test/assets/toll_tests.cpp \
   test/assets/assets_v2_tests.cpp \
+  test/assets/assets_v3_tests.cpp \
   test/assets/messaging_tests.cpp \
   test/assets/null_asset_data_tests.cpp \
   test/assets/restricted_tests.cpp \
@@ -76,6 +78,7 @@ RAVEN_TESTS =\
   test/key_tests.cpp \
   test/limitedmap_tests.cpp \
   test/dbwrapper_tests.cpp \
+  test/devnet_tests.cpp \
   test/main_tests.cpp \
   test/mempool_tests.cpp \
   test/merkle_tests.cpp \
@@ -115,6 +118,7 @@ RAVEN_TESTS =\
   test/torcontrol_tests.cpp \
   test/transaction_tests.cpp \
   test/txvalidationcache_tests.cpp \
+  test/deployments_tests.cpp \
   test/versionbits_tests.cpp \
   test/uint256_tests.cpp \
   test/univalue_tests.cpp \
@@ -153,20 +157,17 @@ test_test_raven_fuzzy_CPPFLAGS = $(AM_CPPFLAGS) $(RAVEN_INCLUDES)
 test_test_raven_fuzzy_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 test_test_raven_fuzzy_LDFLAGS = $(RELDFLAGS) $(AM_LDFLAGS) $(LIBTOOL_APP_LDFLAGS)
 
-test_test_raven_fuzzy_LDADD = \
-  $(LIBRAVEN_SERVER) \
-  $(LIBRAVEN_COMMON) \
-  $(LIBRAVEN_SERVER) \
-  $(LIBRAVEN_UTIL) \
-  $(LIBRAVEN_CONSENSUS) \
-  $(LIBRAVEN_CRYPTO) \
-  $(LIBUNIVALUE) \
-  $(LIBLEVELDB) \
-  $(LIBLEVELDB_SSE42) \
-  $(LIBMEMENV) \
-  $(LIBSECP256K1)
-
-test_test_raven_fuzzy_LDADD += $(BOOST_LIBS) $(EVENT_LIBS) $(EVENT_PTHREADS_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS)
+# The asset targets reach the server code, which needs the wallet, LevelDB and libevent like test_raven
+test_test_raven_fuzzy_LDADD =
+if ENABLE_WALLET
+test_test_raven_fuzzy_LDADD += $(LIBRAVEN_WALLET)
+endif
+test_test_raven_fuzzy_LDADD += $(LIBRAVEN_SERVER) $(LIBRAVEN_WALLET) $(LIBRAVEN_COMMON) $(LIBRAVEN_UTIL) $(LIBRAVEN_CONSENSUS) $(LIBRAVEN_CRYPTO) $(LIBUNIVALUE) \
+  $(LIBLEVELDB) $(LIBLEVELDB_SSE42) $(LIBMEMENV) $(BOOST_LIBS) $(LIBSECP256K1) $(EVENT_LIBS) $(EVENT_PTHREADS_LIBS) \
+  $(BDB_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS)
+if ENABLE_ZMQ
+test_test_raven_fuzzy_LDADD += $(LIBRAVEN_ZMQ) $(ZMQ_LIBS)
+endif
 #
 
 # test_raven_hash binary #

@@ -5,6 +5,7 @@
 #ifndef RAVENCOIN_NEWASSET_H
 #define RAVENCOIN_NEWASSET_H
 
+#include <algorithm>
 #include <cstring>
 #include <ios>
 #include <string>
@@ -132,6 +133,16 @@ public:
     int8_t nTollAmountMutable;
     int8_t nTollHolderMutable;
 
+    // assets_v3 (docs/proposals/assets-v3.md). Only records with any of these non-zero use database version 04
+    int8_t nConsumable;          // CS: units sent to the consume address are consumed
+    CAmount nConsumedTotal;      // consumed, ever
+    int32_t nExpiryHeight;       // EX: a unique can't move from this height on; 0: never. Set when the issue is connected
+    int32_t nExpiryBlocks;       // EX: the duration in the issue data (Q flag bit 6); not stored in the record
+    uint16_t nTollBps;           // PT: percentage toll in basis points, 0: fixed toll only
+    int8_t nTollBpsMutable;
+    CAmount nTollMin;            // PT-10: flat minimum of a percentage toll per transaction, 0: none
+    int32_t nGenerationHeight;   // RI: height of the issue of an expired unique's name again (0: first issue)
+
     CNewAsset()
     {
         SetNull();
@@ -162,6 +173,28 @@ public:
         strTollHolder = "";
         nTollAmountMutable = 0;
         nTollHolderMutable = 0;
+        nConsumable = 0;
+        nConsumedTotal = 0;
+        nExpiryHeight = 0;
+        nExpiryBlocks = 0;
+        nTollBps = 0;
+        nTollBpsMutable = 0;
+        nTollMin = 0;
+        nGenerationHeight = 0;
+    }
+
+    //! Anything of assets_v3 in the record (database version 04)?
+    bool HasV3Data() const
+    {
+        return nConsumable != 0 || nConsumedTotal != 0 || nExpiryHeight != 0 || nTollBps != 0 || nTollBpsMutable != 0 ||
+               nTollMin != 0 || nGenerationHeight != 0;
+    }
+    //! Is the unique expired for a block at height nHeight (EX)?
+    bool IsExpiredAt(int nHeight) const { return nExpiryHeight > 0 && nHeight >= nExpiryHeight; }
+    //! May its name be issued again in a block at height nHeight (RI-1: expired, and the grace period is over)?
+    bool IsPastGraceAt(int nHeight, int nGraceBlocks) const
+    {
+        return nExpiryHeight > 0 && (int64_t)nHeight >= (int64_t)nExpiryHeight + nGraceBlocks;
     }
 
     //! Was the asset issued with a toll (version 3)? Its terms may since have dropped to no toll
@@ -176,7 +209,7 @@ public:
     //! The metadata hash, empty if there is none
     std::string GetMetadataHash() const { return nHasIPFS ? strIPFSHash : std::string(); }
     //! Is there anything the legacy record has no room for?
-    bool HasV2Data() const { return nIssueVersion != 1 || nRecordVersion != 1 || nBurnedTotal != 0 || HasTollData(); }
+    bool HasV2Data() const { return nIssueVersion != 1 || nRecordVersion != 1 || nBurnedTotal != 0 || HasTollData() || HasV3Data(); }
 
     bool IsNull() const;
     std::string ToString();
@@ -209,12 +242,14 @@ public:
 static const unsigned char ASSET_RECORD_V2[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x02};
 //! The same with version 3: the toll fields follow the others. Only assets with toll data are written so
 static const unsigned char ASSET_RECORD_TOLL_VERSION = 0x03;
+//! Version 4 (assets_v3, DB-1): the toll fields always, then the assets_v3 fields. Only assets with assets_v3 data
+static const unsigned char ASSET_RECORD_V3_VERSION = 0x04;
 
 template <typename Stream>
 void WriteFullAssetRecord(Stream& s, const CNewAsset& asset)
 {
     s.write((const char*)ASSET_RECORD_V2, sizeof(ASSET_RECORD_V2) - 1);
-    const unsigned char version = asset.HasTollData() ? ASSET_RECORD_TOLL_VERSION : ASSET_RECORD_V2[8];
+    const unsigned char version = asset.HasV3Data() ? ASSET_RECORD_V3_VERSION : asset.HasTollData() ? ASSET_RECORD_TOLL_VERSION : ASSET_RECORD_V2[8];
     s.write((const char*)&version, 1);
     ::Serialize(s, asset.strName);
     ::Serialize(s, asset.nAmount);
@@ -229,11 +264,20 @@ void WriteFullAssetRecord(Stream& s, const CNewAsset& asset)
     ::Serialize(s, asset.strPermanentIPFSHash);
     ::Serialize(s, asset.nBurnedTotal);
     ::Serialize(s, asset.nCurrentlyBurned);
-    if (asset.HasTollData()) {
+    if (asset.HasTollData() || asset.HasV3Data()) {
         ::Serialize(s, asset.nTollAmount);
         ::Serialize(s, asset.strTollHolder);
         ::Serialize(s, asset.nTollAmountMutable);
         ::Serialize(s, asset.nTollHolderMutable);
+    }
+    if (asset.HasV3Data()) {
+        ::Serialize(s, asset.nConsumable);
+        ::Serialize(s, asset.nConsumedTotal);
+        ::Serialize(s, asset.nExpiryHeight);
+        ::Serialize(s, asset.nTollBps);
+        ::Serialize(s, asset.nTollBpsMutable);
+        ::Serialize(s, asset.nTollMin);
+        ::Serialize(s, asset.nGenerationHeight);
     }
 }
 
@@ -269,7 +313,8 @@ void ReadAssetRecord(Stream& s, CNewAsset& asset)
     }
     unsigned char rest[sizeof(ASSET_RECORD_V2) - 1];
     s.read((char*)rest, sizeof(rest));
-    const bool fToll = rest[sizeof(rest) - 1] == ASSET_RECORD_TOLL_VERSION;
+    const bool fV3 = rest[sizeof(rest) - 1] == ASSET_RECORD_V3_VERSION;
+    const bool fToll = rest[sizeof(rest) - 1] == ASSET_RECORD_TOLL_VERSION || fV3;
     if (memcmp(rest, ASSET_RECORD_V2 + 1, sizeof(rest) - 1) != 0 || (rest[sizeof(rest) - 1] != ASSET_RECORD_V2[8] && !fToll))
         throw std::ios_base::failure("asset record: unknown version");
     ::Unserialize(s, asset.strName);
@@ -290,8 +335,17 @@ void ReadAssetRecord(Stream& s, CNewAsset& asset)
         ::Unserialize(s, asset.strTollHolder);
         ::Unserialize(s, asset.nTollAmountMutable);
         ::Unserialize(s, asset.nTollHolderMutable);
-        if (asset.strTollHolder.empty())
+        if (asset.strTollHolder.empty() && !fV3)
             throw std::ios_base::failure("asset record: toll without holder");
+    }
+    if (fV3) {
+        ::Unserialize(s, asset.nConsumable);
+        ::Unserialize(s, asset.nConsumedTotal);
+        ::Unserialize(s, asset.nExpiryHeight);
+        ::Unserialize(s, asset.nTollBps);
+        ::Unserialize(s, asset.nTollBpsMutable);
+        ::Unserialize(s, asset.nTollMin);
+        ::Unserialize(s, asset.nGenerationHeight);
     }
 }
 
@@ -342,6 +396,45 @@ public:
     }
 };
 
+//! assets_v3 lock suffix of transfer data (NB-1): "NB", then u32 not_before
+static const unsigned char ASSET_LOCK_TAG[2] = {0x4e, 0x42};
+static const size_t ASSET_LOCK_SUFFIX_SIZE = 6;
+//! assets_v3 renewal suffix (RN-1): "RN", then u32 duration in blocks. Same size and place as the lock
+static const unsigned char ASSET_RENEW_TAG[2] = {0x52, 0x4e};
+//! assets_v3 explicit consumption suffix (CS-13): "CS", u8 length, then the reason (at most 28 bytes)
+static const unsigned char ASSET_CONSUME_TAG[2] = {0x43, 0x53};
+static const size_t MAX_CONSUME_REASON_SIZE = 28; // with the OP_DROP the parsers leave, 32 bytes: below the 33 at which legacy readers take a hash field
+
+/**
+ * The hash field of transfer data. As ReadWriteAssetHash, and also the CIDv1 field of H-1 (assets_v3, CID-1): type 01,
+ * length 36, then 01 <codec 55|70> <multihash 12|1e> 20 <32 bytes>. Other fields of type 01 read as before.
+ */
+template <typename Stream, typename Operation>
+bool ReadWriteTransferHash(Stream &s, Operation ser_action, std::string &strHash)
+{
+    if (ser_action.ForRead()) {
+        if (!s.empty() && s.size() >= 38) {
+            const char* p = &s[0];
+            if (p[0] == 0x01 && p[1] == 0x24 && p[2] == 0x01 && (p[3] == 0x55 || p[3] == 0x70) &&
+                (p[4] == 0x12 || p[4] == 0x1e) && p[5] == 0x20) {
+                char skip[2];
+                s.read(skip, 2);
+                strHash.resize(36);
+                s.read(&strHash[0], 36);
+                return true;
+            }
+        }
+        return ReadWriteAssetHash(s, ser_action, strHash);
+    }
+    if (strHash.size() == 36) {
+        const char head[2] = {0x01, 0x24};
+        s.write(head, 2);
+        s.write(strHash.data(), 36);
+        return true;
+    }
+    return ReadWriteAssetHash(s, ser_action, strHash);
+}
+
 class CAssetTransfer
 {
 public:
@@ -349,6 +442,10 @@ public:
     CAmount nAmount;
     std::string message;
     int64_t nExpireTime;
+    int32_t nNotBefore; // assets_v3 (NB): the coin can't be spent below this height; 0: no lock
+    int32_t nRenewBlocks; // assets_v3 (RN): renews the expiring unique by this many blocks; 0: no renewal
+    bool fConsume;        // assets_v3 (CS-13): explicit consumption, with strConsumeReason
+    std::string strConsumeReason;
 
     CAssetTransfer()
     {
@@ -361,6 +458,10 @@ public:
         strName = "";
         message = "";
         nExpireTime = 0;
+        nNotBefore = 0;
+        nRenewBlocks = 0;
+        fConsume = false;
+        strConsumeReason = "";
     }
 
     ADD_SERIALIZE_METHODS;
@@ -370,7 +471,7 @@ public:
     {
         READWRITE(strName);
         READWRITE(nAmount);
-        bool validIPFS = ReadWriteAssetHash(s, ser_action, message);
+        bool validIPFS = ReadWriteTransferHash(s, ser_action, message);
         if (validIPFS) {
             if (ser_action.ForRead()) {
                 if (!s.empty() && s.size() >= sizeof(int64_t)) {
@@ -382,7 +483,44 @@ public:
                 }
             }
         }
-
+        // NB-1: exactly six bytes left, "NB" and the height (the script parsers leave its OP_DROP in the stream too).
+        // The legacy reading stops before them
+        // RN-1: the renewal takes the same six bytes with "RN". CS-13: "CS", a length and the reason, nothing after it
+        if (ser_action.ForRead()) {
+            const bool fSixBytes = s.size() == ASSET_LOCK_SUFFIX_SIZE || (s.size() == ASSET_LOCK_SUFFIX_SIZE + 1 && (unsigned char)s[ASSET_LOCK_SUFFIX_SIZE] == 0x75);
+            if (fSixBytes && !((unsigned char)s[0] == ASSET_CONSUME_TAG[0] && (unsigned char)s[1] == ASSET_CONSUME_TAG[1])) {
+                unsigned char tag[2];
+                s.read((char*)tag, 2);
+                uint32_t nHeight;
+                ::Unserialize(s, nHeight);
+                if (tag[0] == ASSET_LOCK_TAG[0] && tag[1] == ASSET_LOCK_TAG[1] && nHeight >= 1 && nHeight <= 0x7fffffff)
+                    nNotBefore = (int32_t)nHeight;
+                else if (tag[0] == ASSET_RENEW_TAG[0] && tag[1] == ASSET_RENEW_TAG[1] && nHeight >= 1 && nHeight <= 0x7fffffff)
+                    nRenewBlocks = (int32_t)nHeight;
+            } else if (s.size() >= 3 && (unsigned char)s[0] == ASSET_CONSUME_TAG[0] && (unsigned char)s[1] == ASSET_CONSUME_TAG[1]) {
+                const size_t nLen = (unsigned char)s[2];
+                if (nLen <= MAX_CONSUME_REASON_SIZE &&
+                    (s.size() == 3 + nLen || (s.size() == 4 + nLen && (unsigned char)s[3 + nLen] == 0x75))) {
+                    char head[3];
+                    s.read(head, 3);
+                    strConsumeReason.resize(nLen);
+                    if (nLen)
+                        s.read(&strConsumeReason[0], nLen);
+                    fConsume = true;
+                }
+            }
+        } else if (nNotBefore > 0) {
+            s.write((const char*)ASSET_LOCK_TAG, 2);
+            ::Serialize(s, (uint32_t)nNotBefore);
+        } else if (nRenewBlocks > 0) {
+            s.write((const char*)ASSET_RENEW_TAG, 2);
+            ::Serialize(s, (uint32_t)nRenewBlocks);
+        } else if (fConsume) {
+            s.write((const char*)ASSET_CONSUME_TAG, 2);
+            const unsigned char nLen = (unsigned char)std::min(strConsumeReason.size(), MAX_CONSUME_REASON_SIZE);
+            s.write((const char*)&nLen, 1);
+            s.write(strConsumeReason.data(), nLen);
+        }
     }
 
     CAssetTransfer(const std::string& strAssetName, const CAmount& nAmount, const std::string& message = "", const int64_t& nExpireTime = 0);
@@ -414,6 +552,12 @@ public:
     int8_t nTollAmountMutable;
     int8_t nTollHolderMutable;
 
+    // assets_v3: the new value of consumable (R flag bit 5, CS-2) and the percentage toll (PT, version 3 data)
+    int8_t nConsumable;
+    uint16_t nTollBps;
+    int8_t nTollBpsMutable;
+    CAmount nTollMin; // PT-10
+
     CReissueAsset()
     {
         SetNull();
@@ -436,6 +580,10 @@ public:
         strTollHolder = "";
         nTollAmountMutable = 0;
         nTollHolderMutable = 0;
+        nConsumable = 0;
+        nTollBps = 0;
+        nTollBpsMutable = 0;
+        nTollMin = 0;
     }
 
     // The legacy form (letter r). The version 2 update data (letter R) is EncodeUpdateV2() in assetsv2.h

@@ -15,6 +15,8 @@ class PlatformStyle;
 class QStringListModel;
 class QSortFilterProxyModel;
 class QCompleter;
+class QLabel;
+class QSpinBox;
 
 namespace Ui {
     class SendAssetsEntry;
@@ -90,6 +92,10 @@ private:
     const PlatformStyle *platformStyle;
 
     bool updateLabel(const QString &address);
+    // assets_v3: "not before" height of the output
+    QLabel* notBeforeLabel;
+    QSpinBox* notBeforeSpin;
+    void updateNotBefore();
 };
 
 #endif // RAVEN_QT_SENDASSETSENTRY_H

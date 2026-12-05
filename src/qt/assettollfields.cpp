@@ -29,6 +29,10 @@ AssetTollFields::AssetTollFields(QWidget* parent) :
     boxAddress = new QCheckBox(this);
     boxAddress->setObjectName("tollAddressMutable");
     boxAddress->setChecked(true);
+    editBps = AssetWidgets::line("tollBpsNew", QString(), this);
+    boxBps = new QCheckBox(this);
+    boxBps->setObjectName("tollBpsMutable");
+    boxBps->setChecked(true);
     setTexts();
 
     QFormLayout* form = new QFormLayout();
@@ -39,18 +43,55 @@ AssetTollFields::AssetTollFields(QWidget* parent) :
     labelAddress->setBuddy(editAddress);
     form->addRow(labelAmount, editAmount);
     form->addRow(labelAddress, editAddress);
+    labelBps = new QLabel(tr("Percentage toll (basis points):"), this);
+    labelBps->setBuddy(editBps);
+    form->addRow(labelBps, editBps);
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->addWidget(labelHelp);
     layout->addLayout(form);
     layout->addWidget(boxAmount);
     layout->addWidget(boxAddress);
+    layout->addWidget(boxBps);
+    updatePercentage();
 
     connect(this, SIGNAL(toggled(bool)), this, SIGNAL(changed()));
     connect(editAmount, SIGNAL(textChanged(QString)), this, SIGNAL(changed()));
     connect(editAddress, SIGNAL(textChanged(QString)), this, SIGNAL(changed()));
     connect(boxAmount, SIGNAL(toggled(bool)), this, SIGNAL(changed()));
     connect(boxAddress, SIGNAL(toggled(bool)), this, SIGNAL(changed()));
+    connect(editBps, SIGNAL(textChanged(QString)), this, SIGNAL(changed()));
+    connect(boxBps, SIGNAL(toggled(bool)), this, SIGNAL(changed()));
 }
+
+void AssetTollFields::setPercentageAvailable(bool fAvailable)
+{
+    if (fPercentage == fAvailable)
+        return;
+    fPercentage = fAvailable;
+    if (!fPercentage)
+        editBps->clear();
+    updatePercentage();
+    Q_EMIT changed();
+}
+
+void AssetTollFields::updatePercentage()
+{
+    const bool fShow = fPercentage && !fChange;
+    labelBps->setVisible(fShow);
+    editBps->setVisible(fShow);
+    boxBps->setVisible(fShow);
+}
+
+int AssetTollFields::bps() const
+{
+    if (!fPercentage || fChange || editBps->text().trimmed().isEmpty())
+        return 0;
+    bool fNumber = false;
+    const int value = editBps->text().trimmed().toInt(&fNumber);
+    return fNumber && value >= 1 && value <= 1000 ? value : -1;
+}
+
+bool AssetTollFields::isBpsMutable() const { return bps() > 0 && boxBps->isChecked(); }
 
 void AssetTollFields::setTexts()
 {
@@ -61,6 +102,8 @@ void AssetTollFields::setTexts()
         editAddress->setPlaceholderText(tr("Normal, script or token-controlled address that gets the tolls"));
         boxAmount->setText(tr("The toll can be lowered later"));
         boxAddress->setText(tr("The toll address can be changed later"));
+        editBps->setPlaceholderText(tr("Optional: 1 to 1000 (100 = 1%) of what the seller receives, if more than the toll per unit"));
+        boxBps->setText(tr("The percentage may be lowered later"));
         return;
     }
     setTitle(tr("Change the transfer toll"));
@@ -84,6 +127,8 @@ void AssetTollFields::clear()
         editAddress->clear();
         boxAmount->setChecked(fChange ? fCurrentAmountMutable : true);
         boxAddress->setChecked(fChange ? fCurrentAddressMutable : true);
+        editBps->clear();
+        boxBps->setChecked(true);
         blockSignals(fBlocked);
     }
     setChecked(false);
@@ -104,6 +149,7 @@ void AssetTollFields::setRecord(qint64 amount, const QString& address, bool fAmo
     boxAmount->setEnabled(fAmountMutable);
     boxAddress->setEnabled(fAddressMutable);
     setTexts();
+    updatePercentage();
     setChecked(true); // clear() then disables the fields, a right given up stays disabled
     clear();
 }
@@ -111,9 +157,10 @@ void AssetTollFields::setRecord(qint64 amount, const QString& address, bool fAmo
 void AssetTollFields::setNew()
 {
     fChange = false;
-    for (QWidget* w : std::initializer_list<QWidget*>{editAmount, editAddress, boxAmount, boxAddress})
+    for (QWidget* w : std::initializer_list<QWidget*>{editAmount, editAddress, boxAmount, boxAddress, editBps, boxBps})
         w->setEnabled(true);
     setTexts();
+    updatePercentage();
     setChecked(true);
     clear();
 }
@@ -161,6 +208,8 @@ QString AssetTollFields::problem(bool (*isValidAddress)(const QString&)) const
         return tr("Enter the toll address.");
     if (!isValidAddress(address()))
         return tr("The toll address must be a normal, script or token-controlled address of this chain.");
+    if (bps() < 0)
+        return tr("The percentage toll is 1 to 1000 basis points (0.01% to 10%), or empty for none.");
     return QString();
 }
 
@@ -189,5 +238,9 @@ QStringList AssetTollFields::confirmLines(const QString& formatted) const
     lines << tr("<b>Toll:</b> every transfer pays %1 per unit to %2.").arg(formatted.toHtmlEscaped(), address().toHtmlEscaped());
     lines << (isAmountMutable() ? tr("The toll can be lowered later, never raised.") : tr("The toll amount can never change."));
     lines << (isAddressMutable() ? tr("The toll address can be changed later.") : tr("The toll address can never change."));
+    if (bps() > 0) {
+        lines << tr("Or %1% of the coins the seller receives in the same transaction, if that is more.").arg(QString::number(bps() / 100.0, 'f', 2));
+        lines << (isBpsMutable() ? tr("The percentage can be lowered later, never raised.") : tr("The percentage can never change."));
+    }
     return lines;
 }

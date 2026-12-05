@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "assets/tolls.h"
+#include "assets/assetsv3.h"
 
 #include "assets/assets.h"
 #include "assets/assetsv2.h"
@@ -82,6 +83,10 @@ bool GetAssetTollTerms(const CNewAsset& asset, CAssetToll& toll)
     toll.holder = asset.strTollHolder;
     toll.fAmountMutable = asset.nTollAmountMutable != 0;
     toll.fHolderMutable = asset.nTollHolderMutable != 0;
+    toll.nBps = asset.nTollBps;
+    toll.fBpsMutable = asset.nTollBpsMutable != 0;
+    toll.nMin = asset.nTollMin;
+    toll.fConsumable = asset.nConsumable != 0;
     return true;
 }
 
@@ -102,7 +107,7 @@ bool IsTollableAssetName(const std::string& name)
 
 bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::vector<CTollAssetAmount>& vTransfers,
                       const TollLookup& lookup, const std::set<std::string>& setTollFree, std::map<std::string, CAmount>& mapRequired,
-                      std::string& strReject, std::vector<CTollLine>* pLines)
+                      std::string& strReject, std::vector<CTollLine>* pLines, const std::map<std::string, CAmount>* pNet)
 {
     mapRequired.clear();
     if (pLines)
@@ -120,6 +125,8 @@ bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::v
     }
 
     std::map<std::string, CAssetToll> mapTerms;
+    std::map<std::string, CAmount> mapPercentFixed;    // PT: the floor of each percentage asset, summed
+    std::map<std::string, unsigned int> mapPercentLast; // its last transfer output, for the lines
     for (unsigned int i = 0; i < vTransfers.size(); i++) {
         const CTollAssetAmount& out = vTransfers[i];
         if (IsAssetNameAnOwner(out.name) || setTollFree.count(out.base))
@@ -132,6 +139,9 @@ bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::v
             terms = mapTerms.emplace(out.name, toll).first;
         }
         if (!terms->second.IsActive())
+            continue;
+        // CS-8: a consumption of a consumable asset is no sale
+        if (terms->second.fConsumable && out.base == GetConsumeHolder())
             continue;
 
         CAmount nCredit = 0;
@@ -151,6 +161,22 @@ bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::v
             continue;
 
         const CAmount nToll = CalculateToll(nTollable, terms->second.nAmount);
+        if (terms->second.nBps > 0) {
+            // PT-6: percentage assets are owed max(fixed, percent) as a whole, after the walk
+            CAmount& nFixed = mapPercentFixed[out.name];
+            nFixed = std::min<CAmount>(nFixed + nToll, MAX_MONEY + 1); // above MAX_MONEY is out of range anyway
+            mapPercentLast[out.name] = i;
+            if (pLines) {
+                CTollLine line;
+                line.nOutput = i;
+                line.name = out.name;
+                line.nTollable = nTollable;
+                line.nToll = nToll;
+                line.holder = terms->second.holder;
+                pLines->push_back(line);
+            }
+            continue;
+        }
         CAmount& nSum = mapRequired[terms->second.holder];
         // Each toll is at most MAX_TOLL_AMOUNT and the sum at most MAX_MONEY before the addition: no overflow
         nSum += nToll;
@@ -168,8 +194,65 @@ bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::v
             pLines->push_back(line);
         }
     }
+
+    // PT-4 to PT-6: percentage of the seller's net receipt on the scripts the asset came from (not out of an HTLC)
+    for (const auto& fixed : mapPercentFixed) {
+        const CAssetToll& terms = mapTerms.at(fixed.first);
+        CAmount nPaid = 0;
+        if (pNet) {
+            std::set<std::string> setSources;
+            for (const CTollAssetAmount& in : vInputs)
+                if (in.name == fixed.first && !in.fAnyBase && !in.base.empty())
+                    setSources.insert(in.base);
+            for (const std::string& source : setSources) {
+                auto net = pNet->find(source);
+                if (net != pNet->end())
+                    nPaid += net->second; // each between -MAX_MONEY and MAX_MONEY, few sources
+            }
+        }
+        const CAmount nPercent = PercentToll(std::max<CAmount>(0, nPaid), terms.nBps);
+        // PT-10: the flat minimum, once per asset and transaction
+        const CAmount nPercentOrMin = std::max(nPercent, std::min(terms.nMin, MAX_TOLL_AMOUNT));
+        const CAmount nToll = std::max(fixed.second, nPercentOrMin);
+        CAmount& nSum = mapRequired[terms.holder];
+        // fixed.second may exceed MAX_MONEY only as a sum of tolls of at most MAX_TOLL_AMOUNT each: test before adding
+        if (fixed.second > MAX_MONEY || nSum + nToll > MAX_MONEY) {
+            strReject = "bad-txns-toll-out-of-range";
+            return false;
+        }
+        nSum += nToll;
+        if (pLines && nPercentOrMin > fixed.second) {
+            CTollLine line;
+            line.nOutput = mapPercentLast[fixed.first];
+            line.name = fixed.first;
+            line.nTollable = 0;
+            line.nToll = nPercentOrMin - fixed.second; // what the percentage or the minimum adds to the floor
+            line.holder = terms.holder;
+            pLines->push_back(line);
+        }
+    }
     strReject.clear();
     return true;
+}
+
+CAmount PercentToll(CAmount paid, uint16_t bps)
+{
+    if (paid <= 0 || bps == 0)
+        return 0;
+    const CAmount nToll = (paid / 10000) * bps + ((paid % 10000) * bps) / 10000;
+    return std::min(nToll, MAX_TOLL_AMOUNT);
+}
+
+std::map<std::string, CAmount> GetNetCoinByScript(const std::vector<CTxOut>& vout, const std::vector<CTxOut>& vPrevouts)
+{
+    std::map<std::string, CAmount> mapNet;
+    for (const CTxOut& out : vout)
+        if (out.nValue > 0)
+            mapNet[std::string(out.scriptPubKey.begin(), out.scriptPubKey.end())] += out.nValue;
+    for (const CTxOut& prev : vPrevouts)
+        if (prev.nValue > 0 && !prev.scriptPubKey.IsAssetScript())
+            mapNet[std::string(prev.scriptPubKey.begin(), prev.scriptPubKey.end())] -= prev.nValue;
+    return mapNet;
 }
 
 CAmount GetTollPaid(const std::vector<CTxOut>& vout, const std::string& holder)
@@ -303,7 +386,11 @@ bool CheckTxTolls(const CTransaction& tx, const CCoinsViewCache& inputs, int nAs
     std::vector<CTollAssetAmount> vInputs, vTransfers;
     GetTollAssetAmounts(tx, inputs, nAssetsV2Height, vInputs, vTransfers);
     std::map<std::string, CAmount> mapRequired;
-    if (!GetRequiredTolls(vInputs, vTransfers, lookup, GetTollFreeBurnBases(), mapRequired, strReject))
+    std::vector<CTxOut> vPrevouts;
+    for (const CTxIn& txin : tx.vin)
+        vPrevouts.push_back(inputs.AccessCoin(txin.prevout).out);
+    const std::map<std::string, CAmount> mapNet = GetNetCoinByScript(tx.vout, vPrevouts);
+    if (!GetRequiredTolls(vInputs, vTransfers, lookup, GetTollFreeBurnBases(), mapRequired, strReject, nullptr, &mapNet))
         return false;
     for (const auto& required : mapRequired) {
         if (GetTollPaid(tx.vout, required.first) < required.second) {
@@ -347,7 +434,8 @@ bool AddTollOutputs(CMutableTransaction& mtx, const std::vector<CTxOut>& vPrevou
         vIndex.push_back(i);
     }
     std::map<std::string, CAmount> mapRequired;
-    if (!GetRequiredTolls(vInputs, vTransfers, lookup, GetTollFreeBurnBases(), mapRequired, strError, pLines)) {
+    const std::map<std::string, CAmount> mapNet = GetNetCoinByScript(mtx.vout, vPrevouts);
+    if (!GetRequiredTolls(vInputs, vTransfers, lookup, GetTollFreeBurnBases(), mapRequired, strError, pLines, &mapNet)) {
         strError = "The tolls of this transaction are out of range";
         return false;
     }

@@ -23,6 +23,7 @@
 #include "addressindex.h"
 #include "assets.h"
 #include "assetsv2.h"
+#include "assetsv3.h"
 #include "assetdb.h"
 #include "assettypes.h"
 #include "protocol.h"
@@ -622,6 +623,7 @@ bool CTransaction::VerifyNewUniqueAsset(std::string& strError, bool fAssetsV2) c
     std::string assetRoot = "";
     int assetOutpointCount = 0;
     int nIssueVersion = 0;
+    CAmount nUniqueBurn = 0;
 
     for (auto out : vout) {
         if (IsScriptNewUniqueAsset(out.scriptPubKey, fAssetsV2)) {
@@ -655,6 +657,7 @@ bool CTransaction::VerifyNewUniqueAsset(std::string& strError, bool fAssetsV2) c
 
             setUniqueAssets.insert(asset.strName);
             assetOutpointCount += 1;
+            nUniqueBurn += UniqueIssueBurnAmount(asset.nExpiryBlocks);
         }
     }
 
@@ -663,10 +666,11 @@ bool CTransaction::VerifyNewUniqueAsset(std::string& strError, bool fAssetsV2) c
         return false;
     }
 
-    // check for burn outpoint (must account for each new asset)
+    // check for burn outpoint (must account for each new asset; assets_v3 EX-3: expiring uniques cost by duration)
     bool fBurnOutpointFound = false;
     for (auto out : vout) {
-        if (CheckIssueBurnTx(out, AssetType::UNIQUE, assetOutpointCount)) {
+        if (nUniqueBurn != GetIssueUniqueAssetBurnAmount() * assetOutpointCount ? CheckIssueBurnTxAmount(out, AssetType::UNIQUE, nUniqueBurn)
+                                                                                : CheckIssueBurnTx(out, AssetType::UNIQUE, assetOutpointCount)) {
             fBurnOutpointFound = true;
             break;
         }
@@ -1270,7 +1274,7 @@ bool CAssetTransfer::IsValid(std::string& strError) const
         return false;
     }
 
-    if (message.size() && !CheckEncoded(message, strError)) {
+    if (message.size() && message.size() != ASSET_HASH_CIDV1_SIZE && !CheckEncoded(message, strError)) {
         return false;
     }
 
@@ -1817,7 +1821,13 @@ bool CAssetsCache::AddNewAsset(const CNewAsset& asset, const std::string address
     if(CheckIfAssetExists(asset.strName))
         return error("%s: Tried adding new asset, but it already existed in the set of assets: %s", __func__, asset.strName);
 
-    CAssetCacheNewAsset newAsset(asset, address, nHeight, blockHash);
+    // EX-2: an expiring unique's record has the height its issue gives, counted from the issuing block
+    CNewAsset record = asset;
+    if (record.nExpiryBlocks > 0) {
+        record.nExpiryHeight = nHeight + record.nExpiryBlocks;
+        record.nExpiryBlocks = 0;
+    }
+    CAssetCacheNewAsset newAsset(record, address, nHeight, blockHash);
 
     if (setNewAssetsToRemove.count(newAsset))
         setNewAssetsToRemove.erase(newAsset);
@@ -1989,6 +1999,64 @@ bool CAssetsCache::AddAssetBurn(const std::string& assetName, const CAmount& nAm
     undo.prior = asset;
     ApplyAssetBurn(asset, nAmount);
     mapReissuedAssetData[assetName] = asset;
+    return true;
+}
+
+//! Changes Memory Only
+bool CAssetsCache::AddAssetConsume(const std::string& assetName, const CAmount& nAmount, CAssetRecordUndo& undo)
+{
+    CNewAsset asset;
+    if (!GetAssetMetaDataIfExists(assetName, asset))
+        return error("%s : asset doesn't exist: %s", __func__, assetName);
+
+    undo.nEvent = CAssetRecordUndo::CONSUME;
+    undo.prior = asset;
+    asset.nConsumedTotal += nAmount;
+    mapReissuedAssetData[assetName] = asset;
+    return true;
+}
+
+//! Changes Memory Only
+bool CAssetsCache::AddAssetRenew(const std::string& assetName, int nHeight, int32_t nBlocks, CAssetRecordUndo& undo)
+{
+    CNewAsset asset;
+    if (!GetAssetMetaDataIfExists(assetName, asset))
+        return error("%s : asset doesn't exist: %s", __func__, assetName);
+
+    undo.nEvent = CAssetRecordUndo::RENEW;
+    undo.prior = asset;
+    asset.nExpiryHeight = std::max(asset.nExpiryHeight, nHeight) + nBlocks; // RN-5, checked against overflow by RN-2
+    mapReissuedAssetData[assetName] = asset;
+    return true;
+}
+
+//! Changes Memory Only
+bool CAssetsCache::ReplaceExpiredUnique(const CNewAsset& asset, const std::string& address, int nHeight, CAssetRecordUndo& undo)
+{
+    CNewAsset prior;
+    if (!GetAssetMetaDataIfExists(asset.strName, prior))
+        return error("%s : asset doesn't exist: %s", __func__, asset.strName);
+
+    undo.nEvent = CAssetRecordUndo::REISSUE;
+    undo.prior = prior;
+    // RI-2: a new record; the database keeps the first issue's height and block, the record says when this one began
+    CNewAsset record = asset;
+    if (record.nExpiryBlocks > 0) {
+        record.nExpiryHeight = nHeight + record.nExpiryBlocks;
+        record.nExpiryBlocks = 0;
+    }
+    record.nGenerationHeight = nHeight;
+    mapReissuedAssetData[asset.strName] = record;
+    AddToAssetBalance(asset.strName, address, asset.nAmount);
+    return true;
+}
+
+//! Changes Memory Only
+bool CAssetsCache::RemoveReplacedUnique(const CAssetRecordUndo& undo, const std::string& address, CAmount nAmount)
+{
+    if (!RemoveAssetBurn(undo))
+        return false;
+    AddToAssetBalance(undo.prior.strName, address, -nAmount);
     return true;
 }
 
@@ -3080,6 +3148,16 @@ bool CheckIssueBurnTx(const CTxOut& txOut, const AssetType& type, const int numb
     return true;
 }
 
+bool CheckIssueBurnTxAmount(const CTxOut& txOut, const AssetType& type, CAmount nBurnAmount)
+{
+    if (txOut.scriptPubKey.HasAssetV2Letter() || txOut.nValue != nBurnAmount)
+        return false;
+    CTxDestination destination;
+    if (!ExtractDestination(txOut.scriptPubKey, destination, false) || !IsValidDestination(destination))
+        return false;
+    return EncodeDestination(destination) == GetBurnAddress(type);
+}
+
 bool CheckIssueBurnTx(const CTxOut& txOut, const AssetType& type)
 {
     return CheckIssueBurnTx(txOut, type, 1);
@@ -3927,6 +4005,12 @@ bool CreateAssetTransaction(CWallet* pwallet, CCoinControl& coinControl, const s
 
     // Assign the correct burn amount and the correct burn address depending on the type of asset issuance that is happening
     CAmount burnAmount = GetBurnAmount(assetType) * assets.size();
+    if (assetType == AssetType::UNIQUE) {
+        // assets_v3 EX-3: an expiring unique costs by its duration
+        burnAmount = 0;
+        for (const auto& asset : assets)
+            burnAmount += UniqueIssueBurnAmount(asset.nExpiryBlocks);
+    }
     CScript scriptPubKey = GetScriptForDestination(DecodeDestination(GetBurnAddress(assetType)));
 
     CAmount curBalance = pwallet->GetBalance();
@@ -4332,10 +4416,24 @@ bool CreateTransferAssetTransaction(CWallet* pwallet, const CCoinControl& coinCo
 
         // Update the scriptPubKey with the transfer asset information
         CAssetTransfer assetTransfer(asset_name, nAmount, message, expireTime);
+        assetTransfer.nNotBefore = transfer.first.nNotBefore; // assets_v3 NB
+        assetTransfer.nRenewBlocks = transfer.first.nRenewBlocks; // assets_v3 RN
+        assetTransfer.fConsume = transfer.first.fConsume; // assets_v3 CS-13
+        assetTransfer.strConsumeReason = transfer.first.strConsumeReason;
         assetTransfer.ConstructTransaction(scriptPubKey);
 
         CRecipient recipient = {scriptPubKey, 0, fSubtractFeeFromAmount};
         vecSend.push_back(recipient);
+    }
+
+    // assets_v3 RN-3: renewals pay their burn in one output to the unique burn address
+    CAmount nRenewBurn = 0;
+    for (const auto& transfer : vTransfers)
+        if (transfer.first.nRenewBlocks > 0)
+            nRenewBurn += UniqueIssueBurnAmount(transfer.first.nRenewBlocks);
+    if (nRenewBurn > 0) {
+        CRecipient burn = {GetScriptForDestination(DecodeDestination(GetBurnAddress(AssetType::UNIQUE))), nRenewBurn, false};
+        vecSend.push_back(burn);
     }
 
     // If assetTxData is not nullptr, the user wants to add some OP_RVN_ASSET data transactions into the transaction
@@ -5335,7 +5433,9 @@ bool ContextualCheckTransferAsset(CAssetsCache* assetCache, const CAssetTransfer
             return false;
         }
 
-        if (transfer.message.size() && !CheckEncoded(transfer.message, strError)) {
+        // CID-1, CID-2: a CIDv1 (36 bytes, read only by its exact form) is as valid as the 32 bytes the base releases read
+        // of it. Before assets_v3 the policy and the strict envelope refuse it (ContextualCheckAssetV3Form)
+        if (transfer.message.size() && transfer.message.size() != ASSET_HASH_CIDV1_SIZE && !CheckEncoded(transfer.message, strError)) {
             return false;
         }
     }
@@ -5472,8 +5572,11 @@ bool ContextualCheckNewAsset(CAssetsCache* assetCache, const CNewAsset& asset, s
     if (!CheckNewAsset(asset, strError))
         return false;
 
-    // Check our current cache to see if the asset has been created yet
-    if (assetCache->CheckIfAssetExists(asset.strName, true)) {
+    // Check our current cache to see if the asset has been created yet. assets_v3 RI-1: the name of an expiring unique may
+    // be issued again; CheckTxAssetsV3 tests with the block height that its grace period is over
+    CNewAsset existing;
+    if (assetCache->CheckIfAssetExists(asset.strName, true) &&
+        !(asset.strName.find('#') != std::string::npos && assetCache->GetAssetMetaDataIfExists(asset.strName, existing) && existing.nExpiryHeight > 0)) {
         strError = std::string(_("Invalid parameter: asset_name '")) + asset.strName + std::string(_("' has already been used"));
         return false;
     }

@@ -18,6 +18,8 @@
 
 #include "wallet/coincontrol.h"
 #include "assets/assets.h"
+#include "assets/assetsv2.h"
+#include "chain.h"
 
 #include <QGraphicsDropShadowEffect>
 #include <QApplication>
@@ -27,6 +29,8 @@
 #include <QStringListModel>
 #include <QSortFilterProxyModel>
 #include <QCompleter>
+#include <QLabel>
+#include <QSpinBox>
 
 SendAssetsEntry::SendAssetsEntry(const PlatformStyle *_platformStyle, const QStringList myAssetsNames, QWidget *parent) :
     QStackedWidget(parent),
@@ -54,6 +58,19 @@ SendAssetsEntry::SendAssetsEntry(const PlatformStyle *_platformStyle, const QStr
     GUIUtil::setupAddressWidget(ui->payTo, this);
     // just a label for displaying raven address(es)
     ui->payTo_is->setFont(GUIUtil::fixedPitchFont());
+
+    // assets_v3: a lock until a height (NB); shown once the rules are active
+    notBeforeLabel = new QLabel(tr("Not before (block):"), ui->SendCoins);
+    notBeforeLabel->setAlignment(Qt::AlignRight | Qt::AlignTrailing | Qt::AlignVCenter);
+    notBeforeSpin = new QSpinBox(ui->SendCoins);
+    notBeforeSpin->setObjectName("notBeforeSpin");
+    notBeforeSpin->setRange(0, 0x7fffffff);
+    notBeforeSpin->setSpecialValueText(tr("No lock"));
+    notBeforeSpin->setToolTip(tr("The receiver can't spend these units before this block height. Locked units still count as theirs."));
+    notBeforeLabel->setBuddy(notBeforeSpin);
+    ui->gridLayout->addWidget(notBeforeLabel, 6, 0);
+    ui->gridLayout->addWidget(notBeforeSpin, 6, 1);
+    updateNotBefore();
 
     // Connect signals
     connect(ui->payAssetAmount, SIGNAL(valueChanged()), this, SIGNAL(payAmountChanged()));
@@ -182,6 +199,8 @@ void SendAssetsEntry::clear()
     ui->messageTextLabel->clear();
     ui->messageTextLabel->hide();
     ui->messageLabel->hide();
+    notBeforeSpin->setValue(0);
+    updateNotBefore();
     // clear UI elements for unauthenticated payment request
     ui->memoTextLabel_is->clear();
     // clear UI elements for authenticated payment request
@@ -211,6 +230,24 @@ bool SendAssetsEntry::validate()
     if (recipient.paymentRequest.IsInitialized())
         return retval;
 
+    updateNotBefore();
+    if (notBeforeSpin->isVisible() && notBeforeSpin->value() > 0) {
+        int nNext;
+        {
+            LOCK(cs_main);
+            nNext = chainActive.Height() + 1;
+        }
+        // NB-3: above the height of the block it goes in
+        if (notBeforeSpin->value() <= nNext) {
+            ui->messageTextLabel->show();
+            ui->messageTextLabel->setText(tr("The lock must be above the next block, %1.").arg(nNext));
+            notBeforeSpin->setStyleSheet(STYLE_INVALID);
+            retval = false;
+        } else {
+            notBeforeSpin->setStyleSheet(QString());
+        }
+    }
+
     if (!model->validateAddress(ui->payTo->text()))
     {
         ui->payTo->setValid(false);
@@ -233,7 +270,10 @@ bool SendAssetsEntry::validate()
         retval = false;
     }
 
-    if (!ui->memoBox->text().isEmpty()) {
+    // assets_v3 (CID-1): a CIDv1 memo
+    const std::string memoText = ui->memoBox->text().trimmed().toStdString();
+    const bool fCidMemo = memoText.size() == 59 && AreAssetsV3Deployed() && DecodeAssetHashText(memoText).size() == ASSET_HASH_CIDV1_SIZE;
+    if (!ui->memoBox->text().isEmpty() && !fCidMemo) {
         if (!AreMessagesDeployed()) {
             ui->messageTextLabel->show();
             ui->messageTextLabel->setText(tr("Memos can only be added once RIP5 is voted in"));
@@ -304,8 +344,18 @@ SendAssetsRecipient SendAssetsEntry::getValue()
     recipient.label = ui->addAsLabel->text();
     recipient.amount = ui->payAssetAmount->value();
     recipient.message = ui->memoBox->text();
+    recipient.nNotBefore = notBeforeSpin->isVisible() ? notBeforeSpin->value() : 0;
 
     return recipient;
+}
+
+void SendAssetsEntry::updateNotBefore()
+{
+    const bool fV3 = AreAssetsV3Deployed();
+    if (!fV3)
+        notBeforeSpin->setValue(0);
+    notBeforeLabel->setVisible(fV3);
+    notBeforeSpin->setVisible(fV3);
 }
 
 QWidget *SendAssetsEntry::setupTabChain(QWidget *prev)

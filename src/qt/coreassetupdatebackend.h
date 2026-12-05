@@ -35,6 +35,8 @@ public:
 
     AssetFeatureStatus status() const override;
     bool tollsActive() const override;
+    bool assetsV3Active() const override;
+    QString consumeAddress() const override;
     QStringList assets() const override;
     bool record(const QString& name, AssetRecord& record, QString& error) const override;
     bool check(const AssetChange& change, AssetRecord& after, QString& error) const override;
@@ -56,6 +58,8 @@ public:
 
     /** The fields that the new rules add to the record, without the wallet */
     static void fillRecord(const CNewAsset& asset, AssetRecord& record);
+    /** Units of the asset in outputs of the wallet that can't be spent before their height (NB-4) */
+    static qint64 LockedAssetAmount(CWallet* pwallet, const std::string& name);
     /** The update that a change stands for */
     static CReissueAsset updateFromChange(const CNewAsset& asset, const AssetChange& change);
 

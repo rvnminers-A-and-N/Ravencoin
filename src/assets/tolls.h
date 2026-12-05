@@ -52,9 +52,13 @@ struct CAssetToll
     std::string holder;       //!< base script (K, S or A), raw bytes
     bool fAmountMutable = false;
     bool fHolderMutable = false;
+    uint16_t nBps = 0;        //!< assets_v3 PT: percentage of the seller's receipt, basis points; 0: fixed only
+    bool fBpsMutable = false;
+    CAmount nMin = 0;         //!< assets_v3 PT-10: flat minimum of a percentage toll per transaction; 0: none
+    bool fConsumable = false; //!< assets_v3 CS-8: outputs to the consume address owe nothing
 
     bool IsActive() const { return nAmount > 0; }
-    bool operator==(const CAssetToll& o) const { return nAmount == o.nAmount && holder == o.holder && fAmountMutable == o.fAmountMutable && fHolderMutable == o.fHolderMutable; }
+    bool operator==(const CAssetToll& o) const { return nAmount == o.nAmount && holder == o.holder && fAmountMutable == o.fAmountMutable && fHolderMutable == o.fHolderMutable && nBps == o.nBps && fBpsMutable == o.fBpsMutable && nMin == o.nMin && fConsumable == o.fConsumable; }
     bool operator!=(const CAssetToll& o) const { return !(*this == o); }
 };
 
@@ -110,7 +114,16 @@ TollLookup MakeTollLookup(CAssetsCache* cache);
  */
 bool GetRequiredTolls(const std::vector<CTollAssetAmount>& vInputs, const std::vector<CTollAssetAmount>& vTransfers,
                       const TollLookup& lookup, const std::set<std::string>& setTollFree, std::map<std::string, CAmount>& mapRequired,
-                      std::string& strReject, std::vector<CTollLine>* pLines = nullptr);
+                      std::string& strReject, std::vector<CTollLine>* pLines = nullptr, const std::map<std::string, CAmount>* pNet = nullptr);
+
+/**
+ * assets_v3 PT-4: per script, the values of the outputs to it minus the values of the coin inputs (no asset) from it.
+ * vPrevouts by input; GetRequiredTolls takes the result as pNet for percentage tolls.
+ */
+std::map<std::string, CAmount> GetNetCoinByScript(const std::vector<CTxOut>& vout, const std::vector<CTxOut>& vPrevouts);
+
+//! assets_v3 PT-5: floor(paid x bps / 10000), clamped to MAX_TOLL_AMOUNT, exact in 64 bits
+CAmount PercentToll(CAmount paid, uint16_t bps);
 
 //! T-7: coin paid to the holder: the values of the outputs whose script is exactly the holder
 CAmount GetTollPaid(const std::vector<CTxOut>& vout, const std::string& holder);

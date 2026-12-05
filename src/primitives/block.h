@@ -7,6 +7,7 @@
 #ifndef RAVEN_PRIMITIVES_BLOCK_H
 #define RAVEN_PRIMITIVES_BLOCK_H
 
+#include "consensus/params.h"
 #include "primitives/transaction.h"
 #include "serialize.h"
 #include "uint256.h"
@@ -20,6 +21,18 @@
  */
 
 extern uint32_t nKAWPOWActivationTime;
+
+/**
+ * Proof of work of the selected network. CBlockHeader has no access to the
+ * chain parameters, so SelectParams copies Consensus::Params::powAlgo here.
+ */
+extern Consensus::PowAlgo networkPowAlgo;
+
+/** Whether a block with this time has the KAWPOW header and hash on the selected network. */
+inline bool IsKAWPOWBlockTime(uint32_t nTime)
+{
+    return networkPowAlgo == Consensus::PowAlgo::RVN_STANDARD && nTime >= nKAWPOWActivationTime;
+}
 
 class BlockNetwork
 {
@@ -64,7 +77,7 @@ public:
         READWRITE(hashMerkleRoot);
         READWRITE(nTime);
         READWRITE(nBits);
-        if (nTime < nKAWPOWActivationTime) {
+        if (!IsKAWPOWBlockTime(nTime)) {
             READWRITE(nNonce);
         } else {
             READWRITE(nHeight);
@@ -95,6 +108,7 @@ public:
     uint256 GetHash() const;
     uint256 GetX16RHash() const;
     uint256 GetX16RV2Hash() const;
+    uint256 GetSHA256DHash() const;
 
     uint256 GetHashFull(uint256& mix_hash) const;
     uint256 GetKAWPOWHeaderHash() const;

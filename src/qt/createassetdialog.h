@@ -21,6 +21,9 @@ namespace Ui {
 }
 
 QT_BEGIN_NAMESPACE
+class QCheckBox;
+class QLabel;
+class QSpinBox;
 class QModelIndex;
 class QStringListModel;
 class QSortFilterProxyModel;
@@ -74,7 +77,15 @@ private:
 
     AssetRightsFields* rights;
     AssetTollFields* toll;
+    // assets_v3: consumable assets and expiring uniques
+    QCheckBox* consumableBox;
+    QWidget* expiryRow;
+    QSpinBox* expirySpin;
+    QLabel* expiryBurn;
     bool fAssetsV2Active = false;
+    /** The coins the issuance burns: for a unique with an expiry, by its duration (EX-3) */
+    CAmount burnAmount() const;
+    void updateV3Fields();
     /** The rights fit the kind of asset that is chosen */
     void updateRights();
     void updateTollBox();
