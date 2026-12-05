@@ -21,7 +21,8 @@ class CWallet;
  * Fee bumping (BIP 125) for takes, HTLC claims and refunds: decision O-1 (docs/proposals/rbf.md). Kept in one place so it
  * is easy to change:
  * - a take never signals unless the taker asks (the maker could otherwise replace it by spending the offered coin with a
- *   higher fee); a stuck take is sped up with CPFP on the taker's change;
+ *   higher fee); a stuck take is sped up with CPFP on the taker's change. An offer whose input the maker signed with a
+ *   signalling sequence (Raven Trader Pro) is still taken, with a warning (owner item 50);
  * - an HTLC claim signals while more than -htlcclaimmargin blocks are left before the refund opens (until then only the
  *   claimer can spend the contract); inside the margin it doesn't, and the wallet replaces a pending signalling claim with
  *   a final one when the margin starts, so that a refund can't evict it;

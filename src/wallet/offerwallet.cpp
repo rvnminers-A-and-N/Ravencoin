@@ -549,11 +549,8 @@ bool TakeOffer(CWallet* pwallet, const TakeOfferRequest& req, TakeOfferResult& r
 
     const CMutableTransaction& offerTx = *info.psbt.tx;
     const bool fReplaceable = req.replaceable.value_or(DEFAULT_TAKE_REPLACEABLE);
-    if (!fReplaceable && offerTx.vin[0].nSequence <= MAX_BIP125_RBF_SEQUENCE) {
-        // the maker signed a sequence that signals: the take would signal too, and the maker could replace it by fee
-        strError = "The offer's input signals replaceability (BIP 125): the maker could replace your take with a higher fee. Set replaceable to take it anyway";
-        return false;
-    }
+    // An offer whose input the maker signed with a signalling sequence (Raven Trader Pro) makes the take signal whatever
+    // replaceable says; CheckOffer has put the warning in info.warnings, which the result carries
     CMutableTransaction tx;
     tx.nVersion = offerTx.nVersion;
     tx.nLockTime = offerTx.nLockTime;

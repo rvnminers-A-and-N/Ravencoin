@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import (assert_equal, assert_raises_rpc_error, connect_nodes_bi, disconnect_nodes, sync_blocks,
-                                 sync_mempools, set_node_times)
+                                 sync_mempools, set_node_times, wait_until)
 
 ENVELOPE_KEY = b"\xfc\x06ASSETS\x01"
 CHAIN_KEY = b"\xfc\x06ASSETS\x00"
@@ -482,10 +482,12 @@ class OffersTest(RavenTestFramework):
         assert_equal(d["legacy"], True)
         assert_equal(d["kind"], "sell")
         assert "chain" not in d
-        # sequence 0 signals BIP 125 (as Raven Trader Pro signs): taking it needs replaceable (decision O-1, see
-        # wallet_offers_rbf.py), because the take would signal and the maker could replace it by fee
-        assert_raises_rpc_error(-4, "signals replaceability", n1.takeoffer, signed)
-        n1.takeoffer(signed, {"replaceable": True})
+        # sequence 0 signals BIP 125 (as Raven Trader Pro signs): taken by default, with a warning (owner item 50),
+        # since the maker could replace the pending take by fee
+        assert any("signals replaceability" in w for w in d["warnings"])
+        taken = n1.takeoffer(signed)
+        assert any("signals replaceability" in w for w in taken["warnings"])
+        assert any(i["sequence"] == 0 for i in n1.getrawtransaction(taken["txid"], 1)["vin"])
         self.mine()
         # Signed ALL: not an offer
         n0.transfer("GOLD", 2, address)
@@ -502,10 +504,10 @@ class OffersTest(RavenTestFramework):
         self.mine()
         gold1 = self.balance(n1, "GOLD")
         # n1 alone
+        # disconnecting one side ends both; asking the other side too raced with that ("Node not found")
         disconnect_nodes(n0, 1)
-        disconnect_nodes(n1, 0)
-        disconnect_nodes(n1, 2)
         disconnect_nodes(n2, 1)
+        wait_until(lambda: n1.getpeerinfo() == [], err_msg="n1 still has peers", timeout=30)
         connect_nodes_bi(self.nodes, 0, 2)
         taken = n1.takeoffer(made["offer"])
         n1.generate(1)

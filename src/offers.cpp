@@ -385,6 +385,9 @@ void CheckOffer(OfferInfo& info)
         info.errors.push_back("the offer doesn't name its chain");
     if (info.legacy)
         info.warnings.push_back("no offer envelope (a legacy signed partial): no expiry; the maker can only end it by spending the input");
+    // decision O-1 / owner item 50: taken by default, with this warning (Raven Trader Pro signs with sequence 0)
+    if (!tx.vin.empty() && tx.vin[0].nSequence <= 0xfffffffd) // MAX_BIP125_RBF_SEQUENCE
+        info.warnings.push_back("the maker signed the input with a sequence that signals replaceability (BIP 125): until a take confirms, the maker can replace it with a higher fee and the trade won't happen (the taker's coins stay the taker's)");
 
     // 2. The scriptSig
     const PSBTInput& input = info.psbt.inputs[0];

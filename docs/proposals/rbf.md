@@ -125,14 +125,14 @@ The defaults live in one place, `wallet/offerwallet.h`, so they are easy to chan
 | Transaction | Signals by default | Why | Override |
 |---|---|---|---|
 | Offer take (`takeoffer`) | no, whatever `-walletrbf` says | a take that signals can be replaced by the maker spending the offered input with a higher fee, i.e. cancelled after the taker paid | `replaceable: true`. A stuck take is sped up with CPFP on the taker's change (Qt "Speed up (CPFP)") |
-| Offer whose input the maker signed with a signalling sequence | refused | the take would signal whatever the taker sets | `replaceable: true` takes it anyway |
+| Offer whose input the maker signed with a signalling sequence (Raven Trader Pro signs sequence 0) | yes, whatever the taker sets | the maker's signature covers that sequence | taken by default with a warning in decodeoffer and takeoffer (owner item 50): if the maker replaces the pending take, the taker loses only the trade |
 | HTLC claim (`claimhtlc`, swaps) | yes while more than `-htlcclaimmargin` (default 12) blocks are left before the refund opens; for time locks the margin is 12 block times of the median time | until the refund opens only the claimer can spend the contract, so signalling costs nothing | `replaceable: false` at any time; `replaceable: true` is refused inside the margin |
 | Pending claim when the margin starts | replaced by the wallet with a final (non-signalling) claim paying the old fee rate + 2x the incremental relay fee | otherwise a refund could evict it by fee once the refund opens | a locked wallet can't sign: it logs, the claim keeps signalling |
 | HTLC refund (`refundhtlc`) | yes | the refunder may want to bump it | `replaceable: false` |
 
 `bumpfee` still refuses takes and claims (inputs that aren't the wallet's); CPFP always works. Tests:
 `wallet_offers_rbf.py` (take doesn't signal even with `-walletrbf=1`; a maker's higher-fee cancel of a pending take is
-refused, and accepted when the take opted in; refunds signal; claims inside the margin don't and can't; time locks;
+refused, and accepted when the take opted in; a sequence-0 legacy offer is taken with a warning (wallet_offers.py test_legacy); refunds signal; claims inside the margin don't and can't; time locks;
 a pending signalling claim is replaced by a final one when the margin starts; a refund built by a node that never saw
 the claim can't evict it).
 
