@@ -173,6 +173,7 @@ UniValue getvaultinfo(const JSONRPCRequest& request)
             "escrow, face_value (one unit, rounded down), face_value_exact, terms, settled_to, next_block, quorum_min,\n"
             "threshold_min, mint_height, mint_txid, metadata_hash, proposal (or null), pending_txid (the vault's operation in the\n"
             "mempool, or null: a vault takes one at a time, as each is checked against its state at the next block), active\n"
+            "\nExamples:\n"
             + HelpExampleCli("getvaultinfo", "\"^ACME\"") + HelpExampleRpc("getvaultinfo", "\"^ACME\""));
     LOCK(cs_main);
     const std::string strName = VaultNameParam(request.params[0]);
@@ -190,6 +191,11 @@ UniValue listvaults(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. filter   (string or object, optional) a name prefix, or {\"prefix\": \"^A\", \"mine\": true}: \"mine\" lists\n"
             "            the vaults this wallet holds units or the owner token of\n"
+            "\nResult:\n"
+            "[                    (array) one object per vault, the same fields as getvaultinfo\n"
+            "  { \"name\": \"^NAME\", ... }\n"
+            "]\n"
+            "\nExamples:\n"
             + HelpExampleCli("listvaults", "") + HelpExampleCli("listvaults", "\"^AC\""));
     LOCK(cs_main);
     std::string strPrefix;
@@ -240,6 +246,7 @@ UniValue getvaultsupply(const JSONRPCRequest& request)
             "only, so they never change it.\n"
             "\nResult:\n"
             "{ \"vaults\": n, \"fund\": x, \"reserve\": x, \"escrow\": x, \"height\": n, \"active\": bool }\n"
+            "\nExamples:\n"
             + HelpExampleCli("getvaultsupply", ""));
     LOCK(cs_main);
     CAmount nFund = 0, nReserve = 0;
@@ -277,6 +284,7 @@ UniValue getvaultschedule(const JSONRPCRequest& request)
             "\nResult:\n"
             "{ \"name\", \"now\": height, \"kind\": \"interest\"|\"demurrage\"|\"none\", \"periods\": [ {\"period\", \"height\", \"change\",\n"
             "  \"fund\", \"reserve\", \"face_value\"} ], \"reserve_empty_at\": height or null, \"periods_covered\": n or null }\n"
+            "\nExamples:\n"
             + HelpExampleCli("getvaultschedule", "\"^ACME\" 24"));
     LOCK(cs_main);
     const std::string strName = VaultNameParam(request.params[0]);
@@ -325,6 +333,16 @@ UniValue getvaultvote(const JSONRPCRequest& request)
             "yes, no and abstain weights, whether it passed and whether it can be executed in the next block.\n"
             "\nArguments:\n"
             "1. \"name_or_proposal\"   (string, required) the vault, or the txid of its proposal\n"
+            "\nResult:\n"
+            "{\n"
+            "  \"name\": \"^NAME\",       (string) the vault\n"
+            "  \"proposal\": { ... },     (object or null) the binding proposal: txid, epoch, height, snapshot_height,\n"
+            "                           voting_starts, end_height, quorum, threshold, action_hash, yes, no, abstain,\n"
+            "                           eligible, passed, executed, executable, state\n"
+            "  \"quorum_min\": n,         (numeric) the lowest quorum a proposal may set, 1/10000 of the supply\n"
+            "  \"threshold_min\": n       (numeric) the lowest threshold a proposal may set, 1/10000 of yes+no\n"
+            "}\n"
+            "\nExamples:\n"
             + HelpExampleCli("getvaultvote", "\"^ACME\""));
     LOCK(cs_main);
     std::string strName = request.params[0].get_str();
@@ -357,6 +375,7 @@ UniValue vaultactionhash(const JSONRPCRequest& request)
             "              {\"type\": \"terms\", \"period\": n, \"rate\": n, \"fixed\": x, \"interest_address\": \"addr\"}\n"
             "\nResult:\n"
             "\"hex\"   (string) the hash, byte order as in the proposal\n"
+            "\nExamples:\n"
             + HelpExampleCli("vaultactionhash", "\"^ACME\" '{\"type\":\"zero_remint\",\"amount\":10}'"));
     const std::string strName = VaultNameParam(request.params[0]);
     const CVaultAction a = ActionFromParam(request.params[1], nullptr);
@@ -523,7 +542,7 @@ UniValue issuevault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 3 || request.params.size() > 4)
         throw std::runtime_error(
             "issuevault \"name\" qty fund ( options )\n"
-            "Evrmore's 2022 sketch called this mintasset; that name is not an alias.\n"
+            "The 2022 vault sketch called this mintasset; that name is not an alias.\n"
             "\nIssues a vault asset ^NAME: qty units backed by fund coins held in escrow by consensus. Needs the owner\n"
             "token NAME! and burns what issuing NAME's type costs (500 coins for a root, 100 for a sub-asset). The face\n"
             "value of a unit is fund / units. Interest or demurrage, if any, is set here and paid from or into the\n"
@@ -554,6 +573,7 @@ UniValue issuevault(const JSONRPCRequest& request)
             "   }\n"
             "\nResult:\n"
             "\"txid\"\n"
+            "\nExamples:\n"
             + HelpExampleCli("issuevault", "\"^ACME\" 1000 500")
             + HelpExampleCli("issuevault", "\"^ACME\" 1000 500 '{\"reserve\":50,\"rate_percent\":0.01,\"interest_address\":\"mxxx\"}'"));
     CWallet* const pwallet = VaultWallet(request);
@@ -626,7 +646,7 @@ UniValue topupvault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
         throw std::runtime_error(
             "topupvault \"name\" amount ( options )\n"
-            "Evrmore's 2022 sketch called this monetizeasset; that name is not an alias.\n"
+            "The 2022 vault sketch called this monetizeasset; that name is not an alias.\n"
             "\nPuts coins into a vault's fund: every unit's face value rises. Anybody may do it,\n"
             "and the coins can then only leave by melting. Refused while no units circulate.\n"
             "\nArguments:\n"
@@ -635,7 +655,8 @@ UniValue topupvault(const JSONRPCRequest& request)
             "3. options   (object, optional)\n"
             + strFromAddressHelp +
             "                  \"fee_from\": \"address\" (default) or \"wallet\", with from_address\n"
-            "\nResult:\n\"txid\"\n" + strFromAddressResult
+            "\nResult:\n\"txid\"\n" + strFromAddressResult +
+            "\nExamples:\n"
             + HelpExampleCli("topupvault", "\"^ACME\" 100")
             + HelpExampleCli("topupvault", "\"^ACME\" 100 '{\"from_address\":\"address\"}'"));
     CWallet* const pwallet = VaultWallet(request);
@@ -680,7 +701,8 @@ UniValue fundvaultreserve(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. \"name\"    (string, required) the vault\n"
             "2. amount    (numeric, required) coins\n"
-            "\nResult:\n\"txid\"\n" + HelpExampleCli("fundvaultreserve", "\"^ACME\" 10"));
+            "\nResult:\n\"txid\"\n" "\nExamples:\n"
+            + HelpExampleCli("fundvaultreserve", "\"^ACME\" 10"));
     CWallet* const pwallet = VaultWallet(request);
     if (!pwallet)
         return NullUniValue;
@@ -707,7 +729,7 @@ UniValue meltvault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
             "meltvault \"name\" qty ( \"to_address\" options )\n"
-            "Evrmore's 2022 sketch called this meltasset; that name is not an alias.\n"
+            "The 2022 vault sketch called this meltasset; that name is not an alias.\n"
             "\nMelts units of a vault: they leave circulation and their face value (rounded down) is paid out of the\n"
             "fund. The last units take the whole fund.\n"
             "\nArguments:\n"
@@ -721,6 +743,7 @@ UniValue meltvault(const JSONRPCRequest& request)
             "                  }\n"
             "\nResult:\n{ \"txid\": \"hex\", \"payout\": x, \"fee\": x }\n" + strFromAddressResult
             + "(and \"payout\": what the coin output gets)\n"
+            "\nExamples:\n"
             + HelpExampleCli("meltvault", "\"^ACME\" 2")
             + HelpExampleCli("meltvault", "\"^ACME\" 2 \"\" '{\"from_address\":\"address\",\"roots\":{\"BETA!\":{\"txid\":\"id\",\"vout\":1}}}'"));
     CWallet* const pwallet = VaultWallet(request);
@@ -872,7 +895,7 @@ UniValue unmeltvault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
             "unmeltvault \"name\" qty ( \"to_address\" options )\n"
-            "Evrmore's 2022 sketch called this unmeltasset; that name is not an alias.\n"
+            "The 2022 vault sketch called this unmeltasset; that name is not an alias.\n"
             "\nPuts melted units back into circulation; needs the owner token and a deposit of their face value\n"
             "(rounded up) into the fund, so nobody's face value drops. Refused if the vault needs a vote for it.\n"
             "\nArguments:\n"
@@ -880,7 +903,8 @@ UniValue unmeltvault(const JSONRPCRequest& request)
             "2. qty            (numeric, required) units, at most the melted ones\n"
             "3. \"to_address\"   (string, optional) where the units go; a new address if empty\n"
             "4. options        (object, optional) {\"deposit\": x (default: the face value at the next block), \"change_address\"}\n"
-            "\nResult:\n{ \"txid\": \"hex\", \"deposit\": x }\n" + HelpExampleCli("unmeltvault", "\"^ACME\" 1"));
+            "\nResult:\n{ \"txid\": \"hex\", \"deposit\": x }\n" "\nExamples:\n"
+            + HelpExampleCli("unmeltvault", "\"^ACME\" 1"));
     return CreateUnits(request, false);
 }
 
@@ -889,7 +913,7 @@ UniValue remintvault(const JSONRPCRequest& request)
     if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
             "remintvault \"name\" qty ( \"to_address\" options )\n"
-            "Evrmore's 2022 sketch called this remintasset; that name is not an alias.\n"
+            "The 2022 vault sketch called this remintasset; that name is not an alias.\n"
             "\nCreates new units of a remintable vault at face value (rounded up), paid into the fund; needs the owner\n"
             "token and burns 100 coins. With qty 0 it only changes flags, units or metadata and burns 1 coin. Flags\n"
             "can only be made stricter.\n"
@@ -899,7 +923,8 @@ UniValue remintvault(const JSONRPCRequest& request)
             "3. \"to_address\"   (string, optional) where the units go; a new address if empty\n"
             "4. options        (object, optional) {\"deposit\": x, \"remintable\", \"unmelt_by_vote\", \"zero_remint_by_vote\",\n"
             "                  \"terms_by_vote\", \"metadata_mutable\": bool, \"units\": n, \"ipfs_hash\": \"hash\", \"change_address\"}\n"
-            "\nResult:\n{ \"txid\": \"hex\", \"deposit\": x }\n" + HelpExampleCli("remintvault", "\"^ACME\" 100"));
+            "\nResult:\n{ \"txid\": \"hex\", \"deposit\": x }\n" "\nExamples:\n"
+            + HelpExampleCli("remintvault", "\"^ACME\" 100"));
     return CreateUnits(request, true);
 }
 
@@ -914,7 +939,8 @@ UniValue withdrawvaultreserve(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. \"name\"    (string, required) the vault\n"
             "2. amount    (numeric, required) coins\n"
-            "\nResult:\n\"txid\"\n" + HelpExampleCli("withdrawvaultreserve", "\"^ACME\" 5"));
+            "\nResult:\n\"txid\"\n" "\nExamples:\n"
+            + HelpExampleCli("withdrawvaultreserve", "\"^ACME\" 5"));
     CWallet* const pwallet = VaultWallet(request);
     if (!pwallet)
         return NullUniValue;
@@ -953,6 +979,7 @@ UniValue proposevaultaction(const JSONRPCRequest& request)
             "3. options    (object, optional) {\"snapshot_delay\": n (default 10 blocks after the next), \"duration\": n\n"
             "              (default 1440 blocks of voting), \"quorum\": n, \"threshold\": n (default the vault's minima)}\n"
             "\nResult:\n{ \"txid\", \"action_hash\", \"snapshot_height\", \"voting_starts\", \"end_height\" }\n"
+            "\nExamples:\n"
             + HelpExampleCli("proposevaultaction", "\"^ACME\" '{\"type\":\"zero_remint\",\"amount\":100}'"));
     CWallet* const pwallet = VaultWallet(request);
     if (!pwallet)
@@ -1011,7 +1038,8 @@ UniValue votevault(const JSONRPCRequest& request)
             "                  ballot spends its units (they go back to it) or, if it has none left, one of its coins\n"
             + strFromAddressHelp +
             "                  \"fee_from\": \"address\" (default) or \"wallet\"\n"
-            "\nResult:\n\"txid\"\n" + strFromAddressResult
+            "\nResult:\n\"txid\"\n" + strFromAddressResult +
+            "\nExamples:\n"
             + HelpExampleCli("votevault", "\"txid\" \"yes\"")
             + HelpExampleCli("votevault", "\"txid\" \"yes\" '{\"from_address\":\"address\"}'"));
     CWallet* const pwallet = VaultWallet(request);
@@ -1080,7 +1108,8 @@ UniValue executevaultaction(const JSONRPCRequest& request)
             "2. action     (object, required) as given to proposevaultaction\n"
             "3. options    (object, optional) {\"deposit\": x (unmelt: default the face value; zero_remint: default 0),\n"
             "              \"to_address\": \"addr\" (units of unmelt and zero_remint), \"change_address\"}\n"
-            "\nResult:\n\"txid\"\n" + HelpExampleCli("executevaultaction", "\"^ACME\" '{\"type\":\"zero_remint\",\"amount\":100}'"));
+            "\nResult:\n\"txid\"\n" "\nExamples:\n"
+            + HelpExampleCli("executevaultaction", "\"^ACME\" '{\"type\":\"zero_remint\",\"amount\":100}'"));
     CWallet* const pwallet = VaultWallet(request);
     if (!pwallet)
         return NullUniValue;
