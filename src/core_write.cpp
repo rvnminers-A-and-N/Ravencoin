@@ -192,6 +192,8 @@ void AddIssueV2ToUniv(const CNewAsset& asset, UniValue& out)
         AddTollToUniv(asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable != 0, asset.nTollHolderMutable != 0, out);
         out.pushKV("toll_bps", (int)asset.nTollBps);
         out.pushKV("toll_bps_mutable", UniValue(asset.nTollBpsMutable != 0));
+        if (asset.nTollMin > 0)
+            out.pushKV("toll_min", ValueFromAmount(asset.nTollMin));
     }
 }
 
@@ -212,6 +214,8 @@ void AddUpdateV2ToUniv(const CReissueAsset& update, UniValue& out)
         AddTollToUniv(update.nTollAmount, update.strTollHolder, update.nTollAmountMutable != 0, update.nTollHolderMutable != 0, out);
         out.pushKV("toll_bps", (int)update.nTollBps);
         out.pushKV("toll_bps_mutable", UniValue(update.nTollBpsMutable != 0));
+        if (update.nTollMin > 0)
+            out.pushKV("toll_min", ValueFromAmount(update.nTollMin));
     }
 }
 /** RVN END */
@@ -255,9 +259,16 @@ void ScriptPubKeyToUniv(const CScript& scriptPubKey,
                 assetInfo.pushKV("expire_time", data.expireTime);
             // assets_v3 NB: a lock (whether it counts depends on the block that created the output)
             if (type == TX_TRANSFER_ASSET) {
-                const int32_t nNotBefore = GetTransferNotBefore(scriptPubKey);
-                if (nNotBefore > 0)
-                    assetInfo.pushKV("not_before", nNotBefore);
+                CAssetTransfer transfer;
+                std::string strTransferAddress;
+                if (TransferAssetFromScript(scriptPubKey, transfer, strTransferAddress, true)) {
+                    if (transfer.nNotBefore > 0)
+                        assetInfo.pushKV("not_before", transfer.nNotBefore);
+                    if (transfer.nRenewBlocks > 0) // RN-1
+                        assetInfo.pushKV("renew_blocks", transfer.nRenewBlocks);
+                    if (transfer.fConsume) // CS-13
+                        assetInfo.pushKV("consume_reason", transfer.strConsumeReason);
+                }
             }
 
             switch (type) {
