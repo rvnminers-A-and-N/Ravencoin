@@ -424,6 +424,9 @@ def initialize_data_dir(dirname, n):
     with open(os.path.join(datadir, "raven.conf"), 'w', encoding='utf8') as f:
         f.write("regtest=1\n")
         f.write("acceptnonstdtxn=1\n")
+        # Upstream tests expect one coin per spend; the quantum-readiness default (sweep every coin and asset of a spent
+        # address) is turned on by the tests about it
+        f.write("avoidpartialspends=0\n")
         f.write("port=" + str(p2p_port(n)) + "\n")
         f.write("rpcport=" + str(rpc_port(n)) + "\n")
         f.write("listenonion=0\n")

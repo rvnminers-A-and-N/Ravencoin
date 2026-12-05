@@ -26,7 +26,8 @@ class WalletQuantumReadinessTest(RavenTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 3
-        self.extra_args = [["-assetindex"], ["-avoidpartialspends=0", "-assetindex"], ["-assetindex"]]
+        # the framework turns the sweep off by default; nodes 0 and 2 run with the release default (on)
+        self.extra_args = [["-avoidpartialspends=1", "-assetindex"], ["-avoidpartialspends=0", "-assetindex"], ["-avoidpartialspends=1", "-assetindex"]]
 
     def utxos_at(self, node, address):
         return [u for u in node.listunspent(0) if u.get("address") == address]
@@ -160,7 +161,7 @@ class WalletQuantumReadinessTest(RavenTestFramework):
         assert n0.verifymessage(addr, sig, "quantum")
         assert_equal(n0.validateaddress(addr)["pubkey_exposed"], True)
         assert addr in [e["address"] for e in n0.listexposedaddresses(True)]
-        self.restart_node(0, ["-assetindex"])
+        self.restart_node(0, ["-avoidpartialspends=1", "-assetindex"])
         connect_nodes_bi(self.nodes, 0, 1)
         connect_nodes_bi(self.nodes, 0, 2)
         assert_equal(n0.validateaddress(addr)["pubkey_exposed"], True)
