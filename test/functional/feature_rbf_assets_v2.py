@@ -107,7 +107,8 @@ class RbfAssetsV2Test(RavenTestFramework):
 
         txid = n0.sendmany("", {n1.getnewaddress(): 1, n1.getnewaddress(): 2}, 1, "", [], None, "UNSET", True)
         assert self.signals(txid)
-        self.bump(txid, {"totalFee": 100000})
+        # totalFee is in satoshis: the old fee plus 0.001 (the wallet's coins are small, so the old fee varies)
+        self.bump(txid, {"totalFee": int(-n0.gettransaction(txid)["fee"] * 100000000) + 100000})
 
         txid = n0.sendmany(fromaccount="", amounts={n1.getnewaddress(): 1}, replaceable=False)
         assert not self.signals(txid)
@@ -136,24 +137,25 @@ class RbfAssetsV2Test(RavenTestFramework):
         n0, n1 = self.nodes
         self.log.info("BIP 125 in the mempool: opt-out kept, a higher fee, its own relay paid")
         coin = self.utxo(10)
-        dest = n1.getnewaddress()
 
         def spend(value, sequence):
-            raw = n0.createrawtransaction([{"txid": coin["txid"], "vout": coin["vout"], "sequence": sequence}], {dest: value})
+            # a new address each time: the same transaction twice would just be "already in the mempool"
+            raw = n0.createrawtransaction([{"txid": coin["txid"], "vout": coin["vout"], "sequence": sequence}], {n1.getnewaddress(): value})
             return n0.signrawtransaction(raw)["hex"]
 
-        final = spend(coin["amount"] - Decimal("0.001"), 0xfffffffe)
+        # fees well above the minimum relay fee (0.01 per kB); the incremental relay fee is 0.00001 per kB
+        final = spend(coin["amount"] - Decimal("0.01"), 0xfffffffe)
         txid = n0.sendrawtransaction(final)
-        assert_raises_rpc_error(-26, "txn-mempool-conflict", n0.sendrawtransaction, spend(coin["amount"] - Decimal("0.01"), RBF))
+        assert_raises_rpc_error(-26, "txn-mempool-conflict", n0.sendrawtransaction, spend(coin["amount"] - Decimal("0.02"), RBF))
         self.mine()
         assert txid in n0.getblock(n0.getbestblockhash())["tx"]
 
         coin = self.utxo(10)
-        first = n0.sendrawtransaction(spend(coin["amount"] - Decimal("0.001"), RBF))
-        assert_raises_rpc_error(-26, "insufficient fee", n0.sendrawtransaction, spend(coin["amount"] - Decimal("0.001"), RBF))
+        first = n0.sendrawtransaction(spend(coin["amount"] - Decimal("0.01"), RBF))
+        assert_raises_rpc_error(-26, "insufficient fee", n0.sendrawtransaction, spend(coin["amount"] - Decimal("0.01"), RBF))
         # one satoshi more doesn't pay for its own relay
-        assert_raises_rpc_error(-26, "insufficient fee", n0.sendrawtransaction, spend(coin["amount"] - Decimal("0.00100001"), RBF))
-        second = n0.sendrawtransaction(spend(coin["amount"] - Decimal("0.002"), RBF))
+        assert_raises_rpc_error(-26, "insufficient fee", n0.sendrawtransaction, spend(coin["amount"] - Decimal("0.01000001"), RBF))
+        second = n0.sendrawtransaction(spend(coin["amount"] - Decimal("0.02"), RBF))
         sync_mempools(self.nodes)
         assert first not in n1.getrawmempool()
         assert second in n1.getrawmempool()
@@ -198,7 +200,7 @@ class RbfAssetsV2Test(RavenTestFramework):
 
         # assets_v2: a metadata update (one per asset in the mempool)
         assert_equal(n0.getblockchaininfo()["bip9_softforks"]["assets_v2"]["status"], "active")
-        result = n0.updatemetadata("ROYAL", CID1)
+        result = n0.updatemetadata("ROYAL", "", CID1)
         txid = result[0] if isinstance(result, list) else result
         assert self.signals(txid)
         self.bump(txid)
@@ -206,14 +208,15 @@ class RbfAssetsV2Test(RavenTestFramework):
         assert_equal(n0.getassetdata("ROYAL")["ipfs_hash"], CID1)
 
         self.log.info("A replacement takes an asset's update slot only with the same operation")
-        result = n0.updatemetadata("ROYAL", CID0)
+        result = n0.updatemetadata("ROYAL", "", CID0)
         txid = result[0] if isinstance(result, list) else result
         decoded = n0.getrawtransaction(txid, True)
         coin = self.utxo(300)
         inputs = [{"txid": i["txid"], "vout": i["vout"]} for i in decoded["vin"]] + [{"txid": coin["txid"], "vout": coin["vout"]}]
         total = sum(n0.getrawtransaction(i["txid"], True)["vout"][i["vout"]]["value"] for i in inputs)
         outputs = {n0.getburnaddresses()["reissue_or_remint_asset"]: 100, n0.getnewaddress(): total - 100 - Decimal("0.1"),
-                   n0.getnewaddress(): {"transfer": {"ROYAL!": 1}}, n0.getnewaddress(): {"reissue": {"asset_name": "ROYAL", "asset_quantity": 1}}}
+                   n0.getnewaddress(): {"update": {"asset_name": "ROYAL", "operation": "reissue", "asset_quantity": 1,
+                                                   "owner_change_address": n0.getnewaddress()}}}
         reissue = n0.signrawtransaction(n0.createrawtransaction(inputs, outputs, 0, True))["hex"]
         assert_raises_rpc_error(-26, "replacement-changes-asset-operation", n0.sendrawtransaction, reissue)
         assert txid in n0.getrawmempool()
