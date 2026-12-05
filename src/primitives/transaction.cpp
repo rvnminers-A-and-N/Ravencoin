@@ -10,6 +10,7 @@
 #include "hash.h"
 #include "tinyformat.h"
 #include "utilstrencodings.h"
+#include <string.h>
 
 std::string COutPoint::ToString() const
 {
@@ -64,7 +65,36 @@ std::string CTxOut::ToString() const
 }
 
 CMutableTransaction::CMutableTransaction() : nVersion(CTransaction::CURRENT_VERSION), nLockTime(0) {}
-CMutableTransaction::CMutableTransaction(const CTransaction& tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload) {}
+CMutableTransaction::CMutableTransaction(const CTransaction& tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nLockTime(tx.nLockTime) {}
+
+bool IsSpecialTxPayloadScript(const CScript& script, std::vector<unsigned char>* data)
+{
+    CScript::const_iterator pc = script.begin();
+    opcodetype op;
+    std::vector<unsigned char> push;
+    if (!script.GetOp(pc, op) || op != OP_RETURN) return false;
+    if (!script.GetOp(pc, op, push) || op > OP_PUSHDATA4 || pc != script.end()) return false;
+    if (push.size() < 4 || memcmp(push.data(), SPECIALTX_PAYLOAD_MAGIC, 4) != 0) return false;
+    if (data) data->assign(push.begin() + 4, push.end());
+    return true;
+}
+
+std::vector<unsigned char> ExtractSpecialTxPayload(int32_t nVersion, const std::vector<CTxOut>& vout)
+{
+    std::vector<unsigned char> data;
+    if (GetSpecialTxType(nVersion) == TRANSACTION_NORMAL) return data;
+    for (const auto& out : vout) {
+        if (IsSpecialTxPayloadScript(out.scriptPubKey, &data)) return data;
+    }
+    return std::vector<unsigned char>();
+}
+
+int CountSpecialTxPayloadOutputs(const std::vector<CTxOut>& vout)
+{
+    int n = 0;
+    for (const auto& out : vout) n += IsSpecialTxPayloadScript(out.scriptPubKey);
+    return n;
+}
 
 uint256 CMutableTransaction::GetHash() const
 {
@@ -86,8 +116,8 @@ uint256 CTransaction::GetWitnessHash() const
 
 /* For backward compatibility, the hash is initialized to 0. TODO: remove the need for this default constructor entirely. */
 CTransaction::CTransaction() : vin(), vout(), nVersion(CTransaction::CURRENT_VERSION), nLockTime(0), hash() {}
-CTransaction::CTransaction(const CMutableTransaction &tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nLockTime(tx.nLockTime), vExtraPayload(tx.vExtraPayload), hash(ComputeHash()) {}
-CTransaction::CTransaction(CMutableTransaction &&tx) : vin(std::move(tx.vin)), vout(std::move(tx.vout)), nVersion(tx.nVersion), nLockTime(tx.nLockTime), vExtraPayload(std::move(tx.vExtraPayload)), hash(ComputeHash()) {}
+CTransaction::CTransaction(const CMutableTransaction &tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nLockTime(tx.nLockTime), vExtraPayload(ExtractSpecialTxPayload(tx.nVersion, tx.vout)), hash(ComputeHash()) {}
+CTransaction::CTransaction(CMutableTransaction &&tx) : vin(std::move(tx.vin)), vout(std::move(tx.vout)), nVersion(tx.nVersion), nLockTime(tx.nLockTime), vExtraPayload(ExtractSpecialTxPayload(nVersion, vout)), hash(ComputeHash()) {}
 
 CAmount CTransaction::GetValueOut(const bool fAreEnforcedValues) const
 {

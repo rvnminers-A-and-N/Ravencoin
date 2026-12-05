@@ -200,8 +200,10 @@ struct CMutableTransaction;
  * - uint32_t nLockTime
  */
 /**
- * Special transactions (native masternodes, DIP2 layout): the low 16 bits of nVersion are 3 and the high 16 bits are
- * the type; the payload (vExtraPayload) follows nLockTime. Consensus accepts them once deployment bit 21 is active.
+ * Special transactions (native masternodes): the low 16 bits of nVersion are 3 and the high 16 bits are the type. The
+ * payload is carried in one output, OP_RETURN <"MNPL" payload> with value 0, so the serialization is the ordinary
+ * one and nodes without the deployment (Ravencoin 4.8.0 / Evrmore 1.1.0) parse, check and relay these transactions
+ * and the blocks that hold them like any other (soft fork). The type means something only once bit 21 is active.
  */
 enum : uint16_t {
     TRANSACTION_NORMAL = 0,
@@ -219,6 +221,14 @@ inline int32_t MakeSpecialTxVersion(uint16_t nType)
 {
     return (int32_t)(((uint32_t)nType << 16) | (uint32_t)SPECIAL_TX_VERSION);
 }
+/** Magic at the start of the payload output's data push */
+static const unsigned char SPECIALTX_PAYLOAD_MAGIC[4] = {'M', 'N', 'P', 'L'};
+/** Is script a payload output (OP_RETURN and one push starting with the magic)? If so, data gets the payload. */
+bool IsSpecialTxPayloadScript(const CScript& script, std::vector<unsigned char>* data = nullptr);
+/** The payload of a special transaction: the first payload output of vout (empty for normal transactions). */
+std::vector<unsigned char> ExtractSpecialTxPayload(int32_t nVersion, const std::vector<CTxOut>& vout);
+/** How many payload outputs vout has */
+int CountSpecialTxPayloadOutputs(const std::vector<CTxOut>& vout);
 
 template<typename Stream, typename TxType>
 inline void UnserializeTransaction(TxType& tx, Stream& s) {
@@ -253,11 +263,6 @@ inline void UnserializeTransaction(TxType& tx, Stream& s) {
         throw std::ios_base::failure("Unknown transaction optional data");
     }
     s >> tx.nLockTime;
-    if (GetSpecialTxType(tx.nVersion) != TRANSACTION_NORMAL) {
-        s >> tx.vExtraPayload;
-    } else {
-        tx.vExtraPayload.clear();
-    }
 }
 
 template<typename Stream, typename TxType>
@@ -287,9 +292,6 @@ inline void SerializeTransaction(const TxType& tx, Stream& s) {
         }
     }
     s << tx.nLockTime;
-    if (GetSpecialTxType(tx.nVersion) != TRANSACTION_NORMAL) {
-        s << tx.vExtraPayload;
-    }
 }
 
 
@@ -317,7 +319,7 @@ public:
     const std::vector<CTxOut> vout;
     const int32_t nVersion;
     const uint32_t nLockTime;
-    const std::vector<unsigned char> vExtraPayload; //!< special transactions only
+    const std::vector<unsigned char> vExtraPayload; //!< memory only: the payload output's data (special transactions)
 
 private:
     /** Memory only. */
@@ -424,7 +426,6 @@ struct CMutableTransaction
     std::vector<CTxOut> vout;
     int32_t nVersion;
     uint32_t nLockTime;
-    std::vector<unsigned char> vExtraPayload; //!< special transactions only
 
     CMutableTransaction();
     CMutableTransaction(const CTransaction& tx);

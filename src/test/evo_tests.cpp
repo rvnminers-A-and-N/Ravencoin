@@ -101,16 +101,25 @@ BOOST_AUTO_TEST_CASE(special_tx_serialization)
     CTransaction tx(mtx);
     BOOST_CHECK(!tx.vExtraPayload.empty());
 
-    // round trip: the payload follows nLockTime and is part of the txid
+    // round trip: the payload is the data of an OP_RETURN output, so it is part of the txid
     CDataStream ss(SER_NETWORK, PROTOCOL_VERSION);
     ss << tx;
     CMutableTransaction back;
     ss >> back;
     BOOST_CHECK(ss.empty());
-    BOOST_CHECK(back.vExtraPayload == mtx.vExtraPayload);
+    BOOST_CHECK(CTransaction(back).vExtraPayload == tx.vExtraPayload);
+    BOOST_CHECK_EQUAL(CountSpecialTxPayloadOutputs(tx.vout), 1);
+    // the ordinary serialization: nothing follows nLockTime (nodes without the deployment parse it)
+    CMutableTransaction asNormal = mtx;
+    asNormal.nVersion = 2;
+    BOOST_CHECK_EQUAL(::GetSerializeSize(CTransaction(asNormal), SER_NETWORK, PROTOCOL_VERSION), ::GetSerializeSize(tx, SER_NETWORK, PROTOCOL_VERSION));
+    BOOST_CHECK(CTransaction(asNormal).vExtraPayload.empty());
     BOOST_CHECK(CTransaction(back).GetHash() == tx.GetHash());
     CMutableTransaction other = mtx;
-    other.vExtraPayload.back() ^= 1;
+    std::vector<unsigned char> changed = GetTxPayloadBytes(other);
+    changed.back() ^= 1;
+    SetTxPayloadBytes(other, changed);
+    BOOST_CHECK_EQUAL(other.vout.size(), mtx.vout.size());
     BOOST_CHECK(CTransaction(other).GetHash() != tx.GetHash());
 
     // a normal version 3 transaction carries no payload
@@ -120,7 +129,7 @@ BOOST_AUTO_TEST_CASE(special_tx_serialization)
     ss2 << plain;
     CMutableTransaction plainBack;
     ss2 >> plainBack;
-    BOOST_CHECK(plainBack.vExtraPayload.empty());
+    BOOST_CHECK(CTransaction(plainBack).vExtraPayload.empty());
 
     // payload round trip
     CProRegTx ptx;
@@ -183,8 +192,22 @@ BOOST_AUTO_TEST_CASE(special_tx_rules)
     bad.vin[0].prevout.n = 7;
     BOOST_CHECK_EQUAL(Reject(bad, view, params, list), "bad-protx-inputs-hash");
     bad = MakeProRegTx(b, params, 20004, 5);
-    bad.vExtraPayload.push_back(0);
+    {
+        std::vector<unsigned char> longer = GetTxPayloadBytes(bad);
+        longer.push_back(0);
+        SetTxPayloadBytes(bad, longer);
+    }
     BOOST_CHECK_EQUAL(Reject(bad, view, params, list), "bad-protx-payload");
+    // the payload output: exactly one, value 0
+    bad = MakeProRegTx(b, params, 20004, 5);
+    bad.vout.push_back(bad.vout.back());
+    BOOST_CHECK_EQUAL(Reject(bad, view, params, list), "bad-txns-payload-multiple");
+    bad = MakeProRegTx(b, params, 20004, 5);
+    bad.vout.back().nValue = 1;
+    BOOST_CHECK_EQUAL(Reject(bad, view, params, list), "bad-txns-payload-value");
+    bad = MakeProRegTx(b, params, 20004, 5);
+    bad.vout.pop_back();
+    BOOST_CHECK_EQUAL(Reject(bad, view, params, list), "bad-txns-payload-missing");
 
     CMutableTransaction regB = MakeProRegTx(b, params, 20004, 5);
     BOOST_CHECK_EQUAL(Reject(regB, view, params, list), "");
@@ -257,9 +280,9 @@ BOOST_AUTO_TEST_CASE(external_collateral)
     view.AddCoin(collateral, Coin(CTxOut(params.nMasternodeCollateral, GetScriptForDestination(k.collateral.GetPubKey().GetID())), 1, false), false);
 
     CMutableTransaction tx = MakeProRegTx(k, params, 20100, 20);
-    tx.vout.clear();
     CProRegTx ptx;
     BOOST_CHECK(GetTxPayload(CTransaction(tx), ptx));
+    tx.vout.clear(); // drop the internal collateral; SetTxPayload adds the payload output back
     ptx.collateralOutpoint = collateral;
     SetTxPayload(tx, ptx);
     BOOST_CHECK_EQUAL(Reject(tx, view, params, list), "bad-protx-sig");

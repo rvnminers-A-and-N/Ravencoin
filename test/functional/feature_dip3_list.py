@@ -46,7 +46,11 @@ class Dip3ListTest(RavenTestFramework):
 
     def run_test(self):
         n0, n1 = self.nodes
-        self.mine(130)
+        # always active on regtest: getblockchaininfo reports it from the genesis block on (it used to crash here)
+        for _ in range(2):
+            fork = n0.getblockchaininfo()['bip9_softforks']['native_masternodes']
+            assert_equal((fork['status'], fork['since']), ('active', 0))
+            self.mine(65)
 
         self.log.info("bls generate and fromsecret")
         k = n0.bls('generate')

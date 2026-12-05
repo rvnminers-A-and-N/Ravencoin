@@ -12,6 +12,7 @@
 
 from test_framework.native_mn import (register_masternodes, mine_until_signing, wait_for, wait_for_lock,
                                       wait_for_lock_on, connect_all, base_height)
+from test_framework.authproxy import JSONRPCException
 from test_framework.test_framework import RavenTestFramework
 from test_framework.util import assert_equal, connect_nodes_bi, disconnect_nodes, sync_blocks
 
@@ -126,8 +127,12 @@ class ChainLocksTest(RavenTestFramework):
         self.log.info("without new locks, a fork above the best lock wins by work")
         disconnect_from = [j for j in range(self.num_nodes) if j != OTHER]
         for j in disconnect_from:
-            disconnect_nodes(self.nodes[OTHER], j)
-            disconnect_nodes(self.nodes[j], OTHER)
+            # either side's disconnect may already have closed the other side's connection
+            for a, b in ((OTHER, j), (j, OTHER)):
+                try:
+                    disconnect_nodes(self.nodes[a], b)
+                except JSONRPCException:
+                    pass
         n0.generate(1)
         fork = attacker.generate(3)
         for j in disconnect_from:

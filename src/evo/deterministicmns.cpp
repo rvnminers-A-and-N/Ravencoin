@@ -173,11 +173,9 @@ CEvoBlockProcessor::CEvoBlockProcessor(const CBlockIndex* pindexIn, const Consen
 
 bool CEvoBlockProcessor::ProcessTransaction(const CTransaction& tx, const CCoinsViewCache& view, CValidationState& state)
 {
-    uint16_t nType = tx.GetSpecialType();
-    if (nType != TRANSACTION_NORMAL) {
-        if (!fDeploymentActive) return state.DoS(100, false, REJECT_INVALID, "bad-txns-type-not-active");
-        if (tx.IsCoinBase()) return state.DoS(100, false, REJECT_INVALID, "bad-txns-type");
-    }
+    // Before the deployment is active the type means nothing: such transactions are ordinary ones (soft fork)
+    uint16_t nType = fDeploymentActive ? tx.GetSpecialType() : (uint16_t)TRANSACTION_NORMAL;
+    if (nType != TRANSACTION_NORMAL && tx.IsCoinBase()) return state.DoS(100, false, REJECT_INVALID, "bad-txns-type");
     if (!fActive) return true;
 
     if (!tx.IsCoinBase() && !newList.mnMap.empty()) {
@@ -200,7 +198,8 @@ bool CEvoBlockProcessor::Finish(const CBlock& block, CValidationState& state)
 {
     if (!fActive) return true;
     newList.blockHash = block.GetHash();
-    // the optional ChainLock in the coinbase
+    // the optional ChainLock in the coinbase (an ordinary OP_RETURN before the deployment is active)
+    if (!fDeploymentActive) return true;
     return ProcessCoinbaseChainLock(block, pindex, params, newList, state, true);
 }
 
@@ -324,6 +323,7 @@ bool CDeterministicMNManager::ReplayBlock(const CBlockIndex* pindex, const CChai
     CDeterministicMNList newList = tipList;
     newList.nHeight = pindex->nHeight;
     newList.blockHash = pindex->GetBlockHash();
+    const bool fDeploymentActive = pindex->pprev && IsNativeMasternodesActive(pindex->pprev, chainparams.GetConsensus());
     for (const auto& ptx : block.vtx) {
         const CTransaction& tx = *ptx;
         if (!tx.IsCoinBase()) {
@@ -332,14 +332,14 @@ bool CDeterministicMNManager::ReplayBlock(const CBlockIndex* pindex, const CChai
                 if (mn) newList.mnMap.erase(mn->proTxHash);
             }
         }
-        if (tx.GetSpecialType() != TRANSACTION_NORMAL && !tx.IsCoinBase()) {
+        if (fDeploymentActive && tx.GetSpecialType() != TRANSACTION_NORMAL && !tx.IsCoinBase()) {
             CValidationState state;
             if (!CheckAndApplySpecialTx(tx, pindex->nHeight, nullptr, chainparams.GetConsensus(), newList, state)) {
                 return error("%s: block %d: %s", __func__, pindex->nHeight, FormatStateMessage(state));
             }
         }
     }
-    {
+    if (fDeploymentActive) {
         CValidationState state;
         if (!ProcessCoinbaseChainLock(block, pindex, chainparams.GetConsensus(), newList, state, false)) return false;
     }

@@ -123,7 +123,11 @@ bool IsStandardTx(const CTransaction& tx, std::string& reason, const bool witnes
     unsigned int nDataOut = 0;
     unsigned int nAssetDataOut = 0;
     txnouttype whichType;
+    const bool fSpecial = tx.GetSpecialType() != TRANSACTION_NORMAL;
     for (const CTxOut& txout : tx.vout) {
+        // The payload output of a special transaction is checked by its own rules (size, count, value)
+        if (fSpecial && IsSpecialTxPayloadScript(txout.scriptPubKey))
+            continue;
         if (!::IsStandard(txout.scriptPubKey, whichType, witnessEnabled)) {
             reason = "scriptpubkey";
             return false;

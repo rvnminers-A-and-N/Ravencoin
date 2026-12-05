@@ -122,7 +122,8 @@ std::string SendSpecialTx(const CMutableTransaction& mtx)
 #ifdef ENABLE_WALLET
 /**
  * Fund a special transaction from the wallet. A transaction without outputs gets a small output to a new wallet
- * address (the funding code needs a recipient). The payload must already have its final size. Inputs are not signed.
+ * address. The payload output must already be there with its final size (inputsHash is a fixed-size field); the
+ * change goes after it. Inputs are not signed.
  */
 void FundSpecialTx(CWallet* pwallet, CMutableTransaction& tx, const COutPoint* pLockedCollateral = nullptr)
 {
@@ -147,13 +148,8 @@ void FundSpecialTx(CWallet* pwallet, CMutableTransaction& tx, const COutPoint* p
     bool ok = pwallet->FundTransaction(tx, nFee, nChangePos, strFailReason, false, {}, coinControl);
     if (fLocked) pwallet->UnlockCoin(*pLockedCollateral);
     if (!ok) throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, strFailReason);
-    // The funding code does not see the payload: pay for it from the change (or the extra output).
-    CAmount nExtra = GetMinimumFee(tx.vExtraPayload.size() + 64, coinControl, mempool, ::feeEstimator, nullptr);
-    int nTarget = nChangePos >= 0 ? nChangePos : nSelf;
-    if (nTarget < 0 || tx.vout[nTarget].nValue - nExtra < COIN / 1000) {
-        throw JSONRPCError(RPC_WALLET_INSUFFICIENT_FUNDS, "No change output to pay the fee of the payload");
-    }
-    tx.vout[nTarget].nValue -= nExtra;
+    // The payload output is an ordinary output here, so the fee already pays for it.
+    (void)nSelf;
 }
 
 void SignSpecialTx(CWallet* pwallet, CMutableTransaction& tx)
@@ -464,6 +460,48 @@ UniValue protx_info(const JSONRPCRequest& request)
     return o;
 }
 
+/**
+ * Sign the operator payload of a funded ProUpServTx or ProUpRevTx built outside the wallet (a template: the payload
+ * output holds the payload with a zero inputsHash and a zero signature, then fundrawtransaction adds the inputs and
+ * the change). The inputs must be final: inputsHash commits to them. Sign the inputs afterwards.
+ */
+UniValue protx_sign_operator(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() != 3) {
+        throw std::runtime_error(
+            "protx sign_operator \"hexstring\" \"operatorKey\"\n"
+            "\nSet inputsHash and the operator signature in the payload of a funded ProUpServTx or ProUpRevTx.\n"
+            "The payload output keeps its size, so the fee from fundrawtransaction still holds. Sign the inputs afterwards\n"
+            "with signrawtransaction.\n"
+            "\nArguments:\n"
+            "1. \"hexstring\"    (string, required) the funded transaction\n"
+            "2. \"operatorKey\"  (string, required) the operator's BLS secret key\n"
+            "\nResult:\n"
+            "\"hex\"             (string) the transaction with the signed payload\n");
+    }
+    CMutableTransaction tx;
+    if (!DecodeHexTx(tx, request.params[1].get_str())) throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed");
+    if (tx.vin.empty()) throw JSONRPCError(RPC_INVALID_PARAMETER, "the transaction has no inputs: fund it first");
+    CBLSSecretKey sk = ParseBlsSecret(request.params[2], "operatorKey");
+    uint256 inputsHash = CalcTxInputsHash(tx);
+    if (tx.GetSpecialType() == TRANSACTION_PROVIDER_UPDATE_SERVICE) {
+        CProUpServTx ptx;
+        if (!GetTxPayload(tx, ptx)) throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "invalid ProUpServTx payload");
+        ptx.inputsHash = inputsHash;
+        ptx.sig = sk.Sign(GetPayloadSignHash(ptx), BLSDomain::OPERATOR);
+        SetTxPayload(tx, ptx);
+    } else if (tx.GetSpecialType() == TRANSACTION_PROVIDER_UPDATE_REVOKE) {
+        CProUpRevTx ptx;
+        if (!GetTxPayload(tx, ptx)) throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "invalid ProUpRevTx payload");
+        ptx.inputsHash = inputsHash;
+        ptx.sig = sk.Sign(GetPayloadSignHash(ptx), BLSDomain::OPERATOR);
+        SetTxPayload(tx, ptx);
+    } else {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "not a ProUpServTx or ProUpRevTx");
+    }
+    return EncodeHexTx(tx);
+}
+
 UniValue protx(const JSONRPCRequest& request)
 {
     std::string command = request.params.size() > 0 ? request.params[0].get_str() : "";
@@ -475,6 +513,7 @@ UniValue protx(const JSONRPCRequest& request)
     if (command == "update_registrar") return protx_update_registrar(request);
     if (command == "revoke") return protx_revoke(request);
 #endif
+    if (command == "sign_operator") return protx_sign_operator(request);
     if (command == "list") return protx_list(request);
     if (command == "info") return protx_info(request);
     throw std::runtime_error(
@@ -489,6 +528,7 @@ UniValue protx(const JSONRPCRequest& request)
         "  update_registrar  the owner changes the operator key, the voting key or the payout\n"
         "  revoke            the operator revokes its key\n"
 #endif
+        "  sign_operator     sign the operator payload of a funded ProUpServTx or ProUpRevTx template\n"
         "  list              the masternode list\n"
         "  info              one masternode\n");
 }

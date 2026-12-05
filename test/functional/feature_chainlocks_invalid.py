@@ -104,8 +104,10 @@ class ChainLocksInvalidTest(RavenTestFramework):
             # the fixed rule invalidated the block at startup
             assert_equal(node.getblockcount(), bad_height - 1)
             st = node.getbestchainlock()
-            # rule 1 / rule 2: the lock above the bad block is not applied; locks at its height and below are suspended
-            assert st.get('enforced') is not True
+            # rule 1 / rule 2: the lock above the bad block is not applied; locks at its height and below are suspended.
+            # A node that has not seen that lock since the restart may hold an older lock from the chain's coinbases:
+            # that one is on a valid block below the bad height, and it is enforced rightly.
+            assert st.get('enforced') is not True or st['height'] < bad_height, st
         self.reconnect(upgraded)
         time.sleep(2)
         for i in upgraded:

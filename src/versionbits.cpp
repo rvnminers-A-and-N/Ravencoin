@@ -167,6 +167,11 @@ int AbstractThresholdConditionChecker::GetStateSinceHeightFor(const CBlockIndex*
 {
     const ThresholdState initialState = GetStateFor(pindexPrev, params, cache);
 
+    // An always-active deployment has been active since the genesis block (the walk below would run off the chain)
+    if (BeginTime(params) == Consensus::BIP9Deployment::ALWAYS_ACTIVE) {
+        return 0;
+    }
+
     // BIP 9 about state DEFINED: "The genesis block is by definition in this state for each deployment."
     if (initialState == THRESHOLD_DEFINED) {
         return 0;
