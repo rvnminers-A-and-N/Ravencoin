@@ -13,8 +13,10 @@
 #include "ravenunits.h"
 #include "walletmodel.h"
 
+#include "assets/tolls.h"
 #include "offers.h"
 #include "sync.h"
+#include "utilmoneystr.h"
 #include "utilstrencodings.h"
 #include "validation.h"
 #include "wallet/offerwallet.h"
@@ -148,10 +150,19 @@ OfferView CoreTradeBackend::offerFromJson(const UniValue& o)
             toll.address = Str(t, "toll_address");
             toll.toll = satoshisFromJson(find_value(t, "toll"));
             toll.paidBy = Str(t, "paid_by");
+            toll.mode = Str(t, "toll_mode");
+            toll.bps = Int(t, "toll_bps", 0);
+            toll.fixed = satoshisFromJson(find_value(t, "toll_fixed"));
+            toll.percent = satoshisFromJson(find_value(t, "toll_percent"));
+            toll.minimum = satoshisFromJson(find_value(t, "toll_min"));
+            toll.note = Str(t, "toll_percent_note");
             offer.tolls << toll;
         }
     }
     offer.totalToll = satoshisFromJson(find_value(o, "total_toll"));
+    offer.neverFills = Strings(find_value(o, "never_fills"));
+    offer.fillWarnings = Strings(find_value(o, "fill_warnings"));
+    offer.canFill = find_value(o, "can_fill").isNull() ? true : Bool(o, "can_fill");
     return offer;
 }
 
@@ -485,6 +496,56 @@ bool CoreTradeBackend::startSpendHTLC(const QString& script, const QString& secr
     });
 }
 
+OfferToll CoreTradeBackend::tollFromAssetJson(const UniValue& asset, const QString& side, qint64 quantity, qint64 coins)
+{
+    OfferToll toll;
+    toll.side = side;
+    toll.asset = Str(asset, "name");
+    toll.quantity = TrimAmount(FormatMoney(quantity));
+    const qint64 nFee = satoshisFromJson(find_value(asset, "toll_amount"));
+    toll.tollFee = TrimAmount(FormatMoney(nFee));
+    toll.address = Str(asset, "toll_address");
+    toll.paidBy = "taker";
+    toll.fixed = CalculateToll(quantity, nFee);
+    toll.toll = toll.fixed;
+    toll.mode = Str(asset, "toll_mode");
+    toll.bps = Int(asset, "toll_bps", 0);
+    if (toll.bps > 0) {
+        toll.minimum = satoshisFromJson(find_value(asset, "toll_min"));
+        toll.percent = PercentToll(coins, toll.bps);
+        toll.toll = std::max(toll.fixed, std::max(toll.percent, std::min<qint64>(toll.minimum, MAX_TOLL_AMOUNT)));
+    }
+    return toll;
+}
+
+QList<OfferToll> CoreTradeBackend::estimateTolls(const OfferRequest& request) const
+{
+    QList<OfferToll> list;
+    if (!AreTollsDeployed())
+        return list;
+    int64_t nGive = 0, nWant = 0;
+    if (!ParseFixedPoint(request.give.quantity.toStdString(), 8, &nGive) || !ParseFixedPoint(request.want.quantity.toStdString(), 8, &nWant))
+        return list;
+    const std::pair<const TradeAmount*, qint64> legs[2] = {{&request.give, nGive}, {&request.want, nWant}};
+    for (int i = 0; i < 2; i++) {
+        const TradeAmount& leg = *legs[i].first;
+        const TradeAmount& other = *legs[1 - i].first;
+        if (leg.isCoins())
+            continue;
+        UniValue params(UniValue::VARR), asset;
+        params.push_back(leg.asset.toStdString());
+        QString error;
+        if (!CoreCall(wallet(), "getassetdata", params, asset, error) || !asset.isObject())
+            continue;
+        if (satoshisFromJson(find_value(asset, "toll_amount")) <= 0 && Int(asset, "toll_bps", 0) <= 0)
+            continue;
+        if (Str(asset, "toll_address").isEmpty())
+            continue;
+        list << tollFromAssetJson(asset, i == 0 ? "give" : "want", legs[i].second, other.isCoins() ? legs[1 - i].second : 0);
+    }
+    return list;
+}
+
 QStringList CoreTradeBackend::tokenWarnings(const QString& token) const
 {
     return TokenWarningTexts(FindTokenControls(walletModel, QStringList(token)));
@@ -564,11 +625,40 @@ Lists ReadLists(CWallet* pwallet)
             lists.offers << offer;
         }
     }
+    // assets_v3: outputs locked by not_before, per asset (none before assets_v3: the call is unknown or returns nothing)
+    std::map<std::string, std::pair<CAmount, int>> mapLocked;
+    UniValue locked;
+    if (CoreCall(pwallet, "listlockedassets", UniValue(UniValue::VARR), locked, error) && locked.isArray()) {
+        for (size_t i = 0; i < locked.size(); i++) {
+            const std::string name = Str(locked[i], "asset").toStdString();
+            int64_t n = 0;
+            if (name.empty() || !ParseFixedPoint(find_value(locked[i], "amount").getValStr(), 8, &n))
+                continue;
+            const int nNotBefore = Int(locked[i], "not_before", 0);
+            auto& entry = mapLocked[name];
+            entry.first += n;
+            entry.second = entry.second == 0 ? nNotBefore : std::min(entry.second, nNotBefore);
+        }
+    }
     if (CoreCall(pwallet, "listmyassets", UniValue(UniValue::VARR), result, error) && result.isObject()) {
         for (const std::string& name : result.getKeys()) {
             TradeAmount amount;
             amount.asset = QString::fromStdString(name);
             amount.quantity = QString::fromStdString(result[name].getValStr());
+            auto it = mapLocked.find(name);
+            if (it != mapLocked.end() && it->second.first > 0) {
+                amount.locked = TrimAmount(FormatMoney(it->second.first));
+                amount.lockedUntil = it->second.second;
+            }
+            // assets_v3: a unique that expires (getassetdata expiry_height, expired)
+            if (name.find('#') != std::string::npos) {
+                UniValue p(UniValue::VARR), data;
+                p.push_back(name);
+                if (CoreCall(pwallet, "getassetdata", p, data, error) && data.isObject()) {
+                    amount.expiryHeight = Int(data, "expiry_height", 0);
+                    amount.expired = Bool(data, "expired");
+                }
+            }
             lists.assets << amount;
         }
     }

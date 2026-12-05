@@ -14,6 +14,8 @@
 #include "qt/tradepage.h"
 
 #include <QClipboard>
+#include <QComboBox>
+#include <QSpinBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -73,6 +75,8 @@ public:
         return start(QString(fRefund ? "refund" : "claim") + (fDryRun ? "-dry" : ""));
     }
     bool isWorking() const override { return fWorking; }
+    QList<OfferToll> tolls;
+    QList<OfferToll> estimateTolls(const OfferRequest&) const override { return tolls; }
     QStringList tokenWarnings(const QString& token) const override { return QStringList(token + " opens the token-controlled address rVault"); }
     QString newPubkey() override { return "02" + QString(64, 'a'); }
     bool isWalletLocked() const override { return false; }
@@ -765,6 +769,149 @@ void TradeTests::tollRefusalTest()
     details = test.label("takeDetails")->text();
     QVERIFY(details.contains("Insufficient funds"));
     QVERIFY(!details.contains("Refused because of a toll: Insufficient"));
+}
+
+void TradeTests::percentTollTest()
+{
+    // assets_v3: a percentage toll, read from decodeoffer and reckoned from getassetdata for the entered price
+    UniValue o(UniValue::VOBJ);
+    o.read("{\"state\":\"open\",\"give\":{\"asset\":\"GOLD\",\"quantity\":10},\"want\":{\"coins\":25},"
+           "\"tolls\":[{\"side\":\"give\",\"asset\":\"GOLD\",\"quantity\":10,\"toll_fee\":0.01,\"toll_address\":\"mHolder\","
+           "\"toll_mode\":\"percentage\",\"toll_bps\":150,\"toll_fixed\":0.1,\"toll_percent\":0.375,\"toll_min\":0.2,"
+           "\"toll\":0.375,\"paid_by\":\"taker\"}],\"total_toll\":0.375,\"never_fills\":[],\"can_fill\":true,\"fill_warnings\":[]}");
+    const OfferView decoded = CoreTradeBackend::offerFromJson(o);
+    QCOMPARE(decoded.tolls.size(), 1);
+    QVERIFY(decoded.tolls[0].isPercentage());
+    QCOMPARE(decoded.tolls[0].bps, 150);
+    QCOMPARE(decoded.tolls[0].fixed, (qint64)10000000);
+    QCOMPARE(decoded.tolls[0].percent, (qint64)37500000);
+    QCOMPARE(decoded.tolls[0].minimum, (qint64)20000000);
+    QCOMPARE(decoded.tolls[0].toll, (qint64)37500000);
+
+    UniValue asset(UniValue::VOBJ);
+    asset.read("{\"name\":\"GOLD\",\"toll_amount\":0.01,\"toll_address\":\"mHolder\",\"toll_mode\":\"percentage\",\"toll_bps\":150,\"toll_min\":0.2}");
+    OfferToll est = CoreTradeBackend::tollFromAssetJson(asset, "give", 10 * 100000000LL, 25 * 100000000LL);
+    QCOMPARE(est.quantity, QString("10"));
+    QCOMPARE(est.tollFee, QString("0.01"));
+    QCOMPARE(est.fixed, (qint64)10000000);
+    QCOMPARE(est.percent, (qint64)37500000);
+    QCOMPARE(est.toll, (qint64)37500000);           // the percentage is the largest
+    est = CoreTradeBackend::tollFromAssetJson(asset, "give", 10 * 100000000LL, 5 * 100000000LL);
+    QCOMPARE(est.toll, (qint64)20000000);           // 1.5% of 5 is 0.075: the minimum applies
+    est = CoreTradeBackend::tollFromAssetJson(asset, "give", 10 * 100000000LL, 0);
+    QCOMPARE(est.toll, (qint64)20000000);           // a swap: no coins, the floors
+
+    // Take tab: the terms on the toll's line
+    TestPage test;
+    test.page.showTab(TradePage::TAB_TAKE);
+    test.edit("takeText")->setPlainText(OFFER);
+    test.button("buttonCheckOffer")->click();
+    test.backend.done();
+    OfferView offer = decoded;
+    offer.text = OFFER;
+    offer.valid = true;
+    Q_EMIT test.backend.decoded(offer, QString());
+    const QString details = test.label("takeDetails")->text();
+    QVERIFY2(details.contains("Toll on 10 GOLD: 0.37500000 COIN to mHolder (1.50% of the price: 0.37500000 COIN; per unit: 0.10000000 COIN; "
+                              "at least 0.20000000 COIN; the largest applies), paid by you"), qPrintable(details));
+
+    // Create tab: the toll for the entered price is shown in the preview
+    test.backend.tolls << CoreTradeBackend::tollFromAssetJson(asset, "give", 10 * 100000000LL, 25 * 100000000LL);
+    test.fillCreate();
+    test.button("buttonPreviewCreate")->click();
+    test.backend.done();
+    Q_EMIT test.backend.created(test.backend.lastCreate, OfferCreated(), true, QString());
+    const QString preview = test.label("createPreview")->text();
+    QVERIFY2(preview.contains("Tolls for these amounts, added to the take:"), qPrintable(preview));
+    QVERIFY(preview.contains("Toll on 10 GOLD: 0.37500000 COIN to mHolder (1.50% of the price"));
+    QVERIFY(preview.contains("paid by the taker"));
+}
+
+void TradeTests::expiringUniqueTest()
+{
+    // assets_v3: an expired unique is never offered; one that expires is marked and can't outlive the offer
+    TestPage test;
+    TradeAmount old = Amount("ART#OLD", "1");
+    old.expiryHeight = 900;
+    old.expired = true;
+    TradeAmount soon = Amount("ART#SOON", "1");
+    soon.expiryHeight = 1500;
+    test.backend.assetList << old << soon;
+    test.backend.changed();
+    test.page.showTab(TradePage::TAB_CREATE);
+    QComboBox* give = test.find<QComboBox>("giveAsset");
+    QCOMPARE(give->findData("ART#OLD"), -1);
+    const int n = give->findData("ART#SOON");
+    QVERIFY(n >= 0);
+    QVERIFY2(give->itemText(n).contains("expires at block 1500"), qPrintable(give->itemText(n)));
+    give->setCurrentIndex(n);
+    test.line("giveQuantity")->setText("1");
+    test.line("wantAsset")->setText("");
+    test.line("wantQuantity")->setText("5");
+    test.find<QSpinBox>("expiryBlocks")->setValue(1440); // 1000 + 1440 is past 1500
+    QVERIFY2(test.label("createPreview")->text().contains("ART#SOON expires at block 1500, before the offer would"), qPrintable(test.label("createPreview")->text()));
+    QVERIFY(!test.button("buttonPreviewCreate")->isEnabled());
+    test.find<QSpinBox>("expiryBlocks")->setValue(0);
+    QVERIFY(test.label("createPreview")->text().contains("needs an expiry before that"));
+    test.find<QSpinBox>("expiryBlocks")->setValue(100);
+    QVERIFY(test.button("buttonPreviewCreate")->isEnabled());
+}
+
+void TradeTests::lockedOutputTest()
+{
+    // assets_v3: units in outputs locked by not_before can't be offered until their height
+    TestPage test;
+    test.backend.assetList.clear();
+    TradeAmount gold = Amount("GOLD", "990");
+    gold.locked = "900";
+    gold.lockedUntil = 1200;
+    test.backend.assetList << gold;
+    test.backend.changed();
+    test.page.showTab(TradePage::TAB_CREATE);
+    QComboBox* give = test.find<QComboBox>("giveAsset");
+    const int n = give->findData("GOLD");
+    QVERIFY(n >= 0);
+    QVERIFY2(give->itemText(n).contains("990 held, 900 locked until block 1200"), qPrintable(give->itemText(n)));
+    test.fillCreate();
+    test.line("giveQuantity")->setText("100");
+    QVERIFY2(test.label("createPreview")->text().contains("Only 90 GOLD can be offered now: 900 are locked until block 1200."), qPrintable(test.label("createPreview")->text()));
+    QVERIFY(!test.button("buttonPreviewCreate")->isEnabled());
+    test.line("giveQuantity")->setText("90");
+    QVERIFY(test.button("buttonPreviewCreate")->isEnabled());
+}
+
+void TradeTests::neverFillsTest()
+{
+    // assets_v3: an offer that can never fill can't be taken; what delays a take is shown
+    TestPage test;
+    test.page.showTab(TradePage::TAB_TAKE);
+    test.edit("takeText")->setPlainText(OFFER);
+    test.button("buttonCheckOffer")->click();
+    test.backend.done();
+    OfferView offer = Offer("ff:0", "open", Amount("ART#OLD", "1"), Amount("", "5"));
+    offer.mine = false;
+    offer.neverFills << "the offered unique expired at block 900: it can only be burned, consumed or renewed by its holder";
+    offer.canFill = false;
+    Q_EMIT test.backend.decoded(offer, QString());
+    QVERIFY2(test.label("takeDetails")->text().contains("This offer can never be filled: the offered unique expired at block 900"), qPrintable(test.label("takeDetails")->text()));
+    QVERIFY(!test.button("buttonPreviewTake")->isEnabled());
+
+    OfferView later = Offer("ff:1", "open", Amount("GOLD", "10"), Amount("", "25"));
+    later.mine = false;
+    later.fillWarnings << "the offered output is locked until block 1100: no take before it";
+    test.edit("takeText")->setPlainText(OFFER);
+    Q_EMIT test.backend.decoded(later, QString());
+    QVERIFY(test.label("takeDetails")->text().contains("locked until block 1100: no take before it"));
+    QVERIFY(!test.label("takeDetails")->text().contains("never be filled"));
+    QVERIFY(test.button("buttonPreviewTake")->isEnabled());
+
+    UniValue o(UniValue::VOBJ);
+    o.read("{\"state\":\"open\",\"give\":{\"asset\":\"A#B\",\"quantity\":1},\"want\":{\"coins\":1},\"never_fills\":[\"x\"],"
+           "\"can_fill\":false,\"fill_warnings\":[\"y\"]}");
+    const OfferView parsed = CoreTradeBackend::offerFromJson(o);
+    QCOMPARE(parsed.neverFills, QStringList("x"));
+    QCOMPARE(parsed.fillWarnings, QStringList("y"));
+    QVERIFY(!parsed.canFill);
 }
 
 void TradeTests::tollReviewTest()

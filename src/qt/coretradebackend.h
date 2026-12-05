@@ -44,6 +44,9 @@ public:
     bool startSpendHTLC(const QString& script, const QString& secret, const QString& fundTxid, bool fRefund, bool fDryRun) override;
     bool isWorking() const override;
     QStringList tokenWarnings(const QString& token) const override;
+    QList<OfferToll> estimateTolls(const OfferRequest& request) const override;
+    /** A toll line from getassetdata's terms, for a leg of quantity with the other side paying coins (0 for a swap) */
+    static OfferToll tollFromAssetJson(const UniValue& asset, const QString& side, qint64 quantity, qint64 coins);
     QString newPubkey() override;
     bool isWalletLocked() const override;
     std::shared_ptr<void> unlockWallet() override;

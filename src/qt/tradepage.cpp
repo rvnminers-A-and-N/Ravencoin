@@ -12,6 +12,7 @@
 #include "guiconstants.h"
 #include "platformstyle.h"
 #include "sendcoinsdialog.h"
+#include "utilmoneystr.h"
 #include "utilstrencodings.h"
 
 #include <QApplication>
@@ -124,6 +125,19 @@ QString TradePage::amountText(const TradeAmount& amount) const
     return amount.quantity + " " + (amount.isCoins() ? (backend ? backend->coinName() : QString("coins")) : amount.asset);
 }
 
+/** An amount of an asset without trailing zeros */
+static QString PlainAmount(int64_t n)
+{
+    QString s = QString::fromStdString(FormatMoney(n));
+    if (s.contains('.')) {
+        while (s.endsWith('0'))
+            s.chop(1);
+        if (s.endsWith('.'))
+            s.chop(1);
+    }
+    return s;
+}
+
 QStringList TradePage::offerLines(const OfferView& offer, bool fTaker) const
 {
     QStringList lines;
@@ -158,8 +172,17 @@ QStringList TradePage::tollLines(const QList<OfferToll>& tolls, qint64 nTotal, b
         return lines;
     for (const OfferToll& toll : tolls) {
         const QString payer = toll.paidBy == "maker" ? (fTaker ? tr("the maker") : tr("you")) : (fTaker ? tr("you") : tr("the taker"));
-        lines << tr("Toll on %1 %2: %3 to %4 (%5 %6 per unit), paid by %7")
-                     .arg(toll.quantity, toll.asset, backend->formatCoins(toll.toll), toll.address, toll.tollFee, backend->coinName(), payer);
+        QString terms = tr("%1 %2 per unit").arg(toll.tollFee, backend->coinName());
+        if (toll.isPercentage()) {
+            terms = tr("%1% of the price: %2; per unit: %3").arg(QString::number(toll.bps / 100.0, 'f', 2), backend->formatCoins(toll.percent), backend->formatCoins(toll.fixed));
+            if (toll.minimum > 0)
+                terms += tr("; at least %1").arg(backend->formatCoins(toll.minimum));
+            terms += tr("; the largest applies");
+        }
+        lines << tr("Toll on %1 %2: %3 to %4 (%5), paid by %6")
+                     .arg(toll.quantity, toll.asset, backend->formatCoins(toll.toll), toll.address, terms, payer);
+        if (!toll.note.isEmpty())
+            lines << tr("Note on the toll of %1: %2").arg(toll.asset, toll.note);
     }
     if (!tolls.isEmpty())
         lines << tr("Tolls in all: %1").arg(backend->formatCoins(nTotal));
@@ -311,9 +334,16 @@ void TradePage::reload()
     htlcAsset->clear();
     htlcAsset->addItem(tr("%1 (coins)").arg(backend->coinName()), QString());
     for (const TradeAmount& asset : backend->myAssets()) {
-        giveAsset->addItem(tr("%1 (%2 held)").arg(asset.asset, asset.quantity), asset.asset);
+        if (asset.expired)
+            continue; // an expired unique only goes to a burn, a consumption or its renewal: never offered
+        QString text = tr("%1 (%2 held)").arg(asset.asset, asset.quantity);
+        if (!asset.locked.isEmpty())
+            text = tr("%1 (%2 held, %3 locked until block %4)").arg(asset.asset, asset.quantity, asset.locked).arg(asset.lockedUntil);
+        if (asset.expiryHeight > 0)
+            text += " " + tr("expires at block %1").arg(asset.expiryHeight);
+        giveAsset->addItem(text, asset.asset);
         if (!asset.asset.startsWith('$'))
-            htlcAsset->addItem(tr("%1 (%2 held)").arg(asset.asset, asset.quantity), asset.asset);
+            htlcAsset->addItem(text, asset.asset);
     }
     giveAsset->setCurrentIndex(std::max(0, giveAsset->findData(current)));
     giveAsset->blockSignals(false);
@@ -522,6 +552,25 @@ OfferRequest TradePage::createRequest(QString& error) const
         error = tr("Both sides are the same asset.");
     else if (request.expiryBlocks > 0 && request.expiryBlocks < 2)
         error = tr("An offer has to be open for at least 2 blocks.");
+    else if (backend && !request.give.isCoins()) {
+        for (const TradeAmount& held : backend->myAssets()) {
+            if (held.asset != request.give.asset)
+                continue;
+            int64_t nHeld = 0, nLocked = 0, nGive = 0;
+            ParseFixedPoint(held.quantity.toStdString(), 8, &nHeld);
+            ParseFixedPoint(held.locked.toStdString(), 8, &nLocked);
+            if (held.expired)
+                error = tr("%1 has expired: it can only be burned, consumed or renewed, not offered.").arg(held.asset);
+            else if (ParseFixedPoint(request.give.quantity.toStdString(), 8, &nGive) && nLocked > 0 && nGive > nHeld - nLocked)
+                error = tr("Only %1 %2 can be offered now: %3 are locked until block %4.")
+                            .arg(PlainAmount(nHeld - nLocked), held.asset, held.locked).arg(held.lockedUntil);
+            else if (held.expiryHeight > 0 && request.expiryBlocks > 0 && backend->height() + request.expiryBlocks >= held.expiryHeight)
+                error = tr("%1 expires at block %2, before the offer would: make the offer expire sooner, or renew the unique first.")
+                            .arg(held.asset).arg(held.expiryHeight);
+            else if (held.expiryHeight > 0 && request.expiryBlocks == 0)
+                error = tr("%1 expires at block %2: an offer of it needs an expiry before that.").arg(held.asset).arg(held.expiryHeight);
+        }
+    }
     return request;
 }
 
@@ -585,6 +634,14 @@ void TradePage::onCreated(const OfferRequest& request, const OfferCreated& resul
         lines << tr("When somebody takes it, this leaves your wallet: %1").arg(amountText(request.give));
         lines << tr("and this arrives: %1").arg(amountText(request.want));
         lines << tr("The taker pays the fee of the trade.");
+        const QList<OfferToll> tolls = backend->estimateTolls(request);
+        qint64 nTolls = 0;
+        for (const OfferToll& toll : tolls)
+            nTolls += toll.toll;
+        if (!tolls.isEmpty()) {
+            lines << tr("Tolls for these amounts, added to the take:");
+            lines << tollLines(tolls, nTolls, false);
+        }
         if (request.parts > 1)
             lines << tr("In %1 equal parts; each can be taken by itself.").arg(request.parts);
         if (result.needsSetup)
@@ -721,13 +778,17 @@ void TradePage::onDecoded(const OfferView& offer, const QString& error)
     QString text = Escape(offerLines(offer, true).join("\n")).replace("\n", "<br>");
     for (const QString& e : offer.errors)
         text += "<br>" + Warning(e);
+    for (const QString& n : offer.neverFills)
+        text += "<br>" + Warning(tr("This offer can never be filled: %1").arg(n));
+    for (const QString& w : offer.fillWarnings)
+        text += "<br>" + Warning(w);
     for (const QString& w : offer.warnings)
         text += "<br>" + Warning(w);
     if (offer.mine)
         text += "<br>" + Warning(tr("This is an offer of this wallet."));
     takeDetails->setText(text);
     allowOwnerTake->setVisible(offer.want.isOwnerToken());
-    const bool fUsable = offer.valid && offer.state == "open" && !offer.mine;
+    const bool fUsable = offer.valid && offer.canFill && offer.neverFills.isEmpty() && offer.state == "open" && !offer.mine;
     buttonPreviewTake->setEnabled(fUsable);
     buttonTake->setEnabled(false);
 }

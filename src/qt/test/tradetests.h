@@ -27,6 +27,10 @@ private Q_SLOTS:
     void tollLinesTest();
     void tollRefusalTest();
     void tollReviewTest();
+    void percentTollTest();
+    void expiringUniqueTest();
+    void lockedOutputTest();
+    void neverFillsTest();
     void screenshots();
 };
 

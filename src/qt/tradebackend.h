@@ -20,6 +20,11 @@ struct TradeAmount
     QString asset;      //!< empty for coins
     QString quantity;   //!< of the asset, or the coins
     QString kind;       //!< of the asset: root, sub, unique, owner token, restricted, qualifier, ...
+    // Assets of this wallet (myAssets) only, assets_v3:
+    int expiryHeight = 0;   //!< a unique that expires: no move but a burn or consumption from this height on; 0: never
+    bool expired = false;   //!< expired for the next block: never offered
+    QString locked;         //!< of quantity, held in outputs locked by not_before; empty: none
+    int lockedUntil = 0;    //!< the first height at which a locked output can move
 
     bool isCoins() const { return asset.isEmpty(); }
     bool isOwnerToken() const { return asset.endsWith('!'); }
@@ -36,6 +41,15 @@ struct OfferToll
     QString address;    //!< who gets it
     qint64 toll = 0;    //!< coins, in satoshis
     QString paidBy;     //!< taker (the taker's transaction pays every toll, G3)
+    // assets_v3 percentage tolls: toll is the largest of fixed, percent and minimum (PT-10)
+    QString mode;       //!< fixed or percentage
+    int bps = 0;        //!< basis points of the coin the seller of the asset receives
+    qint64 fixed = 0;   //!< the per-unit part, in satoshis
+    qint64 percent = 0; //!< the percentage part, in satoshis
+    qint64 minimum = 0; //!< the floor, in satoshis; 0: none
+    QString note;       //!< why only the floor applies, if so
+
+    bool isPercentage() const { return mode == "percentage"; }
 };
 
 /** An offer as the core reads it (decodeoffer, listoffers). */
@@ -63,6 +77,9 @@ struct OfferView
     QStringList errors;
     QList<OfferToll> tolls;     //!< empty when nothing is tolled, or before tolls is active
     qint64 totalToll = 0;
+    QStringList neverFills;     //!< assets_v3: why no take can ever succeed (a lock past the expiry, an expired unique)
+    QStringList fillWarnings;   //!< assets_v3: what delays a take
+    bool canFill = true;
 };
 
 /** What the user asks for on the Create tab. */
@@ -180,6 +197,9 @@ public:
     virtual bool startSpendHTLC(const QString& script, const QString& secret, const QString& fundTxid, bool fRefund, bool fDryRun) = 0;
     virtual bool isWorking() const = 0;
 
+    /** The tolls a take of this offer would owe, as decodeoffer would show them for the entered amounts (empty: none,
+     *  or tolls not active); a percentage toll is reckoned on the coins of the other side */
+    virtual QList<OfferToll> estimateTolls(const OfferRequest& request) const = 0;
     /** What giving away this token would hand over (token-controlled addresses it opens, a mineable owner's share); empty if nothing */
     virtual QStringList tokenWarnings(const QString& token) const = 0;
     /** A new public key of this wallet, for the other side of a swap */
