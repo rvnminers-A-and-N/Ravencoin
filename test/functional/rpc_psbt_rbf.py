@@ -56,14 +56,18 @@ class PSBTRbfTest(RavenTestFramework):
         assert len(seq) > 1 and set(seq) == {RBF}, seq
         off = n0.walletcreatefundedpsbt(ins, many, 0, {"replaceable": False})["psbt"]
         assert RBF not in self.sequences(n0, off)
-        # node1 runs with -walletrbf=1
+        # node1 runs with -walletrbf=1 (the coin of the PSBTs above stays out of this send)
+        n0.lockunspent(False, ins)
         n0.sendtoaddress(n1.getnewaddress(), 50)
+        n0.lockunspent(True, ins)
         n0.generate(1)
         self.sync_all()
         assert_equal(set(self.sequences(n1, n1.walletcreatefundedpsbt([], [{n0.getnewaddress(): 1}])["psbt"])), {RBF})
         assert RBF not in self.sequences(n1, n1.walletcreatefundedpsbt([], [{n0.getnewaddress(): 1}], 0, {"replaceable": False})["psbt"])
 
         self.log.info("A replaceable PSBT transaction is bumped")
+        # made again: walletcreatefundedpsbt doesn't lock its coins, and the send above may have spent some
+        rbf = n0.walletcreatefundedpsbt(ins, many, 0, {"replaceable": True})["psbt"]
         signed = n0.walletprocesspsbt(rbf)
         assert_equal(signed["complete"], True)
         txid = n0.sendrawtransaction(n0.finalizepsbt(signed["psbt"])["hex"])
