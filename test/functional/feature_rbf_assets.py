@@ -122,7 +122,7 @@ class RbfAssetsTest(RavenTestFramework):
         assert_equal(self.replaceable(txid), "no")
         assert_raises_rpc_error(-4, "Transaction is not BIP 125 replaceable", n0.bumpfee, txid)
 
-        txid = n0.sendtoaddress(n1.getnewaddress(), 1, "", "", False, None, "UNSET", True)
+        txid = n0.sendtoaddress(n1.getnewaddress(), 1, "", "", False, None, "UNSET", None, None, True)
         assert self.signals(txid)
         assert_equal(self.replaceable(txid), "yes")
         self.bump(txid)
@@ -145,7 +145,7 @@ class RbfAssetsTest(RavenTestFramework):
         src = n0.getnewaddress()
         n0.sendtoaddress(src, 20)
         self.mine()
-        txid = n0.sendfromaddress(src, n1.getnewaddress(), 1, "", "", False, None, "UNSET", True)
+        txid = n0.sendfromaddress(src, n1.getnewaddress(), 1, "", "", False, None, "UNSET", None, True)
         assert self.signals(txid)
         self.bump(txid)
 
