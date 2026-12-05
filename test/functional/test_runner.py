@@ -114,6 +114,7 @@ BASE_SCRIPTS= [
     'feature_assets_v3_consumable.py',
     'feature_assets_v3_timelocks.py',
     'feature_assets_v3_tolls.py',
+    'feature_assets_v3_offers.py',
     'feature_assets_v3_cidv1.py',
     'feature_assets_v3_activation.py',
     'feature_assets_v3_join.py',
