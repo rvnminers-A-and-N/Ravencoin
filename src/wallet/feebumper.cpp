@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include "assets/assets.h"
 #include "consensus/validation.h"
 #include "wallet/coincontrol.h"
 #include "wallet/feebumper.h"
@@ -104,7 +105,23 @@ CFeeBumper::CFeeBumper(const CWallet *pWallet, const uint256 txidIn, const CCoin
 
     // check that original tx consists entirely of our inputs
     // if not, we can't bump the fee, because the wallet has no way of knowing the value of the other inputs (thus the fee)
-    if (!pWallet->IsAllFromMe(wtx, ISMINE_SPENDABLE)) {
+    // A spend from a token-controlled address of the wallet (P2AH, spendassetauth) is the wallet's too: the P2AH input is
+    // watch-only but the wallet signs it with the stored preimage, next to the token inputs it holds
+    bool fAllOurs = true;
+    for (const CTxIn& txin : wtx.tx->vin) {
+        const auto mi = pWallet->mapWallet.find(txin.prevout.hash);
+        if (mi == pWallet->mapWallet.end() || txin.prevout.n >= mi->second.tx->vout.size()) {
+            fAllOurs = false;
+            break;
+        }
+        const CTxOut& prev = mi->second.tx->vout[txin.prevout.n];
+        const isminetype mine = pWallet->IsMine(prev);
+        if (mine != ISMINE_SPENDABLE && !(prev.scriptPubKey.IsAssetAuthScript() && mine != ISMINE_NO)) {
+            fAllOurs = false;
+            break;
+        }
+    }
+    if (!fAllOurs) {
         vErrors.push_back("Transaction contains inputs that don't belong to this wallet");
         currentResult = BumpFeeResult::WALLET_ERROR;
         return;
@@ -157,6 +174,30 @@ CFeeBumper::CFeeBumper(const CWallet *pWallet, const uint256 txidIn, const CCoin
         }
     }
     if (nOutput == -1) {
+        // updatemetadata, remint and the other assets_v2 updates send the coin change and the owner token to one
+        // address of the wallet (change_address; a new receiving address by default, so not IsChange): that coin
+        // output pays
+        std::set<CScript> setOwnerScripts;
+        for (const CTxOut& txout : wtx.tx->vout) {
+            CAssetOutputEntry data;
+            if (txout.scriptPubKey.IsAnyAssetScript() && GetAssetData(txout.scriptPubKey, data) &&
+                IsAssetNameAnOwner(data.assetName) && IsValidDestination(data.destination))
+                setOwnerScripts.insert(GetScriptForDestination(data.destination));
+        }
+        for (size_t i = 0; i < wtx.tx->vout.size() && !setOwnerScripts.empty(); ++i) {
+            const CTxOut& txout = wtx.tx->vout[i];
+            if (txout.nValue > 0 && !txout.scriptPubKey.IsAnyAssetScript() && !txout.scriptPubKey.IsNullAsset() &&
+                setOwnerScripts.count(txout.scriptPubKey) && pWallet->IsMine(txout) == ISMINE_SPENDABLE) {
+                if (nOutput != -1) {
+                    vErrors.push_back("Transaction has multiple change outputs");
+                    currentResult = BumpFeeResult::WALLET_ERROR;
+                    return;
+                }
+                nOutput = i;
+            }
+        }
+    }
+    if (nOutput == -1) {
         vErrors.push_back("Transaction has no RVN change output to pay the higher fee from (asset outputs are never reduced)");
         currentResult = BumpFeeResult::WALLET_ERROR;
         return;
@@ -172,7 +213,11 @@ CFeeBumper::CFeeBumper(const CWallet *pWallet, const uint256 txidIn, const CCoin
     }
 
     // calculate the old fee and fee-rate
-    nOldFee = wtx.GetDebit(ISMINE_SPENDABLE) - wtx.tx->GetValueOut(AreEnforcedValuesDeployed());
+    // from the inputs themselves (all in mapWallet, checked above): GetDebit(ISMINE_SPENDABLE) leaves out a P2AH input
+    CAmount nIn = 0;
+    for (const CTxIn& txin : wtx.tx->vin)
+        nIn += pWallet->mapWallet.at(txin.prevout.hash).tx->vout[txin.prevout.n].nValue;
+    nOldFee = nIn - wtx.tx->GetValueOut(AreEnforcedValuesDeployed());
     CFeeRate nOldFeeRate(nOldFee, txSize);
     CFeeRate nNewFeeRate;
     // The wallet uses a conservative WALLET_INCREMENTAL_RELAY_FEE value to

@@ -23,6 +23,7 @@ FINAL = 0xffffffff
 
 class PSBTRbfTest(RavenTestFramework):
     def set_test_params(self):
+        self.setup_clean_chain = True
         self.num_nodes = 2
         common = ["-txindex", "-fallbackfee=0.01", "-mempoolreplacement=1"]
         self.extra_args = [common, common + ["-walletrbf=1"]]
@@ -32,7 +33,7 @@ class PSBTRbfTest(RavenTestFramework):
 
     def run_test(self):
         n0, n1 = self.nodes
-        n0.generate(101)
+        n0.generate(110)  # several mature coinbase outputs: the funding below needs more than one
         self.sync_all()
         coin = n0.listunspent()[0]
         ins = [{"txid": coin["txid"], "vout": coin["vout"]}]
