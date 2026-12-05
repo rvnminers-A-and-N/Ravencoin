@@ -20,6 +20,7 @@ static const char BLOCK_ASSET_UNDO_DATA = 'U';
 static const char MEMPOOL_REISSUED_TX = 'Z';
 static const char BLOCK_RECORD_UNDO = 'W';
 static const char FLUSH_MARKER = 'F';
+static const char TOLL_ORIGIN_FLAG = 'O';
 static const char ASSETS_V2_START = 'S';
 static const char ASSETS_V2_BEST = 's';
 
@@ -128,6 +129,20 @@ bool CAssetsDB::ReadBlockRecordUndo(const uint256& blockhash, std::vector<CAsset
     vUndo.clear();
     const auto key = std::make_pair(BLOCK_RECORD_UNDO, blockhash);
     return !Exists(key) || Read(key, vUndo);
+}
+
+bool CAssetsDB::WriteTollOrigins(const std::string& strName, const std::vector<CTollOrigin>& vOrigins)
+{
+    if (vOrigins.empty())
+        return Erase(std::make_pair(TOLL_ORIGIN_FLAG, strName));
+    return Write(std::make_pair(TOLL_ORIGIN_FLAG, strName), vOrigins);
+}
+
+bool CAssetsDB::ReadTollOrigins(const std::string& strName, std::vector<CTollOrigin>& vOrigins)
+{
+    vOrigins.clear();
+    const auto key = std::make_pair(TOLL_ORIGIN_FLAG, strName);
+    return Exists(key) && Read(key, vOrigins);
 }
 
 bool CAssetsDB::WriteFlushMarker(const uint256& blockhash)

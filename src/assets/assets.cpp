@@ -2406,6 +2406,7 @@ bool CAssetsCache::RemoveNewAsset(const CNewAsset& asset, const std::string addr
 
     // Changes of an asset that is gone must not be found again when the name is issued again
     mapReissuedAssetData.erase(asset.strName);
+    mapTollOrigins[asset.strName].clear();
 
     if (fAssetIndex)
         mapAssetsAddressAmount[std::make_pair(asset.strName, address)] = 0;
@@ -2573,6 +2574,8 @@ bool CAssetsCache::RemoveAssetUpdate(const CReissueAsset& reissue, const std::st
     if (!RemoveReissueAsset(reissue, address, out, {}))
         return false;
     mapReissuedAssetData[reissue.strName] = undo.prior;
+    if (reissue.fToll)
+        RemoveTollOrigin(reissue.strName, out.hash);
 
     if (undo.fVerifierChanged)
         RemoveRestrictedVerifier(reissue.strName, undo.strPriorVerifier, true, true);
@@ -2836,11 +2839,52 @@ bool CAssetsCache::RemoveRestrictedVerifier(const std::string& assetName, const 
     return true;
 }
 
+void CAssetsCache::GetTollOrigins(const std::string& strName, std::vector<CTollOrigin>& vOrigins) const
+{
+    vOrigins.clear();
+    for (const CAssetsCache* layer : {static_cast<const CAssetsCache*>(this), static_cast<const CAssetsCache*>(passets)}) {
+        if (!layer)
+            continue;
+        auto it = layer->mapTollOrigins.find(strName);
+        if (it != layer->mapTollOrigins.end()) {
+            vOrigins = it->second;
+            return;
+        }
+    }
+    if (passetsdb)
+        passetsdb->ReadTollOrigins(strName, vOrigins);
+}
+
+void CAssetsCache::AddTollOrigin(const std::string& strName, const CTollOrigin& origin)
+{
+    std::vector<CTollOrigin> vOrigins;
+    GetTollOrigins(strName, vOrigins);
+    if (!vOrigins.empty() && vOrigins.back() == origin)
+        return;
+    vOrigins.push_back(origin);
+    mapTollOrigins[strName] = vOrigins;
+}
+
+void CAssetsCache::RemoveTollOrigin(const std::string& strName, const uint256& txid)
+{
+    std::vector<CTollOrigin> vOrigins;
+    GetTollOrigins(strName, vOrigins);
+    while (!vOrigins.empty() && vOrigins.back().txid == txid)
+        vOrigins.pop_back();
+    mapTollOrigins[strName] = vOrigins;
+}
+
 bool CAssetsCache::DumpCacheToDatabase()
 {
     try {
         bool dirty = false;
         std::string message;
+
+        // Tolls: the toll-setting outputs (an empty list erases the entry)
+        for (const auto& item : mapTollOrigins) {
+            if (!passetsdb->WriteTollOrigins(item.first, item.second))
+                return error("%s : _Failed Writing the toll origins of %s to database", __func__, item.first);
+        }
 
         // Remove new assets from the database
         for (auto newAsset : setNewAssetsToRemove) {
@@ -3411,6 +3455,9 @@ bool CAssetsCache::Flush()
 
         for (auto &item : mapReissuedAssetData)
             passets->mapReissuedAssetData[item.first] = item.second;
+
+        for (auto &item : mapTollOrigins)
+            passets->mapTollOrigins[item.first] = item.second;
 
         for (auto &item : setNewOwnerAssetsToAdd) {
             if (passets->setNewOwnerAssetsToRemove.count(item))

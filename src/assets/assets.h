@@ -79,15 +79,18 @@ public:
 
     // Dirty, Gets wiped once flushed to database
     std::map<std::string, CNewAsset> mapReissuedAssetData; // Asset Name -> New Asset Data
+    std::map<std::string, std::vector<CTollOrigin>> mapTollOrigins; // Asset Name -> its toll-setting outputs (empty: erase)
 
     CAssets(const CAssets& assets) {
         this->mapAssetsAddressAmount = assets.mapAssetsAddressAmount;
         this->mapReissuedAssetData = assets.mapReissuedAssetData;
+        this->mapTollOrigins = assets.mapTollOrigins;
     }
 
     CAssets& operator=(const CAssets& other) {
         mapAssetsAddressAmount = other.mapAssetsAddressAmount;
         mapReissuedAssetData = other.mapReissuedAssetData;
+        mapTollOrigins = other.mapTollOrigins;
         return *this;
     }
 
@@ -98,6 +101,7 @@ public:
     void SetNull() {
         mapAssetsAddressAmount.clear();
         mapReissuedAssetData.clear();
+        mapTollOrigins.clear();
     }
 };
 
@@ -225,6 +229,7 @@ public :
     {
         this->mapAssetsAddressAmount = cache.mapAssetsAddressAmount;
         this->mapReissuedAssetData = cache.mapReissuedAssetData;
+        this->mapTollOrigins = cache.mapTollOrigins;
 
         //! Copy dirty cache also
         this->vSpentAssets = cache.vSpentAssets;
@@ -340,6 +345,13 @@ public :
     //! Write asset cache data to database
     bool DumpCacheToDatabase();
 
+    //! Tolls: the outputs that set an asset's toll terms, oldest first (this cache, passets, then the database)
+    void GetTollOrigins(const std::string& strName, std::vector<CTollOrigin>& vOrigins) const;
+    //! Changes memory only: an issue or update at origin carried toll terms (a replayed block adds nothing twice)
+    void AddTollOrigin(const std::string& strName, const CTollOrigin& origin);
+    //! Changes memory only: the update in txid was disconnected
+    void RemoveTollOrigin(const std::string& strName, const uint256& txid);
+
     //! Clear all dirty cache sets, vetors, and maps
     void ClearDirtyCache() {
 
@@ -359,6 +371,7 @@ public :
         setNewOwnerAssetsToRemove.clear();
 
         mapReissuedAssetData.clear();
+        mapTollOrigins.clear();
         mapAssetsAddressAmount.clear();
 
         setNewQualifierAddressToAdd.clear();

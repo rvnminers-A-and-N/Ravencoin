@@ -113,6 +113,8 @@ public:
     bool WriteBlockUndoAssetData(const uint256& blockhash, const std::vector<std::pair<std::string, CBlockAssetUndo> >& assetUndoData);
     bool WriteReissuedMempoolState();
     bool WriteBlockRecordUndo(const uint256& blockhash, const std::vector<CAssetRecordUndo>& vUndo);
+    //! Tolls: the outputs that set an asset's toll terms, oldest first (an empty list erases the entry)
+    bool WriteTollOrigins(const std::string& strName, const std::vector<CTollOrigin>& vOrigins);
     //! assets_v2: set while the chain state and the asset databases are being written. It stays behind when that is
     //! interrupted, and then they may not belong to the same block.
     bool WriteFlushMarker(const uint256& blockhash);
@@ -132,6 +134,8 @@ public:
     bool ReadReissuedMempoolState();
     //! False only if there is an entry that can't be read; vUndo is empty if there is none
     bool ReadBlockRecordUndo(const uint256& blockhash, std::vector<CAssetRecordUndo>& vUndo);
+    //! false when the asset has none recorded
+    bool ReadTollOrigins(const std::string& strName, std::vector<CTollOrigin>& vOrigins);
     bool HasFlushMarker();
     bool ReadFlushMarker(uint256& blockhash);
 

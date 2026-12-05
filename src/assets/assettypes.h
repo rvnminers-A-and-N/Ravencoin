@@ -305,6 +305,34 @@ inline void ReadWriteFullAssetRecord(Stream& s, CSerActionSerialize, const CNewA
 template <typename Stream>
 inline void ReadWriteFullAssetRecord(Stream& s, CSerActionUnserialize, CNewAsset& asset) { ReadAssetRecord(s, asset); }
 
+/**
+ * Tolls: an output that set an asset's toll terms, the issue or an update that carried them (getassetdata
+ * toll_set_by). The asset database keeps one list per asset, oldest first; the last entry set the terms in force.
+ * Informational only: no rule reads it.
+ */
+class CTollOrigin
+{
+public:
+    uint256 txid;
+    uint32_t nOut = 0;
+    int nHeight = -1;
+
+    CTollOrigin() = default;
+    CTollOrigin(const uint256& txidIn, uint32_t nOutIn, int nHeightIn) : txid(txidIn), nOut(nOutIn), nHeight(nHeightIn) {}
+
+    bool operator==(const CTollOrigin& o) const { return txid == o.txid && nOut == o.nOut && nHeight == o.nHeight; }
+
+    ADD_SERIALIZE_METHODS;
+
+    template <typename Stream, typename Operation>
+    inline void SerializationOp(Stream& s, Operation ser_action)
+    {
+        READWRITE(txid);
+        READWRITE(nOut);
+        READWRITE(nHeight);
+    }
+};
+
 class AssetComparator
 {
 public:

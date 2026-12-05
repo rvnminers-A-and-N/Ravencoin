@@ -207,6 +207,16 @@ class TollsTest(RavenTestFramework):
 
     # ---- tests
 
+    def origin(self, txid, name=None):
+        """getassetdata's toll_set_by for an output of txid: the last one, or the one that issues name"""
+        n0 = self.nodes[0]
+        txid = txid[0] if isinstance(txid, list) else txid
+        tx = n0.getrawtransaction(txid, True)
+        n = len(tx["vout"]) - 1
+        if name is not None:
+            n = [o["n"] for o in tx["vout"] if o["scriptPubKey"].get("asset", {}).get("name") == name][0]
+        return {"txid": txid, "vout": n, "height": n0.getblock(tx["blockhash"])["height"]}
+
     def test_before_activation(self):
         n0, n1, n2 = self.nodes
         self.log.info("Before activation")
@@ -274,16 +284,19 @@ class TollsTest(RavenTestFramework):
         assert txid in n0.getblock(n0.getbestblockhash())["tx"]
 
         # RPC: root with a P2PKH holder, a unique with a P2SH holder, a sub with a token-controlled address
-        n0.issue("TOLLED", 1000, "", "", 0, True, False, "", "", {"toll_amount": Decimal("0.1"), "toll_address": self.holder})
+        tolled = n0.issue("TOLLED", 1000, "", "", 0, True, False, "", "", {"toll_amount": Decimal("0.1"), "toll_address": self.holder})
         self.mine()
         d = n0.getassetdata("TOLLED")
+        self.log.info("getassetdata names the output that set the toll terms (item 49)")
+        assert_equal(d["toll_set_by"], self.origin(tolled))
         assert_equal((d["toll_amount"], d["toll_address"], d["toll_amount_mutable"], d["toll_address_mutable"]),
                      (Decimal("0.1"), self.holder, True, True))
         assert_equal(d["toll_holder"], bytes_to_hex_str(self.holder_script))
         self.p2sh_holder = n0.decodescript(bytes_to_hex_str(ANYONE))["p2sh"]
-        n0.issueunique("TOLLED", ["ART"], None, "", "", None, {"toll_amount": 5, "toll_address": self.p2sh_holder, "toll_address_mutable": False})
+        art = n0.issueunique("TOLLED", ["ART"], None, "", "", None, {"toll_amount": 5, "toll_address": self.p2sh_holder, "toll_address_mutable": False})
         self.mine()
         d = n0.getassetdata("TOLLED#ART")
+        assert_equal(d["toll_set_by"], self.origin(art, "TOLLED#ART"))
         assert_equal((d["toll_amount"], d["toll_address"], d["toll_address_mutable"]), (5, self.p2sh_holder, False))
         self.vault = n0.getassetauthaddress("TOLLED")["address"]
         n0.issue("TOLLED/SUB", 100, "", "", 2, False, False, "", "", {"toll_amount": Decimal("0.00000001"), "toll_address": self.vault})
@@ -490,14 +503,20 @@ class TollsTest(RavenTestFramework):
         n0, n1, n2 = self.nodes
         self.log.info("updatetoll: lower, never raise, never from 0; one-way flags; parent's terms in a block")
         assert_raises_rpc_error(-26, "bad-asset-toll-raise", n0.updatetoll, "TOLLED", {"toll_amount": 1})
-        n0.updatetoll("TOLLED", {"toll_amount": Decimal("0.05")})
+        set_by_issue = n0.getassetdata("TOLLED")["toll_set_by"]
+        lowered = n0.updatetoll("TOLLED", {"toll_amount": Decimal("0.05")})
         self.mine()
         assert_equal(n0.getassetdata("TOLLED")["toll_amount"], Decimal("0.05"))
+        assert_equal(n0.getassetdata("TOLLED")["toll_set_by"], self.origin(lowered))
+        assert set_by_issue != self.origin(lowered)
         new_holder = n1.getnewaddress()
-        n0.updatetoll("TOLLED", {"toll_address": new_holder, "toll_address_mutable": False})
+        moved = n0.updatetoll("TOLLED", {"toll_address": new_holder, "toll_address_mutable": False})
         self.mine()
         d = n0.getassetdata("TOLLED")
         assert_equal((d["toll_address"], d["toll_address_mutable"]), (new_holder, False))
+        self.set_by_before_update = self.origin(moved)
+        assert_equal(d["toll_set_by"], self.set_by_before_update)
+        assert_equal(n1.getassetdata("TOLLED")["toll_set_by"], self.set_by_before_update)
         assert_raises_rpc_error(-26, "bad-asset-toll-holder-immutable", n0.updatetoll, "TOLLED", {"toll_address": self.holder})
         assert_raises_rpc_error(-26, "bad-asset-v2-flag", n0.updatetoll, "TOLLED", {"toll_address_mutable": True})
         assert_raises_rpc_error(-8, "bad-asset-toll-none", n0.updatetoll, "RTOLL", {"toll_amount": 0})
@@ -529,6 +548,7 @@ class TollsTest(RavenTestFramework):
         sync_blocks(self.live)
         self.update_block = n0.getbestblockhash()
         assert_equal(n0.getassetdata("TOLLED")["toll_amount"], Decimal("0.01"))
+        assert_equal(n0.getassetdata("TOLLED")["toll_set_by"], self.origin(n0.decoderawtransaction(lower)["txid"]))
 
         self.log.info("Raw update rules")
         owner = self.outpoints("TOLLED!")[0]
@@ -561,6 +581,7 @@ class TollsTest(RavenTestFramework):
         terms = n0.getassetdata("TOLLED")
         n0.invalidateblock(self.update_block)
         assert_equal(n0.getassetdata("TOLLED")["toll_amount"], Decimal("0.05"))
+        assert_equal(n0.getassetdata("TOLLED")["toll_set_by"], self.set_by_before_update)
         assert_equal(self.digest(), self.digest_before_update)
         n0.reconsiderblock(self.update_block)
         assert_equal(n0.getassetdata("TOLLED"), terms)

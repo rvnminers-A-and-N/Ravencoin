@@ -1233,6 +1233,12 @@ UniValue getassetdata(const JSONRPCRequest& request)
                 "  toll_holder: (string), the same as a script in hex\n"
                 "  toll_amount_mutable: (boolean), whether the toll amount can still be lowered\n"
                 "  toll_address_mutable: (boolean), whether toll_address can still be changed\n"
+                "  toll_set_by: {               (object), the output that set the toll terms in force: the issue, or the last update\n"
+                "                               that carried toll terms (only for assets with a toll, when this node recorded it)\n"
+                "    txid: (hash),\n"
+                "    vout: (number),\n"
+                "    height: (number)\n"
+                "  }\n"
                 "}\n"
 
                 "\nExamples:\n"
@@ -1282,8 +1288,18 @@ UniValue getassetdata(const JSONRPCRequest& request)
         result.push_back(Pair("currently_burned", UnitValueFromAmount(asset.nCurrentlyBurned, asset.strName)));
         result.push_back(Pair("reminted_total", UnitValueFromAmount(asset.nBurnedTotal - asset.nCurrentlyBurned, asset.strName)));
         result.push_back(Pair("circulating", UnitValueFromAmount(asset.nAmount - asset.nCurrentlyBurned, asset.strName)));
-        if (asset.HasTollData())
+        if (asset.HasTollData()) {
             AddTollToUniv(asset.nTollAmount, asset.strTollHolder, asset.nTollAmountMutable != 0, asset.nTollHolderMutable != 0, result);
+            std::vector<CTollOrigin> vOrigins;
+            currentActiveAssetCache->GetTollOrigins(asset.strName, vOrigins);
+            if (!vOrigins.empty()) {
+                UniValue origin(UniValue::VOBJ);
+                origin.push_back(Pair("txid", vOrigins.back().txid.GetHex()));
+                origin.push_back(Pair("vout", (int64_t)vOrigins.back().nOut));
+                origin.push_back(Pair("height", vOrigins.back().nHeight));
+                result.push_back(Pair("toll_set_by", origin));
+            }
+        }
 
         return result;
     }

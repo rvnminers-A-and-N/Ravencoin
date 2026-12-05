@@ -118,6 +118,8 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                 if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
                     error("%s : Failed at adding a new asset to our cache. asset: %s", __func__,
                           asset.strName);
+                if (asset.HasTollData())
+                    assetsCache->AddTollOrigin(asset.strName, CTollOrigin(txid, tx.vout.size() - 1, nHeight));
 
                 // Add the owner asset to cache
                 if (!assetsCache->AddOwnerAsset(ownerName, ownerAddress))
@@ -139,6 +141,8 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
 
                 if (!assetsCache->AddReissueAsset(reissue, strAddress, COutPoint(txid, reissueIndex)))
                     error("%s: Failed to reissue an asset. Asset Name : %s", __func__, reissue.strName);
+                if (reissue.nVersion == 2 && reissue.fToll)
+                    assetsCache->AddTollOrigin(reissue.strName, CTollOrigin(txid, reissueIndex, nHeight));
 
                 // Check to see if we are reissuing a restricted asset
                 bool fFoundRestrictedAsset = false;
@@ -214,6 +218,8 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                         if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
                             error("%s : Failed at adding a new asset to our cache. asset: %s", __func__,
                                   asset.strName);
+                        if (asset.HasTollData())
+                            assetsCache->AddTollOrigin(asset.strName, CTollOrigin(txid, n, nHeight));
                     }
                 }
             } else if (tx.IsNewMsgChannelAsset(fAssetsV2)) {
@@ -243,6 +249,8 @@ void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, uint2
                 if (!assetsCache->AddNewAsset(asset, strAddress, nHeight, blockHash))
                     error("%s : Failed at adding a new restricted asset to our cache. asset: %s", __func__,
                           asset.strName);
+                if (asset.HasTollData())
+                    assetsCache->AddTollOrigin(asset.strName, CTollOrigin(txid, tx.vout.size() - 1, nHeight));
 
                 // Find the restricted verifier string and cache it
                 CNullAssetTxVerifierString verifier;
