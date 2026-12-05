@@ -49,6 +49,12 @@ These dependencies are required:
  libevent    | Networking       | OS independent asynchronous networking
  libdb++     | Utility          | Contains headers and static libraries for the Berkeley DB library
 
+
+BLS signatures (native masternodes) need blst. The depends system builds it (`make -C depends blst`, pinned
+by its archive's SHA-256). Without depends, build blst 0.3.17 yourself (`./build.sh -D__BLST_PORTABLE__` in its
+source tree), copy `bindings/blst.h`, `bindings/blst_aux.h` and `libblst.a` to your include and library paths, or pass
+`CPPFLAGS=-I<dir>` and `LDFLAGS=-L<dir>` to configure.
+
 Optional dependencies:
 
  Library     | Purpose          | Description

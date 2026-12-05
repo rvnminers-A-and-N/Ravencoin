@@ -80,6 +80,7 @@ endif
 .PHONY: FORCE check-symbols check-security
 # raven core #
 RAVEN_CORE_H = \
+  bls/bls.h \
   addrdb.h \
   addressindex.h \
   algo/sph_groestl.h \
@@ -420,6 +421,7 @@ libraven_common_a_CPPFLAGS = $(AM_CPPFLAGS) $(RAVEN_INCLUDES)
 libraven_common_a_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 libraven_common_a_SOURCES = \
   base58.cpp \
+  bls/bls.cpp \
   chainparams.cpp \
   coins.cpp \
   compressor.cpp \
@@ -499,7 +501,7 @@ ravend_LDADD = \
   $(LIBMEMENV) \
   $(LIBSECP256K1)
 
-ravend_LDADD += $(BOOST_LIBS) $(BDB_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(MINIUPNPC_LIBS) $(EVENT_PTHREADS_LIBS) $(EVENT_LIBS) $(ZMQ_LIBS)
+ravend_LDADD += $(BOOST_LIBS) $(BDB_LIBS) $(SSL_LIBS) $(CRYPTO_LIBS) $(BLST_LIBS) $(MINIUPNPC_LIBS) $(EVENT_PTHREADS_LIBS) $(EVENT_LIBS) $(ZMQ_LIBS)
 
 # raven-cli binary #
 raven_cli_SOURCES = raven-cli.cpp
@@ -538,7 +540,7 @@ raven_tx_LDADD = \
   $(LIBRAVEN_CRYPTO) \
   $(LIBSECP256K1)
 
-raven_tx_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS)
+raven_tx_LDADD += $(BOOST_LIBS) $(CRYPTO_LIBS) $(BLST_LIBS)
 #
 
 # ravenconsensus library #

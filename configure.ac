@@ -1009,6 +1009,12 @@ else
   fi
 fi
 
+dnl BLS12-381 signatures for native masternodes: the depends package blst (or a system libblst)
+if test x$build_ravend$raven_enable_qt$use_tests$use_bench != xnononono; then
+  AC_CHECK_HEADER([blst.h],, AC_MSG_ERROR([libblst headers missing (depends package blst)]))
+  AC_CHECK_LIB([blst], [blst_keygen], [BLST_LIBS=-lblst], AC_MSG_ERROR([libblst missing (depends package blst)]))
+fi
+
 save_CXXFLAGS="${CXXFLAGS}"
 CXXFLAGS="${CXXFLAGS} ${CRYPTO_CFLAGS} ${SSL_CFLAGS}"
 AC_CHECK_DECLS([EVP_MD_CTX_new],,,[AC_INCLUDES_DEFAULT
@@ -1263,6 +1269,7 @@ AC_SUBST(LEVELDB_TARGET_FLAGS)
 AC_SUBST(MINIUPNPC_CPPFLAGS)
 AC_SUBST(MINIUPNPC_LIBS)
 AC_SUBST(CRYPTO_LIBS)
+AC_SUBST(BLST_LIBS)
 AC_SUBST(SSL_LIBS)
 AC_SUBST(EVENT_LIBS)
 AC_SUBST(EVENT_PTHREADS_LIBS)

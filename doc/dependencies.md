@@ -7,6 +7,7 @@ These are the dependencies currently used by Raven Core. You can find instructio
 | --- | --- | --- | --- | --- | --- |
 | Berkeley DB | [4.8.30](http://www.oracle.com/technetwork/database/database-technologies/berkeleydb/downloads/index.html) | 4.8.x | No |  |  |
 | biplist | 0.9 | | | | |
+| blst | [0.3.17](https://github.com/supranational/blst/releases) | 0.3.17 | No |  |  |
 | Boost | [1.71.0](http://www.boost.org/users/download/) | [1.47.0](https://github.com/bitcoin/bitcoin/pull/8920) | No |  |  |
 | ccache | [3.3.4](https://ccache.samba.org/download.html) |  | No |  |  |
 | cctools | | | | | |

@@ -1,4 +1,4 @@
-packages:=boost openssl libevent zeromq
+packages:=boost openssl libevent zeromq blst
 native_packages := native_ccache native_b2
 
 qt_native_packages = native_protobuf
