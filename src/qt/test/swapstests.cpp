@@ -1812,8 +1812,9 @@ void SwapsTests::daemonProcessTest()
         // One that does not listen to the request is ended by force after the grace time
         qputenv("FAKE_BUYERD", "deaf");
         daemon.setGraceTime(300);
+        const int beforeDeaf = heard.lines.size();
         QVERIFY(daemon.start(fake.config(), error));
-        QVERIFY(waitUntil([&]() { return heard.started == 3 && heard.lines.last().startsWith("listening"); }));
+        QVERIFY(waitUntil([&]() { return heard.started == 3 && heard.lines.size() > beforeDeaf && heard.lines.last().startsWith("listening"); }));
         daemon.stop();
         QVERIFY(daemon.isRunning());
         QVERIFY(waitUntil([&]() { return heard.stopped.size() == 3; }));
@@ -1829,8 +1830,10 @@ void SwapsTests::daemonProcessTest()
         QCOMPARE(heard.stopped.size(), 4);
 
         // Left running, it goes with the object: the wallet never leaves a daemon behind
+        // A line of this run: the one before may have been stopped before it printed anything
+        const int before = heard.lines.size();
         QVERIFY(daemon.start(fake.config(), error));
-        QVERIFY(waitUntil([&]() { return heard.started == 5 && heard.lines.last().startsWith("listening"); }));
+        QVERIFY(waitUntil([&]() { return heard.started == 5 && heard.lines.size() > before && heard.lines.last().startsWith("listening"); }));
         QFile::remove(daemon.cookieFile());
     }
     // The script writes nothing any more: it has gone
