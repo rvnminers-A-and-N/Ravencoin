@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "evo/deterministicmns.h"
+#include "evo/cbchainlock.h"
 
 #include "arith_uint256.h"
 #include "base58.h"
@@ -54,6 +55,7 @@ void CDeterministicMN::ToJson(UniValue& obj) const
     st.push_back(Pair("revokedHeight", state.nRevokedHeight));
     st.push_back(Pair("revocationReason", (int)state.nRevocationReason));
     st.push_back(Pair("droppedHeight", state.nDroppedHeight));
+    st.push_back(Pair("missedPeriods", state.nMissedPeriods));
     st.push_back(Pair("ownerAddress", EncodeDestination(state.keyIDOwner)));
     st.push_back(Pair("votingAddress", EncodeDestination(state.keyIDVoting)));
     st.push_back(Pair("pubKeyOperator", state.pubKeyOperator.ToString()));
@@ -105,6 +107,10 @@ CDeterministicMNListUndo MakeListUndo(const CDeterministicMNList& oldList, const
 {
     CDeterministicMNListUndo undo;
     undo.prevBlockHash = oldList.blockHash;
+    undo.nPrevLastCbClHeight = oldList.nLastCbClHeight;
+    undo.prevLastCbClBlockHash = oldList.lastCbClBlockHash;
+    undo.vchPrevLastCbChainLock = oldList.vchLastCbChainLock;
+    undo.nPrevLastLockedPeriod = oldList.nLastLockedPeriod;
     for (const auto& p : newList.mnMap) {
         if (!oldList.mnMap.count(p.first)) undo.vAdded.push_back(p.first);
     }
@@ -121,6 +127,10 @@ void ApplyListUndo(CDeterministicMNList& list, const CDeterministicMNListUndo& u
     for (const auto& mn : undo.vChanged) list.mnMap[mn.proTxHash] = mn;
     list.blockHash = undo.prevBlockHash;
     list.nHeight -= 1;
+    list.nLastCbClHeight = undo.nPrevLastCbClHeight;
+    list.lastCbClBlockHash = undo.prevLastCbClBlockHash;
+    list.vchLastCbChainLock = undo.vchPrevLastCbChainLock;
+    list.nLastLockedPeriod = undo.nPrevLastLockedPeriod;
 }
 
 std::vector<CDeterministicMN> ComputeSigningSet(const CDeterministicMNList& baseList, const uint256& baseBlockHash)
@@ -190,7 +200,15 @@ bool CEvoBlockProcessor::Finish(const CBlock& block, CValidationState& state)
 {
     if (!fActive) return true;
     newList.blockHash = block.GetHash();
-    return true;
+    // the optional ChainLock in the coinbase
+    return ProcessCoinbaseChainLock(block, pindex, params, newList, state, true);
+}
+
+void CDeterministicMNManager::GetLastCbChainLock(std::vector<unsigned char>& vch, int& nHeight) const
+{
+    AssertLockHeld(cs_main);
+    vch = tipList.vchLastCbChainLock;
+    nHeight = fReady ? tipList.nLastCbClHeight : -1;
 }
 
 // Manager
@@ -320,6 +338,10 @@ bool CDeterministicMNManager::ReplayBlock(const CBlockIndex* pindex, const CChai
                 return error("%s: block %d: %s", __func__, pindex->nHeight, FormatStateMessage(state));
             }
         }
+    }
+    {
+        CValidationState state;
+        if (!ProcessCoinbaseChainLock(block, pindex, chainparams.GetConsensus(), newList, state, false)) return false;
     }
     if (!WriteBlock(pindex, tipList, newList)) return false;
     tipList = std::move(newList);

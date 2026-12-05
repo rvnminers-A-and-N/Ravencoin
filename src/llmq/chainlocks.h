@@ -178,6 +178,9 @@ private:
     //! candidates must be re-added after a lock was lifted
     bool fResetCandidates{false};
     bool fTipChanged{false};
+    //! the newest coinbase ChainLock height already offered to ProcessNewChainLock
+    int nLearnedCbHeight{-1};
+    void LearnFromChain();
     std::set<uint256> seenChainLocks;
     std::set<uint256> seenShares;
     //! (height, block, base) -> signer index -> signature

@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include "llmq/chainlocks.h"
+#include "streams.h"
 
 #include "chain.h"
 #include "chainparams.h"
@@ -121,8 +122,33 @@ void CChainLocksHandler::UpdatedBlockTip(const CBlockIndex* pindexNew, const CBl
     fTipChanged = true;
 }
 
+void CChainLocksHandler::LearnFromChain()
+{
+    std::vector<unsigned char> vch;
+    int nHeight = -1;
+    {
+        LOCK(cs_main);
+        if (!deterministicMNManager) return;
+        deterministicMNManager->GetLastCbChainLock(vch, nHeight);
+        if (nHeight <= nLearnedCbHeight || nHeight <= bestChainLock.nHeight || vch.empty()) return;
+        nLearnedCbHeight = nHeight;
+    }
+    CChainLockSig clsig;
+    try {
+        CDataStream ss(vch, SER_NETWORK, PROTOCOL_VERSION);
+        ss >> clsig;
+    } catch (const std::exception&) {
+        return;
+    }
+    std::string strReason;
+    int nDoS = 0;
+    if (ProcessNewChainLock(clsig, -1, strReason, nDoS))
+        LogPrint(BCLog::CHAINLOCKS, "ChainLocks: learned %s from the chain\n", clsig.ToString());
+}
+
 void CChainLocksHandler::Tick()
 {
+    LearnFromChain();
     TrySignTip();
     RetryPending();
     EnforceIfNeeded();

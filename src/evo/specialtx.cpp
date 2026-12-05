@@ -162,6 +162,7 @@ bool CheckProUpServTx(const CTransaction& tx, int nHeight, const CCoinsViewCache
     n.state.scriptOperatorPayout = ptx.scriptOperatorPayout;
     n.state.nLastServiceHeight = nHeight;
     n.state.nDroppedHeight = -1;
+    n.state.nMissedPeriods = 0;
     list.mnMap[n.proTxHash] = n;
     return true;
 }

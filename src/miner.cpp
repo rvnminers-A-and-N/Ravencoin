@@ -6,6 +6,10 @@
 
 #include "miner.h"
 
+#include "evo/cbchainlock.h"
+#include "evo/specialtx.h"
+#include "llmq/chainlocks.h"
+
 #include "amount.h"
 #include "chain.h"
 #include "chainparams.h"
@@ -183,6 +187,13 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     coinbaseTx.vout[0].scriptPubKey = scriptPubKeyIn;
     coinbaseTx.vout[0].nValue = nFees + GetBlockSubsidy(nHeight, chainparams.GetConsensus());
     coinbaseTx.vin[0].scriptSig = CScript() << nHeight << OP_0;
+    // Native masternodes: carry the best ChainLock in the coinbase if the chain has no newer one
+    if (chainLocksHandler && deterministicMNManager && deterministicMNManager->IsTip(pindexPrev->GetBlockHash()) &&
+        IsNativeMasternodesActive(pindexPrev, chainparams.GetConsensus())) {
+        CChainLockSig best = chainLocksHandler->GetBestChainLock();
+        if (CoinbaseChainLockFits(best, pindexPrev, mnListTemplate))
+            coinbaseTx.vout.emplace_back(0, MakeCoinbaseChainLockScript(best));
+    }
     pblock->vtx[0] = MakeTransactionRef(std::move(coinbaseTx));
     pblocktemplate->vchCoinbaseCommitment = GenerateCoinbaseCommitment(*pblock, pindexPrev, chainparams.GetConsensus());
     pblocktemplate->vTxFees[0] = -nFees;

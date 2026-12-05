@@ -42,6 +42,7 @@ public:
     int nRevokedHeight{-1};         //!< ProUpRevTx; -1 if not revoked
     uint16_t nRevocationReason{0};
     int nDroppedHeight{-1};         //!< out of signing sets until a ProUpServTx; -1 if not dropped
+    int nMissedPeriods{0};          //!< locked periods in a row in the signing set without signing (coinbase locks)
     CKeyID keyIDOwner;
     CBLSPublicKey pubKeyOperator;
     CKeyID keyIDVoting;
@@ -59,6 +60,7 @@ public:
         READWRITE(nRevokedHeight);
         READWRITE(nRevocationReason);
         READWRITE(nDroppedHeight);
+        READWRITE(nMissedPeriods);
         READWRITE(keyIDOwner);
         READWRITE(pubKeyOperator);
         READWRITE(keyIDVoting);
@@ -104,6 +106,12 @@ public:
     uint256 blockHash;
     int nHeight{-1};
     std::map<uint256, CDeterministicMN> mnMap;
+    //! the newest ChainLock found in a coinbase so far (-1: none), its block and its encoding
+    int nLastCbClHeight{-1};
+    uint256 lastCbClBlockHash;
+    std::vector<unsigned char> vchLastCbChainLock;
+    //! the newest period whose lock reached the chain; missed periods are counted once per period
+    int nLastLockedPeriod{-1};
 
     ADD_SERIALIZE_METHODS;
 
@@ -113,6 +121,10 @@ public:
         READWRITE(blockHash);
         READWRITE(nHeight);
         READWRITE(mnMap);
+        READWRITE(nLastCbClHeight);
+        READWRITE(lastCbClBlockHash);
+        READWRITE(vchLastCbChainLock);
+        READWRITE(nLastLockedPeriod);
     }
 
     size_t size() const { return mnMap.size(); }
@@ -133,6 +145,11 @@ public:
     uint256 prevBlockHash;
     std::vector<uint256> vAdded;
     std::vector<CDeterministicMN> vChanged;     //!< old values of changed or removed entries
+    //! the list's coinbase lock fields before the block
+    int nPrevLastCbClHeight{-1};
+    uint256 prevLastCbClBlockHash;
+    std::vector<unsigned char> vchPrevLastCbChainLock;
+    int nPrevLastLockedPeriod{-1};
 
     ADD_SERIALIZE_METHODS;
 
@@ -142,6 +159,10 @@ public:
         READWRITE(prevBlockHash);
         READWRITE(vAdded);
         READWRITE(vChanged);
+        READWRITE(nPrevLastCbClHeight);
+        READWRITE(prevLastCbClBlockHash);
+        READWRITE(vchPrevLastCbChainLock);
+        READWRITE(nPrevLastLockedPeriod);
     }
 
     bool IsEmpty() const { return vAdded.empty() && vChanged.empty(); }
@@ -218,6 +239,8 @@ public:
     CDeterministicMNList GetListAtTip() const;
     /** Is the list tip this block? */
     bool IsTip(const uint256& blockHash) const;
+    /** The newest coinbase ChainLock of the tip list (encoding and height; height -1 if none). cs_main. */
+    void GetLastCbChainLock(std::vector<unsigned char>& vch, int& nHeight) const;
     /** The list at a period base block (a stored snapshot), or false. */
     bool GetSnapshot(const uint256& blockHash, CDeterministicMNList& list) const;
     /** The signing set chosen by a base block (cached), or false if its list is unknown. */

@@ -4,6 +4,8 @@
 
 #include "evo/deterministicmns.h"
 #include "llmq/chainlocks.h"
+#include "evo/cbchainlock.h"
+#include "primitives/block.h"
 #include "streams.h"
 #include "test/test_raven.h"
 #include "version.h"
@@ -133,6 +135,49 @@ BOOST_AUTO_TEST_CASE(clsig_verify)
     BOOST_CHECK(!VerifyChainLockSig(wrongDomain, s.members, 1, reason));
 
     BOOST_CHECK(ChainLockSignHash(30, block, base) != ChainLockSignHash(30, base, block));
+}
+
+BOOST_AUTO_TEST_CASE(coinbase_chainlock_encoding)
+{
+    Set s = MakeSet(5);
+    CChainLockSig clsig = Sign(s, {0, 1, 2, 3}, 30, uint256S("aa"), uint256S("bb"));
+    CMutableTransaction cb;
+    cb.vin.resize(1);
+    cb.vout.resize(1);
+    CBlock block;
+    block.vtx.push_back(MakeTransactionRef(cb));
+    CChainLockSig found;
+    BOOST_CHECK_EQUAL(FindCoinbaseChainLock(block, found), 0);
+
+    cb.vout.emplace_back(0, MakeCoinbaseChainLockScript(clsig));
+    block.vtx[0] = MakeTransactionRef(cb);
+    BOOST_CHECK_EQUAL(FindCoinbaseChainLock(block, found), 1);
+    BOOST_CHECK(found.GetHash() == clsig.GetHash());
+
+    // two are refused
+    CMutableTransaction two = cb;
+    two.vout.emplace_back(0, MakeCoinbaseChainLockScript(clsig));
+    block.vtx[0] = MakeTransactionRef(two);
+    BOOST_CHECK_EQUAL(FindCoinbaseChainLock(block, found), -1);
+
+    // trailing bytes and truncated encodings are refused
+    CScript script = MakeCoinbaseChainLockScript(clsig);
+    std::vector<unsigned char> data(script.begin() + 3, script.end()); // OP_RETURN OP_PUSHDATA1 len
+    std::vector<unsigned char> longer = data;
+    longer.push_back(0);
+    CMutableTransaction bad = cb;
+    bad.vout[1].scriptPubKey = CScript() << OP_RETURN << longer;
+    block.vtx[0] = MakeTransactionRef(bad);
+    BOOST_CHECK_EQUAL(FindCoinbaseChainLock(block, found), -1);
+    std::vector<unsigned char> shorter(data.begin(), data.end() - 1);
+    bad.vout[1].scriptPubKey = CScript() << OP_RETURN << shorter;
+    block.vtx[0] = MakeTransactionRef(bad);
+    BOOST_CHECK_EQUAL(FindCoinbaseChainLock(block, found), -1);
+
+    // an OP_RETURN with other data is ignored
+    bad.vout[1].scriptPubKey = CScript() << OP_RETURN << std::vector<unsigned char>{'c', 'l', 's', 'x', 1};
+    block.vtx[0] = MakeTransactionRef(bad);
+    BOOST_CHECK_EQUAL(FindCoinbaseChainLock(block, found), 0);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
