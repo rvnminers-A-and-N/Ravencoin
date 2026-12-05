@@ -66,7 +66,8 @@ first transaction they saw (older releases, or `-mempoolreplacement=0`) accept t
 - The wallet does **not** mark its transactions as replaceable unless asked: `-walletrbf` stays `0` by default. Per
   transaction, a new last argument `replaceable` on `sendtoaddress`, `sendfromaddress`, `sendmany`, `transfer`,
   `transferfromaddress`, `transferfromaddresses` and `createrawtransaction`, and the option `replaceable` of
-  `fundrawtransaction`, mark one transaction. Every other wallet call (issue, reissue, tags, freezes, messages and so
+  `fundrawtransaction`, mark one transaction. On `sendtoaddress` and `sendfromaddress` it is argument 10, after the
+  reserved `expected_address` (sendtoaddress) and `memo`; the named argument (`-named ... replaceable=true`) is easiest. Every other wallet call (issue, reissue, tags, freezes, messages and so
   on) follows `-walletrbf`.
 - Mempools accept replacements of transactions that signal (`-mempoolreplacement`, default now `1`; `0` keeps the
   first transaction seen, as before). A replacement

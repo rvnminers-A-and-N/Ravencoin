@@ -473,9 +473,9 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
         return NullUniValue;
     }
 
-    if (request.fHelp || request.params.size() < 2 || request.params.size() > 8)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 10)
         throw std::runtime_error(
-            "sendtoaddress \"address\" amount ( \"comment\" \"comment_to\" subtractfeefromamount conf_target \"estimate_mode\" replaceable )\n"
+            "sendtoaddress \"address\" amount ( \"comment\" \"comment_to\" subtractfeefromamount conf_target \"estimate_mode\" \"expected_address\" \"memo\" replaceable )\n"
             "\nSend an amount to a given address.\n"
             + HelpRequiringPassphrase(pwallet) +
             "\nArguments:\n"
@@ -493,7 +493,9 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
             "       \"UNSET\"\n"
             "       \"ECONOMICAL\"\n"
             "       \"CONSERVATIVE\"\n"
-            "8. replaceable            (boolean, optional, default=-walletrbf) Allow this transaction to be replaced by one with a higher fee\n"
+            "8. \"expected_address\"   (string, optional) Reserved: the asset-name send (feat/names); pass null\n"
+            "9. \"memo\"               (string, optional) Reserved: the memo (#1004); pass null\n"
+            "10. replaceable           (boolean, optional, default=-walletrbf) Allow this transaction to be replaced by one with a higher fee\n"
             "                             (BIP 125 opt-in, see bumpfee)\n"
             "\nResult:\n"
             "\"txid\"                  (string) The transaction id.\n"
@@ -540,8 +542,8 @@ UniValue sendtoaddress(const JSONRPCRequest& request)
         }
     }
 
-    if (!request.params[7].isNull()) {
-        coin_control.signalRbf = request.params[7].get_bool();
+    if (!request.params[9].isNull()) {
+        coin_control.signalRbf = request.params[9].get_bool();
     }
 
 
@@ -559,9 +561,9 @@ UniValue sendfromaddress(const JSONRPCRequest& request)
         return NullUniValue;
     }
 
-    if (request.fHelp || request.params.size() < 3 || request.params.size() > 9)
+    if (request.fHelp || request.params.size() < 3 || request.params.size() > 10)
         throw std::runtime_error(
-            "sendfromaddress \"from_address\" \"to_address\" amount ( \"comment\" \"comment_to\" subtractfeefromamount conf_target \"estimate_mode\" replaceable )\n"
+            "sendfromaddress \"from_address\" \"to_address\" amount ( \"comment\" \"comment_to\" subtractfeefromamount conf_target \"estimate_mode\" \"memo\" replaceable )\n"
             "\nSend an amount from a specific address to a given address. All rvn change will get sent back to the from_address\n"
             + HelpRequiringPassphrase(pwallet) +
             "\nArguments:\n"
@@ -580,7 +582,8 @@ UniValue sendfromaddress(const JSONRPCRequest& request)
             "       \"UNSET\"\n"
             "       \"ECONOMICAL\"\n"
             "       \"CONSERVATIVE\"\n"
-            "9. replaceable            (boolean, optional, default=-walletrbf) Allow this transaction to be replaced by one with a higher fee\n"
+            "9. \"memo\"               (string, optional) Reserved: the memo (#1004); pass null\n"
+            "10. replaceable           (boolean, optional, default=-walletrbf) Allow this transaction to be replaced by one with a higher fee\n"
             "                             (BIP 125 opt-in, see bumpfee)\n"
             "\nResult:\n"
             "\"txid\"                  (string) The transaction id.\n"
@@ -662,8 +665,8 @@ UniValue sendfromaddress(const JSONRPCRequest& request)
         }
     }
 
-    if (!request.params[8].isNull()) {
-        coin_control.signalRbf = request.params[8].get_bool();
+    if (!request.params[9].isNull()) {
+        coin_control.signalRbf = request.params[9].get_bool();
     }
 
     EnsureWalletIsUnlocked(pwallet);
@@ -3582,8 +3585,8 @@ static const CRPCCommand commands[] =
     { "wallet",             "move",                     &movecmd,                  {"fromaccount","toaccount","amount","minconf","comment"} },
     { "wallet",             "sendfrom",                 &sendfrom,                 {"fromaccount","toaddress","amount","minconf","comment","comment_to"} },
     { "wallet",             "sendmany",                 &sendmany,                 {"fromaccount","amounts","minconf","comment","subtractfeefrom", "conf_target","estimate_mode","replaceable"} },
-    { "wallet",             "sendtoaddress",            &sendtoaddress,            {"address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode","replaceable"} },
-    { "wallet",             "sendfromaddress",          &sendfromaddress,          {"from_address","address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode","replaceable"} },
+    { "wallet",             "sendtoaddress",            &sendtoaddress,            {"address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode","expected_address","memo","replaceable"} },
+    { "wallet",             "sendfromaddress",          &sendfromaddress,          {"from_address","address","amount","comment","comment_to","subtractfeefromamount", "conf_target","estimate_mode","memo","replaceable"} },
     { "wallet",             "setaccount",               &setaccount,               {"address","account"} },
     { "wallet",             "settxfee",                 &settxfee,                 {"amount"} },
     { "wallet",             "signmessage",              &signmessage,              {"address","message"} },
