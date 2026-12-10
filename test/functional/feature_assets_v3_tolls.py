@@ -104,14 +104,52 @@ class AssetsV3TollsTest(RavenTestFramework, V3Helpers):
         assert est["total_toll"] >= Decimal("0.01")
 
         self.log.info("decodeoffer shows the percentage terms of a toll and whether the offer can fill")
+        n0.sendtoaddress(n1.getnewaddress(), 100)  # the taker's coin
         made = n0.createoffer({"asset": "ROYAL", "quantity": 10}, {"coins": 20})
         self.mine()
         d = n1.decodeoffer(made["offer"])
         assert_equal((d["can_fill"], d["never_fills"]), (True, []))
         line = [t for t in d["tolls"] if t["asset"] == "ROYAL"][0]
         assert_equal((line["toll_mode"], line["toll_bps"], line["toll_fixed"]), ("percentage", 100, Decimal("0.01")))
-        assert line["toll_percent"] in (0, Decimal("0.2")), line
-        assert_equal(line["toll"], max(line["toll_fixed"], line["toll_percent"]))
+        # Section 9, PT-7: a wallet-made offer pays the maker on the script the asset comes from, so the percentage counts
+        assert "toll_percent_note" not in line, line
+        assert_equal((line["toll_percent"], line["toll"], d["total_toll"]), (Decimal("0.2"), Decimal("0.2"), Decimal("0.2")))
+        source_txid, source_vout = d["outpoint"].split(":")
+        source_address = n0.getrawtransaction(source_txid, True)["vout"][int(source_vout)]["scriptPubKey"]["addresses"][0]
+        taken = n1.takeoffer(made["offer"])
+        self.mine()
+        assert_equal(self.tx_pays(taken["txid"], holder), amount("0.2"))
+        assert_equal(self.tx_pays(taken["txid"], source_address), amount("20"))
+
+        self.log.info("A maker who names another address is told only the floor applies")
+        n0.transfer("ROYAL", 10, n0.getnewaddress())
+        self.mine()
+        other = n0.createoffer({"asset": "ROYAL", "quantity": 10}, {"coins": 20}, {"address": n0.getnewaddress()})
+        assert any("only the fixed toll and the minimum apply" in w for w in other["warnings"]), other
+        line = [t for t in n1.decodeoffer(other["offer"])["tolls"] if t["asset"] == "ROYAL"][0]
+        assert_equal(line["toll_percent"], 0)
+        n0.canceloffer(other["offer"])
+        self.mine()
+
+        self.log.info("A taker who sells the asset is paid on the script it comes from, and pays the percentage")
+        n0.transfer("ROYAL", 10, n1.getnewaddress())
+        self.mine()
+        buy = n0.createoffer({"coins": 30}, {"asset": "ROYAL", "quantity": 10})
+        self.mine()
+        line = [t for t in n1.decodeoffer(buy["offer"])["tolls"] if t["asset"] == "ROYAL"][0]
+        assert_equal((line["side"], line["toll_percent"], line["toll"]), ("want", Decimal("0.3"), Decimal("0.3")))
+        taken = n1.takeoffer(buy["offer"])
+        self.mine()
+        assert_equal(self.tx_pays(taken["txid"], holder), amount("0.3"))
+        tx = n1.getrawtransaction(taken["txid"], True)
+        sources = set()
+        for i in tx["vin"]:
+            prev = n1.getrawtransaction(i["txid"], True)["vout"][i["vout"]]["scriptPubKey"]
+            if prev.get("asset", {}).get("name") == "ROYAL":
+                sources.update(prev["addresses"])
+        assert_equal(len(sources), 1)
+        assert_equal(self.tx_pays(taken["txid"], sources.pop()), amount("30"))
+        self.digests_agree()
 
 
 if __name__ == '__main__':
