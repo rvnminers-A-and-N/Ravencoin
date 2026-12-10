@@ -86,7 +86,11 @@ public:
         TransferTo,
         TransferFrom,
         Swap,
-        SwapExecute
+        SwapExecute,
+        ProRegTx,       //!< masternode registered (native masternodes); the amount is the fee
+        ProUpServTx,    //!< masternode service updated; the amount is the fee
+        ProUpRegTx,     //!< masternode registrar updated; the amount is the fee
+        ProUpRevTx      //!< masternode revoked; the amount is the fee
     };
 
     /** Number of confirmation recommended for accepting a transaction */
@@ -151,5 +155,8 @@ public:
     /** Return whether a status update is needed.
      */
     bool statusUpdateNeeded() const;
+
+    /** A masternode (provider) transaction, whose amount is only its fee */
+    bool isProviderTx() const { return type == ProRegTx || type == ProUpServTx || type == ProUpRegTx || type == ProUpRevTx; }
 };
 

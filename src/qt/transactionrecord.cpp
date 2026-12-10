@@ -16,6 +16,8 @@
 #include "timedata.h"
 #include "wallet/wallet.h"
 #include "core_io.h"
+#include "evo/providertx.h"
+#include "evo/specialtx.h"
 
 #include <stdint.h>
 
@@ -29,6 +31,61 @@ bool TransactionRecord::showTransaction(const CWalletTx &wtx)
     return true;
 }
 
+
+/** One record for a masternode transaction this wallet paid for: its type, the masternode, and the fee as the amount.
+ *  Returns false for any other transaction. Collateral sent back to this wallet stays in the balance, so what the
+ *  transaction cost (nNet) is the fee. */
+static bool decomposeProviderTx(const CWalletTx &wtx, CAmount nDebit, CAmount nNet, TransactionRecord &sub)
+{
+    const CTransaction &tx = *wtx.tx;
+    const uint16_t nSpecialType = GetSpecialTxType(tx.nVersion);
+    if (nSpecialType == TRANSACTION_NORMAL || nDebit <= 0)
+        return false;
+
+    std::string strMasternode;
+    switch (nSpecialType) {
+    case TRANSACTION_PROVIDER_REGISTER: {
+        CProRegTx payload;
+        if (!GetTxPayload(tx, payload)) return false;
+        sub.type = TransactionRecord::ProRegTx;
+        strMasternode = payload.addr.ToString();
+        break;
+    }
+    case TRANSACTION_PROVIDER_UPDATE_SERVICE: {
+        CProUpServTx payload;
+        if (!GetTxPayload(tx, payload)) return false;
+        sub.type = TransactionRecord::ProUpServTx;
+        strMasternode = payload.addr.ToString();
+        break;
+    }
+    case TRANSACTION_PROVIDER_UPDATE_REGISTRAR: {
+        CProUpRegTx payload;
+        if (!GetTxPayload(tx, payload)) return false;
+        sub.type = TransactionRecord::ProUpRegTx;
+        strMasternode = payload.proTxHash.ToString().substr(0, 16);
+        break;
+    }
+    case TRANSACTION_PROVIDER_UPDATE_REVOKE: {
+        CProUpRevTx payload;
+        if (!GetTxPayload(tx, payload)) return false;
+        sub.type = TransactionRecord::ProUpRevTx;
+        strMasternode = payload.proTxHash.ToString().substr(0, 16);
+        break;
+    }
+    default:
+        return false;
+    }
+    sub.address = strMasternode;
+    sub.debit = nNet;
+    sub.credit = 0;
+    for (unsigned int i = 0; i < tx.vout.size(); i++) {
+        if (tx.vout[i].nValue == 0 && tx.vout[i].scriptPubKey.size() > 0 && tx.vout[i].scriptPubKey[0] == OP_RETURN) {
+            sub.idx = i; // the payload output
+            break;
+        }
+    }
+    return true;
+}
 
 /*
  * Decompose CWallet transaction to model transaction records.
@@ -48,6 +105,15 @@ QList<TransactionRecord> TransactionRecord::decomposeTransaction(const CWallet *
     if(isSwapTransaction(wallet, wtx, parts, nCredit, nDebit, nNet))
         return parts;
     /** RVN END */
+    {
+        TransactionRecord sub(hash, nTime);
+        if (decomposeProviderTx(wtx, nDebit, nNet, sub)) {
+            for (const CTxIn& txin : wtx.tx->vin)
+                if (wallet->IsMine(txin) & ISMINE_WATCH_ONLY) sub.involvesWatchAddress = true;
+            parts.append(sub);
+            return parts;
+        }
+    }
     if (nNet > 0 || wtx.IsCoinBase())
     {
         //

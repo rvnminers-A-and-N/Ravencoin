@@ -403,6 +403,14 @@ QString TransactionTableModel::formatTxType(const TransactionRecord *wtx) const
         return tr("Atomic Swap");
     case TransactionRecord::SwapExecute:
         return tr("Executed Atomic Swap");
+    case TransactionRecord::ProRegTx:
+        return tr("ProRegTx");
+    case TransactionRecord::ProUpServTx:
+        return tr("ProUpServTx");
+    case TransactionRecord::ProUpRegTx:
+        return tr("ProUpRegTx");
+    case TransactionRecord::ProUpRevTx:
+        return tr("ProUpRevTx");
     default:
         return QString();
     }
@@ -460,6 +468,12 @@ QString TransactionTableModel::formatTxToAddress(const TransactionRecord *wtx, b
     case TransactionRecord::Swap:
     case TransactionRecord::SwapExecute:
         return QString::fromStdString(wtx->address) + watchAddress;
+    case TransactionRecord::ProRegTx:
+    case TransactionRecord::ProUpServTx:
+    case TransactionRecord::ProUpRegTx:
+    case TransactionRecord::ProUpRevTx:
+        // the masternode it is about; the amount is the fee
+        return tr("%1 (fee)").arg(QString::fromStdString(wtx->address)) + watchAddress;
     case TransactionRecord::SendToSelf:
     default:
         return tr("(n/a)") + watchAddress;
