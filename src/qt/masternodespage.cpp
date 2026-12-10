@@ -387,8 +387,9 @@ void MasternodesPage::refresh()
         comboUpdateMn->addItem(hash);
         comboRevokeMn->addItem(hash);
     }
-    comboUpdateMn->setEditText(updateText);
-    comboRevokeMn->setEditText(revokeText);
+    // Keep what was typed or chosen; with nothing yet the first masternode stays shown
+    if (!updateText.isEmpty()) comboUpdateMn->setEditText(updateText);
+    if (!revokeText.isEmpty()) comboRevokeMn->setEditText(revokeText);
 }
 
 void MasternodesPage::listSelectionChanged()
