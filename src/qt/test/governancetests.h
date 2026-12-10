@@ -19,6 +19,8 @@ private Q_SLOTS:
     void executeTest();
     void proposeTest();
     void donateTest();
+    void vetoTest();
+    void splitTest();
     void accessibilityTest();
     void contrastTest();
     void coreTest();

@@ -11,6 +11,10 @@
 
 #include <univalue.h>
 
+#include <QCheckBox>
+#include <QLabel>
+#include <QLineEdit>
+
 using namespace AssetTest;
 
 namespace {
@@ -38,6 +42,23 @@ public:
     bool isWalletLocked() const override { return false; }
     std::shared_ptr<void> unlockWallet() override { return fUnlock ? std::make_shared<int>(1) : nullptr; }
     QString formatCoins(qint64 amount) const override { return QString::number(amount / 100000000.0, 'f', 2) + " COIN"; }
+    QStringList vetoed;
+    QStringList vetoes() const override { return vetoed; }
+    bool setVeto(const QString& txid, bool fVeto, QString& error) override
+    {
+        calls << QString("veto %1 %2").arg(txid).arg(fVeto);
+        if (txid == "fail") { error = "no"; return false; }
+        vetoed.removeAll(txid);
+        if (fVeto) vetoed << txid;
+        return true;
+    }
+    bool feeSplit(qint64 fee, qint64& burn, qint64& pool, qint64& fund) const override
+    {
+        pool = fee * 30 / 100;
+        fund = fee * 20 / 100;
+        burn = fee - pool - fund;
+        return true;
+    }
 
     void update() { Q_EMIT statusChanged(); Q_EMIT changed(); }
     void finish(int action, const QString& result, const QString& error = QString()) { fWorking = false; Q_EMIT finished(action, result, error); }
@@ -192,6 +213,50 @@ void GovernanceTests::executeTest()
     answerBox(QMessageBox::Ok, &text);
     test.backend.finish(GovernanceBackend::EXECUTE, QString(), "The fund can't pay this much in this period.");
     QVERIFY(text.contains("can't pay this much"));
+}
+
+void GovernanceTests::vetoTest()
+{
+    // F-083: this node's miner can veto a proposal in its objection window (setfundveto); the page shows and sets it
+    TestPage test;
+    test.backend.list << Proposal("aa06", "Disputed grant", "objection", 700 * UNIT, 6000 * UNIT, 100 * UNIT);
+    test.backend.update();
+    QCheckBox* veto = test.page.findChild<QCheckBox*>("checkVeto");
+    QVERIFY(veto);
+    QVERIFY(test.select("proposalView", "aa06"));
+    QVERIFY(veto->isVisible() || !test.page.isVisible());
+    QVERIFY(veto->isEnabled());
+    QVERIFY(!veto->isChecked());
+    veto->click();
+    QCOMPARE(test.backend.calls, QStringList("veto aa06 1"));
+    QCOMPARE(test.backend.vetoed, QStringList("aa06"));
+    test.backend.update();
+    QVERIFY(test.select("proposalView", "aa06"));
+    QVERIFY(veto->isChecked());
+    QVERIFY(test.label("proposalDetails")->text().contains("this node vetoes it"));
+    veto->click();
+    QVERIFY(test.backend.vetoed.isEmpty());
+    // Outside the objection window there is nothing to veto
+    QVERIFY(test.select("proposalView", "aa01"));
+    QVERIFY(!veto->isEnabled());
+    QVERIFY(veto->toolTip().contains("objection window"));
+}
+
+void GovernanceTests::splitTest()
+{
+    // F-083: how an asset fee of a given size is split (getfeesplitamounts)
+    TestPage test;
+    test.page.showTab(GovernancePage::TAB_DONATE);
+    QLineEdit* fee = test.page.findChild<QLineEdit*>("splitFee");
+    QLabel* text = test.page.findChild<QLabel*>("splitText");
+    QVERIFY(fee);
+    QVERIFY(text);
+    fee->setText("500");
+    QVERIFY(text->text().contains("250.00 COIN"));
+    QVERIFY(text->text().contains("150.00 COIN"));
+    QVERIFY(text->text().contains("100.00 COIN"));
+    fee->setText("abc");
+    QVERIFY(text->text().contains("not a number"));
 }
 
 void GovernanceTests::proposeTest()

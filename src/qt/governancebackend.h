@@ -10,6 +10,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <memory>
 
@@ -80,6 +81,12 @@ public:
     /** target: pool or fund */
     virtual bool startDonate(const QString& target, qint64 amount) = 0;
     virtual bool isWorking() const = 0;
+
+    /** Miner veto (setfundveto): the proposals that the blocks of this node veto, kept until the node stops */
+    virtual QStringList vetoes() const { return QStringList(); }
+    virtual bool setVeto(const QString& txid, bool fVeto, QString& error) { Q_UNUSED(txid); Q_UNUSED(fVeto); error = "not available"; return false; }
+    /** How an asset fee of this size is split (getfeesplitamounts); false if it can't be told */
+    virtual bool feeSplit(qint64 fee, qint64& burn, qint64& pool, qint64& fund) const { Q_UNUSED(fee); burn = pool = fund = 0; return false; }
 
     virtual bool isWalletLocked() const = 0;
     virtual std::shared_ptr<void> unlockWallet() = 0;
