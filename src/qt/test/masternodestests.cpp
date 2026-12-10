@@ -4,11 +4,17 @@
 
 #include "masternodestests.h"
 
+#include "evo/providertx.h"
+#include "evo/specialtx.h"
 #include "init.h"
+#include "validation.h"
+#include "netbase.h"
 #include "qt/masternodespage.h"
 #include "qt/platformstyle.h"
 #include "qt/transactionrecord.h"
 #include "qt/transactiontablemodel.h"
+#include "test/test_raven.h"
+#include "wallet/wallet.h"
 
 #include <map>
 #include <memory>
@@ -329,4 +335,94 @@ void MasternodesTests::lockMarkerTest()
     QVERIFY(TransactionTableModel::chainLockMarker(status).isEmpty());
     status.chainLocked = true;
     QCOMPARE(TransactionTableModel::chainLockMarker(status), QString("locked"));
+}
+
+namespace {
+int wtxPayloadIndex(const CMutableTransaction& tx)
+{
+    for (unsigned int i = 0; i < tx.vout.size(); i++)
+        if (tx.vout[i].nValue == 0 && tx.vout[i].scriptPubKey.size() > 0 && tx.vout[i].scriptPubKey[0] == OP_RETURN) return i;
+    return -1;
+}
+void AddToTestWallet(CWallet& wallet, const CMutableTransaction& tx)
+{
+    CWalletTx wtx(&wallet, MakeTransactionRef(tx));
+    wallet.mapWallet.insert(std::make_pair(wtx.GetHash(), wtx));
+    wallet.mapWallet.at(wtx.GetHash()).BindWallet(&wallet);
+}
+} // namespace
+
+void MasternodesTests::historyRowTest()
+{
+    // A masternode transaction is one row: its type, the masternode, and the fee as the amount (not "Sent to" nobody)
+    TestingSetup setup(CBaseChainParams::REGTEST);
+    CWallet wallet;
+    LOCK2(cs_main, wallet.cs_wallet);
+    CKey key;
+    key.MakeNewKey(true);
+    wallet.AddKeyPubKey(key, key.GetPubKey());
+    const CScript mine = GetScriptForDestination(key.GetPubKey().GetID());
+
+    CMutableTransaction funding;
+    funding.vout.push_back(CTxOut(2000 * COIN, mine));
+    funding.vout.push_back(CTxOut(10 * COIN, mine));
+    funding.vout.push_back(CTxOut(10 * COIN, mine));
+    funding.vout.push_back(CTxOut(10 * COIN, mine));
+    AddToTestWallet(wallet, funding);
+
+    const CService service = LookupNumeric("127.0.0.1", 30002);
+    const uint256 proTxHash = uint256S("1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef");
+    struct Case { uint16_t nType; TransactionRecord::Type expected; std::string address; };
+    const std::vector<Case> cases = {
+        {TRANSACTION_PROVIDER_REGISTER, TransactionRecord::ProRegTx, service.ToString()},
+        {TRANSACTION_PROVIDER_UPDATE_SERVICE, TransactionRecord::ProUpServTx, service.ToString()},
+        {TRANSACTION_PROVIDER_UPDATE_REGISTRAR, TransactionRecord::ProUpRegTx, "1234567890abcdef"},
+        {TRANSACTION_PROVIDER_UPDATE_REVOKE, TransactionRecord::ProUpRevTx, "1234567890abcdef"},
+    };
+    for (unsigned int n = 0; n < cases.size(); n++) {
+        CMutableTransaction tx;
+        tx.nVersion = MakeSpecialTxVersion(cases[n].nType);
+        tx.vin.push_back(CTxIn(COutPoint(funding.GetHash(), n)));
+        if (cases[n].nType == TRANSACTION_PROVIDER_REGISTER) {
+            tx.vout.push_back(CTxOut(1000 * COIN, mine)); // the collateral, back to this wallet
+            tx.vout.push_back(CTxOut(999 * COIN, mine));  // change
+            CProRegTx payload;
+            payload.collateralOutpoint = COutPoint(uint256(), 0);
+            payload.addr = service;
+            payload.scriptPayout = mine;
+            SetTxPayload(tx, payload);
+        } else {
+            tx.vout.push_back(CTxOut(9 * COIN, mine)); // change
+            if (cases[n].nType == TRANSACTION_PROVIDER_UPDATE_SERVICE) {
+                CProUpServTx payload;
+                payload.proTxHash = proTxHash;
+                payload.addr = service;
+                SetTxPayload(tx, payload);
+            } else if (cases[n].nType == TRANSACTION_PROVIDER_UPDATE_REGISTRAR) {
+                CProUpRegTx payload;
+                payload.proTxHash = proTxHash;
+                SetTxPayload(tx, payload);
+            } else {
+                CProUpRevTx payload;
+                payload.proTxHash = proTxHash;
+                SetTxPayload(tx, payload);
+            }
+        }
+        QList<TransactionRecord> records = TransactionRecord::decomposeTransaction(&wallet, CWalletTx(&wallet, MakeTransactionRef(tx)));
+        QCOMPARE(records.size(), 1);
+        QCOMPARE((int)records[0].type, (int)cases[n].expected);
+        QVERIFY(records[0].isProviderTx());
+        QCOMPARE(records[0].address, cases[n].address);
+        QCOMPARE((qint64)(records[0].credit + records[0].debit), (qint64)-COIN); // only the fee
+        QCOMPARE(wtxPayloadIndex(tx), records[0].idx);
+    }
+
+    // An ordinary payment is not one of them
+    CMutableTransaction plain;
+    plain.vin.push_back(CTxIn(COutPoint(funding.GetHash(), 3)));
+    plain.vout.push_back(CTxOut(9 * COIN, GetScriptForDestination(CKeyID())));
+    QList<TransactionRecord> records = TransactionRecord::decomposeTransaction(&wallet, CWalletTx(&wallet, MakeTransactionRef(plain)));
+    QCOMPARE(records.size(), 1);
+    QCOMPARE((int)records[0].type, (int)TransactionRecord::SendToAddress);
+    QVERIFY(!records[0].isProviderTx());
 }

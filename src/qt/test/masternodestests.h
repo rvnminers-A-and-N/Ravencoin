@@ -24,6 +24,7 @@ private Q_SLOTS:
     void errorTest();
     void helpTextTest();
     void lockMarkerTest();
+    void historyRowTest();
 };
 
 #endif // RAVEN_QT_TEST_MASTERNODESTESTS_H
