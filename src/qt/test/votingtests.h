@@ -42,6 +42,7 @@ private Q_SLOTS:
     void screenshots();
     void tokenFormTest();
     void tokenPanelTest();
+    void tokenResultTest();
     void tokenScreenshots();
 
 private:

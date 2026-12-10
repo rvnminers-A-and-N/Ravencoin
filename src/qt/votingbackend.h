@@ -227,6 +227,22 @@ struct TokenVoteActivation
 };
 
 /** What the form for a new vote token holds. */
+/** The count of a vote token against its snapshot, as getvotetokentally with_snapshot tells it */
+struct TokenVoteResult
+{
+    QString name;
+    qint64 minted = 0;
+    qint64 cast = 0;
+    qint64 eligibleSupply = 0;      //!< source units after the snapshot block that can vote
+    qint64 eligibleVotes = 0;       //!< the vote tokens they are worth
+    qint64 frozenSupply = 0;
+    int winner = -1;                //!< -1: none
+    bool fFinal = false;
+    bool fQuorumMet = false;
+    bool fPassed = false;
+    QString tallyHash;
+};
+
 struct TokenVoteDraft
 {
     QString source;
@@ -294,6 +310,8 @@ public:
     virtual bool issueTokenVote(const TokenVoteDraft& draft, QString& txid, QString& error) { error = tr("Vote tokens aren't available"); return false; }
     virtual bool claimTokens(const QString& name, QString& txid, qint64& minted, QString& error) { error = tr("Vote tokens aren't available"); return false; }
     /** amount 0: everything the wallet holds and can claim */
+    /** Count a vote token against its snapshot in the background (a pass over the chain state); tokenResultFinished tells it */
+    virtual bool startTokenResult(const QString& name) { Q_UNUSED(name); return false; }
     virtual bool castTokens(const QString& name, int option, qint64 amount, QString& txid, QString& error) { error = tr("Vote tokens aren't available"); return false; }
     virtual bool delegateTokens(const QString& name, const QString& address, qint64 amount, QString& txid, QString& error) { error = tr("Vote tokens aren't available"); return false; }
 
@@ -312,6 +330,7 @@ Q_SIGNALS:
     void lookupFinished(const QString& txid, const QString& error);
     void weightsFinished(const VoteWeights& weights, const QString& error);
     void countFinished(const VoteCount& count, const QString& error);
+    void tokenResultFinished(const TokenVoteResult& result, const QString& error);
 };
 
 #endif // RAVEN_QT_VOTINGBACKEND_H

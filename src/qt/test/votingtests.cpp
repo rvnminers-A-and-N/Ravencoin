@@ -243,6 +243,9 @@ public:
         return true;
     }
     void walletHasChanged() { Q_EMIT walletChanged(); }
+    QStringList resultCalls;
+    bool startTokenResult(const QString& name) override { resultCalls << name; return true; }
+    void finishTokenResult(const TokenVoteResult& r, const QString& error = QString()) { Q_EMIT tokenResultFinished(r, error); }
     QString formatAmount(qint64 amount) const override { return QString::number(amount / 100000000.0, 'f', 8) + " COIN"; }
     QString gatewayUrl() const override { return gateway; }
 
@@ -1692,6 +1695,61 @@ void VotingTests::tokenFormTest()
     test.backend.fTokensActive = true;
     test.backend.newBlock();
     QVERIFY(kind->isVisibleTo(&test.page));
+}
+
+void VotingTests::tokenResultTest()
+{
+    // F-081: the count of a vote token against its snapshot (getvotetokentally with_snapshot): quorum, result, winner
+    TestPage test;
+    test.page.showTab(4);
+    TokenVotePanel* panel = test.page.tokenPanel();
+    QCOMPARE(panel->currentName(), QString("ALPHA^BOARD"));
+    QPushButton* count = test.page.findChild<QPushButton*>("buttonCountTokens");
+    QLabel* text = test.page.findChild<QLabel*>("tokenCount");
+    QVERIFY(count);
+    QVERIFY(text);
+    QVERIFY(count->isEnabled());
+    count->click();
+    QCOMPARE(test.backend.resultCalls, QStringList("ALPHA^BOARD"));
+    QVERIFY(!count->isEnabled()); // while it counts
+    QVERIFY(text->text().contains("Counting"));
+    TokenVoteResult r;
+    r.name = "ALPHA^BOARD";
+    r.minted = 70000000000;
+    r.cast = 50000000000;
+    r.eligibleSupply = 100000000000;
+    r.eligibleVotes = 100000000000;
+    r.winner = 1;
+    r.fQuorumMet = true;
+    r.fPassed = true;
+    r.tallyHash = "ab12";
+    test.backend.finishTokenResult(r);
+    QVERIFY(count->isEnabled());
+    QVERIFY(text->text().contains("1000"));      // eligible votes
+    QVERIFY(text->text().contains("quorum met"));
+    QVERIFY(text->text().contains("option 1"));
+    QVERIFY(text->text().contains("not final"));
+    QVERIFY(text->text().contains("ab12"));
+    // Another vote: the old count goes
+    panel->selectVote("BETA^OLD");
+    QVERIFY(!text->text().contains("ab12"));
+    // A late answer for the other vote is not shown on this one
+    test.backend.finishTokenResult(r);
+    QVERIFY(!text->text().contains("ab12"));
+    // A failure is told
+    count->click();
+    test.backend.finishTokenResult(TokenVoteResult(), "Vote not found");
+    QVERIFY(text->text().contains("Vote not found"));
+    // Not passed, final
+    count->click();
+    r.name = "BETA^OLD";
+    r.fQuorumMet = false;
+    r.fPassed = false;
+    r.fFinal = true;
+    test.backend.finishTokenResult(r);
+    QVERIFY(text->text().contains("quorum not met"));
+    QVERIFY(text->text().contains("not passed"));
+    QVERIFY(text->text().contains("final"));
 }
 
 void VotingTests::tokenPanelTest()
