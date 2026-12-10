@@ -180,6 +180,14 @@ void MasternodesTests::listTest()
     QCOMPARE(table->item(0, 5)->text(), QString("5.25 %"));
     QCOMPARE(p.get<QComboBox>("comboUpdateMn")->count(), 3);
     QCOMPARE(p.get<QComboBox>("comboRevokeMn")->count(), 3);
+    // Nothing chosen yet: the first masternode is shown, not an empty box
+    QCOMPARE(p.get<QComboBox>("comboUpdateMn")->currentText(), QString::fromStdString(HASH_A));
+    QCOMPARE(p.get<QComboBox>("comboRevokeMn")->currentText(), QString::fromStdString(HASH_A));
+    // What was typed or chosen stays over a refresh
+    p.get<QComboBox>("comboUpdateMn")->setEditText(QString::fromStdString(HASH_C));
+    p.page->refresh();
+    QCOMPARE(p.get<QComboBox>("comboUpdateMn")->currentText(), QString::fromStdString(HASH_C));
+    QCOMPARE(p.get<QComboBox>("comboRevokeMn")->currentText(), QString::fromStdString(HASH_A));
 
     table->selectRow(1);
     QCOMPARE(p.get<QComboBox>("comboUpdateMn")->currentText(), QString::fromStdString(HASH_B));
