@@ -124,7 +124,10 @@ class AssetsV3TollsTest(RavenTestFramework, V3Helpers):
         self.log.info("A maker who names another address is told only the floor applies")
         n0.transfer("ROYAL", 10, n0.getnewaddress())
         self.mine()
-        other = n0.createoffer({"asset": "ROYAL", "quantity": 10}, {"coins": 20}, {"address": n0.getnewaddress()})
+        named = n0.getnewaddress()
+        dry = n0.createoffer({"asset": "ROYAL", "quantity": 10}, {"coins": 20}, {"address": named, "dry_run": True})
+        assert any("only the fixed toll and the minimum apply" in w for w in dry["warnings"]), dry  # before signing, as the GUI shows it
+        other = n0.createoffer({"asset": "ROYAL", "quantity": 10}, {"coins": 20}, {"address": named})
         assert any("only the fixed toll and the minimum apply" in w for w in other["warnings"]), other
         line = [t for t in n1.decodeoffer(other["offer"])["tolls"] if t["asset"] == "ROYAL"][0]
         assert_equal(line["toll_percent"], 0)
@@ -148,7 +151,44 @@ class AssetsV3TollsTest(RavenTestFramework, V3Helpers):
             if prev.get("asset", {}).get("name") == "ROYAL":
                 sources.update(prev["addresses"])
         assert_equal(len(sources), 1)
-        assert_equal(self.tx_pays(taken["txid"], sources.pop()), amount("30"))
+        source = sources.pop()
+        assert_equal(self.tx_pays(taken["txid"], source), amount("30"))
+        # The asset output holds no coin, so the fee came from a coin input on another address (coin control left it free)
+        fee_inputs = []
+        for i in tx["vin"]:
+            prev = n1.getrawtransaction(i["txid"], True)["vout"][i["vout"]]
+            if "asset" not in prev["scriptPubKey"] and prev["value"] > 0:
+                fee_inputs.append(prev["scriptPubKey"]["addresses"][0])
+        assert fee_inputs and source not in fee_inputs, (fee_inputs, source)
+
+        self.log.info("A taker whose coin for the fee is only on another address than the asset")
+        n2_asset = n1.getnewaddress()
+        n0.transfer("ROYAL", 5, n2_asset)
+        self.mine()
+        # every coin of n1 is on addresses without ROYAL; the ROYAL output carries none
+        assert all(u["address"] != n2_asset for u in n1.listunspent())
+        buy = n0.createoffer({"coins": 15}, {"asset": "ROYAL", "quantity": 5})
+        self.mine()
+        dry = n1.takeoffer(buy["offer"], {"dry_run": True})
+        assert not any("percentage toll" in w for w in dry.get("warnings", [])), dry
+        taken = n1.takeoffer(buy["offer"])
+        self.mine()
+        assert_equal(self.tx_pays(taken["txid"], n2_asset), amount("15"))
+        assert_equal(self.tx_pays(taken["txid"], holder), amount("0.15"))
+
+        self.log.info("A taker with the asset split over two addresses: a new address and a warning, before signing")
+        a1, a2 = n1.getnewaddress(), n1.getnewaddress()
+        n0.transfer("ROYAL", 6, a1)
+        n0.transfer("ROYAL", 6, a2)
+        self.mine()
+        # n1 also still has the 10 it bought above on one address: no address holds 13 alone, the wallet holds 22
+        buy = n0.createoffer({"coins": 26}, {"asset": "ROYAL", "quantity": 13})
+        self.mine()
+        dry = n1.takeoffer(buy["offer"], {"dry_run": True})
+        assert any("no one address of the wallet holds enough of it alone" in w for w in dry["warnings"]), dry
+        taken = n1.takeoffer(buy["offer"])
+        assert any("no one address of the wallet holds enough of it alone" in w for w in taken["warnings"]), taken
+        self.mine()
         self.digests_agree()
 
 
