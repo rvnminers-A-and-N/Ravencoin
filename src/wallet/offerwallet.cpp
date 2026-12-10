@@ -255,6 +255,55 @@ static bool QualifiedAddressFor(CWallet* pwallet, const std::string& name, const
     return false;
 }
 
+/** assets_v3 PT-7: a percentage toll sees only coin paid to the script the asset comes from (cs_main) */
+static bool HasPercentToll(const std::string& name)
+{
+    CAssetToll toll;
+    return AreTollsDeployed() && IsTollableAssetName(name) && MakeTollLookup(passets)(name, toll) && toll.IsActive() && toll.nBps > 0;
+}
+
+static const char* const PERCENT_ELSEWHERE_WARNING =
+    "%s has a percentage toll: the payment goes to another address than the one the asset comes from, so only the fixed toll and the minimum apply (assets_v3 PT-7)";
+
+/**
+ * Section 9: the seller of a percentage-toll asset is paid on the asset's source script. For a take that sells the asset,
+ * the one key-hash address of the wallet that holds enough of it alone (the smallest such), its outputs selected in
+ * coinControl. False if there is none.
+ */
+static bool SelectPercentTollSource(CWallet* pwallet, const TradeLeg& leg, CTxDestination& dest, CCoinControl& coinControl)
+{
+    std::map<std::string, std::vector<COutput>> mapAvailable;
+    pwallet->AvailableAssets(mapAvailable, true, nullptr);
+    std::map<std::string, std::pair<CAmount, std::vector<COutPoint>>> mapByBase;
+    for (const COutput& c : mapAvailable[leg.asset]) {
+        const CTxOut& out = c.tx->tx->vout[c.i];
+        CAssetOutputEntry data;
+        if (!c.fSpendable || c.nDepth <= 0 || out.scriptPubKey.IsAssetAuthScript() || !GetAssetData(out.scriptPubKey, data, AreAssetsV2Deployed()) ||
+            data.assetName != leg.asset)
+            continue;
+        const std::string base = GetAssetBaseScript(out.scriptPubKey);
+        const CScript script = ScriptFromBytes(base);
+        if (!script.IsPayToPublicKeyHash() || pwallet->mapOfferRecords.count(COutPoint(c.tx->GetHash(), c.i)) || pwallet->IsLockedCoin(c.tx->GetHash(), c.i))
+            continue;
+        auto& entry = mapByBase[base];
+        entry.first += data.nAmount;
+        entry.second.push_back(COutPoint(c.tx->GetHash(), c.i));
+    }
+    const std::pair<CAmount, std::vector<COutPoint>>* best = nullptr;
+    std::string strBest;
+    for (const auto& item : mapByBase)
+        if (item.second.first >= leg.amount && (!best || item.second.first < best->first)) {
+            best = &item.second;
+            strBest = item.first;
+        }
+    if (!best || !ExtractDestination(ScriptFromBytes(strBest), dest))
+        return false;
+    for (const COutPoint& o : best->second)
+        coinControl.SelectAsset(o);
+    coinControl.fAllowOtherInputs = false; // the coin for the fee is still free: no coin is selected
+    return true;
+}
+
 bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferResult& result, std::string& strError, bool fDryRun)
 {
     result = CreateOfferResult();
@@ -439,7 +488,11 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
         }
     }
 
-    if (!IsValidDestination(receive) && !NewDestination(pwallet, receive, strError))
+    // Section 9: an offer selling a percentage-toll asset for coin pays the maker on the script the asset comes from (PT-7)
+    const bool fPayToSource = give.fAsset && !want.fAsset && HasPercentToll(give.asset) && !IsValidDestination(receive);
+    if (give.fAsset && !want.fAsset && HasPercentToll(give.asset) && IsValidDestination(receive))
+        result.warnings.push_back(strprintf(PERCENT_ELSEWHERE_WARNING, give.asset));
+    if (!fPayToSource && !IsValidDestination(receive) && !NewDestination(pwallet, receive, strError))
         return false;
 
     const uint256 hashGenesis = GetParams().GenesisBlock().GetHash();
@@ -448,7 +501,7 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
         const CTxOut& prev = prevTx->vout[outpoint.n];
         CMutableTransaction otx;
         otx.vin.push_back(CTxIn(outpoint, CScript(), CTxIn::SEQUENCE_FINAL));
-        otx.vout.push_back(TradeLegToTxOut(want, GetScriptForDestination(receive)));
+        otx.vout.push_back(TradeLegToTxOut(want, fPayToSource ? ScriptFromBytes(GetAssetBaseScript(prev.scriptPubKey)) : GetScriptForDestination(receive)));
         otx.nLockTime = 0;
         const CTransaction txConst(otx);
         SignatureData sigdata;
@@ -538,6 +591,19 @@ bool TakeOffer(CWallet* pwallet, const TakeOfferRequest& req, TakeOfferResult& r
     }
 
     CTxDestination receive = req.receive;
+    // Section 9: selling a percentage-toll asset for coin, be paid on the script it comes from (PT-7)
+    CCoinControl sourceControl = req.coinControl;
+    bool fFromSource = false;
+    if (info.want.fAsset && !info.give.fAsset && HasPercentToll(info.want.asset)) {
+        if (IsValidDestination(receive))
+            result.warnings.push_back(strprintf(PERCENT_ELSEWHERE_WARNING, info.want.asset));
+        else if (req.coinControl.HasAssetSelected() || req.coinControl.HasSelected())
+            result.warnings.push_back(strprintf(PERCENT_ELSEWHERE_WARNING, info.want.asset) + std::string("; inputs were chosen, so a new address is used"));
+        else if (SelectPercentTollSource(pwallet, info.want, receive, sourceControl))
+            fFromSource = true;
+        else
+            result.warnings.push_back(strprintf(PERCENT_ELSEWHERE_WARNING, info.want.asset) + std::string("; no one address of the wallet holds enough of it alone"));
+    }
     if (IsValidDestination(receive)) {
         if (info.give.fAsset && GetScriptForDestination(receive).IsPayToScriptHash() && !OfferAssetsOnScriptHash()) {
             strError = "Assets can't be sent to a script hash address on this chain yet";
@@ -570,7 +636,7 @@ bool TakeOffer(CWallet* pwallet, const TakeOfferRequest& req, TakeOfferResult& r
     std::map<COutPoint, CTxOut> prevouts;
     prevouts[info.outpoint] = info.prevout;
     PSBTFundOptions fund;
-    fund.coinControl = req.coinControl;
+    fund.coinControl = fFromSource ? sourceControl : req.coinControl;
     if (info.want.fAsset && IsAssetNameAnRestricted(info.want.asset) && !IsValidDestination(fund.coinControl.assetDestChange)) {
         // the change of what the taker gives has to stay at an address that passes the verifier
         CTxDestination qualified;
