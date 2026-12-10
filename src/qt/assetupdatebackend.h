@@ -101,6 +101,26 @@ struct AssetChange
     }
 };
 
+/** An output of the wallet with units that can't be spent before a height (listlockedassets, NB) */
+struct AssetLock
+{
+    QString txid;
+    int vout = 0;
+    qint64 amount = 0;
+    QString address;
+    int notBefore = 0;      //!< the first height it can be spent in
+    int blocksLeft = 0;
+};
+
+/** One consumption of an asset (listassetconsumptions) */
+struct AssetConsumption
+{
+    QString txid;
+    int height = 0;
+    qint64 amount = 0;
+    QString memo;           //!< or the reason of an explicit consumption; may be empty
+};
+
 /** What the page for metadata, burning and reminting needs from the core and the wallet, see RewardsBackend. */
 class AssetUpdateBackend : public QObject
 {
@@ -127,6 +147,10 @@ public:
     virtual qint64 cost(AssetChange::Operation operation) const = 0;
     /** Coins that renewing a unique asset for so many blocks burns (what an issue for that long costs) */
     virtual qint64 renewCost(int blocks) const { Q_UNUSED(blocks); return 0; }
+    /** The locked outputs of this wallet that hold the asset */
+    virtual QList<AssetLock> locks(const QString& name) const { Q_UNUSED(name); return QList<AssetLock>(); }
+    /** The consumptions of the asset, oldest first; false with why if they can't be told (they need -addressindex) */
+    virtual bool consumptions(const QString& name, QList<AssetConsumption>& out, QString& error) const { Q_UNUSED(name); out.clear(); error = "not available"; return false; }
     /** The address that burned units are sent to */
     virtual QString burnAddress() const = 0;
 

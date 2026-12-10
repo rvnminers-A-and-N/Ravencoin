@@ -57,6 +57,26 @@ public:
     bool tollsActive() const override { return fTolls; }
     bool assetsV3Active() const override { return fV3; }
     QString consumeAddress() const override { return "RXConsume"; }
+    QList<AssetLock> lockList;
+    QMap<QString, QList<AssetConsumption> > consumed;
+    bool fAddressIndex = true;
+    QList<AssetLock> locks(const QString& name) const override
+    {
+        QList<AssetLock> out;
+        for (const AssetLock& lock : lockList)
+            if (lock.txid.startsWith(name))
+                out << lock;
+        return out;
+    }
+    bool consumptions(const QString& name, QList<AssetConsumption>& out, QString& error) const override
+    {
+        if (!fAddressIndex) {
+            error = "listassetconsumptions needs -addressindex";
+            return false;
+        }
+        out = consumed.value(name);
+        return true;
+    }
     QStringList assets() const override { return records.keys(); }
     bool record(const QString& name, AssetRecord& record, QString& error) const override
     {
@@ -670,6 +690,59 @@ void AssetUpdateTests::renewTest()
     test.backend.fV3 = false;
     Q_EMIT test.backend.changed();
     QVERIFY(!test.page.findChild<QTabWidget*>("updateTabs")->isTabEnabled(AssetUpdatePage::TAB_RENEW));
+}
+
+void AssetUpdateTests::locksHistoryTest()
+{
+    // F-080: each lock of the wallet with the height it opens at (listlockedassets), and the consumptions of the asset
+    // (listassetconsumptions)
+    TestPage test;
+    QVERIFY(test.page.findChild<QLabel*>("locksText"));
+    QVERIFY(test.page.findChild<QLabel*>("consumeHistory"));
+    AssetLock lock;
+    lock.txid = "TICKETaa";
+    lock.amount = 60 * UNIT;
+    lock.address = "Rlocked1";
+    lock.notBefore = 520;
+    lock.blocksLeft = 20;
+    test.backend.lockList << lock;
+    lock.txid = "TICKETbb";
+    lock.amount = 40 * UNIT;
+    lock.address = "Rlocked2";
+    lock.notBefore = 900;
+    lock.blocksLeft = 400;
+    test.backend.lockList << lock;
+    AssetConsumption c;
+    c.txid = "c1";
+    c.height = 300;
+    c.amount = 10 * UNIT;
+    test.backend.consumed["TICKET"] << c;
+    c.txid = "c2";
+    c.height = 310;
+    c.amount = 20 * UNIT;
+    c.memo = HASH;
+    test.backend.consumed["TICKET"] << c;
+    test.page.showTab(AssetUpdatePage::TAB_CONSUME);
+
+    // An asset without locks or consumptions says nothing about them
+    test.page.showAsset("ALPHA");
+    QVERIFY(test.label("locksText")->text().isEmpty());
+
+    test.page.showAsset("TICKET");
+    const QString locks = test.label("locksText")->text().remove(QChar(0x2009));
+    QVERIFY2(locks.contains("60.00") && locks.contains("block 520") && locks.contains("20 blocks"), qPrintable(locks));
+    QVERIFY(locks.contains("40.00") && locks.contains("block 900") && locks.contains("Rlocked2"));
+    QVERIFY(locks.indexOf("block 520") < locks.indexOf("block 900")); // the first to open first
+    const QString history = test.label("consumeHistory")->text().remove(QChar(0x2009));
+    QVERIFY2(history.contains("2 consumptions"), qPrintable(history));
+    QVERIFY(history.contains("block 310") && history.contains("20.00") && history.contains(HASH));
+    QVERIFY(history.indexOf("block 310") < history.indexOf("block 300")); // the newest first
+
+    // Without the address index the history can't be told, and the page says why
+    test.backend.fAddressIndex = false;
+    test.page.showAsset("ALPHA");
+    test.page.showAsset("TICKET");
+    QVERIFY(test.label("consumeHistory")->text().contains("-addressindex"));
 }
 
 void AssetUpdateTests::percentageTollTest()
