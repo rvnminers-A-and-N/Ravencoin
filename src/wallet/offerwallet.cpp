@@ -406,6 +406,10 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
         return false;
     }
 
+    // Section 9 (PT-7): told before anything is signed, dry runs included
+    if (give.fAsset && !want.fAsset && IsValidDestination(receive) && HasPercentToll(give.asset))
+        result.warnings.push_back(strprintf(PERCENT_ELSEWHERE_WARNING, give.asset));
+
     // The output(s) to offer
     std::vector<COutPoint> vOutpoints;
     if (req.utxo) {
@@ -490,8 +494,6 @@ bool CreateOffer(CWallet* pwallet, const CreateOfferRequest& req, CreateOfferRes
 
     // Section 9: an offer selling a percentage-toll asset for coin pays the maker on the script the asset comes from (PT-7)
     const bool fPayToSource = give.fAsset && !want.fAsset && HasPercentToll(give.asset) && !IsValidDestination(receive);
-    if (give.fAsset && !want.fAsset && HasPercentToll(give.asset) && IsValidDestination(receive))
-        result.warnings.push_back(strprintf(PERCENT_ELSEWHERE_WARNING, give.asset));
     if (!fPayToSource && !IsValidDestination(receive) && !NewDestination(pwallet, receive, strError))
         return false;
 
