@@ -27,7 +27,8 @@ public:
         TAB_BURN,
         TAB_REMINT,
         TAB_TOLL,
-        TAB_CONSUME
+        TAB_CONSUME,
+        TAB_RENEW
     };
 
     explicit AssetUpdatePage(const PlatformStyle* platformStyle, QWidget* parent = nullptr);

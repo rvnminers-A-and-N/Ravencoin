@@ -50,6 +50,8 @@ struct AssetRecord
     qint64 consumedTotal = 0;
     int expiryHeight = 0;           //!< unique assets: the height it expires at (0: never)
     bool fExpired = false;          //!< for the next block
+    int graceEndHeight = 0;         //!< unique assets that expire: renewable before this height, then the name is free (RN-2, RI-1)
+    bool fRenewable = false;        //!< can be renewed in the next block
     qint64 locked = 0;              //!< of this wallet: in outputs that can't be spent before their height (NB)
 
     bool hasToll() const { return fTollData && tollAmount > 0; }
@@ -68,7 +70,8 @@ struct AssetChange
         Burn,
         Remint,
         Toll,
-        Consume     //!< assets_v3: units sent to the consume address, destroyed and counted
+        Consume,    //!< assets_v3: units sent to the consume address, destroyed and counted
+        Renew       //!< assets_v3: an expiring unique asset sent on with a later expiry (RN)
     };
 
     Operation operation = Metadata;
@@ -86,13 +89,15 @@ struct AssetChange
     int tollBps = -1;           //!< Toll: the new percentage in basis points, -1 unchanged
     bool fFixTollBps = false;
     QString memo;               //!< Consume: IPFS hash, CIDv1 or transaction ID; optional
+    int renewBlocks = 0;        //!< Renew: the expiry moves to max(expiry, next block) + this
 
     bool operator==(const AssetChange& other) const
     {
         return operation == other.operation && name == other.name && hash == other.hash && permanentHash == other.permanentHash &&
                fFixMetadata == other.fFixMetadata && fFixRemint == other.fFixRemint && amount == other.amount && to == other.to &&
                tollAmount == other.tollAmount && tollAddress == other.tollAddress && fFixTollAmount == other.fFixTollAmount &&
-               fFixTollAddress == other.fFixTollAddress && tollBps == other.tollBps && fFixTollBps == other.fFixTollBps && memo == other.memo;
+               fFixTollAddress == other.fFixTollAddress && tollBps == other.tollBps && fFixTollBps == other.fFixTollBps && memo == other.memo &&
+               renewBlocks == other.renewBlocks;
     }
 };
 
@@ -120,6 +125,8 @@ public:
     virtual bool isValidAddress(const QString& address) const = 0;
     /** Coins that the operation burns */
     virtual qint64 cost(AssetChange::Operation operation) const = 0;
+    /** Coins that renewing a unique asset for so many blocks burns (what an issue for that long costs) */
+    virtual qint64 renewCost(int blocks) const { Q_UNUSED(blocks); return 0; }
     /** The address that burned units are sent to */
     virtual QString burnAddress() const = 0;
 
