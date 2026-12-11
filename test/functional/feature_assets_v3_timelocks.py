@@ -77,9 +77,11 @@ class AssetsV3TimelocksTest(RavenTestFramework, V3Helpers):
 
         self.log.info("NB-1, NB-3: a transfer with a lock")
         tip = n0.getblockcount()
-        assert_raises_rpc_error(-8, "not_before must be above", n0.transfer, "EVENT", 10, n1.getnewaddress(), "", 0, "", "", tip + 1)
+        assert_raises_rpc_error(-8, "not_before must be above", n0.transfer, "EVENT", 10, n1.getnewaddress(), "", 0, "", "", None, None, tip + 1)
+        # not_before is the tenth argument: a height in the eighth place (expected_address) is no lock
+        assert_raises_rpc_error(-8, "expected_address and replaceable", n0.transfer, "EVENT", 10, n1.getnewaddress(), "", 0, "", "", tip + 10)
         to = n1.getnewaddress()
-        lock_txid = n0.transfer("EVENT", 10, to, "", 0, "", "", tip + 10)[0]
+        lock_txid = n0.transfer("EVENT", 10, to, "", 0, "", "", None, None, tip + 10)[0]
         decoded = n0.getrawtransaction(lock_txid, True)
         assert any(o["scriptPubKey"].get("asset", {}).get("not_before") == tip + 10 for o in decoded["vout"])
         self.mine()
@@ -110,7 +112,7 @@ class AssetsV3TimelocksTest(RavenTestFramework, V3Helpers):
         self.refused(bad, "bad-asset-v3-lock-height")
 
         self.log.info("NB, DB-3: undo of a locked output")
-        lock_txid = n0.transfer("EVENT", 5, n1.getnewaddress(), "", 0, "", "", n0.getblockcount() + 50)[0]
+        lock_txid = n0.transfer("EVENT", 5, n1.getnewaddress(), "", 0, "", "", None, None, n0.getblockcount() + 50)[0]
         block = self.mine()[0]
         assert_equal(len(n1.listlockedassets()), 1)
         n0.invalidateblock(block)
