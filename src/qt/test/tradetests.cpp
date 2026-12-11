@@ -914,6 +914,40 @@ void TradeTests::neverFillsTest()
     QVERIFY(!parsed.canFill);
 }
 
+void TradeTests::percentSourceWarningTest()
+{
+    // assets_v3 PT-7 (C-102): createoffer and takeoffer warn when the seller of a percentage-toll asset can't be paid on
+    // the asset's source script; the page shows it before signing and in the review
+    const QString makerWarning = "GOLD has a percentage toll: the payment goes to another address than the one the asset comes from, "
+                                 "so only the fixed toll and the minimum apply (assets_v3 PT-7)";
+    TestPage test;
+    test.fillCreate();
+    test.line("createAddress")->setText("mNamed"); // the maker names an address
+    test.button("buttonPreviewCreate")->click();
+    test.backend.done();
+    OfferCreated dry;
+    dry.warnings << makerWarning;
+    Q_EMIT test.backend.created(test.backend.lastCreate, dry, true, QString());
+    QVERIFY2(test.label("createPreview")->text().contains("only the fixed toll and the minimum apply"), qPrintable(test.label("createPreview")->text()));
+
+    const QString takerWarning = makerWarning + "; no one address of the wallet holds enough of it alone";
+    test.page.showTab(TradePage::TAB_TAKE);
+    test.edit("takeText")->setPlainText(OFFER);
+    test.button("buttonCheckOffer")->click();
+    test.backend.done();
+    Q_EMIT test.backend.decoded(TolledOffer(), QString());
+    test.button("buttonPreviewTake")->click();
+    test.backend.done();
+    OfferTake take = TolledTake();
+    take.warnings << takerWarning;
+    Q_EMIT test.backend.taken(take, true, QString());
+    QVERIFY2(test.label("takeDetails")->text().contains("no one address of the wallet holds enough of it alone"), qPrintable(test.label("takeDetails")->text()));
+    QString question;
+    answerBox(QMessageBox::Yes, &question);
+    test.button("buttonTake")->click();
+    QVERIFY2(question.contains("no one address of the wallet holds enough of it alone"), qPrintable(question));
+}
+
 void TradeTests::tollReviewTest()
 {
     // The review dialog before signing names each toll output and the total

@@ -31,6 +31,7 @@ private Q_SLOTS:
     void expiringUniqueTest();
     void lockedOutputTest();
     void neverFillsTest();
+    void percentSourceWarningTest();
     void screenshots();
 };
 
