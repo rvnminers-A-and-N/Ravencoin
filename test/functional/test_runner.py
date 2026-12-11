@@ -88,6 +88,7 @@ BASE_SCRIPTS= [
     'feature_chainlocks_coinbase.py',
     'feature_native_mn_old_node.py',
     'feature_native_mn_fundraw.py',
+    'feature_native_mn_chainstate_rebuild.py',
     'wallet_basic.py',
     'mempool_limit.py',
     'feature_assets.py',

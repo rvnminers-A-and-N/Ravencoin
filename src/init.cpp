@@ -1573,6 +1573,14 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                 delete pblocktree;
                 pblocktree = new CBlockTreeDB(nBlockTreeDBCache, false, fReset, dbMaxFileSize);
 
+                // Native masternodes: the evo database (masternode list undo data and snapshots). The old instance is
+                // closed before the new one opens (it holds the LevelDB lock), and before the asset databases are
+                // deleted, so that a failure here leaves no deleted pointer for Shutdown
+                deterministicMNManager.reset();
+                evoDb.reset();
+                evoDb.reset(new CEvoDB(nBlockTreeDBCache, false, fReset || fReindexChainState));
+                deterministicMNManager.reset(new CDeterministicMNManager(*evoDb));
+
                 /** RVN START */
                 {
                     // Basic assets
@@ -1602,10 +1610,6 @@ bool AppInitMain(boost::thread_group& threadGroup, CScheduler& scheduler)
                     delete pAssetSnapshotDb;
                     delete pDistributeSnapshotDb;
 
-                    // Native masternodes: the evo database (masternode list undo data and snapshots)
-                    deterministicMNManager.reset();
-                    evoDb.reset(new CEvoDB(nBlockTreeDBCache, false, fReset || fReindexChainState));
-                    deterministicMNManager.reset(new CDeterministicMNManager(*evoDb));
 
                     // Basic assets
                     passetsdb = new CAssetsDB(nBlockTreeDBCache, false, fReset || fReindexChainState);
