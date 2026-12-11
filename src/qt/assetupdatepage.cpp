@@ -9,6 +9,8 @@
 #include "guiutil.h"
 #include "sendcoinsdialog.h"
 
+#include <algorithm>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
@@ -37,6 +39,8 @@ AssetUpdatePage::AssetUpdatePage(const PlatformStyle* _platformStyle, QWidget* p
     nameBox->lineEdit()->setMaxLength(40);
     nameBox->setToolTip(tr("Assets that this wallet controls or holds"));
     recordText = text("recordText", this);
+    locksText = text("locksText", this);
+    locksText->setVisible(false);
     QLabel* nameLabel = new QLabel(tr("Ass&et:"), this);
     nameLabel->setBuddy(nameBox);
     QHBoxLayout* nameLayout = new QHBoxLayout();
@@ -44,6 +48,7 @@ AssetUpdatePage::AssetUpdatePage(const PlatformStyle* _platformStyle, QWidget* p
     nameLayout->addWidget(nameBox, 1);
     addHeader(nameLayout);
     addHeader(recordText);
+    addHeader(locksText);
 
     addTab(createMetadata(), tr("Me&tadata"), true);
     addTab(createBurn(), tr("&Burn"), true);
@@ -191,6 +196,9 @@ QWidget* AssetUpdatePage::createConsume()
     layout->addWidget(consumeState);
     layout->addLayout(form);
     addFooter(TAB_CONSUME, "consume", tr("Revie&w and consume..."), tr("Show the fee and ask before anything is consumed"), page, layout);
+    consumeHistory = text("consumeHistory", page);
+    consumeHistory->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->insertWidget(layout->count() - 1, consumeHistory); // above the stretch
     connect(consumeAmount, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
     connect(consumeMemo, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
     return page;
@@ -348,6 +356,15 @@ void AssetUpdatePage::reload()
         backend->record(name, read, recordError);
     record = read;
     record.name = name;
+    recordLocks.clear();
+    recordConsumptions.clear();
+    consumptionsError.clear();
+    if (record.fKnown) {
+        recordLocks = backend->locks(name);
+        std::stable_sort(recordLocks.begin(), recordLocks.end(), [](const AssetLock& a, const AssetLock& b) { return a.notBefore < b.notBefore; });
+        if ((record.fConsumable || record.consumedTotal > 0) && !backend->consumptions(name, recordConsumptions, consumptionsError))
+            recordConsumptions.clear();
+    }
     updateForms();
 }
 
@@ -575,6 +592,12 @@ void AssetUpdatePage::updateForms()
         lines << (!recordError.isEmpty() ? recordError : tr("Choose an asset of this wallet."));
     }
     recordText->setText(lines.join(" "));
+    QStringList lockLines;
+    for (const AssetLock& lock : fKnown ? recordLocks : QList<AssetLock>())
+        lockLines << tr("Locked: %1 at %2, can be spent from block %3 (in %4)").arg(amountText(lock.amount), lock.address).arg(lock.notBefore)
+                         .arg(lock.blocksLeft == 1 ? tr("1 block") : tr("%1 blocks").arg(lock.blocksLeft));
+    locksText->setText(lockLines.join("\n"));
+    locksText->setVisible(!lockLines.isEmpty());
 
     // Metadata
     lines.clear();
@@ -659,6 +682,27 @@ void AssetUpdatePage::updateForms()
             lines << tr("Units are consumed by sending them to %1. Unlike a burn, a consumption is counted in the asset for everyone, can carry a memo, and is never minted again. It costs only the fee.").arg(backend ? backend->consumeAddress() : QString());
     }
     consumeState->setText(lines.join("\n"));
+    QStringList history;
+    if (fKnown && (record.fConsumable || record.consumedTotal > 0)) {
+        static const int SHOWN = 10;
+        const int n = recordConsumptions.size();
+        if (!consumptionsError.isEmpty())
+            history << tr("The consumptions can't be listed: %1").arg(consumptionsError);
+        else if (n == 0)
+            history << tr("Nothing was consumed yet.");
+        else
+            history << (n == 1 ? tr("1 consumption:") : tr("%1 consumptions, the newest first:").arg(n));
+        for (int i = n - 1; i >= 0 && i >= n - SHOWN; i--) {
+            const AssetConsumption& entry = recordConsumptions[i];
+            QString line = tr("At block %1: %2").arg(entry.height).arg(amountText(entry.amount));
+            if (!entry.memo.isEmpty())
+                line += ", " + tr("memo %1").arg(entry.memo);
+            history << line;
+        }
+        if (n > SHOWN)
+            history << tr("and %1 before them").arg(n - SHOWN);
+    }
+    consumeHistory->setText(history.join("\n"));
     const bool fConsume = fKnown && record.fConsumable && record.balance > 0 && fV3;
     consumeAmount->setEnabled(fConsume);
     consumeMemo->setEnabled(fConsume);

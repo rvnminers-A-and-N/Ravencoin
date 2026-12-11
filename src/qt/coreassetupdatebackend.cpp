@@ -18,6 +18,7 @@
 #include "chainparams.h"
 #include "consensus/validation.h"
 #include "net.h"
+#include "rpc/server.h"
 #include "script/standard.h"
 #include "sync.h"
 #include "txmempool.h"
@@ -25,6 +26,8 @@
 #include "validation.h"
 #include "wallet/coincontrol.h"
 #include "wallet/wallet.h"
+
+#include <univalue.h>
 
 #include <QDateTime>
 #include <QTimer>
@@ -298,6 +301,59 @@ qint64 CoreAssetUpdateBackend::cost(AssetChange::Operation operation) const
 qint64 CoreAssetUpdateBackend::renewCost(int blocks) const
 {
     return blocks > 0 ? UniqueIssueBurnAmount(blocks) : 0;
+}
+
+QList<AssetLock> CoreAssetUpdateBackend::locks(const QString& name) const
+{
+    QList<AssetLock> out;
+    CWallet* pwallet = wallet();
+    UniValue list;
+    QString error;
+    if (!pwallet || !CoreCall(pwallet, "listlockedassets", UniValue(UniValue::VARR), list, error))
+        return out;
+    for (unsigned int i = 0; i < list.size(); i++) {
+        const UniValue& entry = list[i];
+        if (find_value(entry, "asset").getValStr() != name.toStdString())
+            continue;
+        AssetLock lock;
+        lock.txid = QString::fromStdString(find_value(entry, "txid").getValStr());
+        lock.vout = find_value(entry, "vout").isNum() ? find_value(entry, "vout").get_int() : 0;
+        try {
+            lock.amount = AmountFromValue(find_value(entry, "amount"));
+        } catch (...) {
+            continue;
+        }
+        lock.address = QString::fromStdString(find_value(entry, "address").getValStr());
+        lock.notBefore = find_value(entry, "not_before").isNum() ? find_value(entry, "not_before").get_int() : 0;
+        lock.blocksLeft = find_value(entry, "blocks_left").isNum() ? find_value(entry, "blocks_left").get_int() : 0;
+        out << lock;
+    }
+    return out;
+}
+
+bool CoreAssetUpdateBackend::consumptions(const QString& name, QList<AssetConsumption>& out, QString& error) const
+{
+    out.clear();
+    UniValue params(UniValue::VARR), list;
+    params.push_back(name.toStdString());
+    if (!CoreCall(nullptr, "listassetconsumptions", params, list, error))
+        return false;
+    for (unsigned int i = 0; i < list.size(); i++) {
+        const UniValue& entry = list[i];
+        AssetConsumption c;
+        c.txid = QString::fromStdString(find_value(entry, "txid").getValStr());
+        c.height = find_value(entry, "height").isNum() ? find_value(entry, "height").get_int() : 0;
+        try {
+            c.amount = AmountFromValue(find_value(entry, "amount"));
+        } catch (...) {
+            continue;
+        }
+        const UniValue& memo = find_value(entry, "memo");
+        const UniValue& reason = find_value(entry, "reason");
+        c.memo = QString::fromStdString(memo.isStr() ? memo.get_str() : reason.isStr() ? reason.get_str() : std::string());
+        out << c;
+    }
+    return true;
 }
 
 bool CoreAssetUpdateBackend::tollsActive() const

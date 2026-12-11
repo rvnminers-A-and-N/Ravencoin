@@ -68,6 +68,10 @@ private:
 
     QComboBox* nameBox;
     QLabel* recordText;
+    QLabel* locksText;
+    QList<AssetLock> recordLocks;
+    QList<AssetConsumption> recordConsumptions;
+    QString consumptionsError;
 
     QLabel* metadataState;
     QLineEdit* metadataHash;
@@ -93,6 +97,7 @@ private:
     QLabel* consumeState;
     QLineEdit* consumeAmount;
     QLineEdit* consumeMemo;
+    QLabel* consumeHistory;
 
     QLabel* renewState;
     QLineEdit* renewBlocks;
