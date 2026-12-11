@@ -90,6 +90,7 @@ BASE_SCRIPTS= [
     # vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv Tests less than 30s vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
     'feature_rewards.py',
     'wallet_basic.py',
+    'wallet_avoidpartialspends_assets.py',
     'mempool_limit.py',
     'feature_assets.py',
     'feature_mineable_assets.py',
