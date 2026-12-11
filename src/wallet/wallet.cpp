@@ -3470,6 +3470,10 @@ void CWallet::SweepSpentAddresses(const std::vector<COutput>& vAvailableCoins,
                 continue;
             if (!GetAssetData(txout.scriptPubKey, data) || data.nAmount <= 0)
                 continue;
+            // An asset issued by a transaction still in the mempool doesn't exist before its block: a transfer of it
+            // is refused (bad-txns-transfer-asset-not-exist)
+            if (out.nDepth < 1 && (!passets || !passets->CheckIfAssetExists(data.assetName)))
+                continue;
             // Owner tokens, qualifiers and restricted assets stay where they are: moving them changes who may
             // reissue or tag, and a restricted asset may not be allowed on the change address. migrateexposed
             // moves them on purpose (ownership tokens first).
