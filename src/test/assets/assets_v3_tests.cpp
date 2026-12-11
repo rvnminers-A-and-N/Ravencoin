@@ -1070,4 +1070,13 @@ BOOST_FIXTURE_TEST_CASE(assets_v3_renew_reissue_consume, TestingSetup)
     fAssetIndex = savedIndex;
 }
 
+// DB-2: the record undo codes as in the merged tree, where vault_assets has 6 (they are written to the undo database)
+BOOST_AUTO_TEST_CASE(record_undo_codes)
+{
+    BOOST_CHECK_EQUAL(CAssetRecordUndo::VAULT, 6);
+    BOOST_CHECK_EQUAL(CAssetRecordUndo::CONSUME, 7);
+    BOOST_CHECK_EQUAL(CAssetRecordUndo::RENEW, 8);
+    BOOST_CHECK_EQUAL(CAssetRecordUndo::REISSUE, 9);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

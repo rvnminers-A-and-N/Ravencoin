@@ -1663,9 +1663,9 @@ UniValue listaddressesbyasset(const JSONRPCRequest &request)
 
 UniValue transfer(const JSONRPCRequest& request)
 {
-    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 8)
+    if (request.fHelp || !AreAssetsDeployed() || request.params.size() < 3 || request.params.size() > 10)
         throw std::runtime_error(
-                "transfer \"asset_name\" qty \"to_address\" \"message\" expire_time \"change_address\" \"asset_change_address\" not_before\n"
+                "transfer \"asset_name\" qty \"to_address\" \"message\" expire_time \"change_address\" \"asset_change_address\" \"expected_address\" replaceable not_before\n"
                 + AssetActivationWarning() +
                 "\nTransfers a quantity of an owned asset to a given address"
 
@@ -1677,7 +1677,9 @@ UniValue transfer(const JSONRPCRequest& request)
                 "5. \"expire_time\"              (numeric, optional) UTC timestamp of when the message expires\n"
                 "6. \"change_address\"       (string, optional, default = \"\") the transactions RVN change will be sent to this address\n"
                 "7. \"asset_change_address\"     (string, optional, default = \"\") the transactions Asset change will be sent to this address\n"
-                "8. not_before                 (numeric, optional, default = 0) assets_v3: the output can't be spent before this block height (0: no lock)\n"
+                "8. \"expected_address\"     (string, optional) names: not on this branch, only null is accepted\n"
+                "9. replaceable                (boolean, optional) RBF: not on this branch, only null is accepted\n"
+                "10. not_before                (numeric, optional, default = 0) assets_v3: the output can't be spent before this block height (0: no lock)\n"
                 "\nThe message may also be a CIDv1 (\"b...\") once assets_v3 is active.\n"
 
                 "\nResult:\n"
@@ -1688,7 +1690,7 @@ UniValue transfer(const JSONRPCRequest& request)
 
                 "\nExamples:\n"
                 + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"address\" \"\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
-                + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"address\" \"\" 0 \"\" \"\" 2000000")
+                + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"address\" \"\" 0 \"\" \"\" null null 2000000")
                 + HelpExampleCli("transfer", "\"ASSET_NAME\" 20 \"address\" \"\" \"QmTqu3Lk3gmTsQVtjU7rYYM37EAW4xNmbuEAp2Mjr4AV7E\" 15863654")
         );
 
@@ -1757,10 +1759,15 @@ UniValue transfer(const JSONRPCRequest& request)
         asset_change_address = request.params[6].get_str();
     }
 
+    // expected_address (names) and replaceable (RBF) come from other branches; not_before is the tenth argument as in
+    // the merged tree, so only null is accepted for them here
+    if ((request.params.size() > 7 && !request.params[7].isNull()) || (request.params.size() > 8 && !request.params[8].isNull()))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "expected_address and replaceable aren't on this branch: pass null");
+
     // NB: a lock above the next block's height
     int64_t nNotBefore = 0;
-    if (request.params.size() > 7 && !request.params[7].isNull()) {
-        nNotBefore = request.params[7].get_int64();
+    if (request.params.size() > 9 && !request.params[9].isNull()) {
+        nNotBefore = request.params[9].get_int64();
         if (nNotBefore < 0 || nNotBefore > 0x7fffffff)
             throw JSONRPCError(RPC_INVALID_PARAMETER, "not_before must be a block height from 0 to 2147483647");
         if (nNotBefore > 0) {
@@ -4632,7 +4639,7 @@ static const CRPCCommand commands[] =
 #ifdef ENABLE_WALLET
     { "assets",   "transferfromaddress",        &transferfromaddress,        {"asset_name", "from_address", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address"}},
     { "assets",   "transferfromaddresses",      &transferfromaddresses,      {"asset_name", "from_addresses", "qty", "to_address", "message", "expire_time", "rvn_change_address", "asset_change_address"}},
-    { "assets",   "transfer",                   &transfer,                   {"asset_name", "qty", "to_address", "message", "expire_time", "change_address", "asset_change_address", "not_before"}},
+    { "assets",   "transfer",                   &transfer,                   {"asset_name", "qty", "to_address", "message", "expire_time", "change_address", "asset_change_address", "expected_address", "replaceable", "not_before"}},
     { "assets",   "consume",                    &consume,                    {"asset_name", "qty", "memo", "change_address", "asset_change_address", "reason"}},
     { "assets",   "renewunique",                &renewunique,                {"asset_name", "blocks", "to_address"}},
     { "assets",   "listlockedassets",           &listlockedassets,           {}},
