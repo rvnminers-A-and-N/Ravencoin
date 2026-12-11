@@ -3403,17 +3403,17 @@ bool CWallet::FundTransaction(CMutableTransaction& tx, CAmount& nFeeRet, int& nC
         return false;
     }
 
-    if (nChangePosInOut != -1) {
-        tx.vout.insert(tx.vout.begin() + nChangePosInOut, wtx.tx->vout[nChangePosInOut]);
+    // CreateTransaction keeps the recipients in their order (their amounts may have had the fee subtracted) and adds
+    // the change: the coin change at nChangePosInOut and, when -avoidpartialspends sweeps the asset coins of an address
+    // it spends, the change of those assets after the recipients (the swept inputs are added below). Take all of its
+    // outputs: with only the coin change, a swept asset input would have no output, and the transaction is refused
+    // (bad-tx-asset-inputs-size-does-not-match-outputs-size).
+    const size_t nRecipients = tx.vout.size();
+    tx.vout = wtx.tx->vout;
+    if (nChangePosInOut != -1 || tx.vout.size() > nRecipients) {
         // We don't have the normal Create/Commit cycle, and don't want to risk
         // reusing change, so just remove the key from the keypool here.
         reservekey.KeepKey();
-    }
-
-    // Copy output sizes from new transaction; they may have had the fee
-    // subtracted from them.
-    for (unsigned int idx = 0; idx < tx.vout.size(); idx++) {
-        tx.vout[idx].nValue = wtx.tx->vout[idx].nValue;
     }
 
     // Add new txins while keeping original txin scriptSig/order.
