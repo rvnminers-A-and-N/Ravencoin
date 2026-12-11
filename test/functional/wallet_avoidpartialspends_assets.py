@@ -18,8 +18,8 @@ class AvoidPartialSpendsAssetsTest(RavenTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 2
-        # -txindex for the inputs' transactions
-        self.extra_args = [['-avoidpartialspends=1', '-txindex'], ['-avoidpartialspends=1', '-txindex']]
+        # -txindex for the inputs' transactions, -assetindex for listassetbalancesbyaddress
+        self.extra_args = [['-avoidpartialspends=1', '-txindex', '-assetindex'], ['-avoidpartialspends=1', '-txindex', '-assetindex']]
 
     def setup_network(self):
         self.setup_nodes()
@@ -56,6 +56,15 @@ class AvoidPartialSpendsAssetsTest(RavenTestFramework):
         self.mine(101)
         n0.issue("ASWEEP", 1000)
         self.mine()
+
+        self.log.info("an asset issued in the mempool isn't swept: it doesn't exist before its block")
+        address = n0.getnewaddress()
+        n0.issue("ACHAIN", 1000, address)
+        # the sub-asset spends ACHAIN! on that address; ACHAIN, there too and still unconfirmed, must stay
+        n0.issue("ACHAIN/SUB", 10, address)
+        self.mine()
+        assert_equal(n0.listassetbalancesbyaddress(address)["ACHAIN"], 1000)
+        assert_equal(n0.listassetbalancesbyaddress(address)["ACHAIN/SUB"], 10)
 
         self.log.info("fundrawtransaction: the swept asset gets its output")
         self.asset_and_coin_on_one_address(5)
