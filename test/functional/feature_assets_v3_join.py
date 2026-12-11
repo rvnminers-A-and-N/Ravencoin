@@ -37,7 +37,7 @@ class AssetsV3JoinTest(RavenTestFramework, V3Helpers):
 
         self.log.info("A locked transfer with a CIDv1 message; it pays the floor")
         tip = n0.getblockcount()
-        txid = n0.transfer("JOIN", 100, n1.getnewaddress(), CIDV1_DAG, 0, "", "", tip + 6)[0]
+        txid = n0.transfer("JOIN", 100, n1.getnewaddress(), CIDV1_DAG, 0, "", "", None, None, tip + 6)[0]
         assert_equal(self.tx_pays(txid, holder), amount("0.1"))
         self.mine()
         assert_equal(len(n1.listlockedassets()), 1)
