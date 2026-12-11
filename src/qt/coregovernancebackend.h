@@ -38,6 +38,9 @@ public:
     bool startExecute(const QString& txid) override;
     bool startDonate(const QString& target, qint64 amount) override;
     bool isWorking() const override;
+    QStringList vetoes() const override;
+    bool setVeto(const QString& txid, bool fVeto, QString& error) override;
+    bool feeSplit(qint64 fee, qint64& burn, qint64& pool, qint64& fund) const override;
     bool isWalletLocked() const override;
     std::shared_ptr<void> unlockWallet() override;
     QString formatCoins(qint64 amount) const override;
@@ -64,6 +67,7 @@ private:
     mutable AssetFeatureStatus cachedStatus;
     FeeSplitSummary cachedSummary;
     QList<FundProposalEntry> cachedProposals;
+    QStringList cachedVetoes;
 
     CWallet* wallet() const;
     void startReport();

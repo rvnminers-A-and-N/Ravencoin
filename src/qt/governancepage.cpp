@@ -10,6 +10,7 @@
 #include "guiutil.h"
 #include "sendcoinsdialog.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -48,6 +49,7 @@ GovernancePage::GovernancePage(const PlatformStyle* _platformStyle, QWidget* par
 
     updateDetails();
     updateForms();
+    updateSplit();
 }
 
 QWidget* GovernancePage::createHeader()
@@ -99,6 +101,8 @@ QWidget* GovernancePage::createProposals()
     buttonNo = button("buttonNo", tr("Vot&e no"), tr("Vote against with every coin of this wallet that is older than the proposal"), group);
     buttonAbstain = button("buttonAbstain", tr("&Abstain"), tr("Count towards the turnout without taking a side"), group);
     buttonExecute = button("buttonExecute", tr("Pay the p&roposal..."), tr("Pay a proposal that passed from the fund; this wallet pays the transaction fee"), group);
+    checkVeto = new QCheckBox(tr("The blocks this node &mines veto it"), group);
+    checkVeto->setObjectName("checkVeto");
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->addWidget(buttonYes);
     buttons->addWidget(buttonNo);
@@ -109,6 +113,7 @@ QWidget* GovernancePage::createProposals()
     groupLayout->addWidget(proposalDetails);
     groupLayout->addWidget(proposalResult);
     groupLayout->addLayout(buttons);
+    groupLayout->addWidget(checkVeto);
 
     QHBoxLayout* top = new QHBoxLayout();
     top->addWidget(proposalHelp, 1);
@@ -124,6 +129,7 @@ QWidget* GovernancePage::createProposals()
     connect(buttonNo, &QPushButton::clicked, [this]() { voteClicked("no"); });
     connect(buttonAbstain, &QPushButton::clicked, [this]() { voteClicked("abstain"); });
     connect(buttonExecute, SIGNAL(clicked()), this, SLOT(executeClicked()));
+    connect(checkVeto, SIGNAL(clicked(bool)), this, SLOT(vetoClicked(bool)));
     return page;
 }
 
@@ -172,6 +178,13 @@ QWidget* GovernancePage::createDonate()
     donateAmount = line("donateAmount", tr("Coins to give"), page);
     donateText = text("donateText", page);
     buttonDonate = button("buttonDonate", tr("Re&view and donate..."), tr("Ask before anything is sent"), page);
+    QGroupBox* split = new QGroupBox(tr("Where an asset fee goes"), page);
+    splitFee = line("splitFee", tr("An asset fee in coins, for example 500"), split);
+    splitText = text("splitText", split);
+    QFormLayout* splitForm = new QFormLayout(split);
+    splitForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    addRow(splitForm, tr("Fee to &split:"), splitFee);
+    splitForm->addRow(splitText);
 
     QFormLayout* form = new QFormLayout();
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -185,8 +198,10 @@ QWidget* GovernancePage::createDonate()
     layout->addLayout(form);
     layout->addWidget(donateText);
     layout->addLayout(buttons);
+    layout->addWidget(split);
     layout->addStretch(1);
 
+    connect(splitFee, SIGNAL(textChanged(QString)), this, SLOT(updateSplit()));
     connect(donateTarget, SIGNAL(currentIndexChanged(int)), this, SLOT(updateForms()));
     connect(donateAmount, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
     connect(buttonDonate, SIGNAL(clicked()), this, SLOT(donateClicked()));
@@ -316,6 +331,8 @@ void GovernancePage::updateDetails()
         proposalDetails->setText(tr("Select a proposal to see its timeline and to vote."));
         for (QPushButton* button : {buttonYes, buttonNo, buttonAbstain, buttonExecute})
             button->setEnabled(false);
+        checkVeto->setChecked(false);
+        checkVeto->setEnabled(false);
         return;
     }
     const FundProposalEntry& e = entries[n];
@@ -327,7 +344,8 @@ void GovernancePage::updateDetails()
     rows << qMakePair(tr("Proposal:"), e.txid);
     rows << qMakePair(tr("Timeline:"), tr("proposed at block %1, voting until %2, objections until %3, can be paid until %4").arg(e.height).arg(e.voteEnd).arg(e.objectionEnd).arg(e.executeEnd));
     rows << qMakePair(tr("Votes:"), tr("yes %1, no %2, abstain %3; quorum %4 %5").arg(backend->formatCoins(e.yes), backend->formatCoins(e.no), backend->formatCoins(e.abstain), backend->formatCoins(e.quorum), e.fQuorumMet ? tr("(met)") : tr("(not met)")));
-    rows << qMakePair(tr("Miner vetoes:"), tr("%1 of %2 needed").arg(e.vetoes).arg(e.vetoNeeded));
+    const bool fVetoed = backend->vetoes().contains(e.txid);
+    rows << qMakePair(tr("Miner vetoes:"), tr("%1 of %2 needed").arg(e.vetoes).arg(e.vetoNeeded) + (fVetoed ? tr("; this node vetoes it") : QString()));
     if (e.executedHeight > 0)
         rows << qMakePair(tr("Paid at block:"), QString::number(e.executedHeight));
     QString html = "<table>";
@@ -338,6 +356,12 @@ void GovernancePage::updateDetails()
     for (QPushButton* button : {buttonYes, buttonNo, buttonAbstain})
         button->setEnabled(!fBusy && fVoting);
     buttonExecute->setEnabled(!fBusy && e.status == "payable" && e.amount <= summary.available);
+    // Miners veto in the objection window; a vetoed proposal stays marked so the veto can be taken back
+    checkVeto->setVisible(e.vetoNeeded > 0);
+    checkVeto->setChecked(fVetoed);
+    checkVeto->setEnabled(featureStatus().usable() && (e.status == "objection" || fVetoed));
+    checkVeto->setToolTip(e.status == "objection" ? tr("Blocks this node builds (generate, getblocktemplate) carry a veto of this proposal until the objection window ends. Kept until the node stops; -fundveto=<txid> keeps it across restarts.")
+                                                  : tr("Miners can only veto a proposal that passed, in its objection window (until block %1).").arg(e.objectionEnd));
     buttonExecute->setToolTip(e.status == "payable" && e.amount > summary.available ? tr("The fund can pay %1 more in this period, which ends at block %2.").arg(backend->formatCoins(summary.available)).arg(summary.periodEnds)
                                                                                    : tr("Pay a proposal that passed from the fund; this wallet pays the transaction fee"));
 }
@@ -451,6 +475,30 @@ void GovernancePage::donateClicked()
     if (!confirm("confirmDonate", tr("Confirm donation"), tr("Give these coins?"), rows, QStringList() << tr("A donation can't be taken back.")) || !backend->startDonate(target, amount))
         unlocked.reset();
     updateForms();
+}
+
+void GovernancePage::vetoClicked(bool fVeto)
+{
+    const int n = selectedEntry();
+    if (n < 0 || !backend)
+        return;
+    QString error;
+    if (!backend->setVeto(entries[n].txid, fVeto, error))
+        QMessageBox::critical(this, tr("Governance"), tr("The veto couldn't be set: %1").arg(error), QMessageBox::Ok);
+    updateDetails();
+}
+
+void GovernancePage::updateSplit()
+{
+    qint64 fee = 0, burn = 0, pool = 0, fund = 0;
+    if (splitFee->text().trimmed().isEmpty())
+        splitText->setText(tr("Type a fee to see how it is split."));
+    else if (!AssetAmount::parse(splitFee->text().trimmed(), COIN_DECIMALS, fee) || fee <= 0)
+        splitText->setText(tr("The fee is not a number of coins."));
+    else if (!backend || !backend->feeSplit(fee, burn, pool, fund))
+        splitText->setText(tr("The split can't be told now."));
+    else
+        splitText->setText(tr("Burned %1, to the future-miner pool %2, to the community fund %3.").arg(backend->formatCoins(burn), backend->formatCoins(pool), backend->formatCoins(fund)));
 }
 
 void GovernancePage::finished(int action, const QString& result, const QString& error)

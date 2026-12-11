@@ -12,6 +12,7 @@ class AssetListModel;
 class AssetListProxy;
 
 QT_BEGIN_NAMESPACE
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -54,6 +55,8 @@ private Q_SLOTS:
     void executeClicked();
     void proposeClicked();
     void donateClicked();
+    void vetoClicked(bool fVeto);
+    void updateSplit();
     void finished(int action, const QString& result, const QString& error);
 
 private:
@@ -78,6 +81,7 @@ private:
     QPushButton* buttonNo;
     QPushButton* buttonAbstain;
     QPushButton* buttonExecute;
+    QCheckBox* checkVeto;
 
     QLineEdit* formAmount;
     QLineEdit* formPayee;
@@ -91,6 +95,8 @@ private:
     QLineEdit* donateAmount;
     QLabel* donateText;
     QPushButton* buttonDonate;
+    QLineEdit* splitFee;
+    QLabel* splitText;
 
     QWidget* createHeader();
     QWidget* createProposals();

@@ -275,6 +275,38 @@ bool CoreGovernanceBackend::startDonate(const QString& target, qint64 amount)
     return startCall(DONATE, "donatefeesplit", params);
 }
 
+QStringList CoreGovernanceBackend::vetoes() const
+{
+    return cachedVetoes;
+}
+
+bool CoreGovernanceBackend::setVeto(const QString& txid, bool fVeto, QString& error)
+{
+    UniValue params(UniValue::VARR), result;
+    params.push_back(txid.toStdString());
+    params.push_back(UniValue(fVeto)); // not the int overload
+    if (!CoreCall(nullptr, "setfundveto", params, result, error))
+        return false;
+    cachedVetoes.removeAll(txid);
+    if (fVeto)
+        cachedVetoes.append(txid);
+    Q_EMIT changed();
+    return true;
+}
+
+bool CoreGovernanceBackend::feeSplit(qint64 fee, qint64& burn, qint64& pool, qint64& fund) const
+{
+    UniValue params(UniValue::VARR), result;
+    params.push_back(ValueFromAmount(fee));
+    QString error;
+    if (!CoreCall(nullptr, "getfeesplitamounts", params, result, error))
+        return false;
+    burn = Coins(result, "burn");
+    pool = Coins(result, "pool");
+    fund = Coins(result, "fund");
+    return true;
+}
+
 bool CoreGovernanceBackend::isWorking() const
 {
     return worker->isWorking();
@@ -326,23 +358,29 @@ void CoreGovernanceBackend::report()
 
     fReload = false;
     reader->start([this]() -> AssetWorker::Result {
-        UniValue info, fund, list;
+        UniValue info, fund, list, vetoList;
         QString error;
         const bool fOk = CoreCall(nullptr, "getfeesplitinfo", UniValue(UniValue::VARR), info, error) &&
                          CoreCall(nullptr, "getfundinfo", UniValue(UniValue::VARR), fund, error) &&
-                         CoreCall(nullptr, "listfundproposals", UniValue(UniValue::VARR), list, error);
+                         CoreCall(nullptr, "listfundproposals", UniValue(UniValue::VARR), list, error) &&
+                         CoreCall(nullptr, "listfundvetoes", UniValue(UniValue::VARR), vetoList, error);
         FeeSplitSummary summary;
         QList<FundProposalEntry> entries;
+        QStringList vetoed;
         if (fOk) {
             summary = SummaryFromJSON(info, fund);
             for (unsigned int i = 0; i < list.size(); i++)
                 entries.append(ProposalFromJSON(list[i]));
+            for (unsigned int i = 0; i < vetoList.size(); i++)
+                if (vetoList[i].isStr())
+                    vetoed.append(QString::fromStdString(vetoList[i].get_str()));
         }
-        return [this, fOk, summary, entries]() {
+        return [this, fOk, summary, entries, vetoed]() {
             if (!fOk)
                 return;
             cachedSummary = summary;
             cachedProposals = entries;
+            cachedVetoes = vetoed;
             Q_EMIT changed();
         };
     });
