@@ -63,6 +63,8 @@ private Q_SLOTS:
     void castClicked();
     void delegateClicked();
     void updateButtons();
+    void countClicked();
+    void countFinished(const TokenVoteResult& result, const QString& error);
 
 private:
     VotingBackend* backend;
@@ -90,6 +92,9 @@ private:
     QDoubleSpinBox* delegateAmount;
     QPushButton* buttonDelegate;
     QLabel* resultText;
+    QPushButton* buttonCount;
+    QLabel* countText;
+    QString counting;   //!< the vote being counted
 
     const TokenVote* currentVote() const;
     void showResult(const QString& text);

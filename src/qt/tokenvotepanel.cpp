@@ -146,6 +146,8 @@ TokenVotePanel::TokenVotePanel(QWidget* parent) :
     optionView->horizontalHeader()->setStretchLastSection(true);
     optionView->setAccessibleName(tr("Votes per option"));
 
+    buttonCount = Button("buttonCountTokens", tr("Co&unt against the snapshot"), tr("Count the votes against the supply that could vote at the snapshot: quorum, result and winner. Reads the chain state, which takes a while."), this);
+    countText = Text("tokenCount", this);
     rightsText = Text("tokenRights", this);
     buttonClaim = Button("buttonClaimTokens", tr("C&laim my tokens"), tr("Spend the wallet's snapshot coins back to the same addresses and mint the vote tokens they are worth"), this);
 
@@ -200,6 +202,10 @@ TokenVotePanel::TokenVotePanel(QWidget* parent) :
     contentLayout->addWidget(view, 2);
     contentLayout->addWidget(details);
     contentLayout->addWidget(optionView, 1);
+    QHBoxLayout* countRow = new QHBoxLayout();
+    countRow->addWidget(buttonCount);
+    countRow->addWidget(countText, 1);
+    contentLayout->addLayout(countRow);
     contentLayout->addWidget(actions);
 
     // Small windows scroll; the tables give way first, the box with the buttons keeps its height
@@ -221,6 +227,7 @@ TokenVotePanel::TokenVotePanel(QWidget* parent) :
 
     connect(view->selectionModel(), SIGNAL(selectionChanged(QItemSelection,QItemSelection)), this, SLOT(selectionChanged()));
     connect(buttonClaim, SIGNAL(clicked()), this, SLOT(claimClicked()));
+    connect(buttonCount, SIGNAL(clicked()), this, SLOT(countClicked()));
     connect(buttonCast, SIGNAL(clicked()), this, SLOT(castClicked()));
     connect(buttonDelegate, SIGNAL(clicked()), this, SLOT(delegateClicked()));
     connect(delegateAddress, SIGNAL(textChanged(QString)), this, SLOT(updateButtons()));
@@ -237,6 +244,7 @@ void TokenVotePanel::setBackend(VotingBackend* _backend)
         connect(backend, SIGNAL(statusChanged()), this, SLOT(refresh()));
         connect(backend, SIGNAL(walletChanged()), this, SLOT(refresh()));
         connect(backend, SIGNAL(proposalsChanged()), this, SLOT(refresh()));
+        connect(backend, &VotingBackend::tokenResultFinished, this, &TokenVotePanel::countFinished);
     }
     refresh();
 }
@@ -312,7 +320,10 @@ const TokenVote* TokenVotePanel::currentVote() const
 void TokenVotePanel::selectionChanged()
 {
     const QModelIndexList rows = view->selectionModel()->selectedRows();
+    const QString before = current;
     current = rows.isEmpty() ? QString() : model->item(rows.first().row(), 0)->text();
+    if (current != before)
+        countText->clear();
     const TokenVote* v = currentVote();
     optionModel->removeRows(0, optionModel->rowCount());
     castOption->clear();
@@ -348,12 +359,55 @@ void TokenVotePanel::updateButtons()
     const TokenVote* v = currentVote();
     const bool fOpen = v && v->state == "open" && backend && backend->tokenVotesActive();
     buttonClaim->setEnabled(fOpen && v->claimable > 0);
+    buttonCount->setEnabled(v && backend && backend->tokenVotesActive() && counting.isEmpty());
     buttonCast->setEnabled(fOpen && (v->held > 0 || v->claimable > 0));
     castOption->setEnabled(fOpen);
     castAmount->setEnabled(fOpen);
     buttonDelegate->setEnabled(fOpen && v->held > 0 && !delegateAddress->text().trimmed().isEmpty() && delegateAmount->value() > 0);
     delegateAddress->setEnabled(fOpen);
     delegateAmount->setEnabled(fOpen);
+}
+
+void TokenVotePanel::countClicked()
+{
+    const TokenVote* v = currentVote();
+    if (!v || !backend || !counting.isEmpty())
+        return;
+    if (!backend->startTokenResult(v->name)) {
+        countText->setText(tr("Something else is being read; try again in a moment."));
+        return;
+    }
+    counting = v->name;
+    countText->setText(tr("Counting against the snapshot..."));
+    updateButtons();
+}
+
+void TokenVotePanel::countFinished(const TokenVoteResult& r, const QString& error)
+{
+    const QString name = counting;
+    counting.clear();
+    updateButtons();
+    if (name.isEmpty() || name != current)
+        return; // the user has moved on
+    if (!error.isEmpty()) {
+        countText->setText(tr("The count failed: %1").arg(error));
+        return;
+    }
+    if (r.name != current)
+        return;
+    const TokenVote* v = currentVote();
+    QStringList parts;
+    parts << tr("Could vote at the snapshot: %1 votes (%2 of the source).").arg(amountText(r.eligibleVotes), amountText(r.eligibleSupply));
+    parts << tr("Cast %1 of %2 minted;").arg(amountText(r.cast), amountText(r.minted))
+          + " " + (r.fQuorumMet ? tr("quorum met") : tr("quorum not met")) + (v ? tr(" (%1% needed).").arg(v->quorum / 100.0) : QString("."));
+    if (r.fPassed && r.winner >= 0)
+        parts << (r.fFinal ? tr("Passed: option %1.").arg(r.winner) : tr("Would pass now: option %1.").arg(r.winner));
+    else
+        parts << tr("Result: not passed.");
+    parts << (r.fFinal ? tr("The count is final.") : tr("The count is not final yet."));
+    if (!r.tallyHash.isEmpty())
+        parts << tr("Tally hash %1").arg(r.tallyHash);
+    countText->setText(parts.join(" "));
 }
 
 void TokenVotePanel::showResult(const QString& text)

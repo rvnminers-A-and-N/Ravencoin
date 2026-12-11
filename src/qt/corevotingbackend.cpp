@@ -507,6 +507,9 @@ void CoreVotingBackend::workDone()
     case CountVotes:
         Q_EMIT countFinished(found.count, error);
         break;
+    case TokenResult:
+        Q_EMIT tokenResultFinished(found.tokenResult, QString::fromStdString(found.strError));
+        break;
     default:
         break;
     }
@@ -1093,6 +1096,42 @@ bool CoreVotingBackend::issueTokenVote(const TokenVoteDraft& draft, QString& txi
     txid = QString::fromStdString(result["txid"].get_str());
     Q_EMIT walletChanged();
     return true;
+}
+
+TokenVoteResult CoreVotingBackend::TokenResultFromJSON(const UniValue& v)
+{
+    TokenVoteResult r;
+    if (!v.isObject())
+        return r;
+    r.name = v["name"].isStr() ? QString::fromStdString(v["name"].get_str()) : QString();
+    r.minted = ToAmount(v["minted"]);
+    r.cast = ToAmount(v["cast"]);
+    r.eligibleSupply = ToAmount(v["eligible_supply"]);
+    r.eligibleVotes = ToAmount(v["eligible_votes"]);
+    r.frozenSupply = ToAmount(v["frozen_supply"]);
+    r.winner = v["winner"].isNum() ? v["winner"].get_int() : -1;
+    r.fFinal = v["final"].isBool() && v["final"].get_bool();
+    r.fQuorumMet = v["quorum_met"].isBool() && v["quorum_met"].get_bool();
+    r.fPassed = v["passed"].isBool() && v["passed"].get_bool();
+    r.tallyHash = v["tally_hash"].isStr() ? QString::fromStdString(v["tally_hash"].get_str()) : QString();
+    return r;
+}
+
+bool CoreVotingBackend::startTokenResult(const QString& name)
+{
+    const std::string strName = name.toStdString();
+    return startWork(TokenResult, [strName](Result& found) {
+        UniValue params(UniValue::VARR);
+        params.push_back(strName);
+        params.push_back(true);
+        QString error;
+        const UniValue v = CallRpc("getvotetokentally", params, error);
+        if (!v.isObject()) {
+            found.strError = error.toStdString();
+            return;
+        }
+        found.tokenResult = TokenResultFromJSON(v);
+    });
 }
 
 bool CoreVotingBackend::claimTokens(const QString& name, QString& txid, qint64& minted, QString& error)

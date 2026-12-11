@@ -26,6 +26,8 @@ class QTimer;
 QT_END_NAMESPACE
 
 /** The voting backend of the node and the wallet that run in this process. */
+class UniValue;
+
 class CoreVotingBackend : public VotingBackend
 {
     Q_OBJECT
@@ -50,6 +52,9 @@ public:
     bool startLookup(const QString& txid, int height) override;
     bool startWeights(const VoteProposal& proposal) override;
     bool startCount(const VoteProposal& proposal, const QString& ballots, bool fAudit) override;
+    bool startTokenResult(const QString& name) override;
+    /** getvotetokentally with_snapshot, as the panel needs it */
+    static TokenVoteResult TokenResultFromJSON(const UniValue& v);
     void cancelWork() override;
     bool isWorking() const override { return work != NoWork && work != Update; }
     bool isWalletLocked() const override;
@@ -86,7 +91,8 @@ private:
         Search,
         Lookup,
         Weights,
-        CountVotes
+        CountVotes,
+        TokenResult
     };
 
     /** What the work has found. Guarded by the mutex. */
@@ -100,6 +106,7 @@ private:
         VoteWeights weights;
         std::shared_ptr<const voting::Snapshot> snapshot;
         VoteCount count;
+        TokenVoteResult tokenResult;
         std::string strError;
     };
 
