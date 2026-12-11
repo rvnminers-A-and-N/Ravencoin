@@ -83,7 +83,7 @@ class AssetsV3OffersTest(RavenTestFramework, V3Helpers):
         self.log.info("A hand-built offer of a locked output: a fill warning until the lock's height, then nothing")
         tip = n0.getblockcount()
         to = n0.getnewaddress()
-        lock_txid = n0.transfer("SHOW", 10, to, "", 0, "", "", tip + 20)[0]
+        lock_txid = n0.transfer("SHOW", 10, to, "", 0, "", "", None, None, tip + 20)[0]
         self.mine()
         vout = [o["n"] for o in n0.getrawtransaction(lock_txid, True)["vout"] if o["scriptPubKey"].get("asset", {}).get("not_before") == tip + 20][0]
         locked = {"txid": lock_txid, "vout": vout}
@@ -100,7 +100,7 @@ class AssetsV3OffersTest(RavenTestFramework, V3Helpers):
 
         self.log.info("An offer of a locked output that expires before the lock ends: never_fills")
         tip = n0.getblockcount()
-        lock_txid = n0.transfer("SHOW", 5, n0.getnewaddress(), "", 0, "", "", tip + 50)[0]
+        lock_txid = n0.transfer("SHOW", 5, n0.getnewaddress(), "", 0, "", "", None, None, tip + 50)[0]
         self.mine()
         vout = [o["n"] for o in n0.getrawtransaction(lock_txid, True)["vout"] if o["scriptPubKey"].get("asset", {}).get("not_before") == tip + 50][0]
         try:
