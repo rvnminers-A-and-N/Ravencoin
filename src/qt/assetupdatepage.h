@@ -94,16 +94,21 @@ private:
     QLineEdit* consumeAmount;
     QLineEdit* consumeMemo;
 
+    QLabel* renewState;
+    QLineEdit* renewBlocks;
+    QLineEdit* renewTo;
+
     /** One per tab */
-    QLabel* problemText[5];
-    QLabel* warningText[5];
-    QPushButton* buttons[5];
+    QLabel* problemText[6];
+    QLabel* warningText[6];
+    QPushButton* buttons[6];
 
     QWidget* createMetadata();
     QWidget* createBurn();
     QWidget* createRemint();
     QWidget* createToll();
     QWidget* createConsume();
+    QWidget* createRenew();
     static int tabOf(AssetChange::Operation operation);
     void addFooter(int tab, const QString& name, const QString& text, const QString& tip, QWidget* page, QLayout* layout);
     AssetChange formChange(int tab, QString& problem, QStringList& warnings) const;

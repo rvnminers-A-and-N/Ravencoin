@@ -44,6 +44,7 @@ public:
     bool isValidAddress(const QString& address) const override;
     qint64 cost(AssetChange::Operation operation) const override;
     QString burnAddress() const override;
+    qint64 renewCost(int blocks) const override;
     bool startPrepare(const AssetChange& change) override;
     bool startSend() override;
     bool isWorking() const override;

@@ -50,6 +50,7 @@ AssetUpdatePage::AssetUpdatePage(const PlatformStyle* _platformStyle, QWidget* p
     addTab(createRemint(), tr("Rem&int"), true);
     addTab(createToll(), tr("To&ll"), true);
     addTab(createConsume(), tr("&Consume"), true);
+    addTab(createRenew(), tr("E&xpiry"), true);
     tabs()->setObjectName("updateTabs");
 
     connect(nameBox, SIGNAL(currentIndexChanged(int)), this, SLOT(reload()));
@@ -195,6 +196,25 @@ QWidget* AssetUpdatePage::createConsume()
     return page;
 }
 
+QWidget* AssetUpdatePage::createRenew()
+{
+    QWidget* page = new QWidget(this);
+    renewState = text("renewState", page);
+    renewBlocks = line("renewBlocks", tr("Blocks to add to the expiry, 1 or more; about 1440 a day"), page);
+    renewTo = line("renewTo", tr("Where the unique asset goes; leave it empty for a new address of this wallet"), page);
+    QFormLayout* form = new QFormLayout();
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    addRow(form, tr("Bloc&ks:"), renewBlocks);
+    addRow(form, tr("Sen&d to:"), renewTo);
+    QVBoxLayout* layout = new QVBoxLayout(page);
+    layout->addWidget(renewState);
+    layout->addLayout(form);
+    addFooter(TAB_RENEW, "renew", tr("Re&view and renew..."), tr("Show the fee and the burn and ask before anything is sent"), page, layout);
+    connect(renewBlocks, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
+    connect(renewTo, SIGNAL(textChanged(QString)), this, SLOT(updateForms()));
+    return page;
+}
+
 int AssetUpdatePage::tabOf(AssetChange::Operation operation)
 {
     switch (operation) {
@@ -202,6 +222,7 @@ int AssetUpdatePage::tabOf(AssetChange::Operation operation)
     case AssetChange::Remint: return TAB_REMINT;
     case AssetChange::Toll: return TAB_TOLL;
     case AssetChange::Consume: return TAB_CONSUME;
+    case AssetChange::Renew: return TAB_RENEW;
     default: return TAB_METADATA;
     }
 }
@@ -314,7 +335,7 @@ void AssetUpdatePage::reload()
 
     const QString name = nameBox->currentText().trimmed();
     if (name != record.name) {
-        for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress, tollBps, consumeAmount, consumeMemo})
+        for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress, tollBps, consumeAmount, consumeMemo, renewBlocks, renewTo})
             field->clear();
         for (QCheckBox* box : {fixMetadata, fixRemint, remintLast, fixTollAmount, fixTollAddress, fixTollBps})
             box->setChecked(false);
@@ -337,7 +358,7 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
     warnings.clear();
     change.name = record.name;
     change.operation = tab == TAB_BURN ? AssetChange::Burn : tab == TAB_REMINT ? AssetChange::Remint : tab == TAB_TOLL ? AssetChange::Toll :
-                       tab == TAB_CONSUME ? AssetChange::Consume : AssetChange::Metadata;
+                       tab == TAB_CONSUME ? AssetChange::Consume : tab == TAB_RENEW ? AssetChange::Renew : AssetChange::Metadata;
     if (!backend || !featureStatus().usable()) {
         problem = backend ? featureStatus().text : tr("Loading...");
         return change;
@@ -347,7 +368,7 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
         return change;
     }
 
-    if (tab != TAB_BURN && tab != TAB_CONSUME && !record.fOwner) {
+    if (tab != TAB_BURN && tab != TAB_CONSUME && tab != TAB_RENEW && !record.fOwner) {
         problem = record.ownerToken.isEmpty() ? tr("An asset of this kind can't be changed.") :
                   !record.ownerVault.isEmpty() ? tr("%1 is in the token-controlled address %2. Take it out of the token-controlled address first, or use walletassetauthop in the console.").arg(record.ownerToken, record.ownerVault) :
                                                  tr("Only the holder of %1 can do this, and it is not in this wallet.").arg(record.ownerToken);
@@ -494,6 +515,38 @@ AssetChange AssetUpdatePage::formChange(int tab, QString& problem, QStringList& 
         }
         warnings << tr("Consumed units are gone for good: nobody can mint them again. Everyone can see the consumption.");
         break;
+    case AssetChange::Renew: {
+        if (!backend->assetsV3Active()) {
+            problem = tr("Expiring unique assets are not active yet.");
+            return change;
+        }
+        if (!record.fUnique || record.expiryHeight <= 0) {
+            problem = tr("Only unique assets that expire can be renewed.");
+            return change;
+        }
+        if (!record.fRenewable) {
+            problem = tr("The grace period after the expiry is over: it can't be renewed.");
+            return change;
+        }
+        if (record.balance <= 0) {
+            problem = tr("The unique asset is not in this wallet.");
+            return change;
+        }
+        bool fNumber = false;
+        const qint64 blocks = renewBlocks->text().trimmed().toLongLong(&fNumber);
+        if (!fNumber || blocks < 1 || blocks > 0x7fffffff) {
+            problem = tr("Enter the number of blocks: 1 or more.");
+            return change;
+        }
+        change.renewBlocks = (int)blocks;
+        change.to = renewTo->text().trimmed();
+        if (!change.to.isEmpty() && !backend->isValidAddress(change.to)) {
+            problem = tr("This is not an address.");
+            return change;
+        }
+        warnings << tr("Renewing for %1 blocks burns %2. The burn can't be had back.").arg(change.renewBlocks).arg(backend->formatCoins(backend->renewCost(change.renewBlocks)));
+        break;
+    }
     }
     AssetRecord after;
     if (!backend->check(change, after, problem) && problem.isEmpty())
@@ -611,7 +664,25 @@ void AssetUpdatePage::updateForms()
     consumeMemo->setEnabled(fConsume);
     tabs()->setTabEnabled(TAB_CONSUME, fV3); // hidden until the rules are active
 
-    for (int tab : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL, TAB_CONSUME}) {
+    // Renew
+    lines.clear();
+    if (fKnown) {
+        if (!record.fUnique || record.expiryHeight <= 0) {
+            lines << tr("Only unique assets that expire can be renewed.");
+        } else {
+            lines << expiryText(record) + ".";
+            lines << (record.fRenewable ? tr("It can be renewed until block %1, the end of the grace period after the expiry. From then on anyone may issue the name again.").arg(record.graceEndHeight)
+                                       : tr("The grace period after the expiry ended at block %1: it can't be renewed any more, and anyone may issue the name again.").arg(record.graceEndHeight));
+            lines << tr("A renewal sends the unique asset on, to this wallet or to another address, and moves its expiry to the later of the expiry and the next block, plus the blocks given. It burns what issuing it for that long costs.");
+        }
+    }
+    renewState->setText(lines.join("\n"));
+    const bool fRenew = fKnown && record.fUnique && record.expiryHeight > 0 && record.fRenewable && record.balance > 0 && fV3;
+    renewBlocks->setEnabled(fRenew);
+    renewTo->setEnabled(fRenew);
+    tabs()->setTabEnabled(TAB_RENEW, fV3); // hidden until the rules are active
+
+    for (int tab : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL, TAB_CONSUME, TAB_RENEW}) {
         QString problem;
         QStringList warnings;
         formChange(tab, problem, warnings);
@@ -631,7 +702,7 @@ void AssetUpdatePage::updateForms()
 void AssetUpdatePage::changeClicked()
 {
     int tab = TAB_METADATA;
-    for (int i : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL, TAB_CONSUME}) {
+    for (int i : {TAB_METADATA, TAB_BURN, TAB_REMINT, TAB_TOLL, TAB_CONSUME, TAB_RENEW}) {
         if (sender() == buttons[i])
             tab = i;
     }
@@ -708,8 +779,15 @@ void AssetUpdatePage::prepared(const AssetChange& change, qint64 fee, const QStr
         rows << qMakePair(tr("In circulation afterwards:"), amountText(after.circulating()));
         rows << qMakePair(tr("In this wallet afterwards:"), amountText(after.balance));
         break;
+    case AssetChange::Renew:
+        title = tr("Renew this unique asset?");
+        name = "confirmRenew";
+        rows << qMakePair(tr("Renew for:"), tr("%1 blocks").arg(change.renewBlocks));
+        rows << qMakePair(tr("Expires afterwards at block:"), QString::number(after.expiryHeight));
+        rows << qMakePair(tr("To:"), change.to.isEmpty() ? tr("a new address of this wallet") : change.to);
+        break;
     }
-    const qint64 cost = backend->cost(change.operation);
+    const qint64 cost = change.operation == AssetChange::Renew ? backend->renewCost(change.renewBlocks) : backend->cost(change.operation);
     if (cost > 0)
         rows << qMakePair(tr("Cost, burned:"), backend->formatCoins(cost));
     rows << qMakePair(tr("Fee:"), backend->formatCoins(fee));
@@ -733,7 +811,7 @@ void AssetUpdatePage::sent(const AssetChange& change, const QString& txid, const
         QMessageBox::critical(this, tabs()->tabText(tab).remove('&'), tr("The transaction couldn't be sent: %1").arg(error), QMessageBox::Ok);
         return;
     }
-    for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress, tollBps, consumeAmount, consumeMemo})
+    for (QLineEdit* field : {metadataHash, permanentHash, burnAmount, remintAmount, remintTo, tollAmount, tollAddress, tollBps, consumeAmount, consumeMemo, renewBlocks, renewTo})
         field->clear();
     for (QCheckBox* box : {fixMetadata, fixRemint, remintLast, fixTollAmount, fixTollAddress, fixTollBps})
         box->setChecked(false);
