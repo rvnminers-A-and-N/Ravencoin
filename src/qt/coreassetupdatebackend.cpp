@@ -18,6 +18,7 @@
 #include "chainparams.h"
 #include "consensus/validation.h"
 #include "net.h"
+#include "rpc/server.h"
 #include "script/standard.h"
 #include "sync.h"
 #include "txmempool.h"
@@ -25,6 +26,8 @@
 #include "validation.h"
 #include "wallet/coincontrol.h"
 #include "wallet/wallet.h"
+
+#include <univalue.h>
 
 #include <QDateTime>
 #include <QTimer>
@@ -232,6 +235,7 @@ void CoreAssetUpdateBackend::fillRecord(const CNewAsset& asset, AssetRecord& rec
     record.fConsumable = asset.nConsumable != 0;
     record.consumedTotal = asset.nConsumedTotal;
     record.expiryHeight = asset.nExpiryHeight;
+    record.graceEndHeight = asset.nExpiryHeight > 0 ? asset.nExpiryHeight + GetUniqueGraceBlocks() : 0;
     record.fExpired = false;
     record.ownerToken.clear();
     if (record.fUnique || record.fBurnable)
@@ -257,6 +261,7 @@ bool CoreAssetUpdateBackend::record(const QString& name, AssetRecord& record, QS
     }
     fillRecord(asset, record);
     record.fExpired = asset.IsExpiredAt(chainActive.Height() + 1);
+    record.fRenewable = asset.nExpiryHeight > 0 && !asset.IsPastGraceAt(chainActive.Height() + 1, GetUniqueGraceBlocks());
     if (pwallet) {
         std::map<std::string, CAmount> mapBalances = Balances(pwallet);
         record.balance = mapBalances[asset.strName];
@@ -291,6 +296,64 @@ qint64 CoreAssetUpdateBackend::cost(AssetChange::Operation operation) const
     case AssetChange::Remint: return AssetUpdateBurnAmount((int8_t)AssetUpdateOperation::REMINT);
     default: return 0;
     }
+}
+
+qint64 CoreAssetUpdateBackend::renewCost(int blocks) const
+{
+    return blocks > 0 ? UniqueIssueBurnAmount(blocks) : 0;
+}
+
+QList<AssetLock> CoreAssetUpdateBackend::locks(const QString& name) const
+{
+    QList<AssetLock> out;
+    CWallet* pwallet = wallet();
+    UniValue list;
+    QString error;
+    if (!pwallet || !CoreCall(pwallet, "listlockedassets", UniValue(UniValue::VARR), list, error))
+        return out;
+    for (unsigned int i = 0; i < list.size(); i++) {
+        const UniValue& entry = list[i];
+        if (find_value(entry, "asset").getValStr() != name.toStdString())
+            continue;
+        AssetLock lock;
+        lock.txid = QString::fromStdString(find_value(entry, "txid").getValStr());
+        lock.vout = find_value(entry, "vout").isNum() ? find_value(entry, "vout").get_int() : 0;
+        try {
+            lock.amount = AmountFromValue(find_value(entry, "amount"));
+        } catch (...) {
+            continue;
+        }
+        lock.address = QString::fromStdString(find_value(entry, "address").getValStr());
+        lock.notBefore = find_value(entry, "not_before").isNum() ? find_value(entry, "not_before").get_int() : 0;
+        lock.blocksLeft = find_value(entry, "blocks_left").isNum() ? find_value(entry, "blocks_left").get_int() : 0;
+        out << lock;
+    }
+    return out;
+}
+
+bool CoreAssetUpdateBackend::consumptions(const QString& name, QList<AssetConsumption>& out, QString& error) const
+{
+    out.clear();
+    UniValue params(UniValue::VARR), list;
+    params.push_back(name.toStdString());
+    if (!CoreCall(nullptr, "listassetconsumptions", params, list, error))
+        return false;
+    for (unsigned int i = 0; i < list.size(); i++) {
+        const UniValue& entry = list[i];
+        AssetConsumption c;
+        c.txid = QString::fromStdString(find_value(entry, "txid").getValStr());
+        c.height = find_value(entry, "height").isNum() ? find_value(entry, "height").get_int() : 0;
+        try {
+            c.amount = AmountFromValue(find_value(entry, "amount"));
+        } catch (...) {
+            continue;
+        }
+        const UniValue& memo = find_value(entry, "memo");
+        const UniValue& reason = find_value(entry, "reason");
+        c.memo = QString::fromStdString(memo.isStr() ? memo.get_str() : reason.isStr() ? reason.get_str() : std::string());
+        out << c;
+    }
+    return true;
 }
 
 bool CoreAssetUpdateBackend::tollsActive() const
@@ -363,6 +426,28 @@ bool CoreAssetUpdateBackend::check(const AssetChange& change, AssetRecord& after
         ApplyAssetBurn(asset, change.amount);
         fillRecord(asset, after);
         after.balance -= change.amount;
+        return true;
+    }
+    if (change.operation == AssetChange::Renew) {
+        // RN-2: as it will be when it is in a block
+        const int nNext = chainActive.Height() + 1;
+        if (asset.nExpiryHeight <= 0) {
+            error = tr("Only unique assets that expire can be renewed.");
+            return false;
+        }
+        if (asset.IsPastGraceAt(nNext, GetUniqueGraceBlocks())) {
+            error = tr("The grace period after the expiry is over: it can't be renewed.");
+            return false;
+        }
+        const int64_t nExpiry = (int64_t)std::max((int)asset.nExpiryHeight, nNext) + change.renewBlocks;
+        if (change.renewBlocks < 1 || nExpiry > 0x7fffffff) {
+            error = tr("This many blocks is not possible.");
+            return false;
+        }
+        asset.nExpiryHeight = (int)nExpiry;
+        fillRecord(asset, after);
+        after.fExpired = false;
+        after.fRenewable = true;
         return true;
     }
     if (change.operation == AssetChange::Consume) {
@@ -479,6 +564,25 @@ bool CoreAssetUpdateBackend::startPrepare(const AssetChange& change)
                     error = reasonText("assets-v3-not-active");
                 } else {
                     const std::vector<std::pair<CAssetTransfer, std::string> > vTransfers{std::make_pair(CAssetTransfer(asset.strName, change.amount, memo, 0), GetParams().ConsumeAddress())};
+                    if (!CreateTransferAssetTransaction(pwallet, coinControl, vTransfers, "", coreError, next->transaction, *next->reservekey, nFee))
+                        error = reasonText(QString::fromStdString(coreError.second));
+                }
+            } else if (change.operation == AssetChange::Renew) {
+                // As renewunique: the unique goes on with RN blocks, the burn in one output to the unique burn address (RN-3)
+                std::string address = change.to.toStdString();
+                CPubKey newKey;
+                if (!AreAssetsV3Deployed()) {
+                    error = reasonText("assets-v3-not-active");
+                } else if (address.empty() && !pwallet->GetKeyFromPool(newKey)) {
+                    error = tr("There is no new address left. Unlock the wallet and try again.");
+                } else {
+                    if (address.empty()) {
+                        pwallet->SetAddressBook(newKey.GetID(), "", "receive");
+                        address = EncodeDestination(newKey.GetID());
+                    }
+                    CAssetTransfer transfer(asset.strName, UNIQUE_ASSET_AMOUNT, "", 0);
+                    transfer.nRenewBlocks = change.renewBlocks;
+                    const std::vector<std::pair<CAssetTransfer, std::string> > vTransfers{std::make_pair(transfer, address)};
                     if (!CreateTransferAssetTransaction(pwallet, coinControl, vTransfers, "", coreError, next->transaction, *next->reservekey, nFee))
                         error = reasonText(QString::fromStdString(coreError.second));
                 }

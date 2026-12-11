@@ -26,6 +26,8 @@ private Q_SLOTS:
     void tollFieldsTest();
     void tollChangeFieldsTest();
     void consumeTest();
+    void locksHistoryTest();
+    void renewTest();
     void percentageTollTest();
     void coreV3Test();
     void upgradeTest();

@@ -240,6 +240,8 @@ inline QString contrastProblem(QWidget* page)
 inline void setMode(bool fDark)
 {
     darkModeEnabled = fDark;
+    // The dark style puts a style sheet on the application, which the light style would keep
+    qApp->setStyleSheet(QString());
     if (fDark)
         QApplication::setStyle(new DarkStyle);
     else

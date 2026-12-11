@@ -21,9 +21,12 @@
 #include "chainparams.h"
 #include "test/test_raven.h"
 
+#include <algorithm>
+
 #include <QCheckBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -54,6 +57,26 @@ public:
     bool tollsActive() const override { return fTolls; }
     bool assetsV3Active() const override { return fV3; }
     QString consumeAddress() const override { return "RXConsume"; }
+    QList<AssetLock> lockList;
+    QMap<QString, QList<AssetConsumption> > consumed;
+    bool fAddressIndex = true;
+    QList<AssetLock> locks(const QString& name) const override
+    {
+        QList<AssetLock> out;
+        for (const AssetLock& lock : lockList)
+            if (lock.txid.startsWith(name))
+                out << lock;
+        return out;
+    }
+    bool consumptions(const QString& name, QList<AssetConsumption>& out, QString& error) const override
+    {
+        if (!fAddressIndex) {
+            error = "listassetconsumptions needs -addressindex";
+            return false;
+        }
+        out = consumed.value(name);
+        return true;
+    }
     QStringList assets() const override { return records.keys(); }
     bool record(const QString& name, AssetRecord& record, QString& error) const override
     {
@@ -82,6 +105,9 @@ public:
             after.balance -= change.amount;
         } else if (change.operation == AssetChange::Remint) {
             after.currentlyBurned -= change.amount;
+        } else if (change.operation == AssetChange::Renew) {
+            after.expiryHeight = std::max(after.expiryHeight, 101) + change.renewBlocks;
+            after.fExpired = false;
         } else if (change.operation == AssetChange::Consume) {
             after.consumedTotal += change.amount;
             after.balance -= change.amount;
@@ -102,6 +128,7 @@ public:
     bool isValidAddress(const QString& address) const override { return address.startsWith("R"); }
     qint64 cost(AssetChange::Operation operation) const override { return operation == AssetChange::Metadata || operation == AssetChange::Toll ? UNIT : operation == AssetChange::Remint ? UNIT / 10 : 0; }
     QString burnAddress() const override { return "RXBurnMint"; }
+    qint64 renewCost(int blocks) const override { return blocks * 1000LL; }
     bool start(const QString& what) { if (fWorking) return false; calls << what; return fWorking = true; }
     bool startPrepare(const AssetChange& change) override { lastChange = change; return start("prepare"); }
     bool startSend() override { return start("send"); }
@@ -178,6 +205,13 @@ struct TestPage : public Widgets
         backend.records["TICKET"].consumedTotal = 30 * UNIT;
         backend.records["TICKET"].locked = 100 * UNIT;
         backend.records["TICKET"].fOwner = false;
+        backend.records["ALPHA#TIX"] = backend.records["ALPHA#ONE"];
+        backend.records["ALPHA#TIX"].name = "ALPHA#TIX";
+        backend.records["ALPHA#TIX"].expiryHeight = 150;
+        backend.records["ALPHA#TIX"].graceEndHeight = 250;
+        backend.records["ALPHA#TIX"].fRenewable = true;
+        backend.records["ALPHA#TIX"].fOwner = false;
+        backend.records["ALPHA#TIX"].balance = UNIT;
         backend.records["PCT"] = backend.records["TOLLED"];
         backend.records["PCT"].name = "PCT";
         backend.records["PCT"].ownerToken = "PCT!";
@@ -207,7 +241,7 @@ void AssetUpdateTests::initTestCase()
 void AssetUpdateTests::statesTest()
 {
     TestPage test;
-    QCOMPARE(test.combo("updateName")->count(), 9);
+    QCOMPARE(test.combo("updateName")->count(), 10);
     QString text = test.label("recordText")->text().remove(QChar(0x2009));
     QVERIFY(text.contains("Issued: 1000.00. Burned now: 100.00. In circulation: 900.00."));
     QVERIFY(text.contains("In this wallet: 400.00"));
@@ -600,6 +634,115 @@ void AssetUpdateTests::consumeTest()
     QVERIFY(AssetUpdatePage::expiryText(record).contains("Expires at block 500"));
     record.fExpired = true;
     QVERIFY(AssetUpdatePage::expiryText(record).contains("only be burned or consumed"));
+}
+
+void AssetUpdateTests::renewTest()
+{
+    // F-079: the holder of an expiring unique asset renews it (renewunique), before the grace period after the expiry ends
+    TestPage test;
+    QVERIFY(test.page.findChild<QLineEdit*>("renewBlocks"));
+    QVERIFY(test.page.findChild<QPushButton*>("renewButton"));
+    test.page.showTab(AssetUpdatePage::TAB_RENEW);
+    QVERIFY(test.page.findChild<QTabWidget*>("updateTabs")->isTabEnabled(AssetUpdatePage::TAB_RENEW));
+    // Not a unique that expires
+    QVERIFY(test.label("renewState")->text().contains("Only unique assets that expire"));
+    QVERIFY(!test.line("renewBlocks")->isEnabled());
+    test.page.showAsset("ALPHA#ONE");
+    QVERIFY(!test.line("renewBlocks")->isEnabled());
+
+    // The holder renews; the owner token isn't needed
+    test.page.showAsset("ALPHA#TIX");
+    QVERIFY(test.label("renewState")->text().contains("Expires at block 150"));
+    QVERIFY(test.label("renewState")->text().contains("until block 250"));
+    QVERIFY(test.line("renewBlocks")->isEnabled());
+    QVERIFY(!test.button("renewButton")->isEnabled());
+    QVERIFY(test.label("renewText")->text().contains("Enter the number of blocks"));
+    test.line("renewBlocks")->setText("x");
+    QVERIFY(test.label("renewText")->text().contains("Enter the number of blocks"));
+    test.line("renewBlocks")->setText("1000");
+    test.line("renewTo")->setText("nothing");
+    QVERIFY(test.label("renewText")->text().contains("not an address"));
+    test.line("renewTo")->setText("Rnew");
+    QVERIFY(test.label("renewWarning")->text().contains("0.01000000 COIN"));
+    QVERIFY(test.button("renewButton")->isEnabled());
+    test.button("renewButton")->click();
+    QCOMPARE((int)test.backend.lastChange.operation, (int)AssetChange::Renew);
+    QCOMPARE(test.backend.lastChange.renewBlocks, 1000);
+    QCOMPARE(test.backend.lastChange.to, QString("Rnew"));
+    QString text;
+    answerBox(QMessageBox::Yes, &text);
+    test.backend.finishPrepare(777);
+    for (const QString& part : QStringList{"1150", "Rnew", "0.01000000 COIN"})
+        QVERIFY2(text.contains(part), qPrintable(part + " in " + text));
+    QCOMPARE(test.backend.calls.last(), QString("send"));
+    test.backend.finishSend();
+    QVERIFY(test.label("renewText")->text().contains("Sent: txid"));
+
+    // Past the grace period it can't be renewed
+    test.backend.records["ALPHA#TIX"].fRenewable = false;
+    test.backend.records["ALPHA#TIX"].fExpired = true;
+    test.page.showAsset("ALPHA");
+    test.page.showAsset("ALPHA#TIX");
+    QVERIFY(test.label("renewState")->text().contains("grace period"));
+    QVERIFY(!test.line("renewBlocks")->isEnabled());
+
+    // Before the rules are active the tab is off
+    test.backend.fV3 = false;
+    Q_EMIT test.backend.changed();
+    QVERIFY(!test.page.findChild<QTabWidget*>("updateTabs")->isTabEnabled(AssetUpdatePage::TAB_RENEW));
+}
+
+void AssetUpdateTests::locksHistoryTest()
+{
+    // F-080: each lock of the wallet with the height it opens at (listlockedassets), and the consumptions of the asset
+    // (listassetconsumptions)
+    TestPage test;
+    QVERIFY(test.page.findChild<QLabel*>("locksText"));
+    QVERIFY(test.page.findChild<QLabel*>("consumeHistory"));
+    AssetLock lock;
+    lock.txid = "TICKETaa";
+    lock.amount = 60 * UNIT;
+    lock.address = "Rlocked1";
+    lock.notBefore = 520;
+    lock.blocksLeft = 20;
+    test.backend.lockList << lock;
+    lock.txid = "TICKETbb";
+    lock.amount = 40 * UNIT;
+    lock.address = "Rlocked2";
+    lock.notBefore = 900;
+    lock.blocksLeft = 400;
+    test.backend.lockList << lock;
+    AssetConsumption c;
+    c.txid = "c1";
+    c.height = 300;
+    c.amount = 10 * UNIT;
+    test.backend.consumed["TICKET"] << c;
+    c.txid = "c2";
+    c.height = 310;
+    c.amount = 20 * UNIT;
+    c.memo = HASH;
+    test.backend.consumed["TICKET"] << c;
+    test.page.showTab(AssetUpdatePage::TAB_CONSUME);
+
+    // An asset without locks or consumptions says nothing about them
+    test.page.showAsset("ALPHA");
+    QVERIFY(test.label("locksText")->text().isEmpty());
+
+    test.page.showAsset("TICKET");
+    const QString locks = test.label("locksText")->text().remove(QChar(0x2009));
+    QVERIFY2(locks.contains("60.00") && locks.contains("block 520") && locks.contains("20 blocks"), qPrintable(locks));
+    QVERIFY(locks.contains("40.00") && locks.contains("block 900") && locks.contains("Rlocked2"));
+    QVERIFY(locks.indexOf("block 520") < locks.indexOf("block 900")); // the first to open first
+    const QString history = test.label("consumeHistory")->text().remove(QChar(0x2009));
+    QVERIFY2(history.contains("2 consumptions"), qPrintable(history));
+    QVERIFY(history.contains("block 310") && history.contains("20.00") && history.contains(HASH));
+    QVERIFY(history.indexOf("block 310") < history.indexOf("block 300")); // the newest first
+
+    // Without the address index the history can't be told, and the page says why
+    test.backend.fAddressIndex = false;
+    test.page.showAsset("ALPHA");
+    test.page.showAsset("TICKET");
+    QVERIFY(test.label("consumeHistory")->text().contains("-addressindex"));
 }
 
 void AssetUpdateTests::percentageTollTest()

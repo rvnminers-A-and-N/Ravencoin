@@ -27,7 +27,8 @@ public:
         TAB_BURN,
         TAB_REMINT,
         TAB_TOLL,
-        TAB_CONSUME
+        TAB_CONSUME,
+        TAB_RENEW
     };
 
     explicit AssetUpdatePage(const PlatformStyle* platformStyle, QWidget* parent = nullptr);
@@ -67,6 +68,10 @@ private:
 
     QComboBox* nameBox;
     QLabel* recordText;
+    QLabel* locksText;
+    QList<AssetLock> recordLocks;
+    QList<AssetConsumption> recordConsumptions;
+    QString consumptionsError;
 
     QLabel* metadataState;
     QLineEdit* metadataHash;
@@ -92,17 +97,23 @@ private:
     QLabel* consumeState;
     QLineEdit* consumeAmount;
     QLineEdit* consumeMemo;
+    QLabel* consumeHistory;
+
+    QLabel* renewState;
+    QLineEdit* renewBlocks;
+    QLineEdit* renewTo;
 
     /** One per tab */
-    QLabel* problemText[5];
-    QLabel* warningText[5];
-    QPushButton* buttons[5];
+    QLabel* problemText[6];
+    QLabel* warningText[6];
+    QPushButton* buttons[6];
 
     QWidget* createMetadata();
     QWidget* createBurn();
     QWidget* createRemint();
     QWidget* createToll();
     QWidget* createConsume();
+    QWidget* createRenew();
     static int tabOf(AssetChange::Operation operation);
     void addFooter(int tab, const QString& name, const QString& text, const QString& tip, QWidget* page, QLayout* layout);
     AssetChange formChange(int tab, QString& problem, QStringList& warnings) const;
