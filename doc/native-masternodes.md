@@ -146,6 +146,15 @@ ChainLocks
   partition, initial sync) the chain follows work as before.
 - **Coinbase ChainLocks.** A miner includes the best ChainLock it knows in its coinbase (an `OP_RETURN "clsg"`
   output). It is checked when present, and nodes that start from disk or sync learn locks from the chain.
+- **Pools (`getblocktemplate`).** Once the deployment is active the template has a `chainlock` object:
+  `script` is the coinbase ChainLock output of the template's own coinbase (value 0, add it to the coinbase as it is),
+  `height` and `blockhash` name the locked block. `script` is empty when no lock fits the block (the chain already
+  carries the best one). The output is optional, but a coinbase carries at most one, and only a lock newer than the
+  one the chain carries: a repeated, second or damaged lock makes the block invalid (`bad-cbclsig-height`,
+  `bad-cbclsig-encoding`, `bad-cbclsig-sig`). A newer lock makes a new template at once, so pools that poll
+  `getblocktemplate` pick it up without waiting for a new tip. The script is 173 to 224 bytes: its length
+  is a CompactSize in the coinbase serialization. `test/functional/feature_gbt_chainlock.py` builds blocks from the
+  template fields alone.
 - **Validity first.** A ChainLock never makes a block valid. A ChainLock for a block this node finds invalid is logged
   and not enforced, and it suspends locks at that height and below until a ChainLock arrives on the chain the node
   follows (`getbestchainlock` shows the suspension). This is how a fixed release rolls back an invalid chain that the

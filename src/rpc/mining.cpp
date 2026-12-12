@@ -12,6 +12,9 @@
 #include "consensus/params.h"
 #include "consensus/validation.h"
 #include "core_io.h"
+#include "evo/cbchainlock.h"
+#include "evo/specialtx.h"
+#include "llmq/chainlocks.h"
 #include "init.h"
 #include "validation.h"
 #include "miner.h"
@@ -381,6 +384,14 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
             "  \"sigoplimit\" : n,                 (numeric) limit of sigops in blocks\n"
             "  \"sizelimit\" : n,                  (numeric) limit of block size\n"
             "  \"weightlimit\" : n,                (numeric) limit of block weight\n"
+            "  \"chainlock\" : {                   (json object, once native_masternodes is active) the coinbase ChainLock output.\n"
+            "                                      Optional: a coinbase may carry at most one, and only this one (a lock the chain\n"
+            "                                      already carries, or a second copy, makes the block invalid)\n"
+            "     \"script\" : \"hex\",              (string) output script (value 0) to add to the coinbase as it is; empty if no lock\n"
+            "                                      fits this block (none newer than the one the chain carries)\n"
+            "     \"height\" : n,                  (numeric) height of the locked block, -1 if script is empty\n"
+            "     \"blockhash\" : \"hash\"           (string) the locked block, empty if script is empty\n"
+            "  },\n"
             "  \"curtime\" : ttt,                  (numeric) current timestamp in seconds since epoch (Jan 1 1970 GMT)\n"
             "  \"bits\" : \"xxxxxxxx\",              (string) compressed target of next block\n"
             "  \"height\" : n                      (numeric) The height of the next block\n"
@@ -529,9 +540,14 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     // Cache whether the last invocation was with segwit support, to avoid returning
     // a segwit-block to a non-segwit caller.
     static bool fLastTemplateSupportsSegwit = true;
+    // Native masternodes: the height of the best ChainLock when the template was made. A newer lock makes a new
+    // template, so that the coinbase (and the "chainlock" field) carries it while it can still go into this block
+    static int nLastTemplateChainLockHeight = -1;
+    const int nBestChainLockHeight = chainLocksHandler ? chainLocksHandler->GetBestChainLock().nHeight : -1;
     if (pindexPrev != chainActive.Tip() ||
         (mempool.GetTransactionsUpdated() != nTransactionsUpdatedLast && GetTime() - nStart > 5) ||
-        fLastTemplateSupportsSegwit != fSupportsSegwit)
+        fLastTemplateSupportsSegwit != fSupportsSegwit ||
+        nBestChainLockHeight > nLastTemplateChainLockHeight)
     {
         // Clear pindexPrev so future calls make a new block, despite any failures from here on
         pindexPrev = nullptr;
@@ -542,6 +558,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
         CBlockIndex* pindexPrevNew = chainActive.Tip();
         nStart = GetTime();
         fLastTemplateSupportsSegwit = fSupportsSegwit;
+        nLastTemplateChainLockHeight = nBestChainLockHeight;
 
         // Create new block
         // Get mining address if it is set
@@ -705,6 +722,23 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     result.push_back(Pair("sizelimit", nSizeLimit));
     if (!fPreSegWit) {
         result.push_back(Pair("weightlimit", (int64_t)GetMaxBlockWeight()));
+    }
+    // Native masternodes: the coinbase ChainLock output of the template's own coinbase (CreateNewBlock adds it when the
+    // best lock fits this block), so pools that build their own coinbase carry exactly what this node would
+    if (IsNativeMasternodesActive(pindexPrev, consensusParams)) {
+        UniValue chainlock(UniValue::VOBJ);
+        CChainLockSig clsig;
+        if (FindCoinbaseChainLock(*pblock, clsig) == 1) {
+            CScript script = MakeCoinbaseChainLockScript(clsig);
+            chainlock.push_back(Pair("script", HexStr(script.begin(), script.end())));
+            chainlock.push_back(Pair("height", (int64_t)clsig.nHeight));
+            chainlock.push_back(Pair("blockhash", clsig.blockHash.GetHex()));
+        } else {
+            chainlock.push_back(Pair("script", ""));
+            chainlock.push_back(Pair("height", (int64_t)-1));
+            chainlock.push_back(Pair("blockhash", ""));
+        }
+        result.push_back(Pair("chainlock", chainlock));
     }
     result.push_back(Pair("curtime", pblock->GetBlockTime()));
     result.push_back(Pair("bits", strprintf("%08x", pblock->nBits)));

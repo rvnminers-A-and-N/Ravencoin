@@ -89,6 +89,7 @@ BASE_SCRIPTS= [
     'feature_native_mn_old_node.py',
     'feature_native_mn_fundraw.py',
     'feature_native_mn_chainstate_rebuild.py',
+    'feature_gbt_chainlock.py',
     'wallet_basic.py',
     'mempool_limit.py',
     'feature_assets.py',
